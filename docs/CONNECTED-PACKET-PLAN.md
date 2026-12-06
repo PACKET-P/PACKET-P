@@ -129,6 +129,18 @@ Radio UI:
 - Scripted from the client side: send the command, wait for the BBS prompt, parse the list. Needs a tolerant
   parser; the RP2350 node's output is the first target since we control it.
 
+### Future: nearby nodes by GPS distance (user note, 2026-12-06; not scheduled)
+
+For reaching mail away from home: the radio has GPS, so it could suggest the nearest packet nodes to connect through,
+sorted by distance from its own position. Needs a source of node positions; candidates to evaluate:
+- nodes heard on air that also send an APRS position (or an APRS object for the node) on the APRS frequency;
+- a node list with positions loaded through the CPS / debug link (a small table in flash), refreshed from a public
+  node map when the radio is connected to a computer;
+- NET/ROM node broadcasts give callsigns and aliases but no positions, so they only help combined with one of the
+  above.
+The connect screen (phase 5) and the mail screen (phase 6) would offer "nearest nodes" as a pick list, with distance
+and bearing (RadioFoundry already computes those for APRS stations).
+
 ## Testing throughout
 
 - Host tests on the VM (`tools/vm.sh`), RadioFoundry host tests on the patched tree (aprsTest, aprsRadioTest,
