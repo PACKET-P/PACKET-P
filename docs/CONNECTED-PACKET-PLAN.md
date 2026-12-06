@@ -53,6 +53,10 @@ comfortable. Cheapest first, each a build switch, each measured:
    that glue split from the DMR call stack first; DM32-dstar's `CONFIG_PCM_AUDIO` decoupling is the pattern. A
    sizeable job: its own sub-plan when needed.
 
+**Done 2026-12-06:** build.sh now leaves out the hotspot, the single-frequency repeater, satellite tracking and
+broadcast FM: RAM 199,648 -> 185,496 B (94.4 % -> 87.7 %, 25.9 KB free), flash 686,664 -> 601,720 B. On the radio
+C4FSK and GFSK still pass 5/5 both ways against the hat. Network services stay until room is needed.
+
 ### Phase 1: packet on the current channel, mode per channel, "PACKET" on Home
 
 - A **packet channel**: a new channel kind, PACKET (decided), with a packet section in the channel settings: the
