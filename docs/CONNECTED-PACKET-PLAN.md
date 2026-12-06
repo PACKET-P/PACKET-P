@@ -173,9 +173,9 @@ Phase 0 (measure, cheap switches) -> 1 -> 3 (KISS hold first) -> 2 -> 4 -> 5 -> 
 - **Serial TNC (phase 5):** TNC2-like is enough; it doesn't need to match TNC2 exactly at this stage.
 - **Mail (phase 6):** options laid out (our RP2350 node's mailbox, LinBPQ/BPQMail, FBB/JNOS, Winlink, a mailbox on
   the radio). Proposed: a client for the BPQ-style command set, tested first against the RP2350 node, then LinBPQ;
-  Winlink and an on-radio mailbox are separate, later decisions. Awaiting the user's pick.
+  Winlink and an on-radio mailbox are separate, later decisions. **Chosen (user): BPQ style.**
 
-## Open questions for the user (1-6 answered above, 2026-12-06; 7 options given)
+## Open questions for the user (1-7 answered above, 2026-12-06)
 
 1. Phase 0: which of the hotspot, single-frequency repeater, IP gateway / network services (HTTP, rigctld, APRS-IS,
    SNMP, mDNS, TFTP), satellite tracking and broadcast FM can go?
