@@ -92,6 +92,12 @@ C4FSK and GFSK still pass 5/5 both ways against the hat. Network services stay u
   held" chip).
 - Small and testable on its own: can come before phase 4, driven by the KISS condition only.
 
+**KISS part done 2026-12-06 (patch 0016):** with KISS on, a data frame from the host marks a session for 60 s
+(`APRS_SESSION_HOLD_MS`); an automatic beacon that falls due meanwhile is held (`aprs.beacon_held` in the debug
+view) and goes once the session has been idle that long; a manual beacon goes at once. Checked on the radio: a beacon
+due at 30 s waited through a KISS frame every 5 s and went 56 s after the last one. The connected-link condition
+joins it in phase 4; a Home chip for "held" comes with phase 2's UI work.
+
 ### Phase 4: AX.25 connected mode on the radio
 
 - An AX.25 2.0/2.2 link layer in C (the radio has no connected mode at all today): SABM/SABME, UA, DISC, DM, FRMR,
