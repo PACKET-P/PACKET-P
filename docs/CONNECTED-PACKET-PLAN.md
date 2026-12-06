@@ -56,8 +56,8 @@ comfortable. Cheapest first, each a build switch, each measured:
 
 ### Phase 1: packet on the current channel, mode per channel, "PACKET" on Home
 
-- A **packet channel**: an FM channel with a packet mode set. Proposed: a codeplug field on the channel (a KV key, or
-  a channel kind "PACKET" carrying the NinoTNC mode number), with "none" meaning an ordinary FM channel.
+- A **packet channel**: a new channel kind, PACKET (decided), with a packet section in the channel settings: the
+  NinoTNC mode number, and later per-channel overrides (TXDELAY?). The VFO can be switched to PACKET as well.
 - While a packet channel is selected, packet listens and transmits on its frequencies in its mode. The baseband modes
   (C4FSK, GFSK) take the radio out of FM while listening, as now; the audio modes (AFSK, AFSK IL2P, QPSK) listen on the
   FM path. Ordinary FM channels are untouched.
@@ -153,7 +153,22 @@ Radio UI:
 
 Phase 0 (measure, cheap switches) -> 1 -> 3 (KISS hold first) -> 2 -> 4 -> 5 -> 6. Phase 7 separately.
 
-## Open questions for the user
+## Decisions (user, 2026-12-06)
+
+- **Room (phase 0):** these can go, in this order, as far as needed: the MMDVM hotspot, the single-frequency
+  repeater, satellite tracking, broadcast FM, network services (IP gateway, HTTP, rigctld, APRS-IS, SNMP, mDNS,
+  TFTP).
+- **Beacons on another frequency (phases 1, 3):** when a beacon is due on the APRS frequency while a packet channel
+  on another frequency is selected, retune, send it, and return to the packet channel. Not while a KISS or
+  connected-mode session is active: then it is held (phase 3).
+- **Packet channels (phase 1):** a new channel type, PACKET, with its own section for the packet mode in the channel
+  settings (not an FM channel with a field). The VFO supports it too, switching between modes (FM <-> PACKET, and the
+  packet mode), as DM32-dstar's planned D-STAR VFO does (DM32-dstar/docs/ui-and-codeplug.md 7.1).
+- **KISS SETHW** can override the channel's packet mode temporarily (until restart or a channel change, as
+  NinoTNC's 16-30 numbers do today through `modem_tmp`).
+- The plan as written is agreed ("all sounds perfect").
+
+## Open questions for the user (1-3 answered above, 2026-12-06)
 
 1. Phase 0: which of the hotspot, single-frequency repeater, IP gateway / network services (HTTP, rigctld, APRS-IS,
    SNMP, mDNS, TFTP), satellite tracking and broadcast FM can go?
