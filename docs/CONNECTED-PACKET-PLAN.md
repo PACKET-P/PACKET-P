@@ -13,8 +13,7 @@ answers before the phases that depend on them start.
 5. Packet settings get their own section, separate from APRS.
 6. TNC behaviour, in the radio's UI and over serial.
 7. Send and read packet mail from the radio.
-8. CATS (https://cats.radio/).
-9. DMR and its vocoder may go if RAM or flash runs out, once the glue the packet paths need is separated from the
+8. DMR and its vocoder may go if RAM or flash runs out, once the glue the packet paths need is separated from the
    DMR stack.
 
 ## Where things stand
@@ -130,18 +129,6 @@ Radio UI:
 - Scripted from the client side: send the command, wait for the BBS prompt, parse the list. Needs a tolerant
   parser; the RP2350 node's output is the first target since we control it.
 
-### Phase 7: CATS (separate track)
-
-- The standard (gitlab.scd31.com/cats/cats-standard, section 8): 2-FSK at 9600 bit/s, 4.8 kHz deviation, 430.500 MHz;
-  occupied bandwidth about 19 kHz (Carson), so a 25 kHz channel.
-- **The DM-32 can't transmit or receive it natively**: binary 9600 baud is twice the HR_C7000 physical layer's 4800
-  symbols/s, and the FM audio path is a voice path (docs/GFSK-ON-THE-RADIO.md).
-- **The MMDVM_HS hat can**: its 9600 set-up is 2FSK at 9600 bit/s with a 25 kHz IF. A CATS mode there needs the CATS
-  framing (preamble, sync AB CD EF 12, length), the whitener, the 32-bit interleaver and LDPC, and `CDEV9` at 4800.
-  The RP2350 node would carry CATS packets (decode, show, gateway).
-- For the DM-32 the realistic route is through the node or hat: e.g. the node relaying CATS messages to the radio over
-  an ordinary packet mode. A plan of its own in HS-packet / RP2350-node, if still wanted.
-
 ## Testing throughout
 
 - Host tests on the VM (`tools/vm.sh`), RadioFoundry host tests on the patched tree (aprsTest, aprsRadioTest,
@@ -151,9 +138,11 @@ Radio UI:
 
 ## Suggested order
 
-Phase 0 (measure, cheap switches) -> 1 -> 3 (KISS hold first) -> 2 -> 4 -> 5 -> 6. Phase 7 separately.
+Phase 0 (measure, cheap switches) -> 1 -> 3 (KISS hold first) -> 2 -> 4 -> 5 -> 6.
 
 ## Decisions (user, 2026-12-06)
+
+- **CATS** is out of this plan (removed at the user's request).
 
 - **Room (phase 0):** these can go, in this order, as far as needed: the MMDVM hotspot, the single-frequency
   repeater, satellite tracking, broadcast FM, network services (IP gateway, HTTP, rigctld, APRS-IS, SNMP, mDNS,
@@ -189,4 +178,3 @@ Phase 0 (measure, cheap switches) -> 1 -> 3 (KISS hold first) -> 2 -> 4 -> 5 -> 
 6. Phase 5: does the serial TNC need to be TNC2-compatible for particular software, or is a simple command set
    enough?
 7. Phase 6: which BBS first: the RP2350 node's mailbox, LinBPQ, or both?
-8. Phase 7: still wanted given the DM-32 can't carry CATS itself (hat/node only)?

@@ -131,16 +131,7 @@ The user's direction for the next phase. The phased plan, with what exists today
    for C on the radio a fresh or ported implementation.
 7. **Packet mail from the radio:** read and send messages on a BBS (the RP2350 node's mailbox, or LinBPQ) through
    the connected-mode stack, with a simple UI flow (list, read, compose).
-8. **CATS (https://cats.radio/).** The standard (gitlab.scd31.com/cats/cats-standard, standard.pdf section 8):
-   2-FSK at 9600 bit/s, 4.8 kHz deviation, 430.500 MHz, ramp < 1 ms. Frame: preamble 0x55 x4, sync AB CD EF 12,
-   16-bit length (max 8191), then the data: CRC, whitener (16-bit LFSR, start 0xE9CF, taps 16/14/13/11), 32-bit
-   block interleaver, LDPC (TC128..TM2048 chunks). **The DM-32 can't carry it natively**: binary 9600 baud is twice
-   the HR_C7000 PHY's 4800 symbols/s (the limit that refuses GFSK 9600), the FM audio path is a voice path
-   (docs/GFSK-ON-THE-RADIO.md), and 4.8 kHz deviation is a 25 kHz channel. **The MMDVM_HS hat can**: its
-   STATE_KISS9600 set-up is already 2FSK at 9600 with a 25 kHz IF; CATS would be a new hat mode (framing, whitener,
-   interleaver, LDPC) and RP2350-node support. For the DM-32, the realistic route is the radio talking to a node or
-   hat that gateways CATS, not CATS on air from the DM-32.
-9. **Room: DMR and its vocoder may go.** If RAM or flash runs out, the user is happy to drop DMR and the vocoder,
+8. **Room: DMR and its vocoder may go.** If RAM or flash runs out, the user is happy to drop DMR and the vocoder,
    provided the glue the packet paths need is separated from the DMR stack first. Today the FM receive copy, the
    air provider (C4FSK, GFSK) and the receive tap all run on the DMR glue (platform/hrc7000/dmr_glue.c: its system
    interrupt, the slot engine's halt, the event queues sessions live in). DM32-dstar's CONFIG_PCM_AUDIO decoupling
