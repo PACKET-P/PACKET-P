@@ -1,0 +1,27 @@
+diff --git a/core/hostlink/hostlink.c b/core/hostlink/hostlink.c
+index f9e64c9..63d1548 100644
+--- a/core/hostlink/hostlink.c
++++ b/core/hostlink/hostlink.c
+@@ -317,8 +317,20 @@ static size_t dispatch_main(const uint8_t *buf, size_t len, uint32_t now, bool n
+ 		dlog("hostlink: TNC (KISS)");
+ 	}
+ 	if (mode == HOSTLINK_TNC) {
+-		tnc->feed(buf, len, now);
+-		return len;
++		// Up to the end of a frame, not the whole chunk: a debug link request may follow a KISS frame in the same
++		// chunk (a host tool using both), and side_take gets the next turn at it. Fed the rest, the TNC took the
++		// request's bytes as the start of a frame, side_take refused every request after it while the TNC sat mid
++		// frame, and those requests kept the TNC's idle timeout from ever ending the mode
++		size_t i = 0;
++		while (i < len) {
++			bool mid = tnc->in_frame();
++			tnc->feed(&buf[i], 1, now);
++			i++;
++			if (mid && !tnc->in_frame()) {
++				break;	// a frame just ended
++			}
++		}
++		return i;
+ 	}
+ 	if (cps_handler != NULL) {
+ 		mode = HOSTLINK_CPS;

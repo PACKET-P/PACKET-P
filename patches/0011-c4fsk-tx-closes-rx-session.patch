@@ -1,0 +1,19 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 3368379..9fdc8eb 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6212,6 +6212,14 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
+ 	if (!aprs_rf_take(&sm->aprs_job, now_ms)) {
+ 		return;
+ 	}
++#if CONFIG_PKT
++	// A C4FSK receive session holds the chip in its DMR set-up: closed before the board goes to FM for CSMA below, so
++	// a C4FSK job opens its own session at keyup (found in DM32EMU: the open session made pkt_air_open return at
++	// once, the board stayed in FM and the provider refused the burst)
++	if (pkt_air_close()) {
++		sm->board_mode = RADIO_MODE_DMR;	// so the FM switch below is made (the DMR stack isn't running: dmr_end no-ops)
++	}
++#endif
+ #if CONFIG_SCAN && CONFIG_DUAL_WATCH
+ 	if (dual_running(sm)) {
+ 		rx2_release(sm);	// the other receiver must be quiet while APRS has the transmitter

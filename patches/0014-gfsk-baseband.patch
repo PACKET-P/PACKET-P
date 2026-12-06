@@ -1,0 +1,356 @@
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 7f51d7e..e218147 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1016,17 +1016,15 @@ static void demod_frame(const uint8_t *frame, size_t n, void *ctx)
+ #if CONFIG_PKT
+ // The packet modes' receivers on the FM audio (one at a time: the modem in use when the receive path started)
+ static union {
+-	pkt_gfsk_rx_t g;
+ 	pkt_qpsk_rx_t q;
+ 	pkt_afsk_il2p_rx_t a;
+ } pkt_rx;
+ #endif
+ static uint8_t rx_modem = APRS_MODEM_AFSK;
+ #if CONFIG_PKT
+-#define APRS_MODEM_FLAT_RX	PKT_MODE_GFSK4800		// heard with the band-pass off
+-#define APRS_MODEM_AIR(m)	((m) == PKT_MODE_C4FSK9600)	// heard through an air session, not this path
++// C4FSK and GFSK: heard on the baseband path (radio_sm.c: an air session or the receive tap), not this one
++#define APRS_MODEM_AIR(m)	(pkt_mode_info(m) != NULL && pkt_mode_info(m)->path == PKT_PATH_BASEBAND)
+ #else
+-#define APRS_MODEM_FLAT_RX	0xFFu
+ #define APRS_MODEM_AIR(m)	false
+ #endif
+ 
+@@ -1091,10 +1089,6 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
+ 		}
+ 	}
+ #if CONFIG_PKT
+-	if (rx_modem == PKT_MODE_GFSK4800) {
+-		pkt_gfsk_rx(&pkt_rx.g, s, n);
+-		return;
+-	}
+ 	if (rx_modem == PKT_MODE_QPSK3600) {
+ 		pkt_qpsk_rx(&pkt_rx.q, s, n);
+ 		return;
+@@ -1108,9 +1102,7 @@ static void rx_modem_init(uint8_t m)
+ {
+ 	rx_modem = m;
+ #if CONFIG_PKT
+-	if (m == PKT_MODE_GFSK4800) {
+-		pkt_gfsk_rx_init(&pkt_rx.g, demod_frame, NULL);
+-	} else if (m == PKT_MODE_QPSK3600) {
++	if (m == PKT_MODE_QPSK3600) {
+ 		pkt_qpsk_rx_init(&pkt_rx.q, demod_frame, NULL);
+ 	} else if (m == PKT_MODE_AFSK1200_IL2P) {
+ 		pkt_afsk_il2p_rx_init(&pkt_rx.a, demod_frame, NULL, &aprs_s.demod.bit_hold);
+@@ -1146,9 +1138,6 @@ void aprs_rx_release(void)
+ 		return;
+ 	}
+ 	if (rx_by_board()) {
+-		if (rx_modem == APRS_MODEM_FLAT_RX && board.afsk->rx_flat != NULL) {
+-			board.afsk->rx_flat(false);
+-		}
+ 		if (board.afsk->rx_stop != NULL) {
+ 			board.afsk->rx_stop();
+ 		}
+@@ -1202,9 +1191,6 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
+ 	if (!want) {
+ 		aprs_s.rx_retry_wait = false;	// a refusal's wait is for the try it followed, not a later one
+ 	}
+-	if (aprs_s.rx_running && own && rx_modem == APRS_MODEM_FLAT_RX && h->rx_flat != NULL) {
+-		h->rx_flat(true);
+-	}
+ 	if (aprs_s.rx_running && own) {
+ 		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
+ 		uint16_t k;
+@@ -1262,25 +1248,17 @@ bool aprs_rf_pending(void)
+ }
+ 
+ #if CONFIG_PKT
+-// The PCM modes' modulator, over the burst in aprs_s.tones (one job at a time)
+-static union {
+-	pkt_gfsk_tx_t g;
+-	pkt_qpsk_tx_t q;
+-} pcm_tx;
+-static uint8_t pcm_modem;
++// The PCM mode's modulator (QPSK 3600), over the burst in aprs_s.tones (one job at a time)
++static pkt_qpsk_tx_t pcm_tx;
+ 
+ size_t aprs_rf_pcm(int16_t *out, size_t max, int16_t amp)
+ {
+-	if (pcm_modem == PKT_MODE_GFSK4800) {
+-		pcm_tx.g.amp = (int16_t)(amp * 2 / 5);	// 1.2 kHz (MSK) against the AFSK level's 3 kHz
+-		return pkt_gfsk_tx_pcm(&pcm_tx.g, out, max);
+-	}
+-	pcm_tx.q.amp = amp;
+-	return pkt_qpsk_tx_pcm(&pcm_tx.q, out, max);
++	pcm_tx.amp = amp;
++	return pkt_qpsk_tx_pcm(&pcm_tx, out, max);
+ }
+ 
+ // An IL2P mode's burst of the queue's frames into aprs_s.tones, as many as fit (lock held): the frames taken, 0
+-// when not even the first fits. *units: tone bits (AFSK), bytes (PCM modes) or symbols (4FSK)
++// when not even the first fits. *units: tone bits (AFSK), bytes (QPSK) or symbols (C4FSK, GFSK)
+ static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint32_t *units)
+ {
+ 	const uint8_t *fp[QUEUE_LEN];
+@@ -1299,8 +1277,7 @@ static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint32_t *units)
+ 			r = pkt_afsk_il2p_tones(fp, fl, n, pre_ms, aprs_s.tones, sizeof(aprs_s.tones));
+ 			break;
+ 		case PKT_MODE_GFSK4800:
+-			r = pkt_il2p_burst(fp, fl, n, PKT_GFSK_PREAMBLE, pre_ms * 4800u / 8000u, 4, aprs_s.tones,
+-					   sizeof(aprs_s.tones));
++			r = pkt_air_tx_build(&pkt_air_gfsk4800, fp, fl, n, pre_ms, aprs_s.tones, sizeof(aprs_s.tones));
+ 			break;
+ 		case PKT_MODE_QPSK3600:
+ 			r = pkt_il2p_burst(fp, fl, n, PKT_QPSK_PREAMBLE, pre_ms * 3600u / 8000u, 4, aprs_s.tones,
+@@ -1340,16 +1317,10 @@ static bool take_pkt(aprs_rf_job_t *job, uint8_t modem)
+ 	job->modem = modem;
+ 	if (modem == PKT_MODE_AFSK1200_IL2P) {
+ 		job->nbits = (uint16_t)units;
+-	} else if (modem == PKT_MODE_C4FSK9600) {
+-		job->nsyms = (uint16_t)units;
++	} else if (modem == PKT_MODE_C4FSK9600 || modem == PKT_MODE_GFSK4800) {
++		job->nsyms = (uint16_t)units;	// the air session's symbols (radio_sm.c)
+ 	} else {
+-		pcm_modem = modem;
+-		if (modem == PKT_MODE_GFSK4800) {
+-			pkt_gfsk_tx_start(&pcm_tx.g, aprs_s.tones, units, 0);
+-			job->flat = true;
+-		} else {
+-			pkt_qpsk_tx_start(&pcm_tx.q, aprs_s.tones, units, 0);
+-		}
++		pkt_qpsk_tx_start(&pcm_tx, aprs_s.tones, units, 0);
+ 		job->pcm = true;
+ 	}
+ 	aprs_s.v.rf_active = true;
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index a7f9f9f..5cd0910 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -21,7 +21,8 @@
+ #define QUEUE_POOL	(2u * QUEUE_HDR + AX25_FRAME_MAX + 144u)	// the longest frame, then one of ours: a message
+ 					// with a 3-hop path is 121 B
+ #if CONFIG_PKT
+-#define TONES_BYTES	1024		// one transmission: preamble, frames, tail; the packet modes' bursts (4FSK symbols)
++#define TONES_BYTES	1536		// one transmission: preamble, frames, tail; the packet modes' bursts (air symbols,
++					// four a byte: GFSK's 8 a data byte take a 300 ms preamble and the longest frame)
+ #else
+ #define TONES_BYTES	512		// one transmission: preamble, frames, tail (4096 symbols, 3.4 s)
+ #endif
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 9fdc8eb..1c3115a 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -13,7 +13,9 @@
+ #if CONFIG_PKT
+ #include "air/air_session.h"
+ #include "pkt/pkt_air.h"
++#include "pkt/pkt_gfsk.h"
+ #include "pkt/pkt_mode.h"
++#include "hal_baseband.h"
+ #endif
+ #include "hal_dtmf.h"
+ #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
+@@ -6072,18 +6074,29 @@ static bool aprs_can_start(const radio_sm_t *sm)
+ 
+ // Back to the user's channel; how it ended for the engine
+ #if CONFIG_PKT
+-// --- C4FSK 9600 (DM32-packet core/pkt): APRS packets on the modem's 4FSK through an air interface session ---
+-// The board in its DMR set-up with the DMR stack stopped, as a P25 channel runs (air.md 7): transmit opens a session
+-// for the burst once CSMA (in FM) found the channel clear; receive keeps one open while an FM channel sits on the APRS
+-// frequency with the modem set to C4FSK and receive on (the channel's FM audio is not heard meanwhile). tune() closes
+-// it first thing, so every way off the channel (a retune, a mode change, the end of a transmission) puts the board back
++// --- C4FSK 9600 and GFSK 4800 (DM32-packet core/pkt): APRS packets on the modem's baseband path ---
++// The board in its DMR set-up with the DMR stack stopped, as a P25 channel runs (air.md 7). Transmit opens an air
++// interface session for the burst once CSMA (in FM) found the channel clear: the HR_C7000's 4FSK physical layer, GFSK
++// as its outer symbols at 1.2 kHz. Receive, while an FM channel sits on the APRS frequency with a baseband modem and
++// receive on (the channel's FM audio is not heard meanwhile): C4FSK keeps a session open (the soft modem and the
++// framer); GFSK keeps the receive tap open (hal_baseband.h, the same flat discriminator copy) and runs pkt_gfsk_rx on
++// it, since the soft modem needs the copy's gain to find 2-level syncs and this board doesn't know it. tune() closes
++// either first thing, so every way off the channel (a retune, a mode change, the end of a transmission) puts the
++// board back
+ #define PKT_C4FSK_BUF_SYMS	(PKT_C4FSK_SYNC_SYMS + 4u * PKT_IL2P_ENC_MAX)
+ static air_session_t pkt_ses;
+ static pkt_air_rx_t pkt_rx;
+-static uint8_t pkt_buf[(PKT_C4FSK_BUF_SYMS + 3u) / 4u];
++static uint8_t pkt_buf[(PKT_C4FSK_BUF_SYMS + 3u) / 4u];	// the session's framer: C4FSK units (GFSK sessions only send)
+ static const uint8_t *pkt_tx_syms;
+ static uint16_t pkt_tx_n, pkt_tx_at;
+ static volatile uint32_t pkt_now;	// the radio task's clock, for frames the provider's task delivers
++static bool pkt_tap_on;			// GFSK receive: the tap is open
++static pkt_gfsk_rx_t pkt_grx;
++
++static const air_mode_t *pkt_air_mode(uint8_t modem)
++{
++	return modem == PKT_MODE_GFSK4800 ? &pkt_air_gfsk4800 : &pkt_air_c4fsk9600;
++}
+ 
+ static void pkt_frame(const uint8_t *ax25, size_t n, void *ctx)
+ {
+@@ -6105,16 +6118,10 @@ static void pkt_tx_fill(void *ctx)
+ 	}
+ }
+ 
+-static bool pkt_air_open(radio_sm_t *sm, uint32_t hz)
++// The board to its DMR set-up on hz, the DMR stack stopped, the FM receive copy let go
++static void pkt_board_dmr(radio_sm_t *sm, uint32_t hz)
+ {
+ 	static const subtone_t none = { TONE_NONE, 0 };
+-	static const air_session_ops_t ops = { pkt_tx_fill, NULL };
+-	if (air_session_is_open(&pkt_ses)) {
+-		return true;
+-	}
+-	if (board.air == NULL || (air_session_fit(board.air, &pkt_air_c4fsk9600) & AIR_FIT_TX) == 0) {
+-		return false;
+-	}
+ #if CONFIG_APRS_RX
+ 	aprs_rx_release();	// the FM receive copy: the provider can't take the modem while it is held
+ #endif
+@@ -6124,38 +6131,98 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz)
+ 	sm->board_mode = RADIO_MODE_DMR;
+ 	board.radio->set_mode(RADIO_MODE_DMR);
+ 	board.radio->rx(hz, RADIO_BW_12K5, &none);
++}
++
++static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
++{
++	static const air_session_ops_t ops = { pkt_tx_fill, NULL };
++	const air_mode_t *m = pkt_air_mode(modem);
++	if (air_session_is_open(&pkt_ses)) {
++		return true;
++	}
++	if (pkt_tap_on || board.air == NULL || (air_session_fit(board.air, m) & AIR_FIT_TX) == 0) {
++		return false;
++	}
++	pkt_board_dmr(sm, hz);
+ 	pkt_air_rx_init(&pkt_rx, pkt_frame, NULL);
+-	return air_session_open(&pkt_ses, board.air, &pkt_air_c4fsk9600, &pkt_rx, pkt_buf, NULL,
+-				(uint16_t)PKT_C4FSK_BUF_SYMS, &ops, sm);
++	return air_session_open(&pkt_ses, board.air, m, &pkt_rx, pkt_buf, NULL, (uint16_t)PKT_C4FSK_BUF_SYMS, &ops, sm);
+ }
+ 
+-// True when a session was open (the board is in its DMR set-up: the caller tunes)
+-static bool pkt_air_close(void)
++static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz)
+ {
+-	if (!air_session_is_open(&pkt_ses)) {
++	const hal_baseband_t *bb = board.baseband;
++	if (pkt_tap_on) {
++		return true;
++	}
++	if (air_session_is_open(&pkt_ses) || bb == NULL || bb->rx_start == NULL || bb->rx_read == NULL ||
++	    bb->rx_rate_hz != 8000u) {
+ 		return false;
+ 	}
+-	air_session_close(&pkt_ses);	// aborts a transmission still running
+-	return true;
++	pkt_board_dmr(sm, hz);
++	pkt_gfsk_rx_init(&pkt_grx, pkt_frame, NULL);
++	pkt_tap_on = bb->rx_start();
++	return pkt_tap_on;
++}
++
++// GFSK receive: the tap's samples to the demodulator (radio_sm_tick: the tap holds 64 ms)
++static void pkt_tap_poll(uint32_t now_ms)
++{
++	if (!pkt_tap_on) {
++		return;
++	}
++	pkt_now = now_ms;
++	int16_t buf[128];
++	uint16_t k;
++	while ((k = board.baseband->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
++		pkt_gfsk_rx(&pkt_grx, buf, k);
++	}
++}
++
++static bool pkt_air_held(void)
++{
++	return air_session_is_open(&pkt_ses) || pkt_tap_on;
+ }
+ 
+-// Receive: a session while an FM channel sits on the APRS frequency, the modem C4FSK, nothing else going on
++// True when a session or the tap was open (the board is in its DMR set-up: the caller tunes)
++static bool pkt_air_close(void)
++{
++	bool was = false;
++	if (air_session_is_open(&pkt_ses)) {
++		air_session_close(&pkt_ses);	// aborts a transmission still running
++		was = true;
++	}
++	if (pkt_tap_on) {
++		board.baseband->rx_stop();
++		pkt_tap_on = false;
++		was = true;
++	}
++	return was;
++}
++
++// Receive: a session (C4FSK) or the tap (GFSK) while an FM channel sits on the APRS frequency, the modem a baseband
++// one, nothing else going on
+ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
+ {
+ 	pkt_now = now_ms;
+-	bool want = CONFIG_APRS_RX && aprs_modem() == PKT_MODE_C4FSK9600 && aprs_rx_freq() != 0 &&
++	uint8_t modem = aprs_modem();
++	const pkt_mode_info_t *mi = pkt_mode_info(modem);
++	bool want = CONFIG_APRS_RX && mi != NULL && mi->path == PKT_PATH_BASEBAND && aprs_rx_freq() != 0 &&
+ 		    sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == aprs_rx_freq() &&
+ 		    sm->aprs_phase == APRS_RF_OFF && sm->view.state != RS_TX && !sm->ptt && !sm->hotspot &&
+ 		    !sm->view.monitor;
++	bool tap = modem == PKT_MODE_GFSK4800;
+ 	static uint32_t retry_ms;
+ 	static bool retry_wait;
+-	if (want && !air_session_is_open(&pkt_ses) && (!retry_wait || (int32_t)(now_ms - retry_ms) >= 0)) {
+-		retry_wait = !pkt_air_open(sm, sm->view.ch.rx_hz);
++	if (want && pkt_air_held() && pkt_tap_on != tap && sm->aprs_phase == APRS_RF_OFF) {
++		tune(sm, now_ms);	// the modem changed between C4FSK and GFSK: closed here, opened again below
++	}
++	if (want && !pkt_air_held() && (!retry_wait || (int32_t)(now_ms - retry_ms) >= 0)) {
++		retry_wait = !(tap ? pkt_tap_open(sm, sm->view.ch.rx_hz) : pkt_air_open(sm, sm->view.ch.rx_hz, modem));
+ 		if (retry_wait) {
+ 			retry_ms = now_ms + 1000u;	// refused: the channel as it was, and try again a second later
+ 			tune(sm, now_ms);
+ 		}
+-	} else if (!want && air_session_is_open(&pkt_ses) && sm->aprs_phase == APRS_RF_OFF) {
++	} else if (!want && pkt_air_held() && sm->aprs_phase == APRS_RF_OFF) {
+ 		tune(sm, now_ms);	// closes it and sets the channel up again
+ 	}
+ }
+@@ -6273,11 +6340,11 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 		changed(sm);
+ #if CONFIG_PKT
+ 		if (sm->aprs_job.nsyms != 0) {
+-			// C4FSK: the session primed before the key goes down, started after it (air_session.h)
++			// C4FSK and GFSK: the session primed before the key goes down, started after it (air_session.h)
+ 			pkt_tx_syms = sm->aprs_job.tones;
+ 			pkt_tx_n = sm->aprs_job.nsyms;
+ 			pkt_tx_at = 0;
+-			if (!pkt_air_open(sm, sm->aprs_job.hz) || !air_session_tx_prime(&pkt_ses)) {
++			if (!pkt_air_open(sm, sm->aprs_job.hz, sm->aprs_job.modem) || !air_session_tx_prime(&pkt_ses)) {
+ 				aprs_rf_end(sm, APRS_RF_NO_AFSK, now_ms);
+ 				return;
+ 			}
+@@ -7163,8 +7230,8 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
+ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
+ {
+ #if CONFIG_PKT
+-	if (air_session_is_open(&pkt_ses) && sm->aprs_phase == APRS_RF_OFF) {
+-		tune(sm, now_ms);	// a C4FSK receive session holds the chip: the channel back before PTT keys it
++	if (pkt_air_held() && sm->aprs_phase == APRS_RF_OFF) {
++		tune(sm, now_ms);	// a C4FSK session or the GFSK tap holds the chip: the channel back before PTT keys it
+ 	}
+ #endif
+ 	if (sm->ptt) {
+@@ -10491,6 +10558,9 @@ static void t3_kv_retry(radio_sm_t *sm)
+ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
+ {
+ 	sm->led_now = now_ms;
++#if CONFIG_PKT
++	pkt_tap_poll(now_ms);
++#endif
+ 	if (codeplug_kv_serial() != kv_seen) {
+ #if CONFIG_DMR_AES
+ 		if (sm->dmr_running && sm->view.ch.kind == CODEPLUG_KIND_DMR_AES)

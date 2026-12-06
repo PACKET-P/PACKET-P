@@ -1,0 +1,17 @@
+#!/bin/sh
+# Run a command on the build VM (../research/vm/state.env) in a fresh copy of DM32-packet and the RadioFoundry pin.
+#   tools/vm.sh 'make -C tests test'
+# Copies src/, tests/, tools/, docs/ and the references the tests use; RadioFoundry from git at $PIN.
+set -eu
+cd "$(dirname "$0")/.."
+PIN=${PIN:-352a320e}
+VM=../research/vm
+HOST=$(sed -n 's/^HOST=//p' $VM/state.env)
+SSH="ssh -i $VM/key -o UserKnownHostsFile=$VM/kh -o BatchMode=yes root@$HOST"
+{
+	tar c --exclude=.git --exclude=tests/build src patches tests/*.c tests/Makefile $(ls -d tests/caps 2>/dev/null) tests/oracle tools docs ref/MMDVM-TNC ref/pymodem ref/pdn-soundmodem/samples/ninotnc ref/pdn-soundmodem/samples/qtsm ref/pdn-soundmodem/samples/pdn/pdn-mode04-fsk4800-il2p-50ms-48k.wav ref/pdn-soundmodem/samples/pdn/pdn-mode05-qpsk3600-50ms-48k.wav ref/pdn-soundmodem/samples/pdn/pdn-mode07-afsk1200-il2p-50ms-48k.wav ref/pdn-soundmodem/samples/demo emu
+} | $SSH 'rm -rf /root/packet && mkdir -p /root/packet && tar x -C /root/packet'
+if ! $SSH "[ -f /root/rf/.pin ] && [ \"\$(cat /root/rf/.pin)\" = $PIN ]"; then
+	git -C ../RadioFoundry archive $PIN | $SSH "rm -rf /root/rf && mkdir /root/rf && tar x -C /root/rf && echo $PIN > /root/rf/.pin"
+fi
+$SSH "cd /root/packet && RF=/root/rf; export RF; $1"

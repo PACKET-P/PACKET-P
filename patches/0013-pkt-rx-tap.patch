@@ -1,0 +1,158 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 46c4a65..45e9d19 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -222,6 +222,12 @@ typedef struct {
+ void aprs_rx_stats(aprs_rx_stats_t *out);
+ // Received audio (the radio task reads it from the board's receive path or the PCM stream while receiving FM)
+ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms);
++#if CONFIG_PKT
++// Bench tap (debug link): a copy of the samples the receive demodulators get, 8 bit (>> shift), in a 4 kB ring the
++// debug link drains. On while asked for; costs the ring's static RAM only
++void aprs_rx_tap(bool on, uint8_t shift);
++uint16_t aprs_rx_tap_read(int8_t *buf, uint16_t max, uint32_t *lost);
++#endif
+ // A decoded AX.25 frame (without the FCS): from the demodulator, or the tests
+ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
+ // A DMR caller's position (ETSI GPS Info) for the station list: named by its alias's callsign, else its DMR ID.
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 2f1a7e4..7f51d7e 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1030,9 +1030,60 @@ static uint8_t rx_modem = APRS_MODEM_AFSK;
+ #define APRS_MODEM_AIR(m)	false
+ #endif
+ 
++#if CONFIG_PKT
++// The bench tap: one producer (the radio task, here), one consumer (the debug link task)
++#define TAP_RING 4096u
++static int8_t tap_ring[TAP_RING];
++static volatile uint32_t tap_head, tap_tail, tap_lost;
++static volatile bool tap_on;
++static uint8_t tap_shift;
++
++void aprs_rx_tap(bool on, uint8_t shift)
++{
++	tap_on = false;
++	tap_shift = shift > 15u ? 15u : shift;
++	tap_tail = tap_head;
++	tap_lost = 0;
++	tap_on = on;
++}
++
++uint16_t aprs_rx_tap_read(int8_t *buf, uint16_t max, uint32_t *lost)
++{
++	uint32_t h = tap_head, t = tap_tail;
++	uint16_t n = 0;
++	while (t != h && n < max) {
++		buf[n++] = tap_ring[t % TAP_RING];
++		t++;
++	}
++	tap_tail = t;
++	*lost = tap_lost;
++	return n;
++}
++
++static void tap_put(const int16_t *s, size_t n)
++{
++	uint32_t h = tap_head;
++	for (size_t i = 0; i < n; i++) {
++		if (h - tap_tail >= TAP_RING) {
++			tap_lost++;
++			continue;
++		}
++		int32_t v = s[i] >> tap_shift;
++		tap_ring[h % TAP_RING] = (int8_t)(v > 127 ? 127 : v < -128 ? -128 : v);
++		h++;
++	}
++	tap_head = h;
++}
++#endif
++
+ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
+ {
+ 	aprs_s.now = now_ms;
++#if CONFIG_PKT
++	if (tap_on) {
++		tap_put(s, n);
++	}
++#endif
+ 	for (size_t i = 0; i < n; i++) {
+ 		uint16_t m = (uint16_t)(s[i] < 0 ? -(int32_t)s[i] : s[i]);
+ 		if (m > aprs_s.rx_peak) {
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 256d364..2c55850 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -239,6 +239,26 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 	case DL_APRS_OP_SET:
+ 		st = n == 5 ? set_field(a[0], get32(a + 1)) : DL_ST_BAD_ARG;
+ 		break;
++#if CONFIG_PKT
++	case DL_APRS_OP_TAP:
++		if (n != 1) {
++			st = DL_ST_BAD_ARG;
++			break;
++		}
++		aprs_rx_tap(a[0] != 0xFFu, a[0]);
++		out[0] = DL_ST_OK;
++		out[1] = 0x40; out[2] = 0x1F; out[3] = 0; out[4] = 0;	// 8000 Hz, little endian
++		return 5;
++	case DL_APRS_OP_TAP_READ: {
++		uint32_t lost;
++		uint16_t k = aprs_rx_tap_read((int8_t *)(out + 7), (uint16_t)(cap > 7u ? cap - 7u : 0u), &lost);
++		out[0] = DL_ST_OK;
++		out[1] = (uint8_t)lost; out[2] = (uint8_t)(lost >> 8); out[3] = (uint8_t)(lost >> 16);
++		out[4] = (uint8_t)(lost >> 24);
++		out[5] = (uint8_t)k; out[6] = (uint8_t)(k >> 8);
++		return 7u + k;
++	}
++#endif
+ 	default:
+ 		st = DL_ST_BAD_ARG;
+ 		break;
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 2451a05..4172ed5 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -219,6 +219,9 @@ enum {
+ 	DL_APRS_OP_TEST_CALL,		// callsign (0-9 characters, empty = back to the settings): RAM only
+ 	DL_APRS_OP_SET,			// field u8 (DL_APRS_F_*), value u32 (signed as two's complement): saved
+ 	DL_APRS_OP_NMEA,		// an NMEA sentence, as from the host ("$GPRMC,...*hh")
++	DL_APRS_OP_TAP,			// CONFIG_PKT bench tap on the samples the receive demodulators get: shift u8 (start: each
++					// sample >> shift, clipped to 8 bits) or 0xFF (stop) -> rate u32
++	DL_APRS_OP_TAP_READ,		// -> lost u32 (samples dropped for a full ring), n u16, n int8 samples
+ };
+ 
+ // DL_APRS_OP_SET fields
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index e1f949d..ca89318 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -98,7 +98,8 @@ STORAGE = 0x0F
+ SPLIT = 0x15                        # split duplex (CONFIG_HOTSPOT_SPLIT builds only; docs/spec/debuglink.md 3.15)
+ SPLIT_OP_VARIANT, SPLIT_OP_VIEW = 1, 2
+ APRS = 0x11
+-APRS_OP_SEND_NOW, APRS_OP_STATUS, APRS_OP_MESSAGE, APRS_OP_TEST_CALL, APRS_OP_SET, APRS_OP_NMEA = range(1, 7)
++APRS_OP_SEND_NOW, APRS_OP_STATUS, APRS_OP_MESSAGE, APRS_OP_TEST_CALL, APRS_OP_SET, APRS_OP_NMEA, APRS_OP_TAP, \
++    APRS_OP_TAP_READ = range(1, 9)
+ CRASH = 0x1B                        # the crash log (CONFIG_CRASH_LOG; docs/spec/debuglink.md 3.19)
+ CRASH_OP_CLEAR, CRASH_OP_TEST = range(2)
+ HWOPT = 0x21                        # the board's hardware options (docs/spec/debuglink.md 3.25)
+@@ -1762,6 +1763,16 @@ class DebugLink:
+         """A RAM-only callsign for bench tests ("" = back to the radio name)."""
+         self.aprs_request(APRS_OP_TEST_CALL, call.upper().encode("ascii")[:9])
+ 
++    def aprs_tap(self, shift=None):
++        """CONFIG_PKT bench tap on the receive demodulators' samples: start with each sample >> shift (8 bit), None stops"""
++        self.request(APRS, bytes([APRS_OP_TAP, 0xFF if shift is None else shift]))
++
++    def aprs_tap_read(self):
++        """(lost, samples as a list of ints) since the last read"""
++        r = self.request(APRS, bytes([APRS_OP_TAP_READ]))[1]
++        lost, n = struct.unpack_from("<IH", r)
++        return lost, list(struct.unpack_from(f"<{n}b", r, 6))
++
+     def aprs_set(self, field, value):
+         """One APRS setting (saved): a name from APRS_FIELDS; lat / lon in degrees (float) or 1e-7 degree ints."""
+         if field in ("lat", "lon") and isinstance(value, float):

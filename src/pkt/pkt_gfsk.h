@@ -1,0 +1,49 @@
+// GFSK 4800 (NinoTNC mode 4: IL2P+CRC, 1 = positive deviation, BT 0.5, MSK deviation) as 8 kHz audio: PCM out to a
+// modulator, discriminator samples in. Fixed point throughout. On the DM-32 only the receiver is used, on the flat
+// discriminator copy (the receive tap); it transmits on the 4FSK PHY (pkt_air.h), the FM audio path being a voice
+// path (docs/GFSK-ON-THE-RADIO.md).
+//
+// Transmit sums the Gaussian frequency pulse at each sample's exact place (8000/4800 = 5/3 samples a symbol, so the
+// pulse table has 320 points a symbol and every sample lands on one). Receive interpolates x6 to 48 kHz through the
+// low-pass that shapes it (10 points a symbol, an integer grid: the fractional ratio is what costs a modem timing
+// resolution, pdn-soundmodem's finding), slices against a tracked envelope midpoint, recovers the clock with a
+// Dire Wolf style DPLL and hands bits to the IL2P hunter (either polarity).
+#ifndef PKT_GFSK_H
+#define PKT_GFSK_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "pkt_il2p_rx.h"
+
+#define PKT_GFSK_BAUD		4800u
+#define PKT_GFSK_RATE		8000u
+#define PKT_GFSK_PREAMBLE	0x55u	// alternating bits
+
+typedef struct {
+	const uint8_t *bytes;	// the burst (pkt_il2p_burst), sent MSB first
+	uint32_t nbits;
+	uint32_t n;		// the next output sample
+	uint32_t total;		// samples in the burst
+	int16_t amp;		// counts of a run of ones (full deviation)
+} pkt_gfsk_tx_t;
+
+void pkt_gfsk_tx_start(pkt_gfsk_tx_t *t, const uint8_t *bytes, size_t nbytes, int16_t amp);
+// Up to max samples; 0 when the burst is out
+size_t pkt_gfsk_tx_pcm(pkt_gfsk_tx_t *t, int16_t *out, size_t max);
+
+typedef struct {
+	int16_t x[8];		// input history, the newest at x[xi]
+	uint8_t xi;
+	int32_t hi, lo;		// envelope trackers, input counts x 256
+	int32_t pll;
+	bool prev;		// the last 48 kHz slice
+	uint32_t bits;
+	pkt_il2p_rx_t il2p;
+} pkt_gfsk_rx_t;
+
+void pkt_gfsk_rx_init(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx);
+void pkt_gfsk_rx(pkt_gfsk_rx_t *r, const int16_t *s, size_t n);
+
+#endif

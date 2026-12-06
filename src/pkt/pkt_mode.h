@@ -1,0 +1,68 @@
+// The packet modes by NinoTNC number, what this radio carries them on, and KISS SETHW (command 6) parsing.
+//
+// SETHW, one byte: NinoTNC's numbers, 0-14 saved, 16-30 the same mode until restart (NinoTNC's "temporary"); but 1
+// and 2 are MMDVM-TNC's modes (1 AFSK 1200, 2 C4FSK 9600), since NinoTNC's 1 and 2 (C4FSK 19200, GFSK 9600 IL2P)
+// are modes this radio can't carry. Three bytes: MMDVM-TNC's levels (receive, mode 1 transmit, mode 2 transmit,
+// 0-255). RadioFoundry's own SETHW frames ('G' APRS-IS line, 'N' NMEA) are not ours.
+#ifndef PKT_MODE_H
+#define PKT_MODE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum {
+	PKT_MODE_C4FSK9600 = 3,
+	PKT_MODE_GFSK4800 = 4,
+	PKT_MODE_QPSK3600 = 5,
+	PKT_MODE_AFSK1200 = 6,		// RadioFoundry's APRS AFSK (AX.25 HDLC): the default
+	PKT_MODE_AFSK1200_IL2P = 7,
+	PKT_MODE_COUNT = 15,
+};
+
+typedef enum {
+	PKT_PATH_NONE,		// not carried
+	PKT_PATH_AFSK,		// RadioFoundry's AFSK tone path (voice settings)
+	PKT_PATH_VOICE,		// FM audio, voice settings: 8 kHz PCM through the prompt FIFO, the FM receive copy
+	PKT_PATH_FLAT,		// FM audio with the band-pass and pre-emphasis off
+	PKT_PATH_BASEBAND,	// the HR_C7000's 4FSK, through an air interface session
+} pkt_path_t;
+
+typedef struct {
+	const char *name;	// short, for menus and the debug link
+	uint8_t path;		// pkt_path_t
+	bool il2p;		// IL2P+CRC (else AX.25 HDLC)
+} pkt_mode_info_t;
+
+// The mode's facts; name "-" and PKT_PATH_NONE for a NinoTNC mode this radio can't carry, NULL past the table
+const pkt_mode_info_t *pkt_mode_info(uint8_t mode);
+static inline bool pkt_mode_ok(uint8_t mode)
+{
+	const pkt_mode_info_t *m = pkt_mode_info(mode);
+	return m != NULL && m->path != PKT_PATH_NONE;
+}
+
+typedef enum {
+	PKT_SETHW_NOT_OURS,	// another SETHW (RadioFoundry's tags): leave it to them
+	PKT_SETHW_MODE,		// mode, persist
+	PKT_SETHW_LEVELS,	// rx_level, tx_level[0..1] (MMDVM-TNC: mode 1, mode 2)
+	PKT_SETHW_REFUSED,	// a mode number this radio can't carry
+} pkt_sethw_kind_t;
+
+typedef struct {
+	uint8_t mode;
+	bool persist;
+	uint8_t rx_level, tx_level[2];
+} pkt_sethw_t;
+
+pkt_sethw_kind_t pkt_sethw_parse(const uint8_t *p, size_t n, pkt_sethw_t *out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

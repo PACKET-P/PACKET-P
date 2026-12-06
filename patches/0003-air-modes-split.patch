@@ -1,0 +1,208 @@
+diff --git a/core/config.h b/core/config.h
+index afb3612..bf5b92d 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -359,6 +359,9 @@
+ #ifndef CONFIG_AIR
+ #define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_PKT)
+ #endif
++// An air interface channel mode in the radio core (P25, NXDN); CONFIG_AIR alone is the interface and the board's
++// provider, which the packet modes use without a channel mode
++#define CONFIG_AIR_MODES		(CONFIG_P25 || CONFIG_NXDN)
+ // P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), the control channel decoded, voice
+ // channel grants followed and, where the system allows it, registration and transmit on a grant (core/p25/p25_follow.c)
+ #ifndef CONFIG_P25_TRUNK
+diff --git a/core/debuglink/debuglink_view_air.c b/core/debuglink/debuglink_view_air.c
+index b2a4da6..f464aa3 100644
+--- a/core/debuglink/debuglink_view_air.c
++++ b/core/debuglink/debuglink_view_air.c
+@@ -14,13 +14,13 @@
+ #if CONFIG_ZONE_SHARE
+ #include "dmr/zone_share_api.h"
+ #endif
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ #include "board.h"
+ #endif
+ 
+ void debuglink_view_air(dl_text_t *t)
+ {
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 	air_rx_counts_t rc;
+ 
+ 	// The air interface provider's receive side in the open P25 / NXDN session (hal_air.h air_rx_counts_t):
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 260d68f..6e82204 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -919,7 +919,7 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
+ // Receive on what view.ch says now
+ static void dmr_begin(radio_sm_t *sm);
+ static void dmr_end(radio_sm_t *sm);
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ // Not inlined: tune's frame is on the radio task's deepest path
+ static void air_stop(radio_sm_t *sm) __attribute__((noinline));
+ static void air_begin(radio_sm_t *sm) __attribute__((noinline));
+@@ -1059,7 +1059,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
+ 	if (sm->board_mode == RADIO_MODE_DMR && mode != RADIO_MODE_DMR) {
+ 		dmr_end(sm);		// the call stack (or an air mode) lets go of the modem before the chip leaves DMR
+ 	}
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 	if (!air && air_running()) {
+ 		air_stop(sm);		// to DMR: the engine closes and the vocoder's memory is back before DMR starts
+ 	}
+@@ -1083,7 +1083,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
+ 	if (mode == RADIO_MODE_DMR) {
+ 		dmr_begin(sm);		// after set_mode(DMR): the modem only starts in DMR mode
+ 	}
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 	if (air) {
+ 		air_begin(sm);
+ 	}
+@@ -2271,7 +2271,7 @@ static void dmr_reconfigure_sfr(radio_sm_t *sm)
+ // Leaving DMR (or into hotspot mode): drop any transmission, stop the stack and the PCM stream
+ static void dmr_end(radio_sm_t *sm)
+ {
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 	air_stop(sm);
+ #endif
+ #if CONFIG_SFR
+@@ -4654,7 +4654,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
+ 
+ #else
+ static void dmr_begin(radio_sm_t *sm) { (void)sm; }
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ static void dmr_end(radio_sm_t *sm) { air_stop(sm); }
+ #else
+ static void dmr_end(radio_sm_t *sm) { (void)sm; }
+@@ -5382,7 +5382,7 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
+ }
+ #endif
+ 
+-#if CONFIG_DMR || CONFIG_AIR
++#if CONFIG_DMR || CONFIG_AIR_MODES
+ // A DMR, P25 or NXDN carrier by its signal strength at the squelch level (the default level when the squelch is open):
+ // the board's digital mode, whose noise reading may not follow the signal (gotchas 17.3)
+ static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
+@@ -5442,7 +5442,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
+ #endif
+ 	} else
+ #endif
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 	if (air) {
+ 		// P25, NXDN: a carrier by either reading, as on DMR. Sync: a call of the channel's NAC or RAN whose
+ 		// squelch isn't decided yet (a late entry before its talk group or group is read). Active: a call that
+@@ -6615,7 +6615,7 @@ static uint32_t p25_own_id(const radio_sm_t *sm)
+ 
+ #endif
+ 
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ // The stored channel an air mode runs on, 0 in the VFO: its tag gives the parameters (radio_p25_params, radio_nxdn.c)
+ static uint16_t air_number(const radio_sm_t *sm)
+ {
+@@ -6623,7 +6623,7 @@ static uint16_t air_number(const radio_sm_t *sm)
+ }
+ #endif
+ 
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ // --- Air-framed modes (P25, NXDN): their modules (radio_p25.c, radio_nxdn.c) run the engine and the voice; here, when
+ // it runs and the transmitter, the same for each (radio_air.h). One runs at a time ---
+ 
+@@ -6918,7 +6918,7 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
+ }
+ #endif
+ 
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ // Every tick while an air mode's engine runs: its view, the end of a transmission, the receive state
+ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
+ {
+@@ -7076,7 +7076,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
+ 		return;
+ 	}
+ #endif
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 	if (air_mode(sm->view.ch.mode)) {
+ #if CONFIG_P25_TRUNK
+ 		if (radio_p25_trunked()) {
+@@ -7177,7 +7177,7 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
+ 		sm->p25_req = false;
+ 	}
+ #endif
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 	if (sm->air_tx && sm->view.state == RS_TX) {
+ 		const radio_air_ops_t *o = air_ops(sm);
+ 		o->tx_stop();	// the frame on air is finished and the end sent; air_tick ends it at done
+@@ -10135,7 +10135,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+ 	}
+ #endif
+ #endif
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 	if (air_running() || air_mode(sm->view.ch.mode)) {
+ 		air_poll_tx(sm, now_ms);
+ 		outputs(sm);
+@@ -10357,7 +10357,7 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
+ 	t3_tick(sm, now_ms);
+ #endif
+ #endif
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 	if (air_running()) {
+ 		air_tick(sm, now_ms);
+ 	}
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+index 456413e..2f8cc81 100644
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -370,7 +370,7 @@ typedef struct {
+ 	uint8_t wake_seen;		// dmr_call_view_t.wake_sent last seen
+ 	bool led_timed;			// a timed signal was showing at the last outputs(): the tick keeps calling it
+ 	bool hotspot;			// hotspot mode: the host link owns the modem
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 	// An air-framed mode (P25, NXDN; radio_air.h)
+ 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
+ 	bool air_keyed;			// board.radio->tx() keyed for it (until tx_off)
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 76ae11d..d27d379 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -2152,7 +2152,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
+ }
+ #endif
+ 
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ // A P25 or NXDN call coming in (air_call): whether one is heard now, and its fields
+ typedef struct {
+ 	bool played, enc, unit;
+@@ -2243,7 +2243,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+ 	bool meter = v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR);
+ 	switch (meter ? RS_RX : v->state) {
+ 	case RS_RX: {
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 		air_call_t ac;
+ 		bool air_rx = air_call(v, &ac);
+ 		if (!two && air_rx) {
+@@ -2258,7 +2258,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+ 		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
+ 		if (!two)
+ 			break;
+-#if CONFIG_AIR
++#if CONFIG_AIR_MODES
+ 		if (air_rx) {
+ 			air_call_line(&ac, sm, y2);
+ 			break;

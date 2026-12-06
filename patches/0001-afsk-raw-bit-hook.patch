@@ -1,0 +1,36 @@
+diff --git a/core/aprs/afsk.c b/core/aprs/afsk.c
+index e6143c2..cbb22de 100644
+--- a/core/aprs/afsk.c
++++ b/core/aprs/afsk.c
+@@ -179,10 +179,13 @@ static void path_sample(afsk_demod_t *d, afsk_path_t *p, int32_t x, int32_t x_ol
+ 		if (n != 0) {
+ 			deliver(d, &p->hdlc, n);
+ 		}
++		if (d->bit_fn != NULL) {
++			d->bit_fn((unsigned)(p - d->path), mark, d->bit_ctx);
++		}
+ 	}
+ 	if (mark != p->last_mark) {
+ 		// fast pull in on the preamble, gentle inside a frame where one noisy edge must not move the clock far
+-		p->pll -= p->hdlc.nbits > 16u ? p->pll / AFSK_PLL_LOCKED : p->pll / AFSK_PLL_SEARCH;
++		p->pll -= p->hdlc.nbits > 16u || d->bit_hold ? p->pll / AFSK_PLL_LOCKED : p->pll / AFSK_PLL_SEARCH;
+ 		p->last_mark = mark;
+ 	}
+ }
+diff --git a/core/aprs/afsk.h b/core/aprs/afsk.h
+index 810e236..6610d5d 100644
+--- a/core/aprs/afsk.h
++++ b/core/aprs/afsk.h
+@@ -76,6 +76,12 @@ typedef struct {
+ 	void *ctx;
+ 	uint32_t samples, bits;		// counters: bits are the received path's
+ 	uint32_t frames, dups;		// frames delivered, and copies dropped
++	// Optional (set after afsk_demod_init): every bit each path decides, as tones (1 mark), before HDLC. IL2P over
++	// AFSK (DM32-packet core/pkt) hunts its own frames in them. bit_hold: the owner has a frame in hand, so the
++	// clock takes the gentle pull it takes inside an HDLC frame
++	void (*bit_fn)(unsigned path, bool mark, void *ctx);
++	void *bit_ctx;
++	bool bit_hold;
+ } afsk_demod_t;
+ 
+ // False when the rate can't be handled (below 7200 Hz or a correlator over AFSK_WIN_MAX)

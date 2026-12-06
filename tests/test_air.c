@@ -1,0 +1,289 @@
+#define _DEFAULT_SOURCE	// M_PI
+// The baseband packet modes end to end through RadioFoundry's own receive chain: pkt_air_tx_build's symbols,
+// Gaussian-shaped and frequency modulated (as a NinoTNC or this radio sends them), the discriminator low-passed and
+// sampled at 8 kHz as the HR_C7000's copy gives it (with noise, a clock error, an unknown scale and either polarity),
+// then air_softmodem and air_framer with the pkt modes on top: frames out must be the frames sent.
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "core/air/air_framer.h"
+#include "core/air/air_softmodem.h"
+#include "core/air/air_syms.h"
+#include "core/pkt/pkt_air.h"
+
+static int fails, checks;
+static bool informational;	// a sweep whose shortfalls are printed, not counted
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("%s %s:%d: ", informational ? "  short" : "FAIL", \
+	__FILE__, __LINE__); \
+	printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static uint32_t rs = 0xC0FFEE;
+static uint32_t rnd(void)
+{
+	rs ^= rs << 13;
+	rs ^= rs >> 17;
+	rs ^= rs << 5;
+	return rs;
+}
+static double gauss(void)
+{
+	double u = (rnd() + 1.0) / 4294967297.0, v = (rnd() + 1.0) / 4294967297.0;
+	return sqrt(-2 * log(u)) * cos(2 * M_PI * v);
+}
+
+// --- Channel model at 240 kHz ---
+#define FS		240000
+#define SPAN		4
+#define SYMS_MAX	40000
+#define LEAD		24000		// 100 ms of carrier before and after
+#define WAVE_MAX	(SYMS_MAX * 50 + 2 * LEAD)
+#define LPF_HALF	120
+static double wave[WAVE_MAX];
+static uint32_t wave_n;
+static int16_t tap[WAVE_MAX / 30 + 16];
+static uint32_t tap_n;
+
+// Gaussian frequency pulse (BT), DC gain osr
+static void make_pulse(double *h, int osr, double bt)
+{
+	int n = 2 * SPAN * osr + 1;
+	double sum = 0, k = 2 * M_PI * bt / sqrt(log(2.0));
+	for (int i = 0; i < n; i++) {
+		double t = (double)(i - SPAN * osr) / osr;	// in symbols
+		h[i] = 0.5 * (erfc(-k * (t + 0.5) / sqrt(2.0)) - erfc(-k * (t - 0.5) / sqrt(2.0)));
+		sum += h[i];
+	}
+	for (int i = 0; i < n; i++) {
+		h[i] *= osr / sum;
+	}
+}
+
+static void modulate(const air_profile_t *p, const uint8_t *syms, uint32_t nsyms, double ppm, double dev_scale)
+{
+	static double h[2 * SPAN * 50 + 1];
+	int osr = FS / p->sym_rate;
+	make_pulse(h, osr, p->shape_param / 100.0);
+	wave_n = LEAD + nsyms * (uint32_t)osr + LEAD;
+	memset(wave, 0, wave_n * sizeof(double));
+	for (uint32_t k = 0; k < nsyms; k++) {
+		long at = LEAD + lround(k * osr / (1 + ppm * 1e-6)) - SPAN * osr;
+		double lv = air_sym_level(air_sym_get(syms, (uint16_t)k)) * (p->dev_outer_hz / 3.0) * dev_scale;
+		for (int i = 0; i <= 2 * SPAN * osr; i++) {
+			if (at + i >= 0 && at + i < (long)wave_n) {
+				wave[at + i] += lv * h[i];
+			}
+		}
+	}
+}
+
+// The discriminator through the copy's low-pass, at 8 kHz, counts_per_khz, inverted or not, noise sigma (counts)
+static void sample_tap(double hi_hz, double counts_per_khz, double sigma, bool invert, uint32_t phase)
+{
+	static double lpf[2 * LPF_HALF + 1];
+	double sum = 0;
+	for (int i = -LPF_HALF; i <= LPF_HALF; i++) {
+		double x = 2 * M_PI * hi_hz / FS * i, w = 0.54 + 0.46 * cos(M_PI * i / LPF_HALF);
+		lpf[i + LPF_HALF] = (i ? sin(x) / x : 1) * w;
+		sum += lpf[i + LPF_HALF];
+	}
+	tap_n = 0;
+	for (uint32_t j = phase + LPF_HALF; j + LPF_HALF < wave_n; j += FS / 8000) {
+		double v = 0;
+		for (int i = -LPF_HALF; i <= LPF_HALF; i++) {
+			v += wave[j + (uint32_t)i] * lpf[i + LPF_HALF];
+		}
+		v = (invert ? -v : v) / sum / 1000 * counts_per_khz + sigma * gauss();
+		tap[tap_n++] = (int16_t)lround(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+	}
+}
+
+// --- Receive chain ---
+static air_framer_t fr;
+static uint8_t fbuf[(PKT_AIR_BUF_SYMS + 3) / 4];
+static pkt_air_rx_t prx;
+static uint8_t got[16][PKT_AX25_MAX];
+static size_t got_n[16];
+static unsigned ngot;
+
+static void on_frame(const uint8_t *ax25, size_t n, void *ctx)
+{
+	(void)ctx;
+	if (ngot < 16) {
+		memcpy(got[ngot], ax25, n);
+		got_n[ngot++] = n;
+	}
+}
+
+static void on_chunk(const air_chunk_t *c, void *ctx)
+{
+	(void)ctx;
+	air_framer_rx(&fr, c);
+}
+
+static void run_rx(const air_mode_t *m, uint16_t counts_per_khz)
+{
+	static air_softmodem_t sm;
+	ngot = 0;
+	pkt_air_rx_init(&prx, on_frame, NULL);
+	air_framer_init(&fr, m, &prx, fbuf, NULL, PKT_AIR_BUF_SYMS);
+	CHECK(air_softmodem_rx_open(&sm, &m->profile, 8000, counts_per_khz, on_chunk, NULL), "softmodem open");
+	uint32_t t = 0x10000000u;
+	for (uint32_t at = 0; at < tap_n; at += 256) {	// the copy's halves are 256 samples
+		uint16_t n = (uint16_t)(tap_n - at < 256 ? tap_n - at : 256);
+		air_softmodem_rx(&sm, tap + at, n, t + at * 125u);
+	}
+}
+
+// --- Frames ---
+static void call(uint8_t *a, const char *c, int ssid, bool last, bool cbit)
+{
+	size_t l = strlen(c);
+	for (int i = 0; i < 6; i++) {
+		a[i] = (uint8_t)((i < (int)l ? c[i] : ' ') << 1);
+	}
+	a[6] = (uint8_t)(0x60 | (ssid << 1) | (last ? 1 : 0) | (cbit ? 0x80 : 0));
+}
+
+static size_t aprs_frame(uint8_t *f, size_t info, bool digis)
+{
+	call(f, "APDR16", 0, false, true);
+	call(f + 7, "M0ABC", 9, !digis, false);
+	size_t n = 14;
+	if (digis) {
+		call(f + 14, "WIDE1", 1, false, false);
+		call(f + 21, "WIDE2", 1, true, false);
+		n = 28;
+	}
+	f[n++] = 0x03;
+	f[n++] = 0xF0;
+	for (size_t i = 0; i < info; i++) {
+		f[n++] = (uint8_t)(' ' + rnd() % 95);
+	}
+	return n;
+}
+
+static uint8_t syms[SYMS_MAX / 4];
+
+// One burst of nf frames through the channel: how many came out right
+static unsigned burst(const air_mode_t *m, unsigned nf, double sigma, double ppm, double dev_scale, bool invert,
+		      uint16_t cpk_known, double hi_hz)
+{
+	uint8_t fr_data[4][PKT_AX25_MAX];
+	const uint8_t *fp[4];
+	size_t fl[4];
+	for (unsigned i = 0; i < nf; i++) {
+		fl[i] = aprs_frame(fr_data[i], 20 + rnd() % 250, (rnd() & 1) != 0);
+		fp[i] = fr_data[i];
+	}
+	size_t ns = pkt_air_tx_build(m, fp, fl, nf, 100, syms, sizeof(syms));
+	CHECK(ns > 0, "tx build");
+	modulate(&m->profile, syms, (uint32_t)ns, ppm, dev_scale);
+	sample_tap(hi_hz, 1000.0, sigma, invert, rnd() % 30);
+	run_rx(m, cpk_known);
+	unsigned ok = 0;
+	for (unsigned i = 0; i < nf; i++) {
+		for (unsigned j = 0; j < ngot; j++) {
+			if (got_n[j] == fl[i] && memcmp(got[j], fp[i], fl[i]) == 0) {
+				ok++;
+				break;
+			}
+		}
+	}
+	return ok;
+}
+
+// strict: the mode's primary path (C4FSK); else the numbers are printed only (GFSK on the air interface is the
+// fallback: its primary receive is the FM audio path's own demodulator)
+static void sweep(const air_mode_t *m, bool strict)
+{
+	printf("%s%s:\n", m->name, strict ? "" : " (informational)");
+	int f0 = fails;
+	informational = !strict;
+	// Clean, both polarities, scale known and unknown, a clock error, deviation off nominal
+	unsigned ok = burst(m, 3, 0, 0, 1, false, 1000, 3400);
+	CHECK(ok == 3, "%s clean: %u of 3", m->name, ok);
+	ok = burst(m, 3, 0, 0, 1, true, 1000, 3400);
+	CHECK(ok == 3, "%s inverted: %u of 3", m->name, ok);
+	ok = burst(m, 3, 0, 0, 1, false, 0, 3400);
+	CHECK(ok == 3, "%s unknown scale: %u of 3", m->name, ok);
+	ok = burst(m, 3, 50, 100, 1, false, 1000, 3400);
+	CHECK(ok == 3, "%s 100 ppm clock: %u of 3", m->name, ok);
+	ok = burst(m, 3, 50, 0, 0.7, false, 0, 3400);
+	CHECK(ok == 3, "%s deviation 70%%: %u of 3", m->name, ok);
+	ok = burst(m, 3, 50, 0, 1.0, false, 1000, 3000);
+	CHECK(ok == 3, "%s 3 kHz copy band: %u of 3", m->name, ok);
+	// Noise ladder: frames through, in counts of noise against 2500 counts of outer deviation (1000 a kHz)
+	static const double sig[] = {100, 200, 300, 400, 500, 600, 800};
+	for (unsigned s = 0; s < sizeof(sig) / sizeof(sig[0]); s++) {
+		unsigned tot = 0;
+		for (int t = 0; t < 10; t++) {
+			tot += burst(m, 1, sig[s], 20, 1, (t & 1) != 0, 1000, 3400);
+		}
+		printf("  noise sigma %4.0f (SNR %5.1f dB on the outer level): %2u of 10\n", sig[s],
+		       20 * log10(m->profile.dev_outer_hz / sig[s]), tot);
+		if (sig[s] <= 100) {
+			CHECK(tot == 10, "%s sigma %.0f: %u of 10", m->name, sig[s], tot);
+		}
+	}
+	if (!strict && fails != f0) {
+		printf("  (%d checks short, not counted)\n", fails - f0);
+		fails = f0;
+	}
+	informational = false;
+}
+
+static void noise_only(const air_mode_t *m)
+{
+	wave_n = 8000 * 30;	// 1 s at 240 kHz
+	memset(wave, 0, wave_n * sizeof(double));
+	unsigned frames = 0;
+	for (int t = 0; t < 10; t++) {
+		sample_tap(3400, 1000, 1500, false, 0);
+		run_rx(m, 0);
+		frames += ngot;
+	}
+	CHECK(frames == 0, "%s: noise gave %u frames", m->name, frames);
+	printf("  10 s of noise: %u frames\n", frames);
+}
+
+// Both modes' preambles and spacers alternate +3 -3 on air: 0x77 as dibits for C4FSK, 0x55 as bits for GFSK (0x77
+// there would be - + + + - + + +, which the hat's raw bits showed)
+static void preamble_alternates(const air_mode_t *m)
+{
+	static uint8_t s[2048];
+	uint8_t f[40];
+	size_t fl = aprs_frame(f, 10, false);
+	const uint8_t *fp[1] = {f};
+	size_t n = pkt_air_tx_build(m, fp, &fl, 1, 50, s, sizeof(s));
+	informational = false;
+	CHECK(n > 64, "%s: tx build", m->name);
+	bool alt = true;
+	for (uint16_t i = 1; i < 64; i++) {
+		if (air_sym_level(air_sym_get(s, i)) != -air_sym_level(air_sym_get(s, (uint16_t)(i - 1)))) {
+			alt = false;
+		}
+	}
+	CHECK(alt, "%s: preamble alternates", m->name);
+	alt = true;	// the spacer after the frame: the last 8 bytes' symbols
+	unsigned per = m->profile.levels == 4 ? 4u : 8u;
+	for (uint16_t i = (uint16_t)(n - 8u * per + 1u); i < n; i++) {
+		if (air_sym_level(air_sym_get(s, i)) != -air_sym_level(air_sym_get(s, (uint16_t)(i - 1)))) {
+			alt = false;
+		}
+	}
+	CHECK(alt, "%s: spacer alternates", m->name);
+}
+
+int main(void)
+{
+	preamble_alternates(&pkt_air_c4fsk9600);
+	preamble_alternates(&pkt_air_gfsk4800);
+	sweep(&pkt_air_c4fsk9600, true);
+	noise_only(&pkt_air_c4fsk9600);
+	sweep(&pkt_air_gfsk4800, false);
+	noise_only(&pkt_air_gfsk4800);
+	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
+	return fails != 0;
+}

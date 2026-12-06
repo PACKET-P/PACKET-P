@@ -1,0 +1,60 @@
+// Packet modes and SETHW (pkt_mode.h)
+#include "pkt_mode.h"
+
+#include <string.h>
+
+// A radio with other paths (the MMDVM_HS hat) builds with PKT_MODE_TABLE_EXTERNAL and gives its own pkt_mode_info()
+#ifndef PKT_MODE_TABLE_EXTERNAL
+static const pkt_mode_info_t modes[PKT_MODE_COUNT] = {
+	[0] = {"GFSK 9600", PKT_PATH_NONE, false},	// 25 kHz, 9600 Bd: more than the audio paths carry
+	[1] = {"C4FSK 19200", PKT_PATH_NONE, true},	// 9600 symbols/s: twice the HR_C7000's rate
+	[2] = {"GFSK 9600 IL2P", PKT_PATH_NONE, true},
+	[PKT_MODE_C4FSK9600] = {"C4FSK 9600", PKT_PATH_BASEBAND, true},
+	[PKT_MODE_GFSK4800] = {"GFSK 4800", PKT_PATH_BASEBAND, true},	// the PHY's outer symbols, the flat copy
+	[PKT_MODE_QPSK3600] = {"QPSK 3600", PKT_PATH_VOICE, true},
+	[PKT_MODE_AFSK1200] = {"AFSK 1200", PKT_PATH_AFSK, false},
+	[PKT_MODE_AFSK1200_IL2P] = {"AFSK 1200 IL2P", PKT_PATH_AFSK, true},
+	// The HF modes (BPSK 300/1200, QPSK 600/2400, AFSK 300): later, if ever
+	[8] = {"BPSK 300", PKT_PATH_NONE, true},
+	[9] = {"QPSK 600", PKT_PATH_NONE, true},
+	[10] = {"BPSK 1200", PKT_PATH_NONE, true},
+	[11] = {"QPSK 2400", PKT_PATH_NONE, true},
+	[12] = {"AFSK 300", PKT_PATH_NONE, false},
+	[13] = {"AFSK 300 IL2P", PKT_PATH_NONE, true},
+	[14] = {"AFSK 300 IL2Pc", PKT_PATH_NONE, true},
+};
+
+const pkt_mode_info_t *pkt_mode_info(uint8_t mode)
+{
+	return mode < PKT_MODE_COUNT ? &modes[mode] : NULL;
+}
+#endif
+
+pkt_sethw_kind_t pkt_sethw_parse(const uint8_t *p, size_t n, pkt_sethw_t *out)
+{
+	memset(out, 0, sizeof(*out));
+	if (n == 0 || p[0] == 'G' || p[0] == 'N') {
+		return PKT_SETHW_NOT_OURS;
+	}
+	if (n == 3) {
+		out->rx_level = p[0];
+		out->tx_level[0] = p[1];
+		out->tx_level[1] = p[2];
+		return PKT_SETHW_LEVELS;
+	}
+	if (n != 1) {
+		return PKT_SETHW_NOT_OURS;
+	}
+	uint8_t v = p[0];
+	if (v == 1 || v == 2) {		// MMDVM-TNC: set until restart, like its own
+		out->mode = v == 1 ? PKT_MODE_AFSK1200 : PKT_MODE_C4FSK9600;
+		out->persist = false;
+		return PKT_SETHW_MODE;
+	}
+	out->persist = v < 16u;
+	out->mode = (uint8_t)(v & 0x0Fu);
+	if (v >= 32u || out->mode >= PKT_MODE_COUNT || !pkt_mode_ok(out->mode)) {
+		return PKT_SETHW_REFUSED;
+	}
+	return PKT_SETHW_MODE;
+}

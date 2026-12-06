@@ -1,0 +1,191 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 207daef..46c4a65 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -83,6 +83,11 @@ typedef struct {
+ #define APRS_MODEM_AFSK		6u
+ // The modem in use: a SETHW change until restart, else the setting (APRS_MODEM_AFSK without CONFIG_PKT)
+ uint8_t aprs_modem(void);
++#if CONFIG_PKT
++// The modem (APRS_MODEM_AFSK or a packet mode pkt_mode_ok() accepts): saved, or until restart (as KISS SETHW 16-30).
++// False for a mode this radio can't carry. KISS SETHW and the debug link both come here
++bool aprs_set_modem(uint8_t mode, bool persist, uint32_t now_ms);
++#endif
+ 
+ void aprs_cfg_default(aprs_cfg_t *c);
+ // The APRS frequency c selects (0 = none)
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index d69860a..2f1a7e4 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -516,30 +516,43 @@ uint8_t aprs_modem(void)
+ }
+ 
+ #if CONFIG_PKT
+-bool aprs_pkt_sethw(const uint8_t *p, size_t n, uint32_t now_ms)
++bool aprs_set_modem(uint8_t mode, bool persist, uint32_t now_ms)
+ {
+-	pkt_sethw_t h;
+-	pkt_sethw_kind_t k = pkt_sethw_parse(p, n, &h);
+-	if (k == PKT_SETHW_NOT_OURS) {
++	if (mode != APRS_MODEM_AFSK && !pkt_mode_ok(mode)) {
+ 		return false;
+ 	}
+-	if (k == PKT_SETHW_REFUSED) {
+-		return true;
+-	}
+ 	aprs_cfg_t c;
+ 	aprs_get_cfg(&c);
+-	if (k == PKT_SETHW_MODE && h.persist) {
+-		c.modem = h.mode;
++	if (persist) {
++		c.modem = mode;
+ 		LOCK();
+ 		aprs_s.modem_tmp = 0;
+ 		UNLOCK();
+ 		aprs_set_cfg(&c, now_ms);
+-	} else if (k == PKT_SETHW_MODE) {
++	} else {
+ 		LOCK();
+-		aprs_s.modem_tmp = h.mode == c.modem ? 0u : h.mode;
++		aprs_s.modem_tmp = mode == c.modem ? 0u : mode;
+ 		aprs_changed();
+ 		UNLOCK();
++	}
++	return true;
++}
++
++bool aprs_pkt_sethw(const uint8_t *p, size_t n, uint32_t now_ms)
++{
++	pkt_sethw_t h;
++	pkt_sethw_kind_t k = pkt_sethw_parse(p, n, &h);
++	if (k == PKT_SETHW_NOT_OURS) {
++		return false;
++	}
++	if (k == PKT_SETHW_REFUSED) {
++		return true;
++	}
++	if (k == PKT_SETHW_MODE) {
++		(void)aprs_set_modem(h.mode, h.persist, now_ms);
+ 	} else {
++		aprs_cfg_t c;
++		aprs_get_cfg(&c);
+ 		// MMDVM-TNC's levels: the transmit level of the family in use (its mode 2 is C4FSK, mode 1 the audio modes),
+ 		// 0-255 onto ours, 0-100. Its receive level has no counterpart: the receivers follow the level themselves
+ 		uint8_t t = h.tx_level[aprs_modem() == PKT_MODE_C4FSK9600 ? 1 : 0];
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 8f9a7d7..256d364 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -10,6 +10,9 @@
+ #include "debuglink/debuglink_proto.h"
+ 
+ #if CONFIG_APRS
++#if CONFIG_PKT
++#include "pkt/pkt_mode.h"
++#endif
+ #include "hal_time.h"
+ #include "aprs/aprs.h"
+ #include "board.h"
+@@ -37,6 +40,9 @@ static void view_settings(dl_text_t *t)
+ 		c.dmr_udt, c.kiss, c.rx_on, c.igate);
+ 	dl_text(t, "set.aprs_igate_tx=%u\nset.aprs_digi=%u\nset.aprs_to_is=%u\nset.aprs_mute=%u\n", c.igate_tx, c.digi, c.to_is,
+ 		c.mute);
++#if CONFIG_PKT
++	dl_text(t, "set.aprs_modem=%u\n", c.modem);
++#endif
+ }
+ 
+ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+@@ -57,6 +63,16 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+ 		CONFIG_APRS_AFSK, CONFIG_APRS_DMR, CONFIG_APRS_RX, CONFIG_APRS_IGATE);
+ 	dl_text(t, "aprs.call=%s\naprs.block=%s\naprs.freq_hz=%u\n", v.call, word(v.block, blocks, 7),
+ 		(unsigned)v.freq_hz);
++#if CONFIG_PKT
++	{
++		aprs_cfg_t mc;
++		aprs_get_cfg(&mc);
++		uint8_t m = aprs_modem();
++		const pkt_mode_info_t *mi = pkt_mode_info(m);
++		dl_text(t, "aprs.modem=%u\naprs.modem_saved=%u\naprs.modem_name=%s\n", m, mc.modem,
++			m == APRS_MODEM_AFSK || mi == NULL ? "AFSK 1200" : mi->name);
++	}
++#endif
+ 	dl_text(t, "aprs.pos_src=%s\naprs.pos_valid=%u\n", word(v.pos_src, srcs, 4), v.pos_valid);
+ 	if (v.pos_valid) {
+ 		dl_text_deg(t, "aprs.lat", v.lat);
+@@ -154,6 +170,13 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+ 	case DL_APRS_F_DIGI: c.digi = (uint8_t)val; break;
+ 	case DL_APRS_F_TO_IS: c.to_is = val != 0; break;
+ 	case DL_APRS_F_MUTE: c.mute = val != 0; break;
++#if CONFIG_PKT
++	case DL_APRS_F_MODEM:
++	case DL_APRS_F_MODEM_TMP:
++		// Not through c: the temporary one isn't a setting, and aprs_set_modem keeps the two in step
++		return val <= 0xFFu && aprs_set_modem((uint8_t)val, field == DL_APRS_F_MODEM, hal_millis()) ? DL_ST_OK
++										     : DL_ST_BAD_ARG;
++#endif
+ 	case DL_APRS_F_POWER:
+ 		if (val > board.power_count) {
+ 			return DL_ST_BAD_ARG;
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 7cfb31e..2451a05 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -250,6 +250,9 @@ enum {
+ 	DL_APRS_F_POWER,		// RF power: 0 = the radio's current level, n = the board's level n - 1
+ 	DL_APRS_F_AMBIGUITY,		// position ambiguity 0-4 (APRS101 ch. 8), for APRS packets and DMR reports
+ 	DL_APRS_F_MUTE,			// the speaker silent on the APRS frequency 0/1
++	DL_APRS_F_MODEM,		// CONFIG_PKT: the modem, a NinoTNC mode number (6 = AFSK 1200, 3 C4FSK 9600, 4 GFSK
++					// 4800, 5 QPSK 3600, 7 AFSK 1200 IL2P): saved
++	DL_APRS_F_MODEM_TMP,		// CONFIG_PKT: the same until restart (KISS SETHW 16-30's "temporary")
+ };
+ 
+ // DL_CMD_SNMP operations (first payload byte; docs/spec/debuglink.md 3.17)
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index 8b8b5fc..d556b55 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -695,7 +695,7 @@ The state is in the `aprs` and `aprs_set` view sections.
+ | 2 STATUS | text | a status packet (`>text`); `DL_ST_REFUSED` as above |
+ | 3 MESSAGE | `CALL text` (addressee, one space, the text) | an APRS message with acks and retries; `DL_ST_BUSY` while one is still waiting |
+ | 4 TEST_CALL | callsign, 0-9 characters | a RAM-only callsign override for bench tests; empty = back to the radio name. Not saved |
+-| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
++| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600; 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30; the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
+ | 6 NMEA | an NMEA sentence | taken as a host position (`$GPRMC` / `$GPGGA` with a valid checksum). Answered by the position service; unavailable in a build without its host half |
+ 
+ `rfoundry_debug.py aprs send | status TEXT | msg CALL TEXT | call [CALL] | set FIELD VALUE | nmea SENTENCE`.
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index d51d876..e1f949d 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -165,7 +165,9 @@ SNMP_FLAGS = {"off": 0x01, "rf_off": 0x02, "rf_write": 0x04, "usb_traps_off": 0x
+ APRS_FIELDS = {name: i for i, name in enumerate(
+     ["tx", "region", "freq_hz", "ssid", "lat", "lon", "pos_src", "interval_s", "smart", "via", "dmr_dst", "level",
+      "path", "kiss", "dmr_udt", "after_ptt", "distance_m", "rx", "igate", "igate_tx", "digi", "txdelay",
+-     "dmr_gps", "to_is", "power", "ambiguity", "mute"])}
++     "dmr_gps", "to_is", "power", "ambiguity", "mute", "modem", "modem_tmp"])}
++# The packet modems (CONFIG_PKT; NinoTNC's mode numbers): names for "aprs set modem|modem_tmp NAME"
++APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3}
+ APRS_REGIONS = {"na": 0, "eu": 1, "au": 2, "nz": 3, "jp": 4, "cn": 5, "custom": 6}
+ APRS_POS_SRCS = {"auto": 0, "gps": 1, "host": 2, "fixed": 3}
+ APRS_VIAS = {"rf": 0, "dmr": 1, "both": 2}
+@@ -2319,7 +2321,8 @@ def cmd_aprs(link, a):
+             print(f"aprs set: FIELD VALUE, FIELD one of {', '.join(APRS_FIELDS)}", file=sys.stderr)
+             return 2
+         name, v = args
+-        table = {"region": APRS_REGIONS, "pos_src": APRS_POS_SRCS, "via": APRS_VIAS}.get(name, {})
++        table = {"region": APRS_REGIONS, "pos_src": APRS_POS_SRCS, "via": APRS_VIAS, "modem": APRS_MODEMS,
++                 "modem_tmp": APRS_MODEMS}.get(name, {})
+         if v.lower() in table:
+             value = table[v.lower()]
+         elif name in ("lat", "lon"):
+@@ -3183,7 +3186,7 @@ def main(argv=None):
+     p = sub.add_parser("aprs", help="APRS: send now, status, message, test call, settings, NMEA (docs/spec/aprs.md)")
+     p.add_argument("op", choices=["send", "status", "msg", "call", "set", "nmea"])
+     p.add_argument("args", nargs="*", help="status: TEXT; msg: CALL TEXT; call: [CALLSIGN]; set: FIELD VALUE "
+-                   f"(fields {', '.join(APRS_FIELDS)}; region na|eu|au|nz|jp|cn|custom, pos_src auto|gps|host|fixed, "
++                   f"(fields {', '.join(APRS_FIELDS)}; region na|eu|au|nz|jp|cn|custom, pos_src auto|gps|host|fixed, modem afsk|afsk-il2p|qpsk|gfsk|c4fsk, "
+                    "via rf|dmr|both, lat / lon in degrees, freq_hz in Hz or MHz with a point); nmea: SENTENCE")
+     p = sub.add_parser("snmp", help="the SNMP agent: status, settings, communities, test notification "
+                        "(docs/spec/snmp.md)")

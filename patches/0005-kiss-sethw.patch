@@ -1,0 +1,126 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 1567ff7..b0decb1 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -77,9 +77,12 @@ typedef struct {
+ 	uint8_t digi;		// aprs_digi_mode_t
+ 	bool mute;		// the speaker stays off on the APRS frequency in FM; decoding goes on, Monitor plays it
+ 	uint8_t modem;		// how packets go on RF: a NinoTNC mode number (core/pkt/pkt_mode.h); APRS_MODEM_AFSK = AX.25
+-} aprs_cfg_t;
++} aprs_cfg_t;	// where our position comes from and its ambiguity: the position service's settings (position.h)
+ 
+-#define APRS_MODEM_AFSK		6u	// NinoTNC mode 6: 1200 baud AFSK AX.25, the APRS standard and the only one without CONFIG_PKT	// where our position comes from and its ambiguity: the position service's settings (position.h)
++// NinoTNC mode 6: 1200 baud AFSK AX.25, the APRS standard and the only one without CONFIG_PKT
++#define APRS_MODEM_AFSK		6u
++// The modem in use: a SETHW change until restart, else the setting (APRS_MODEM_AFSK without CONFIG_PKT)
++uint8_t aprs_modem(void);
+ 
+ void aprs_cfg_default(aprs_cfg_t *c);
+ // The APRS frequency c selects (0 = none)
+@@ -274,6 +277,11 @@ void aprs_set_test_call(const char *call);
+ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
+ // An APRS-IS line from the host helper (KISS SetHardware 'G')
+ void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms);
++#if CONFIG_PKT
++// KISS SetHardware for the packet modes (core/pkt/pkt_mode.h): a mode, saved or until restart, or MMDVM-TNC's
++// levels. An applied frame goes back to the host as it came; a refused one doesn't. False: not ours (a tag)
++bool aprs_pkt_sethw(const uint8_t *p, size_t n, uint32_t now_ms);
++#endif
+ // KISS-encoded bytes for the host: copies up to max, returns the count (0 = nothing waiting)
+ size_t aprs_host_output(uint8_t *out, size_t max);
+ // Or the same output a frame at a time, not KISS-encoded (type byte first): the next frame into out, its length (0
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index cc99180..8bcef0d 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -15,6 +15,9 @@
+ #include "usbaudio/audio_mux.h"
+ #endif
+ #include "settings/settings.h"
++#if CONFIG_PKT
++#include "pkt/pkt_mode.h"
++#endif
+ 
+ #define TAIL_FLAGS	3
+ #define MIN_FLAGS	8
+@@ -500,6 +503,52 @@ static void host_emit(uint8_t type, const uint8_t *data, size_t n)
+ 	aprs_s.v.host_out++;
+ }
+ 
++uint8_t aprs_modem(void)
++{
++	LOCK();
++	uint8_t m = aprs_s.modem_tmp != 0 ? aprs_s.modem_tmp : aprs_s.cfg.modem;
++	UNLOCK();
++	return m;
++}
++
++#if CONFIG_PKT
++bool aprs_pkt_sethw(const uint8_t *p, size_t n, uint32_t now_ms)
++{
++	pkt_sethw_t h;
++	pkt_sethw_kind_t k = pkt_sethw_parse(p, n, &h);
++	if (k == PKT_SETHW_NOT_OURS) {
++		return false;
++	}
++	if (k == PKT_SETHW_REFUSED) {
++		return true;
++	}
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	if (k == PKT_SETHW_MODE && h.persist) {
++		c.modem = h.mode;
++		LOCK();
++		aprs_s.modem_tmp = 0;
++		UNLOCK();
++		aprs_set_cfg(&c, now_ms);
++	} else if (k == PKT_SETHW_MODE) {
++		LOCK();
++		aprs_s.modem_tmp = h.mode == c.modem ? 0u : h.mode;
++		aprs_changed();
++		UNLOCK();
++	} else {
++		// MMDVM-TNC's levels: the transmit level of the family in use (its mode 2 is C4FSK, mode 1 the audio modes),
++		// 0-255 onto ours, 0-100. Its receive level has no counterpart: the receivers follow the level themselves
++		uint8_t t = h.tx_level[aprs_modem() == PKT_MODE_C4FSK9600 ? 1 : 0];
++		c.level = (uint8_t)((t * 100u + 127u) / 255u);
++		aprs_set_cfg(&c, now_ms);
++	}
++	LOCK();
++	host_emit(KISS_CMD_SETHW, p, n);
++	UNLOCK();
++	return true;
++}
++#endif
++
+ // An APRS-IS line to the host helper: SetHardware, 'G', the line
+ static void host_is_line(const char *line, size_t n)
+ {
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 35b828f..9f69fab 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -77,6 +77,11 @@ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms)
+ 		aprs_host_frame(f + 1, n - 1u, now_ms);
+ 		break;
+ 	case KISS_CMD_SETHW:
++#if CONFIG_PKT
++		if (aprs_pkt_sethw(f + 1, n - 1u, now_ms)) {
++			break;	// a packet mode (NinoTNC or MMDVM-TNC numbering)
++		}
++#endif
+ 		if (n >= 2 && f[1] == KISS_TAG_IS_LINE) {
+ 			aprs_host_is_line((const char *)f + 2, n - 2u, now_ms);
+ 		} else if (n >= 2 && f[1] == KISS_TAG_NMEA) {
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index f200f4a..0e4dd31 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -49,6 +49,7 @@ typedef struct {
+ 	uint16_t q_used;
+ 	uint8_t qn;
+ 	uint8_t taken;		// frames in the transmission under way
++	uint8_t modem_tmp;	// KISS SETHW 16-30 (NinoTNC's "temporary"): the modem until restart, 0 none
+ 	uint32_t rf_next_ms;	// no transmission before
+ 	uint8_t tones[TONES_BYTES];
+ 	struct {

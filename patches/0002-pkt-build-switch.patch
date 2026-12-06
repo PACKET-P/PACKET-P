@@ -1,0 +1,93 @@
+diff --git a/Makefile b/Makefile
+index 729e5cb..8bdcf57 100644
+--- a/Makefile
++++ b/Makefile
+@@ -123,6 +123,9 @@ endif
+ ifeq ($(CONFIG_APRS),y)
+ CORE_DIRS += core/aprs
+ endif
++ifeq ($(CONFIG_PKT),y)
++CORE_DIRS += core/pkt
++endif
+ ifeq ($(CONFIG_AIR),y)
+ CORE_DIRS += core/air core/fec
+ endif
+diff --git a/config/features.mk b/config/features.mk
+index 0fcfd92..6199170 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -315,6 +315,10 @@ CONFIG_APRS_DMR ?= $(if $(and $(filter y,$(CONFIG_APRS)),$(filter y,$(CONFIG_DMR
+ CONFIG_APRS_RX ?= $(CONFIG_APRS_AFSK)
+ # APRS iGate rules, RF <-> APRS-IS through the host helper tools/aprs_gate.py (needs APRS_RX and HOSTLINK)
+ CONFIG_APRS_IGATE ?= $(if $(and $(filter y,$(CONFIG_APRS_RX)),$(filter y,$(CONFIG_HOSTLINK))),y,n)
++# NinoTNC packet modes for APRS and the KISS port (DM32-packet, core/pkt): IL2P+CRC as C4FSK 9600 (the air interface on
++# the modem's 4FSK), GFSK 4800 and QPSK 3600 (FM audio), AFSK 1200 IL2P; the APRS setting "Modem" and KISS SETHW pick
++# one. Needs APRS_RX; brings the air interface
++CONFIG_PKT ?= n
+ # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
+ # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
+ # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
+@@ -334,7 +338,7 @@ CONFIG_MBE2400 ?= n
+ # with IMBE or MBE2400
+ $(foreach f,AIR IMBE MBE,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived from CONFIG_P25, \
+ 	CONFIG_NXDN and CONFIG_MBE2400 ($(origin CONFIG_$(f))): set those instead)))
+-CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),y,n)
++CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN) $(CONFIG_PKT)),y,n)
+ CONFIG_IMBE := $(CONFIG_P25)
+ CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400)),y,n)
+ # diagnostics: debug link commands that open an air interface session and move raw symbols, for bench tests (needs an
+@@ -355,7 +359,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW MBE2400
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW MBE2400
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+diff --git a/core/config.h b/core/config.h
+index e0f0a92..afb3612 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -338,6 +338,10 @@
+ #ifndef CONFIG_APRS_IGATE
+ #define CONFIG_APRS_IGATE		(CONFIG_APRS_RX && CONFIG_HOSTLINK)
+ #endif
++// NinoTNC packet modes for APRS and KISS (core/pkt, DM32-packet)
++#ifndef CONFIG_PKT
++#define CONFIG_PKT			0
++#endif
+ // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
+ // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
+ // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+@@ -353,7 +357,7 @@
+ #define CONFIG_NXDN_SCRAMBLER		0
+ #endif
+ #ifndef CONFIG_AIR
+-#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN)
++#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_PKT)
+ #endif
+ // P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), the control channel decoded, voice
+ // channel grants followed and, where the system allows it, registration and transmit on a grant (core/p25/p25_follow.c)
+@@ -515,6 +519,9 @@
+ #if CONFIG_NET_PPP && !(CONFIG_HOSTLINK && CONFIG_DMR_IP_GATEWAY)
+ #error "CONFIG_NET_PPP needs CONFIG_HOSTLINK and CONFIG_DMR_IP_GATEWAY"
+ #endif
++#if CONFIG_PKT && !CONFIG_APRS_RX
++#error "CONFIG_PKT needs CONFIG_APRS_RX"
++#endif
+ #if CONFIG_AIR_RAW && !CONFIG_AIR
+ #error "CONFIG_AIR_RAW needs CONFIG_P25 or CONFIG_NXDN (an air-framed mode)"
+ #endif
+diff --git a/docs/build-config.md b/docs/build-config.md
+index 2d2a181..6289ae8 100644
+--- a/docs/build-config.md
++++ b/docs/build-config.md
+@@ -106,6 +106,7 @@ below are for an STM32F4 radio.
+ | `CONFIG_GPS_SKY` | = GPS | the GPS screen under Tools > Position: satellites on a sky plot and signal bars, fix quality, grid locator (`core/position/nmea_sky.c`, `core/ui/ui_gps.c`; `docs/spec/ui.md` 2.3). Off, that page is text |
+ | `CONFIG_SATELLITE_TLE` | y when `DEBUGLINK=y` (full and amateur; n in commercial or when `DEBUGLINK=n`; a board may default it off for flash limits) | satellite TLE inventory transfer and tracking support (`docs/spec/satellite.md`); radios with a dedicated data-flash range store up to 10 records, using 12 KB from update staging. The board must also have enough program flash for the feature |
+ | `CONFIG_APRS_IGATE` | = APRS_RX and HOSTLINK (n where flash is short) | the iGate rules, RF to APRS-IS and messages back, with the host helper `tools/aprs_gate.py` holding the APRS-IS connection |
++| `CONFIG_PKT` | n | NinoTNC packet modes for APRS and the KISS port (DM32-packet core/pkt): C4FSK 9600, GFSK 4800, QPSK 3600, AFSK 1200 IL2P, chosen by the APRS "Modem" setting or KISS SETHW; brings the air interface |
+ | `CONFIG_DMR` | y | DMR voice: modem driver, call stack, AMBE FEC, vocoder hosting, PCM audio |
+ | `CONFIG_DMR_PRIVACY` | = DMR | basic privacy (Motorola / Anytone BP) on the voice path, `core/dmr/dmrPrivacy.c` (`docs/spec/dmr-voice.md` 5) |
+ | `CONFIG_DMR_AES` | = DMR_PRIVACY | AES-256 voice encryption (DMRA, PI header ALG 0x25), RX and TX on channels bound to a traffic key in the codeplug, `core/dmr/dmrAes.c` (`docs/spec/dmr-voice.md` 5.1) |

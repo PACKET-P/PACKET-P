@@ -1,0 +1,38 @@
+// Mode table and SETHW parsing
+#include <stdio.h>
+#include "../src/pkt/pkt_mode.h"
+
+static int fails, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+	printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static pkt_sethw_kind_t one(uint8_t v, pkt_sethw_t *s)
+{
+	return pkt_sethw_parse(&v, 1, s);
+}
+
+int main(void)
+{
+	pkt_sethw_t s;
+	CHECK(one(3, &s) == PKT_SETHW_MODE && s.mode == 3 && s.persist, "Nino 3 saved");
+	CHECK(one(19, &s) == PKT_SETHW_MODE && s.mode == 3 && !s.persist, "Nino 19 temporary");
+	CHECK(one(4, &s) == PKT_SETHW_MODE && s.mode == 4, "GFSK");
+	CHECK(one(21, &s) == PKT_SETHW_MODE && s.mode == 5 && !s.persist, "QPSK temporary");
+	CHECK(one(6, &s) == PKT_SETHW_MODE && s.mode == 6, "AFSK");
+	CHECK(one(23, &s) == PKT_SETHW_MODE && s.mode == 7, "AFSK IL2P temporary");
+	CHECK(one(1, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_AFSK1200 && !s.persist, "MMDVM 1");
+	CHECK(one(2, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_C4FSK9600 && !s.persist, "MMDVM 2");
+	CHECK(one(0, &s) == PKT_SETHW_REFUSED, "Nino 0 refused");
+	CHECK(one(17, &s) == PKT_SETHW_REFUSED && one(18, &s) == PKT_SETHW_REFUSED, "17, 18 refused");
+	CHECK(one(8, &s) == PKT_SETHW_REFUSED && one(14, &s) == PKT_SETHW_REFUSED, "HF modes refused");
+	CHECK(one(15, &s) == PKT_SETHW_REFUSED && one(31, &s) == PKT_SETHW_REFUSED && one(200, &s) == PKT_SETHW_REFUSED,
+	      "15, 31, 200 refused");
+	CHECK(pkt_sethw_parse((const uint8_t *)"\x80\x40\x60", 3, &s) == PKT_SETHW_LEVELS && s.rx_level == 0x80 &&
+	      s.tx_level[0] == 0x40 && s.tx_level[1] == 0x60, "MMDVM levels");
+	CHECK(pkt_sethw_parse((const uint8_t *)"GM0ABC>APRS:hi", 14, &s) == PKT_SETHW_NOT_OURS, "G tag");
+	CHECK(pkt_sethw_parse((const uint8_t *)"N$G", 3, &s) == PKT_SETHW_NOT_OURS, "N tag of three bytes");
+	CHECK(pkt_sethw_parse((const uint8_t *)"", 0, &s) == PKT_SETHW_NOT_OURS, "empty");
+	CHECK(pkt_mode_info(15) == NULL && pkt_mode_ok(3) && !pkt_mode_ok(0), "table bounds");
+	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
+	return fails != 0;
+}

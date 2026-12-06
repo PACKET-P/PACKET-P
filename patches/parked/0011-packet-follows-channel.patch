@@ -1,0 +1,160 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index 5d7bc02..3734a7c 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -244,6 +244,9 @@ void aprs_ptt_end(uint32_t now_ms)
+ 
+ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
+ {
++#if CONFIG_PKT
++	aprs_channel(r->ch_fm, r->ch_rx_hz, r->ch_tx_hz, r->ch_narrow);
++#endif
+ 	LOCK();
+ 	bool reload = aprs_s.reload;
+ 	aprs_s.reload = false;
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 207daef..3331d48 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -83,6 +83,10 @@ typedef struct {
+ #define APRS_MODEM_AFSK		6u
+ // The modem in use: a SETHW change until restart, else the setting (APRS_MODEM_AFSK without CONFIG_PKT)
+ uint8_t aprs_modem(void);
++#if CONFIG_PKT
++// The selected channel for packets (aprs_tick passes the radio core's): fm false = not usable, the setting's frequency
++void aprs_channel(bool fm, uint32_t rx_hz, uint32_t tx_hz, bool narrow);
++#endif
+ 
+ void aprs_cfg_default(aprs_cfg_t *c);
+ // The APRS frequency c selects (0 = none)
+@@ -170,6 +174,10 @@ typedef struct {
+ 	uint32_t rx_hz;		// on this frequency: APRS receive runs only on the APRS frequency
+ 	bool on_dmr;		// the channel is DMR with the call stack running (digital positions can go out)
+ 	uint32_t own_dmr_id;
++	// The selected VFO or memory (CONFIG_PKT: packets work on it while it is FM)
++	bool ch_fm;
++	uint32_t ch_rx_hz, ch_tx_hz;
++	bool ch_narrow;
+ } aprs_radio_t;
+ 
+ // Start-up (radio_sm_init), after the settings are loaded
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index d69860a..85f1bdc 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -65,11 +65,50 @@ const char *aprs_path_text(uint8_t path)
+ 	return path < APRS_PATH_COUNT ? path_texts[path] : "";
+ }
+ 
+-uint32_t aprs_cfg_freq(const aprs_cfg_t *c)
++// The setting's frequency: the region's, or the custom one (what the codeplug's APRS record holds)
++static uint32_t cfg_freq_setting(const aprs_cfg_t *c)
+ {
+ 	return c->region == APRS_REGION_CUSTOM ? c->freq_hz : aprs_region_hz(c->region);
+ }
+ 
++#if CONFIG_PKT
++// A packet radio works on the selected VFO or memory: while it is an FM channel, packets go out on its transmit
++// frequency at its bandwidth and are heard on its receive frequency (aprs_tick takes them from the radio core). On any
++// other channel the setting's frequency, as without CONFIG_PKT
++static uint32_t chan_rx_hz, chan_tx_hz;
++static bool chan_narrow;
++
++void aprs_channel(bool fm, uint32_t rx_hz, uint32_t tx_hz, bool narrow)
++{
++	chan_rx_hz = fm ? rx_hz : 0u;
++	chan_tx_hz = fm ? (tx_hz != 0 ? tx_hz : rx_hz) : 0u;
++	chan_narrow = narrow;
++}
++#endif
++
++uint32_t aprs_cfg_freq(const aprs_cfg_t *c)
++{
++#if CONFIG_PKT
++	if (chan_rx_hz != 0) {
++		return chan_rx_hz;
++	}
++#endif
++	return cfg_freq_setting(c);
++}
++
++// Where our packets go out, and whether narrow (lock held)
++static uint32_t tx_freq(bool *narrow)
++{
++#if CONFIG_PKT
++	if (chan_rx_hz != 0) {
++		*narrow = chan_narrow;
++		return chan_tx_hz;
++	}
++#endif
++	*narrow = aprs_s.cfg.narrow;
++	return cfg_freq_setting(&aprs_s.cfg);
++}
++
+ bool aprs_amateur_hz(uint32_t hz)
+ {
+ 	return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) ||
+@@ -247,14 +286,14 @@ bool aprs_to_codeplug(void)
+ 		LOCK();
+ 		uint8_t path = aprs_s.cfg.path < APRS_PATH_COUNT ? aprs_s.cfg.path : APRS_PATH_WIDE1_WIDE2;
+ 		uint8_t ssid = aprs_s.cfg.ssid <= 15 ? aprs_s.cfg.ssid : APRS_SSID_DEFAULT;
+-		uint32_t hz = aprs_cfg_freq(&aprs_s.cfg);
++		uint32_t hz = cfg_freq_setting(&aprs_s.cfg);
+ 		UNLOCK();
+ 		if (!write_codeplug(path, ssid, hz)) {
+ 			ok = false;
+ 			break;
+ 		}
+ 		LOCK();
+-		bool same = aprs_s.cfg.path == path && aprs_s.cfg.ssid == ssid && aprs_cfg_freq(&aprs_s.cfg) == hz;
++		bool same = aprs_s.cfg.path == path && aprs_s.cfg.ssid == ssid && cfg_freq_setting(&aprs_s.cfg) == hz;
+ 		UNLOCK();
+ 		if (same) {
+ 			break;
+@@ -336,7 +375,8 @@ static bool band_tx(uint32_t hz)
+ 
+ static uint8_t rf_block(void)
+ {
+-	uint32_t hz = aprs_cfg_freq(&aprs_s.cfg);
++	bool narrow;
++	uint32_t hz = tx_freq(&narrow);
+ 	if (!aprs_s.me_ok) {
+ 		return APRS_NO_CALL;
+ 	}
+@@ -1269,8 +1309,7 @@ static bool take_pkt(aprs_rf_job_t *job, uint8_t modem)
+ 	}
+ 	memset(job, 0, sizeof(*job));
+ 	aprs_s.taken = n;
+-	job->hz = aprs_cfg_freq(&aprs_s.cfg);
+-	job->narrow = aprs_s.cfg.narrow;
++	job->hz = tx_freq(&job->narrow);
+ 	job->level = aprs_s.cfg.level;
+ 	job->tones = aprs_s.tones;
+ 	job->modem = modem;
+@@ -1348,8 +1387,7 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
+ 	}
+ 	hdlc_enc_flags(&e, TAIL_FLAGS - 1u);	// room checked above
+ 	aprs_s.taken = n;
+-	job->hz = aprs_cfg_freq(&aprs_s.cfg);
+-	job->narrow = aprs_s.cfg.narrow;
++	job->hz = tx_freq(&job->narrow);
+ 	job->level = aprs_s.cfg.level;
+ 	job->tones = aprs_s.tones;
+ 	job->nbits = (uint16_t)e.nbits;
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 3368379..a19b6bb 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6363,6 +6363,12 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
+ 		  sm->view.state != RS_TX;
+ 	r.rx_hz = sm->view.ch.rx_hz;
+ #endif
++#if CONFIG_PKT
++	r.ch_fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot;
++	r.ch_rx_hz = sm->view.ch.rx_hz;
++	r.ch_tx_hz = sm->view.ch.tx_hz;
++	r.ch_narrow = sm->view.ch.bw == RADIO_BW_12K5;
++#endif
+ #if CONFIG_DMR
+ 	r.on_dmr = sm->dmr_running && !sm->hotspot;
+ 	r.own_dmr_id = sm->own_id;

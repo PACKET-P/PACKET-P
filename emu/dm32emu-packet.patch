@@ -1,0 +1,766 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b2c1400..8197334 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -42,6 +42,9 @@ target_link_libraries(dm32core PUBLIC ZLIB::ZLIB)
+ add_executable(dm32emu src/main.cpp)
+ target_link_libraries(dm32emu PRIVATE dm32core)
+ 
++add_executable(dm32dual src/dual_main.cpp)
++target_link_libraries(dm32dual PRIVATE dm32core)
++
+ enable_testing()
+ add_test(NAME cpu_smoke COMMAND dm32emu --self-test)
+ add_subdirectory(tests)
+diff --git a/src/dual_main.cpp b/src/dual_main.cpp
+new file mode 100644
+index 0000000..011b651
+--- /dev/null
++++ b/src/dual_main.cpp
+@@ -0,0 +1,225 @@
++// SPDX-License-Identifier: MIT
++// dm32dual: two emulated radios on one virtual RF channel, each with UART0
++// bridged to its own localhost TCP port. Based on tests/test_firmware_dual_rf.
++#include "cpu.hpp"
++#include "codec_backup.hpp"
++#include "firmware.hpp"
++#include "machine.hpp"
++#include "rf_channel.hpp"
++#include "uart_bridge.hpp"
++
++#include <cinttypes>
++#include <csignal>
++#include <cstdio>
++#include <cstdlib>
++#include <memory>
++#include <string>
++#include <vector>
++
++namespace {
++
++volatile std::sig_atomic_t g_stop = 0;
++void on_signal(int) { g_stop = 1; }
++
++void usage(const char *argv0)
++{
++	std::fprintf(stderr,
++		"usage: %s FIRMWARE --tcp-a PORT --tcp-b PORT [options]\n"
++		"\n"
++		"Two radios (A = RF id 0, B = RF id 1) on one virtual IQ channel.\n"
++		"\n"
++		"  --firmware-b FILE    a different image for radio B\n"
++		"  --data-backup-a FILE codeplug / data backup for radio A\n"
++		"  --data-backup-b FILE codeplug / data backup for radio B\n"
++		"  --codec-backup FILE  codec slot for both radios\n"
++		"  --dmr-id-a ID / --dmr-id-b ID\n"
++		"  --steps N            instruction budget per radio (default: run until killed)\n"
++		"  --stats-every S      print RF channel and prompt FIFO counters every S emulated seconds\n"
++		"  --symbols FILE       ELF with the firmware's symbols (for the idle skip)\n"
++		"  --mic-tone           keep the emulator's 1 kHz test tone as the idle microphone (default: silence)\n"
++		"  --tx-audio FILE      append radio A's FM modulating audio (s16le, 8 kHz) to FILE\n"
++		"  --no-idle-skip       do not fast-forward the FreeRTOS idle loop\n",
++		argv0);
++}
++
++uint64_t parse_u64(const char *s)
++{
++	char *end = nullptr;
++	const unsigned long long v = std::strtoull(s, &end, 0);
++	if (!end || *end) {
++		std::fprintf(stderr, "bad number: %s\n", s);
++		std::exit(2);
++	}
++	return (uint64_t)v;
++}
++
++struct Radio {
++	const char *name;
++	Machine machine;
++	std::unique_ptr<Cpu> cpu;
++	UartBridge bridge;
++	uint64_t last_io = 0;
++	uint64_t steps = 0;
++};
++
++bool setup(Radio &r, const std::string &firmware, const std::string &data, const std::string &codec,
++	   uint32_t dmr_id, int port, bool idle_skip, const std::string &symbols)
++{
++	std::string err;
++	r.machine.set_uart_echo(false);
++	if (!data.empty()) {
++		std::vector<uint8_t> image;
++		uint32_t offset = 0;
++		if (!load_data_backup(data, image, offset, err) || !r.machine.install_data_flash(image, offset, err)) {
++			std::fprintf(stderr, "%s: data backup: %s\n", r.name, err.c_str());
++			return false;
++		}
++	}
++	if (dmr_id && !r.machine.set_dmr_id(dmr_id, err)) {
++		std::fprintf(stderr, "%s: dmr id: %s\n", r.name, err.c_str());
++		return false;
++	}
++	FirmwareInfo info;
++	if (!load_firmware(r.machine, firmware, info, err)) {
++		std::fprintf(stderr, "%s: firmware: %s\n", r.name, err.c_str());
++		return false;
++	}
++	if (!codec.empty()) {
++		std::vector<uint8_t> slot;
++		CodecBackupInfo ci;
++		if (!build_codec_slot(codec, slot, ci, err) || !r.machine.install_codec_slot(slot, err)) {
++			std::fprintf(stderr, "%s: codec: %s\n", r.name, err.c_str());
++			return false;
++		}
++	}
++	r.cpu = std::make_unique<Cpu>(r.machine);
++	r.cpu->reset(info.entry);
++	if (idle_skip) {
++		uint32_t lo = 0, hi = 0;
++		if (find_function_range(symbols.empty() ? firmware : symbols, "prvIdleTask", lo, hi)) {
++			r.cpu->set_idle_range(lo, hi);
++			std::fprintf(stderr, "%s: idle skip 0x%08x-0x%08x\n", r.name, lo, hi);
++		}
++	}
++	std::string binfo;
++	if (!r.bridge.open_tcp((uint16_t)port, binfo, err)) {
++		std::fprintf(stderr, "%s: uart tcp: %s\n", r.name, err.c_str());
++		return false;
++	}
++	r.machine.set_uart_tx_sink([&r](uint8_t b) { r.bridge.write_byte(b); });
++	std::fprintf(stderr, "%s: %s, uart tcp %s\n", r.name, firmware.c_str(), binfo.c_str());
++	return true;
++}
++
++} // namespace
++
++int main(int argc, char **argv)
++{
++	std::string fw_a, fw_b, data_a, data_b, codec, symbols, tx_audio;
++	uint32_t id_a = 0, id_b = 0;
++	int port_a = -1, port_b = -1;
++	uint64_t max_steps = UINT64_MAX;
++	double stats_every = 0;
++	bool idle_skip = true;
++	bool mic_tone = false;
++	for (int i = 1; i < argc; i++) {
++		const std::string a = argv[i];
++		auto next = [&]() -> const char * {
++			if (i + 1 >= argc) { usage(argv[0]); std::exit(2); }
++			return argv[++i];
++		};
++		if (a == "-h" || a == "--help") { usage(argv[0]); return 0; }
++		else if (a == "--tcp-a") port_a = (int)parse_u64(next());
++		else if (a == "--tcp-b") port_b = (int)parse_u64(next());
++		else if (a == "--firmware-b") fw_b = next();
++		else if (a == "--data-backup-a") data_a = next();
++		else if (a == "--data-backup-b") data_b = next();
++		else if (a == "--codec-backup") codec = next();
++		else if (a == "--dmr-id-a") id_a = (uint32_t)parse_u64(next());
++		else if (a == "--dmr-id-b") id_b = (uint32_t)parse_u64(next());
++		else if (a == "--steps") max_steps = parse_u64(next());
++		else if (a == "--stats-every") stats_every = std::atof(next());
++		else if (a == "--no-idle-skip") idle_skip = false;
++		else if (a == "--symbols") symbols = next();
++		else if (a == "--tx-audio") tx_audio = next();
++		else if (a == "--mic-tone") mic_tone = true;
++		else if (!a.empty() && a[0] == '-') { std::fprintf(stderr, "unknown option: %s\n", a.c_str()); return 2; }
++		else if (fw_a.empty()) fw_a = a;
++		else { std::fprintf(stderr, "unexpected argument: %s\n", a.c_str()); return 2; }
++	}
++	if (fw_a.empty() || port_a < 0 || port_b < 0) { usage(argv[0]); return 2; }
++	if (fw_b.empty()) fw_b = fw_a;
++
++	Radio ra, rb;
++	ra.name = "A";
++	rb.name = "B";
++	if (!setup(ra, fw_a, data_a, codec, id_a, port_a, idle_skip, symbols) ||
++	    !setup(rb, fw_b, data_b, codec, id_b, port_b, idle_skip, symbols))
++		return 1;
++
++	// Silence, not a 1 kHz tone, while the firmware keys up before it routes the
++	// prompt FIFO: a real muted or quiet microphone, and the tone would be
++	// 30-70x the packet audio at the receiver.
++	ra.machine.set_mic_test_tone(mic_tone);
++	rb.machine.set_mic_test_tone(mic_tone);
++
++	auto iq = std::make_shared<VirtualRfIqChannel>();
++	ra.machine.attach_iq_channel(iq, 0);
++	rb.machine.attach_iq_channel(iq, 1);
++	ra.machine.set_iq_enabled(true);
++	rb.machine.set_iq_enabled(true);
++
++	std::FILE *tx_audio_f = tx_audio.empty() ? nullptr : std::fopen(tx_audio.c_str(), "ab");
++	uint64_t tap_prompt = 0, tap_other = 0;
++	ra.machine.set_fm_tx_tap([&](const int16_t *s, size_t n, bool prompt) {
++		(prompt ? tap_prompt : tap_other) += n;
++		if (tx_audio_f) {
++			std::fwrite(s, sizeof(int16_t), n, tx_audio_f);
++			std::fflush(tx_audio_f);
++		}
++	});
++
++	std::signal(SIGINT, on_signal);
++	std::signal(SIGTERM, on_signal);
++
++	// Keep the two CPUs within a few microseconds of each other in emulated
++	// time: always step the one that is behind (the idle skip moves a CPU's
++	// clock forward in jumps).
++	const uint64_t stats_cycles = (uint64_t)(stats_every * 168e6);
++	uint64_t next_stats = stats_cycles;
++	Radio *radios[2] = {&ra, &rb};
++	int rc = 0;
++	while (!g_stop && (ra.steps < max_steps || rb.steps < max_steps)) {
++		Radio &r = ra.cpu->cycles() <= rb.cpu->cycles() ? ra : rb;
++		if (r.bridge.active() && r.cpu->cycles() - r.last_io >= 16384) {
++			r.last_io = r.cpu->cycles();
++			r.bridge.poll(r.machine);
++		}
++		try {
++			for (int k = 0; k < 64; k++, r.steps++) {
++				r.cpu->step();
++				if ((r.steps & 0x3FFu) == 0) r.machine.tick(r.cpu->cycles());
++			}
++		} catch (const CpuFault &f) {
++			std::fprintf(stderr, "\n%s: CPU fault: %s\n", r.name, f.what());
++			r.cpu->dump(stderr);
++			rc = 1;
++			break;
++		}
++		if (stats_cycles && std::min(ra.cpu->cycles(), rb.cpu->cycles()) >= next_stats) {
++			next_stats += stats_cycles;
++			std::fprintf(stderr, "[t=%.1fs] rf sent=%" PRIu64 " delivered=%" PRIu64 " dropped=%" PRIu64,
++				     (double)std::min(ra.cpu->cycles(), rb.cpu->cycles()) / 168e6,
++				     iq->transmitted_samples(), iq->delivered_samples(), iq->dropped_blocks());
++			for (Radio *p : radios) {
++				const HrC7000Modem &m = p->machine.modem();
++				std::fprintf(stderr, " | %s fifo push=%" PRIu64 " refused=%" PRIu64 " played=%" PRIu64
++					     " fm_tx=%d", p->name, m.prompt_chunks_pushed(), m.prompt_chunks_refused(),
++					     m.prompt_chunks_played(), (int)p->machine.fm_tx_active());
++			}
++			std::fprintf(stderr, " | A tx audio prompt=%" PRIu64 " other=%" PRIu64 "\n", tap_prompt, tap_other);
++		}
++	}
++	std::fprintf(stderr, "dm32dual: stopped, A %" PRIu64 " steps, B %" PRIu64 " steps\n", ra.steps, rb.steps);
++	return rc;
++}
+diff --git a/src/hr_c7000_modem.cpp b/src/hr_c7000_modem.cpp
+index 8b774e4..4d8227e 100644
+--- a/src/hr_c7000_modem.cpp
++++ b/src/hr_c7000_modem.cpp
+@@ -14,6 +14,8 @@ constexpr uint64_t APB_HZ = 84000000ull;
+ constexpr uint64_t SLOT_APB = APB_HZ * 30ull / 1000ull;
+ constexpr uint64_t DEFRAME_APB = 168000ull;
+ constexpr uint64_t FM_HALF_APB = APB_HZ * 32ull / 1000ull;
++constexpr uint64_t PROMPT_HALF_APB = APB_HZ * 4ull / 1000ull; // 32 samples at 8 kHz
++constexpr size_t PROMPT_OUT_MAX = 2048;
+ 
+ uint8_t gf_mul8(uint8_t a, uint8_t b)
+ {
+@@ -73,6 +75,51 @@ void HrC7000Modem::reset()
+ 	fm_half_next_apb_ = 0;
+ 	fm_samples_.clear();
+ 	phy_last_valid_ = false;
++	prompt_bytes_ = 0;
++	prompt_queue_.clear();
++	prompt_playing_ = false;
++	prompt_next_apb_ = 0;
++	prompt_out_.clear();
++	prompt_pushed_ = prompt_refused_ = prompt_played_ = 0;
++}
++
++void HrC7000Modem::prompt_fifo_write(uint32_t bytes)
++{
++	prompt_bytes_ += bytes;
++	while (prompt_bytes_ >= PROMPT_CHUNK_BYTES) {
++		prompt_bytes_ -= PROMPT_CHUNK_BYTES;
++		if (prompt_fifo_full()) {
++			prompt_refused_++;
++			continue;
++		}
++		std::array<int16_t, 32> chunk{};
++		for (uint32_t i = 0; i < PROMPT_CHUNK_SAMPLES; i++)
++			chunk[i] = (int16_t)(ram_[PROMPT_FIFO_OFF + 2u * i] | (ram_[PROMPT_FIFO_OFF + 2u * i + 1u] << 8));
++		prompt_queue_.push_back(chunk);
++		prompt_pushed_++;
++	}
++}
++
++// A 4 ms boundary: the half that played is free, the other one starts.
++void HrC7000Modem::prompt_boundary()
++{
++	if (prompt_playing_ && !prompt_queue_.empty()) prompt_queue_.pop_front();
++	prompt_playing_ = !prompt_queue_.empty();
++	if (prompt_playing_) {
++		prompt_played_++;
++		prompt_out_.insert(prompt_out_.end(), prompt_queue_.front().begin(), prompt_queue_.front().end());
++	} else {
++		prompt_out_.insert(prompt_out_.end(), PROMPT_CHUNK_SAMPLES, (int16_t)0);
++	}
++	while (prompt_out_.size() > PROMPT_OUT_MAX) prompt_out_.pop_front();
++}
++
++size_t HrC7000Modem::take_prompt_audio(int16_t *out, size_t max)
++{
++	const size_t n = std::min(max, prompt_out_.size());
++	std::copy_n(prompt_out_.begin(), n, out);
++	prompt_out_.erase(prompt_out_.begin(), prompt_out_.begin() + (std::ptrdiff_t)n);
++	return n;
+ }
+ 
+ uint32_t HrC7000Modem::read(uint32_t off, uint32_t size) const
+@@ -89,7 +136,7 @@ uint32_t HrC7000Modem::read(uint32_t off, uint32_t size) const
+ 	case 0x41C: return layer2_status_;
+ 	default: break;
+ 	}
+-	if (off == 0x080u) return audio_control_;
++	if (off == 0x080u) return (audio_control_ & ~AUDIO_RING_FULL) | (prompt_fifo_full() ? AUDIO_RING_FULL : 0u);
+ 	if (off == 0x56Cu) return fm_addr_sw_;
+ 	if (off < 0x100u || off >= 0x600u) return 0;
+ 	return regs_[(off - 0x100u) / 4u];
+@@ -97,7 +144,7 @@ uint32_t HrC7000Modem::read(uint32_t off, uint32_t size) const
+ 
+ void HrC7000Modem::write(uint32_t off, uint32_t value, uint32_t size, uint64_t apb_cycles)
+ {
+-	if (off == 0x080u) { audio_control_ = value; return; }
++	if (off == 0x080u) { audio_control_ = value & ~AUDIO_RING_FULL; return; }
+ 	if (off < 0x100u || off >= 0x600u) return;
+ 	if (size != 4) {
+ 		const uint32_t idx = (off - 0x100u) / 4u;
+@@ -240,6 +287,12 @@ void HrC7000Modem::inject_rx()
+ 
+ void HrC7000Modem::tick(uint64_t apb_cycles)
+ {
++	// The prompt FIFO's 4 ms clock runs free, as on the chip.
++	if (prompt_next_apb_ == 0) prompt_next_apb_ = apb_cycles + PROMPT_HALF_APB;
++	while (apb_cycles >= prompt_next_apb_) {
++		prompt_boundary();
++		prompt_next_apb_ += PROMPT_HALF_APB;
++	}
+ 	if (!fm_samples_.empty() && fm_half_next_apb_ == 0) fm_half_next_apb_ = apb_cycles + FM_HALF_APB;
+ 	if (fm_half_next_apb_ != 0 && apb_cycles >= fm_half_next_apb_) {
+ 		emit_fm_half();
+diff --git a/src/hr_c7000_modem.hpp b/src/hr_c7000_modem.hpp
+index 8fa1f21..fa4e6f8 100644
+--- a/src/hr_c7000_modem.hpp
++++ b/src/hr_c7000_modem.hpp
+@@ -6,6 +6,7 @@
+ 
+ #include <array>
+ #include <cstdint>
++#include <deque>
+ #include <functional>
+ #include <memory>
+ #include <vector>
+@@ -36,7 +37,27 @@ public:
+ 	bool pcm_mic_enabled() const { return (audio_control_ & (1u << 4)) != 0; }
+ 	bool fm_tx_active() const { return fm_tx_; }
+ 
++	// The prompt FIFO (modem-hrc7000.md 8.4): the CPU writes 64 bytes (32
++	// int16 samples, low byte first) to modem RAM 0x980..0x9BF per chunk; the
++	// FIFO holds two chunks and plays one every 4 ms at 8 kHz. AUDIO_CONTROL
++	// b31 reads 1 while both halves hold unplayed audio.
++	static constexpr uint32_t PROMPT_FIFO_OFF = 0x980u;
++	static constexpr uint32_t PROMPT_CHUNK_SAMPLES = 32u;
++	static constexpr uint32_t PROMPT_CHUNK_BYTES = PROMPT_CHUNK_SAMPLES * 2u;
++	static constexpr uint32_t AUDIO_RING_FULL = 1u << 31;
++	static constexpr uint32_t AUDIO_RING_PLAY = 1u << 7;
++	void prompt_fifo_write(uint32_t bytes);
++	bool prompt_fifo_full() const { return prompt_queue_.size() >= 2; }
++	bool prompt_play_enabled() const { return (audio_control_ & AUDIO_RING_PLAY) != 0; }
++	// The FIFO's 8 kHz output since the last call (silence where it ran dry),
++	// at most max samples; older samples beyond the buffer limit are dropped.
++	size_t take_prompt_audio(int16_t *out, size_t max);
++	uint64_t prompt_chunks_pushed() const { return prompt_pushed_; }
++	uint64_t prompt_chunks_refused() const { return prompt_refused_; }
++	uint64_t prompt_chunks_played() const { return prompt_played_; }
++
+ private:
++	void prompt_boundary();
+ 	void capture_tx(uint64_t apb_cycles);
+ 	void capture_phy(uint64_t apb_cycles);
+ 	void flush_phy();
+@@ -72,4 +93,12 @@ private:
+ 	bool phy_last_valid_ = false;
+ 	uint64_t fm_half_next_apb_ = 0;
+ 	std::vector<int16_t> fm_samples_;
++	uint32_t prompt_bytes_ = 0;			// bytes of the chunk being written
++	std::deque<std::array<int16_t, 32>> prompt_queue_;	// front = playing when prompt_playing_
++	bool prompt_playing_ = false;
++	uint64_t prompt_next_apb_ = 0;
++	std::deque<int16_t> prompt_out_;
++	uint64_t prompt_pushed_ = 0;
++	uint64_t prompt_refused_ = 0;
++	uint64_t prompt_played_ = 0;
+ };
+diff --git a/src/machine.cpp b/src/machine.cpp
+index a0179c6..f62e61b 100644
+--- a/src/machine.cpp
++++ b/src/machine.cpp
+@@ -151,6 +151,18 @@ void Machine::receive_dibits(const uint8_t *dibits, size_t count)
+ 	}
+ }
+ 
++// The prompt FIFO's write port: every byte the CPU writes to 0x980..0x9BF
++// counts towards the next 64-byte chunk (modem-hrc7000.md 8.4).
++void Machine::prompt_fifo_bytes(uint32_t off, uint32_t bytes)
++{
++	const uint32_t lo = HrC7000Modem::PROMPT_FIFO_OFF;
++	const uint32_t hi = lo + HrC7000Modem::PROMPT_CHUNK_BYTES;
++	if (off + bytes <= lo || off >= hi) return;
++	const uint32_t first = std::max(off, lo);
++	const uint32_t last = std::min(off + bytes, hi);
++	modem_.prompt_fifo_write(last - first);
++}
++
+ void Machine::inject_microphone_samples(const int16_t *samples, size_t count)
+ {
+ 	if (samples == nullptr) return;
+@@ -165,7 +177,7 @@ void Machine::fill_microphone()
+ 			sample = mic_fifo_.front();
+ 			mic_fifo_.pop_front();
+ 		} else {
+-			sample = (int16_t)(8000.0 * std::sin(2.0 * M_PI * 1000.0 * pcm_phase_ / 8000.0));
++			sample = mic_test_tone_ ? (int16_t)(8000.0 * std::sin(2.0 * M_PI * 1000.0 * pcm_phase_ / 8000.0)) : 0;
+ 			pcm_phase_ = (pcm_phase_ + 1u) % 8000u;
+ 		}
+ 		write16(SYS_SRAM_BASE + 2u * i, (uint16_t)sample);
+@@ -466,7 +478,11 @@ void Machine::write8(uint32_t addr, uint8_t value)
+ 	if (addr < RAM_SIZE) { ram_[addr] = value; return; }
+ 	if (in(addr, FLASH_BASE, FLASH_SIZE)) { flash_[addr - FLASH_BASE] = value; return; }
+ 	if (in(addr, SYS_SRAM_BASE, SYS_SRAM_SIZE)) { sys_sram_[addr - SYS_SRAM_BASE] = value; speaker_pcm_byte(addr - SYS_SRAM_BASE, value); return; }
+-	if (in(addr, MODEM_RAM_BASE, MODEM_RAM_SIZE)) { modem_ram_[addr - MODEM_RAM_BASE] = value; return; }
++	if (in(addr, MODEM_RAM_BASE, MODEM_RAM_SIZE)) {
++		modem_ram_[addr - MODEM_RAM_BASE] = value;
++		prompt_fifo_bytes(addr - MODEM_RAM_BASE, 1);
++		return;
++	}
+ 	mmio_write(addr, value, 1);
+ }
+ 
+@@ -480,7 +496,11 @@ void Machine::write16(uint32_t addr, uint16_t value)
+ 		speaker_pcm_byte(addr - SYS_SRAM_BASE + 1u, (uint8_t)(value >> 8));
+ 		return;
+ 	}
+-	if (in(addr, MODEM_RAM_BASE, MODEM_RAM_SIZE - 1)) { wr16le(modem_ram_.data() + (addr - MODEM_RAM_BASE), value); return; }
++	if (in(addr, MODEM_RAM_BASE, MODEM_RAM_SIZE - 1)) {
++		wr16le(modem_ram_.data() + (addr - MODEM_RAM_BASE), value);
++		prompt_fifo_bytes(addr - MODEM_RAM_BASE, 2);
++		return;
++	}
+ 	mmio_write(addr, value, 2);
+ }
+ 
+@@ -493,7 +513,11 @@ void Machine::write32(uint32_t addr, uint32_t value)
+ 		for (int i = 0; i < 4; i++) speaker_pcm_byte(addr - SYS_SRAM_BASE + (uint32_t)i, (uint8_t)(value >> (8 * i)));
+ 		return;
+ 	}
+-	if (in(addr, MODEM_RAM_BASE, MODEM_RAM_SIZE - 3)) { wr32le(modem_ram_.data() + (addr - MODEM_RAM_BASE), value); return; }
++	if (in(addr, MODEM_RAM_BASE, MODEM_RAM_SIZE - 3)) {
++		wr32le(modem_ram_.data() + (addr - MODEM_RAM_BASE), value);
++		prompt_fifo_bytes(addr - MODEM_RAM_BASE, 4);
++		return;
++	}
+ 	mmio_write(addr, value, 4);
+ }
+ 
+@@ -872,8 +896,23 @@ void Machine::tick(uint64_t cycles)
+ 	} else {
+ 		pcm_next_apb_ = 0;
+ 	}
+-	if (fm_ && (fd_.state == 0xC1FEu || modem_.fm_tx_active()) &&
+-	    (fd_.bandwidth == 0x3028u || fd_.bandwidth == 0x4008u)) {
++	const bool fm_tx = fm_ && (fd_.state == 0xC1FEu || modem_.fm_tx_active()) &&
++			   (fd_.bandwidth == 0x3028u || fd_.bandwidth == 0x4008u);
++	if (fm_tx && modem_.prompt_play_enabled()) {
++		// AUDIO_CONTROL b7: the prompt FIFO's audio modulates the carrier
++		// instead of the microphone. Its samples come out at 8 kHz on the
++		// modem's own 4 ms clock (silence when the FIFO runs dry).
++		int16_t samples[512];
++		size_t n;
++		while ((n = modem_.take_prompt_audio(samples, 512)) != 0)
++		{
++			if (fm_tx_tap_) fm_tx_tap_(samples, n, true);
++			fm_->modulate(samples, n, PROMPT_TX_DEVIATION_HZ);
++		}
++		fm_tx_next_apb_ = 0;
++	} else if (fm_tx) {
++		int16_t drop[512];
++		while (modem_.take_prompt_audio(drop, 512) != 0) {}
+ 		if (fm_tx_next_apb_ == 0) fm_tx_next_apb_ = apb_cycles_;
+ 		int loops = 0;
+ 		while (apb_cycles_ >= fm_tx_next_apb_ && loops++ < 64) {
+@@ -883,14 +922,17 @@ void Machine::tick(uint64_t cycles)
+ 					samples[i] = mic_fifo_.front();
+ 					mic_fifo_.pop_front();
+ 				} else {
+-					samples[i] = (int16_t)(8000.0 * std::sin(2.0 * M_PI * 1000.0 * pcm_phase_ / 8000.0));
++					samples[i] = mic_test_tone_ ? (int16_t)(8000.0 * std::sin(2.0 * M_PI * 1000.0 * pcm_phase_ / 8000.0)) : 0;
+ 					pcm_phase_ = (pcm_phase_ + 1u) % 8000u;
+ 				}
+ 			}
++			if (fm_tx_tap_) fm_tx_tap_(samples, 80, false);
+ 			fm_->modulate(samples, 80);
+ 			fm_tx_next_apb_ += 840000ull;
+ 		}
+ 	} else {
++		int16_t drop[512];
++		while (modem_.take_prompt_audio(drop, 512) != 0) {}
+ 		fm_tx_next_apb_ = 0;
+ 	}
+ }
+@@ -1294,7 +1336,7 @@ uint32_t Machine::mmio_read(uint32_t addr, uint32_t size)
+ {
+ 	if (in(addr, SYS_BASE, 0x1000)) {
+ 		const uint32_t off = addr - SYS_BASE;
+-		if (off >= 0x100u && off < 0x600u) return modem_.read(off, size);
++		if ((off >= 0x100u && off < 0x600u) || off == 0x080u) return modem_.read(off, size);
+ 		switch (off) {
+ 		case 0x000: return sys_.soft_rstn;
+ 		case 0x004: return sys_.clk_ctrl | 0xC0000000u; // PLL locked and clock switch done
+@@ -1434,7 +1476,7 @@ void Machine::mmio_write(uint32_t addr, uint32_t value, uint32_t size)
+ {
+ 	if (in(addr, SYS_BASE, 0x1000)) {
+ 		const uint32_t sys_off = addr - SYS_BASE;
+-		if (sys_off >= 0x100u && sys_off < 0x600u) {
++		if ((sys_off >= 0x100u && sys_off < 0x600u) || sys_off == 0x080u) {
+ 			modem_.write(sys_off, value, size, apb_cycles_);
+ 			return;
+ 		}
+diff --git a/src/machine.hpp b/src/machine.hpp
+index 88b9271..a1c3855 100644
+--- a/src/machine.hpp
++++ b/src/machine.hpp
+@@ -80,6 +80,17 @@ public:
+ 	bool fm_tx_active() const { return modem_.fm_tx_active(); }
+ 	void inject_baseband_samples(const int16_t *samples, size_t count) { modem_.inject_discriminator_samples(samples, count); }
+ 	void set_iq_enabled(bool on) { iq_enabled_ = on; }
++	// Full-scale deviation for prompt FIFO audio on FM transmit. It matches the
++	// receive discriminator's full scale (C4fmFrontend, 1800 Hz = 32768), so a
++	// sample pushed at the sender comes back with the same value at the
++	// receiver's FM RX RAM. A modelling choice, not a measured chip value.
++	static constexpr uint32_t PROMPT_TX_DEVIATION_HZ = 1800;
++	const HrC7000Modem &modem() const { return modem_; }
++	// Every block of 8 kHz audio that modulates FM transmit; prompt = from the prompt FIFO.
++	using FmTxTap = std::function<void(const int16_t *, size_t, bool prompt)>;
++	void set_fm_tx_tap(FmTxTap tap) { fm_tx_tap_ = std::move(tap); }
++	// Without host microphone samples the mic is a 1 kHz test tone (default) or silence.
++	void set_mic_test_tone(bool on) { mic_test_tone_ = on; }
+ 	bool iq_enabled() const { return iq_enabled_; }
+ 	void set_audio_sink(std::function<void(const int16_t *, size_t)> sink) { audio_sink_ = std::move(sink); }
+ 	void inject_microphone_samples(const int16_t *samples, size_t count);
+@@ -130,6 +141,9 @@ private:
+ 	};
+ 	GpsState gps_;
+ 	void gps_tick();
++	void prompt_fifo_bytes(uint32_t off, uint32_t bytes);
++	FmTxTap fm_tx_tap_;
++	bool mic_test_tone_ = true;
+ 	void gps_sentence(const char *body);
+ 	uint32_t pcm_phase_ = 0;
+ 	std::vector<uint8_t> dmr_rx_dibits_;
+diff --git a/src/rf_frontend.cpp b/src/rf_frontend.cpp
+index 18bee97..bc1c78a 100644
+--- a/src/rf_frontend.cpp
++++ b/src/rf_frontend.cpp
+@@ -15,19 +15,23 @@ void FmFrontend::reset()
+ 	audio_.clear();
+ }
+ 
+-void FmFrontend::modulate(const int16_t *audio, size_t count)
++void FmFrontend::modulate(const int16_t *audio, size_t count, uint32_t deviation_hz)
+ {
++	const double full_scale = deviation_hz != 0 ? deviation_hz : deviation_hz_;
+ 	constexpr size_t ratio = VirtualRfIqChannel::SAMPLE_RATE_HZ / 8000;
+ 	std::vector<IqSample> iq;
+ 	iq.reserve(count * ratio);
+ 	for (size_t n = 0; n < count; n++) {
+-		const double deviation = (double)audio[n] / 32768.0 * deviation_hz_;
++		const double deviation = (double)audio[n] / 32768.0 * full_scale;
+ 		const double step = 2.0 * M_PI * deviation / VirtualRfIqChannel::SAMPLE_RATE_HZ;
+ 		for (size_t k = 0; k < ratio; k++) {
+-			iq.push_back({(float)std::cos(phase_), (float)std::sin(phase_)});
++			// Step first: each IQ sample then ends the phase advance of the
++			// audio sample it belongs to, so a receiver integrating 30 phase
++			// steps per 8 kHz sample gets this sample's deviation exactly.
+ 			phase_ += step;
+ 			if (phase_ > M_PI) phase_ -= 2.0 * M_PI;
+ 			if (phase_ < -M_PI) phase_ += 2.0 * M_PI;
++			iq.push_back({(float)std::cos(phase_), (float)std::sin(phase_)});
+ 		}
+ 	}
+ 	emit_iq(iq.data(), iq.size());
+diff --git a/src/rf_frontend.hpp b/src/rf_frontend.hpp
+index 5449b2b..7b8c963 100644
+--- a/src/rf_frontend.hpp
++++ b/src/rf_frontend.hpp
+@@ -41,7 +41,8 @@ public:
+ 	void set_frequency(uint32_t hz) override { frequency_ = hz; }
+ 	uint32_t frequency() const override { return frequency_; }
+ 
+-	void modulate(const int16_t *audio, size_t count);
++	// deviation_hz: full-scale deviation for this audio, 0 = the front end's own
++	void modulate(const int16_t *audio, size_t count, uint32_t deviation_hz = 0);
+ 	void demodulate(const IqSample *samples, size_t count);
+ 	void set_audio_sink(std::function<void(const int16_t *, size_t)> sink) { audio_sink_ = std::move(sink); }
+ 	void reset();
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 5bc6c48..04b7478 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -43,3 +43,7 @@ add_executable(test_firmware_dual_rf test_firmware_dual_rf.cpp)
+ target_link_libraries(test_firmware_dual_rf PRIVATE dm32core)
+ add_test(NAME firmware_dual_rf COMMAND test_firmware_dual_rf)
+ set_tests_properties(firmware_dual_rf PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
++
++add_executable(test_prompt_fifo test_prompt_fifo.cpp)
++target_link_libraries(test_prompt_fifo PRIVATE dm32core)
++add_test(NAME prompt_fifo COMMAND test_prompt_fifo)
+diff --git a/tests/test_prompt_fifo.cpp b/tests/test_prompt_fifo.cpp
+new file mode 100644
+index 0000000..7e845c6
+--- /dev/null
++++ b/tests/test_prompt_fifo.cpp
+@@ -0,0 +1,143 @@
++// SPDX-License-Identifier: MIT
++// The HR_C7000 prompt FIFO (modem-hrc7000.md 8.4): 64-byte chunks to
++// 0x16000980, two halves, AUDIO_CONTROL b31 full, a 4 ms drain; with b7 set
++// its audio modulates FM transmit and arrives unchanged in the receiver's FM
++// RX RAM halves.
++#include "machine.hpp"
++#include "rf_channel.hpp"
++
++#include "test_util.hpp"
++
++#include <cmath>
++#include <cstdint>
++#include <memory>
++#include <vector>
++
++namespace {
++
++constexpr uint32_t SYS_BASE = 0x11000000;
++constexpr uint32_t GPIOA = 0x14020000;
++constexpr uint32_t CS = 1u << 24;
++constexpr uint32_t CLK = 1u << 7;
++constexpr uint32_t DATA = 1u << 8;
++constexpr uint64_t CPU_PER_MS = 168000;	// 168 MHz CPU clock
++
++uint32_t audio_control(Machine &m) { return m.read32(SYS_BASE + 0x080); }
++
++void push_chunk(Machine &m, const int16_t *s)
++{
++	for (uint32_t i = 0; i < 32; i++) {
++		m.write8(Machine::MODEM_RAM_BASE + 0x980 + 2 * i, (uint8_t)s[i]);
++		m.write8(Machine::MODEM_RAM_BASE + 0x980 + 2 * i + 1, (uint8_t)((uint16_t)s[i] >> 8));
++	}
++}
++
++void pins(Machine &m, uint32_t dr)
++{
++	m.write32(GPIOA + 0x04, CS | CLK | DATA);
++	m.write32(GPIOA + 0x00, dr);
++}
++
++void fd_write(Machine &m, uint8_t reg, uint16_t value)
++{
++	pins(m, CS | CLK | DATA);
++	pins(m, CLK | DATA);
++	for (int i = 23; i >= 0; i--) {
++		const bool v = (((uint32_t)reg << 16 | value) >> i) & 1u;
++		pins(m, v ? DATA : 0);
++		pins(m, (v ? DATA : 0) | CLK);
++		pins(m, v ? DATA : 0);
++	}
++	pins(m, CS | CLK | DATA);
++}
++
++} // namespace
++
++int main()
++{
++	// --- b31 behaviour on one machine ---
++	{
++		Machine m;
++		int16_t chunk[32]{};
++		uint64_t cycles = 1;
++		m.tick(cycles);
++		CHECK_EQ(audio_control(m) & (1u << 31), 0u);
++		m.write32(SYS_BASE + 0x080, 0x80000080u);	// b31 is read-only
++		CHECK_EQ(audio_control(m), 0x80u);
++		push_chunk(m, chunk);
++		CHECK_EQ(audio_control(m) >> 31, 0u);	// one push: room left
++		push_chunk(m, chunk);
++		CHECK_EQ(audio_control(m) >> 31, 1u);	// two pushes: full
++		push_chunk(m, chunk);			// refused while full
++		CHECK_EQ(m.modem().prompt_chunks_refused(), 1u);
++		// Steady state: b31 clears at each 4 ms boundary, one push sets it.
++		int clears = 0;
++		for (int ms = 0; ms < 40; ms++) {
++			cycles += CPU_PER_MS;
++			m.tick(cycles);
++			if (!(audio_control(m) >> 31)) {
++				clears++;
++				push_chunk(m, chunk);
++				CHECK_EQ(audio_control(m) >> 31, 1u);
++			}
++		}
++		CHECK(clears >= 9 && clears <= 10);
++	}
++
++	// --- prompt audio through FM transmit to the other radio's FM RX RAM ---
++	auto iq = std::make_shared<VirtualRfIqChannel>();
++	Machine tx;
++	Machine rx;
++	tx.attach_iq_channel(iq, 0);
++	rx.attach_iq_channel(iq, 1);
++	tx.set_iq_enabled(true);
++	rx.set_iq_enabled(true);
++	fd_write(tx, 0x43, 0x3028);			// FD6818 FM bandwidth
++	tx.write32(SYS_BASE + 0x560, 1);		// FM_PTT
++	tx.write32(SYS_BASE + 0x080, 0x80);		// prompt path on
++	CHECK(tx.fm_tx_active());
++
++	std::vector<int16_t> sent;
++	for (int i = 0; i < 8000; i++)
++		sent.push_back((int16_t)std::lround(12000.0 * std::sin(2.0 * M_PI * 1200.0 * i / 8000.0)));
++	size_t pos = 0;
++	std::vector<int16_t> heard;
++	uint64_t cycles = 1;
++	for (int step = 0; step < 20000 && heard.size() < 12000; step++) {
++		cycles += CPU_PER_MS / 10;
++		tx.tick(cycles);
++		while (pos + 32 <= sent.size() && !(audio_control(tx) >> 31)) {
++			push_chunk(tx, sent.data() + pos);
++			pos += 32;
++		}
++		rx.tick(cycles);
++		const uint32_t sys_pending = rx.read32(SYS_BASE + 0x398);
++		if (sys_pending & (1u << 14)) {
++			const uint32_t sw = rx.read32(SYS_BASE + 0x56C) & 3u;
++			CHECK(sw == 1 || sw == 2);
++			for (uint32_t i = 0; i < 256; i++) {
++				const uint32_t a = Machine::MODEM_RAM_BASE + 0x4E0 + (sw - 1) * 512 + 2 * i;
++				heard.push_back((int16_t)(uint16_t)(rx.read8(a) << 8 | rx.read8(a + 1)));
++			}
++			rx.write32(SYS_BASE + 0x3A0, 1u << 14);
++		}
++	}
++	CHECK_EQ(pos, sent.size());
++	CHECK(tx.modem().prompt_chunks_played() >= sent.size() / 32);
++	// Find the first sent sample in what was heard and compare the run.
++	size_t start = heard.size();
++	for (size_t i = 0; i + 1 < heard.size(); i++) {
++		if (std::abs(heard[i] - sent[1]) <= 2 && std::abs(heard[i + 1] - sent[2]) <= 2 &&
++		    std::abs(heard[i - (i ? 1 : 0)] - sent[0]) <= 2) {
++			start = i - 1;
++			break;
++		}
++	}
++	CHECK(start < heard.size());
++	CHECK(start + sent.size() <= heard.size());
++	int worst = 0;
++	for (size_t i = 0; i < sent.size(); i++) worst = std::max(worst, std::abs(heard[start + i] - sent[i]));
++	std::fprintf(stderr, "prompt fifo: %zu samples, latency %zu samples, worst error %d\n", sent.size(), start, worst);
++	CHECK(worst <= 2);
++	return 0;
++}

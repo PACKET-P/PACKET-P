@@ -1,0 +1,153 @@
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 7199b53..d69860a 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1000,6 +1000,23 @@ static void demod_frame(const uint8_t *frame, size_t n, void *ctx)
+ 	aprs_rx_frame(frame, n, aprs_s.now);
+ }
+ 
++#if CONFIG_PKT
++// The packet modes' receivers on the FM audio (one at a time: the modem in use when the receive path started)
++static union {
++	pkt_gfsk_rx_t g;
++	pkt_qpsk_rx_t q;
++	pkt_afsk_il2p_rx_t a;
++} pkt_rx;
++#endif
++static uint8_t rx_modem = APRS_MODEM_AFSK;
++#if CONFIG_PKT
++#define APRS_MODEM_FLAT_RX	PKT_MODE_GFSK4800		// heard with the band-pass off
++#define APRS_MODEM_AIR(m)	((m) == PKT_MODE_C4FSK9600)	// heard through an air session, not this path
++#else
++#define APRS_MODEM_FLAT_RX	0xFFu
++#define APRS_MODEM_AIR(m)	false
++#endif
++
+ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
+ {
+ 	aprs_s.now = now_ms;
+@@ -1009,7 +1026,34 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
+ 			aprs_s.rx_peak = m;
+ 		}
+ 	}
+-	afsk_demod(&aprs_s.demod, s, n);
++#if CONFIG_PKT
++	if (rx_modem == PKT_MODE_GFSK4800) {
++		pkt_gfsk_rx(&pkt_rx.g, s, n);
++		return;
++	}
++	if (rx_modem == PKT_MODE_QPSK3600) {
++		pkt_qpsk_rx(&pkt_rx.q, s, n);
++		return;
++	}
++#endif
++	afsk_demod(&aprs_s.demod, s, n);	// AFSK, and AFSK IL2P through its bit hook (plain AX.25 still decodes)
++}
++
++// The receiver for modem m, behind afsk_demod_init (which clears the demodulator's hook)
++static void rx_modem_init(uint8_t m)
++{
++	rx_modem = m;
++#if CONFIG_PKT
++	if (m == PKT_MODE_GFSK4800) {
++		pkt_gfsk_rx_init(&pkt_rx.g, demod_frame, NULL);
++	} else if (m == PKT_MODE_QPSK3600) {
++		pkt_qpsk_rx_init(&pkt_rx.q, demod_frame, NULL);
++	} else if (m == PKT_MODE_AFSK1200_IL2P) {
++		pkt_afsk_il2p_rx_init(&pkt_rx.a, demod_frame, NULL, &aprs_s.demod.bit_hold);
++		aprs_s.demod.bit_fn = pkt_afsk_il2p_bit;
++		aprs_s.demod.bit_ctx = &pkt_rx.a;
++	}
++#endif
+ }
+ 
+ // The receive audio: the board's own AFSK receive path, else FM receive audio on the shared PCM stream (boards whose
+@@ -1038,6 +1082,9 @@ void aprs_rx_release(void)
+ 		return;
+ 	}
+ 	if (rx_by_board()) {
++		if (rx_modem == APRS_MODEM_FLAT_RX && board.afsk->rx_flat != NULL) {
++			board.afsk->rx_flat(false);
++		}
+ 		if (board.afsk->rx_stop != NULL) {
+ 			board.afsk->rx_stop();
+ 		}
+@@ -1062,13 +1109,18 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
+ {
+ 	const hal_afsk_t *h = board.afsk;
+ 	bool own = rx_by_board();
++	uint8_t m = aprs_modem();
+ 	bool want = aprs_s.cfg.rx_on && r->fm_rx && r->rx_hz != 0 && r->rx_hz == aprs_cfg_freq(&aprs_s.cfg) &&
+-		    (own || rx_by_stream());
++		    (own || rx_by_stream()) && !APRS_MODEM_AIR(m);
++	if (aprs_s.rx_running && m != rx_modem) {
++		aprs_rx_release();	// the modem changed: start again on the new one below
++	}
+ 	// The wait only after a refusal: an old rx_retry_ms compared 24.8 days later would read as in the future
+ 	if (want && !aprs_s.rx_running && (!aprs_s.rx_retry_wait || (int32_t)(now_ms - aprs_s.rx_retry_ms) >= 0)) {
+ 		aprs_s.rx_peak = 0;
+ 		// A rate over AFSK_RATE_MAX fails the init: counted and retried later, as a refused start
+ 		bool ok = afsk_demod_init(&aprs_s.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
++		rx_modem_init(m);	// the packet modes run at 8 kHz: the rate every board's FM audio has
+ 		if (ok && own) {
+ 			ok = h->rx_start();
+ 		} else if (ok) {
+@@ -1086,6 +1138,9 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
+ 	if (!want) {
+ 		aprs_s.rx_retry_wait = false;	// a refusal's wait is for the try it followed, not a later one
+ 	}
++	if (aprs_s.rx_running && own && rx_modem == APRS_MODEM_FLAT_RX && h->rx_flat != NULL) {
++		h->rx_flat(true);
++	}
+ 	if (aprs_s.rx_running && own) {
+ 		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
+ 		uint16_t k;
+diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
+index faf6df9..eee64ab 100644
+--- a/hal/hal_afsk.h
++++ b/hal/hal_afsk.h
+@@ -53,6 +53,9 @@ typedef struct {
+ 	// Up to max samples received since the last call; 0 when none
+ 	uint16_t (*rx_read)(int16_t *buf, uint16_t max);
+ 	void (*rx_stop)(void);
++	// Optional (NULL: none): the receive path's band-pass off (on = true) or back on, for a baseband mode heard on FM.
++	// Idempotent and cheap: the core calls it every poll, a retune or a transmission may have put the band-pass back
++	void (*rx_flat)(bool on);
+ } hal_afsk_t;
+ 
+ #endif
+diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
+index ed63a44..74639a4 100644
+--- a/platform/hrc7000/hrc_afsk.c
++++ b/platform/hrc7000/hrc_afsk.c
+@@ -209,6 +209,20 @@ static void rx_stop(void)
+ }
+ #endif
+ 
++#if CONFIG_PKT && CONFIG_APRS_RX && CONFIG_DMR
++static void rx_flat(bool on)
++{
++	if (modem == NULL) {
++		return;
++	}
++	uint32_t v = hrc7000_rd(modem, C7_FM_BANDWIDTH);
++	uint32_t w = on ? (v & ~BW_BANDPASS) : (v | BW_BANDPASS);
++	if (w != v) {
++		hrc7000_wr(modem, C7_FM_BANDWIDTH, w);
++	}
++}
++#endif
++
+ const hal_afsk_t hrc_afsk = {
+ 	.tx_start = tx_start,
+ 	.tx_busy = tx_busy,
+@@ -221,6 +235,9 @@ const hal_afsk_t hrc_afsk = {
+ 	.rx_start = rx_start,
+ 	.rx_read = hrc_fm_rx_read,
+ 	.rx_stop = rx_stop,
++#if CONFIG_PKT
++	.rx_flat = rx_flat,
++#endif
+ #endif
+ };
+ #endif

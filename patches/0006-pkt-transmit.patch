@@ -1,0 +1,328 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index b0decb1..207daef 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -189,7 +189,15 @@ typedef struct {
+ 	uint8_t level;
+ 	const uint8_t *tones;
+ 	uint16_t nbits;
++	uint8_t modem;		// aprs_modem() when taken: APRS_MODEM_AFSK or a packet mode (core/pkt)
++	bool pcm;		// FM audio PCM from aprs_rf_pcm (board.afsk->pcm_start), not tones
++	bool flat;		// ... with the transmitter's band-pass and pre-emphasis off (a baseband mode on FM)
++	uint16_t nsyms;		// air interface symbols at tones (a 4FSK mode), not tones
+ } aprs_rf_job_t;
++#if CONFIG_PKT
++// A PCM job's audio (8 kHz), amp = the counts the board gives the job's level (interrupt context): 0 when done
++size_t aprs_rf_pcm(int16_t *out, size_t max, int16_t amp);
++#endif
+ // The radio core starts it: fills job (tones stay valid until aprs_rf_done). False: nothing after all
+ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms);
+ // It went out, or not: a busy channel, or a failure (aprs_rf_result_t)
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 8bcef0d..7199b53 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -17,6 +17,10 @@
+ #include "settings/settings.h"
+ #if CONFIG_PKT
+ #include "pkt/pkt_mode.h"
++#include "pkt/pkt_air.h"
++#include "pkt/pkt_gfsk.h"
++#include "pkt/pkt_qpsk.h"
++#include "pkt/pkt_afsk_il2p.h"
+ #endif
+ 
+ #define TAIL_FLAGS	3
+@@ -1138,6 +1142,103 @@ bool aprs_rf_pending(void)
+ 	return p;
+ }
+ 
++#if CONFIG_PKT
++// The PCM modes' modulator, over the burst in aprs_s.tones (one job at a time)
++static union {
++	pkt_gfsk_tx_t g;
++	pkt_qpsk_tx_t q;
++} pcm_tx;
++static uint8_t pcm_modem;
++
++size_t aprs_rf_pcm(int16_t *out, size_t max, int16_t amp)
++{
++	if (pcm_modem == PKT_MODE_GFSK4800) {
++		pcm_tx.g.amp = (int16_t)(amp * 2 / 5);	// 1.2 kHz (MSK) against the AFSK level's 3 kHz
++		return pkt_gfsk_tx_pcm(&pcm_tx.g, out, max);
++	}
++	pcm_tx.q.amp = amp;
++	return pkt_qpsk_tx_pcm(&pcm_tx.q, out, max);
++}
++
++// An IL2P mode's burst of the queue's frames into aprs_s.tones, as many as fit (lock held): the frames taken, 0
++// when not even the first fits. *units: tone bits (AFSK), bytes (PCM modes) or symbols (4FSK)
++static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint32_t *units)
++{
++	const uint8_t *fp[QUEUE_LEN];
++	size_t fl[QUEUE_LEN];
++	size_t at = 0;
++	uint8_t n = aprs_s.qn;
++	for (uint8_t i = 0; i < n; i++) {
++		fp[i] = &aprs_s.q[at + QUEUE_HDR];
++		fl[i] = q_len(at);
++		at += QUEUE_HDR + fl[i];
++	}
++	for (; n > 0; n--) {
++		size_t r = 0;
++		switch (modem) {
++		case PKT_MODE_AFSK1200_IL2P:
++			r = pkt_afsk_il2p_tones(fp, fl, n, pre_ms, aprs_s.tones, sizeof(aprs_s.tones));
++			break;
++		case PKT_MODE_GFSK4800:
++			r = pkt_il2p_burst(fp, fl, n, PKT_GFSK_PREAMBLE, pre_ms * 4800u / 8000u, 4, aprs_s.tones,
++					   sizeof(aprs_s.tones));
++			break;
++		case PKT_MODE_QPSK3600:
++			r = pkt_il2p_burst(fp, fl, n, PKT_QPSK_PREAMBLE, pre_ms * 3600u / 8000u, 4, aprs_s.tones,
++					   sizeof(aprs_s.tones));
++			break;
++		case PKT_MODE_C4FSK9600:
++			r = pkt_air_tx_build(&pkt_air_c4fsk9600, fp, fl, n, pre_ms, aprs_s.tones, sizeof(aprs_s.tones));
++			break;
++		default:
++			break;
++		}
++		if (r != 0) {
++			*units = (uint32_t)r;
++			return n;
++		}
++	}
++	return 0;
++}
++
++// aprs_rf_take for a packet mode (lock held)
++static bool take_pkt(aprs_rf_job_t *job, uint8_t modem)
++{
++	uint32_t units = 0;
++	uint8_t n = take_il2p(modem, (uint16_t)(aprs_s.cfg.txdelay * 10u), &units);
++	if (n == 0) {
++		queue_drop(1);		// can't fit at all
++		aprs_s.v.rf_failed++;
++		aprs_changed();
++		return false;
++	}
++	memset(job, 0, sizeof(*job));
++	aprs_s.taken = n;
++	job->hz = aprs_cfg_freq(&aprs_s.cfg);
++	job->narrow = aprs_s.cfg.narrow;
++	job->level = aprs_s.cfg.level;
++	job->tones = aprs_s.tones;
++	job->modem = modem;
++	if (modem == PKT_MODE_AFSK1200_IL2P) {
++		job->nbits = (uint16_t)units;
++	} else if (modem == PKT_MODE_C4FSK9600) {
++		job->nsyms = (uint16_t)units;
++	} else {
++		pcm_modem = modem;
++		if (modem == PKT_MODE_GFSK4800) {
++			pkt_gfsk_tx_start(&pcm_tx.g, aprs_s.tones, units, 0);
++			job->flat = true;
++		} else {
++			pkt_qpsk_tx_start(&pcm_tx.q, aprs_s.tones, units, 0);
++		}
++		job->pcm = true;
++	}
++	aprs_s.v.rf_active = true;
++	aprs_changed();
++	return true;
++}
++#endif
++
+ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
+ {
+ 	LOCK();
+@@ -1146,6 +1247,17 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
+ 		UNLOCK();
+ 		return false;
+ 	}
++#if CONFIG_PKT
++	uint8_t modem = aprs_s.modem_tmp != 0 ? aprs_s.modem_tmp : aprs_s.cfg.modem;
++	if (modem != APRS_MODEM_AFSK) {
++		bool ok = take_pkt(job, modem);
++		UNLOCK();
++		return ok;
++	}
++	job->modem = APRS_MODEM_AFSK;
++	job->pcm = job->flat = false;
++	job->nsyms = 0;
++#endif
+ 	uint16_t flags = hdlc_flags_for_ms((uint16_t)(aprs_s.cfg.txdelay * 10u), AFSK_BAUD, MIN_FLAGS);
+ 	hdlc_enc_t e;
+ 	uint8_t n = 0;
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index 0e4dd31..a7f9f9f 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -20,7 +20,11 @@
+ #define QUEUE_HDR	4u		// each frame in the pool: length (16 bits), kind, tries, then the frame
+ #define QUEUE_POOL	(2u * QUEUE_HDR + AX25_FRAME_MAX + 144u)	// the longest frame, then one of ours: a message
+ 					// with a 3-hop path is 121 B
++#if CONFIG_PKT
++#define TONES_BYTES	1024		// one transmission: preamble, frames, tail; the packet modes' bursts (4FSK symbols)
++#else
+ #define TONES_BYTES	512		// one transmission: preamble, frames, tail (4096 symbols, 3.4 s)
++#endif
+ #if CONFIG_APRS_RX
+ #define OUT_RING	512		// frames for the host: received frames, iGate lines
+ #else
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 6e82204..fed7440 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -5989,7 +5989,11 @@ void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v) { (void)sm; (voi
+ #define APRS_SLOT_MS		100	// CSMA slot time
+ #define APRS_PERSIST		63	// p = (63 + 1) / 256 per clear slot
+ #define APRS_KEYUP_MS		25	// carrier up before the tones (the preamble flags follow)
++#if CONFIG_PKT
++#define APRS_SEND_MAX_MS	9000u	// longer than any burst (8192 AFSK IL2P bits = 6.8 s)
++#else
+ #define APRS_SEND_MAX_MS	6000u	// longer than any tone buffer (4096 symbols = 3.4 s)
++#endif
+ 
+ static bool aprs_can_start(const radio_sm_t *sm)
+ {
+@@ -6158,8 +6162,20 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 		if (now_ms - sm->aprs_ms < APRS_KEYUP_MS) {
+ 			return;
+ 		}
+-		if (!board.afsk->tx_start(sm->aprs_job.tones, sm->aprs_job.nbits, AFSK_BAUD, AFSK_MARK_HZ, AFSK_SPACE_HZ,
+-					  sm->aprs_job.level)) {
++		bool started;
++#if CONFIG_PKT
++		if (sm->aprs_job.pcm) {
++			started = board.afsk->pcm_start != NULL &&
++				  board.afsk->pcm_start(aprs_rf_pcm, sm->aprs_job.level, sm->aprs_job.flat);
++		} else if (sm->aprs_job.nsyms != 0) {
++			started = false;	// a 4FSK burst goes out through an air session (aprs_air_*), not here
++		} else
++#endif
++		{
++			started = board.afsk->tx_start(sm->aprs_job.tones, sm->aprs_job.nbits, AFSK_BAUD, AFSK_MARK_HZ,
++						       AFSK_SPACE_HZ, sm->aprs_job.level);
++		}
++		if (!started) {
+ 			aprs_rf_end(sm, APRS_RF_NO_AFSK, now_ms);
+ 			return;
+ 		}
+diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
+index d9a0e17..faf6df9 100644
+--- a/hal/hal_afsk.h
++++ b/hal/hal_afsk.h
+@@ -17,6 +17,7 @@
+ 
+ #include <stdint.h>
+ #include <stdbool.h>
++#include <stddef.h>
+ 
+ // A board's receive rate, checked against the build's AFSK_RATE_MAX (Makefile; a board.mk may raise it), which sizes
+ // the demodulator: a faster rate fails the build here, not the receiver's start on the radio
+@@ -42,6 +43,10 @@ typedef struct {
+ 	// Stop (early or after the end) and give the transmitter its microphone back; the core unkeys after this
+ 	void (*tx_stop)(void);
+ 
++	// Optional (NULL: none): send 8 kHz PCM instead of tones, from gen until it returns 0 (called in interrupt context
++	// with amp = the counts level gives a full tone; it fills up to max samples). flat: the transmitter's band-pass and
++	// pre-emphasis off for it (a baseband mode, DM32-packet core/pkt). tx_busy and tx_stop as for tones
++	bool (*pcm_start)(size_t (*gen)(int16_t *out, size_t max, int16_t amp), uint8_t level, bool flat);
+ 	// Optional receive path (NULL / 0 when there is none). Set the rate with HAL_AFSK_RX_RATE()
+ 	uint32_t rx_rate_hz;
+ 	bool (*rx_start)(void);
+diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
+index dbdb2eb..ed63a44 100644
+--- a/platform/hrc7000/hrc_afsk.c
++++ b/platform/hrc7000/hrc_afsk.c
+@@ -34,6 +34,9 @@ static bool routed;
+ static bool done;
+ static uint8_t drain;
+ static bool irq_set;
++static size_t (*gen)(int16_t *out, size_t max, int16_t amp);	// a PCM job's source (pcm_start), else tones
++static bool flat;
++static uint32_t saved_bw;	// FM_BANDWIDTH before a flat job
+ 
+ // Generate and push chunks while the FIFO has room (interrupt context, or task level before the timer starts). A chunk
+ // the full FIFO refused waits in chunk[] for the next tick: the modulator's phase has moved past it
+@@ -47,7 +50,8 @@ static void fill(void)
+ 			if (done) {
+ 				return;
+ 			}
+-			size_t n = afsk_mod(&mod, tones, nbits, amp, chunk, C7_PROMPT_CHUNK);
++			size_t n = gen != NULL ? gen(chunk, C7_PROMPT_CHUNK, amp) :
++						 afsk_mod(&mod, tones, nbits, amp, chunk, C7_PROMPT_CHUNK);
+ 			if (n == 0) {
+ 				done = true;
+ 				return;
+@@ -110,6 +114,7 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
+ 	}
+ 	tones = t;
+ 	nbits = n;
++	gen = NULL;
+ 	int32_t a = (int32_t)level * hooks->amp_per_level;
+ 	amp = (int16_t)(a > 32000 ? 32000 : a);
+ 	afsk_mod_init(&mod, 8000u);
+@@ -127,6 +132,39 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
+ 	return true;
+ }
+ 
++#if CONFIG_PKT
++// FM_BANDWIDTH b6 band-pass, b4 pre-emphasis (modem-hrc7000.md): off for a baseband mode's PCM, back at the stop
++#define BW_BANDPASS	0x40u
++#define BW_PREEMPH	0x10u
++
++static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_t level, bool fl)
++{
++	if (modem == NULL || busy || g == NULL || !route(true)) {
++		return false;
++	}
++	gen = g;
++	int32_t a = (int32_t)level * hooks->amp_per_level;
++	amp = (int16_t)(a > 32000 ? 32000 : a);
++	flat = fl;
++	if (flat) {
++		saved_bw = hrc7000_rd(modem, C7_FM_BANDWIDTH);
++		hrc7000_wr(modem, C7_FM_BANDWIDTH, saved_bw & ~(BW_BANDPASS | BW_PREEMPH));
++	}
++	done = false;
++	pending = false;
++	drain = 0;
++	if (!irq_set) {
++		hrc_irq_register(IRQ_TIMER4, tick);
++		hrc_irq_enable(IRQ_TIMER4, true);
++		irq_set = true;
++	}
++	fill();
++	busy = true;
++	hrc_timer_periodic(TIMER_AFSK, TICK_US);
++	return true;
++}
++#endif
++
+ static bool tx_busy(void)
+ {
+ 	return busy;
+@@ -138,6 +176,10 @@ static void tx_stop(void)
+ 	hrc_timer_stop(TIMER_AFSK);
+ 	busy = false;
+ 	hrc_irq_restore(s);
++	if (flat) {
++		hrc7000_wr(modem, C7_FM_BANDWIDTH, saved_bw);
++		flat = false;
++	}
+ 	if (routed) {
+ 		route(false);
+ 	}
+@@ -171,6 +213,9 @@ const hal_afsk_t hrc_afsk = {
+ 	.tx_start = tx_start,
+ 	.tx_busy = tx_busy,
+ 	.tx_stop = tx_stop,
++#if CONFIG_PKT
++	.pcm_start = pcm_start,
++#endif
+ #if CONFIG_APRS_RX && CONFIG_DMR
+ 	.rx_rate_hz = HAL_AFSK_RX_RATE(HRC7000_FM_RX_RATE),
+ 	.rx_start = rx_start,

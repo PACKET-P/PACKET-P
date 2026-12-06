@@ -1,0 +1,227 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index fed7440..3368379 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -10,6 +10,11 @@
+ #include "radio/tones.h"
+ #include "settings/settings.h"
+ #include "config.h"
++#if CONFIG_PKT
++#include "air/air_session.h"
++#include "pkt/pkt_air.h"
++#include "pkt/pkt_mode.h"
++#endif
+ #include "hal_dtmf.h"
+ #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
+ #include "codeplug/codeplug_tag.h"	// CODEPLUG_SYSTEM_NONE
+@@ -143,6 +148,9 @@ static const uint32_t vfo_start_hz[] = { 146520000, 145500000, 446000000, 433500
+ 
+ // Used ahead of their definitions by the emergency and trunking code
+ static void ptt_down(radio_sm_t *sm, uint32_t now_ms);
++#if CONFIG_PKT
++static bool pkt_air_close(void);
++#endif
+ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
+ 
+ #if CONFIG_DMR_TRUNK
+@@ -1021,6 +1029,11 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
+ 	cw_cancel(sm);		// the repeater's ID: the board is set up for the channel below
+ #endif
+ 	end_reception(sm, now_ms);
++#if CONFIG_PKT
++	if (pkt_air_close()) {
++		sm->board_mode = RADIO_MODE_DMR;	// the session left the chip in its DMR set-up: set the channel up below
++	}
++#endif
+ #if CONFIG_APRS_RX
+ 	// Off the APRS frequency (or out of FM): APRS lets go of the FM receive audio before the board changes mode. A
+ 	// P25, NXDN or YSF engine can't start while it holds it (HR_C7000: air_take), and nothing retries the start until
+@@ -6058,19 +6071,118 @@ static bool aprs_can_start(const radio_sm_t *sm)
+ }
+ 
+ // Back to the user's channel; how it ended for the engine
++#if CONFIG_PKT
++// --- C4FSK 9600 (DM32-packet core/pkt): APRS packets on the modem's 4FSK through an air interface session ---
++// The board in its DMR set-up with the DMR stack stopped, as a P25 channel runs (air.md 7): transmit opens a session
++// for the burst once CSMA (in FM) found the channel clear; receive keeps one open while an FM channel sits on the APRS
++// frequency with the modem set to C4FSK and receive on (the channel's FM audio is not heard meanwhile). tune() closes
++// it first thing, so every way off the channel (a retune, a mode change, the end of a transmission) puts the board back
++#define PKT_C4FSK_BUF_SYMS	(PKT_C4FSK_SYNC_SYMS + 4u * PKT_IL2P_ENC_MAX)
++static air_session_t pkt_ses;
++static pkt_air_rx_t pkt_rx;
++static uint8_t pkt_buf[(PKT_C4FSK_BUF_SYMS + 3u) / 4u];
++static const uint8_t *pkt_tx_syms;
++static uint16_t pkt_tx_n, pkt_tx_at;
++static volatile uint32_t pkt_now;	// the radio task's clock, for frames the provider's task delivers
++
++static void pkt_frame(const uint8_t *ax25, size_t n, void *ctx)
++{
++	(void)ctx;
++	aprs_rx_frame(ax25, n, pkt_now);
++}
++
++// The provider's queue has room (owner's task while priming, then the provider's)
++static void pkt_tx_fill(void *ctx)
++{
++	(void)ctx;
++	uint16_t left = (uint16_t)(pkt_tx_n - pkt_tx_at), room = air_session_tx_space(&pkt_ses);
++	uint16_t n = left < room ? left : room;
++	if (n != 0 && air_session_tx(&pkt_ses, pkt_tx_syms, pkt_tx_at, n)) {
++		pkt_tx_at = (uint16_t)(pkt_tx_at + n);
++	}
++	if (pkt_tx_at >= pkt_tx_n) {
++		air_session_tx_finish(&pkt_ses);
++	}
++}
++
++static bool pkt_air_open(radio_sm_t *sm, uint32_t hz)
++{
++	static const subtone_t none = { TONE_NONE, 0 };
++	static const air_session_ops_t ops = { pkt_tx_fill, NULL };
++	if (air_session_is_open(&pkt_ses)) {
++		return true;
++	}
++	if (board.air == NULL || (air_session_fit(board.air, &pkt_air_c4fsk9600) & AIR_FIT_TX) == 0) {
++		return false;
++	}
++#if CONFIG_APRS_RX
++	aprs_rx_release();	// the FM receive copy: the provider can't take the modem while it is held
++#endif
++	if (sm->board_mode == RADIO_MODE_DMR) {
++		dmr_end(sm);
++	}
++	sm->board_mode = RADIO_MODE_DMR;
++	board.radio->set_mode(RADIO_MODE_DMR);
++	board.radio->rx(hz, RADIO_BW_12K5, &none);
++	pkt_air_rx_init(&pkt_rx, pkt_frame, NULL);
++	return air_session_open(&pkt_ses, board.air, &pkt_air_c4fsk9600, &pkt_rx, pkt_buf, NULL,
++				(uint16_t)PKT_C4FSK_BUF_SYMS, &ops, sm);
++}
++
++// True when a session was open (the board is in its DMR set-up: the caller tunes)
++static bool pkt_air_close(void)
++{
++	if (!air_session_is_open(&pkt_ses)) {
++		return false;
++	}
++	air_session_close(&pkt_ses);	// aborts a transmission still running
++	return true;
++}
++
++// Receive: a session while an FM channel sits on the APRS frequency, the modem C4FSK, nothing else going on
++static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
++{
++	pkt_now = now_ms;
++	bool want = CONFIG_APRS_RX && aprs_modem() == PKT_MODE_C4FSK9600 && aprs_rx_freq() != 0 &&
++		    sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == aprs_rx_freq() &&
++		    sm->aprs_phase == APRS_RF_OFF && sm->view.state != RS_TX && !sm->ptt && !sm->hotspot &&
++		    !sm->view.monitor;
++	static uint32_t retry_ms;
++	static bool retry_wait;
++	if (want && !air_session_is_open(&pkt_ses) && (!retry_wait || (int32_t)(now_ms - retry_ms) >= 0)) {
++		retry_wait = !pkt_air_open(sm, sm->view.ch.rx_hz);
++		if (retry_wait) {
++			retry_ms = now_ms + 1000u;	// refused: the channel as it was, and try again a second later
++			tune(sm, now_ms);
++		}
++	} else if (!want && air_session_is_open(&pkt_ses) && sm->aprs_phase == APRS_RF_OFF) {
++		tune(sm, now_ms);	// closes it and sets the channel up again
++	}
++}
++#endif
++
+ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
+ {
+ 	uint8_t phase = sm->aprs_phase;
+ 	if (phase == APRS_RF_OFF) {
+ 		return;
+ 	}
+-	if (phase == APRS_RF_SEND) {
++	bool air_job = false;
++#if CONFIG_PKT
++	air_job = sm->aprs_job.nsyms != 0;
++#endif
++	if (phase == APRS_RF_SEND && !air_job) {
+ 		board.afsk->tx_stop();
+ 	}
+ 	if (phase >= APRS_RF_KEYUP) {
+ 		board.radio->tx_off();
+ 		sm->tx_end_ms = now_ms;
+ 	}
++#if CONFIG_PKT
++	if (air_job && pkt_air_close()) {
++		sm->board_mode = RADIO_MODE_DMR;
++	}
++#endif
+ 	sm->aprs_phase = APRS_RF_OFF;
+ 	sm->view.state = RS_IDLE;
+ 	sm->view.aprs_tx = false;
+@@ -6151,6 +6263,29 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 		sm->view.aprs_tx = true;
+ 		outputs(sm);
+ 		changed(sm);
++#if CONFIG_PKT
++		if (sm->aprs_job.nsyms != 0) {
++			// C4FSK: the session primed before the key goes down, started after it (air_session.h)
++			pkt_tx_syms = sm->aprs_job.tones;
++			pkt_tx_n = sm->aprs_job.nsyms;
++			pkt_tx_at = 0;
++			if (!pkt_air_open(sm, sm->aprs_job.hz) || !air_session_tx_prime(&pkt_ses)) {
++				aprs_rf_end(sm, APRS_RF_NO_AFSK, now_ms);
++				return;
++			}
++			if (!key_tx(sm, sm->aprs_job.hz, RADIO_BW_12K5, aprs_tx_power(sm->view.power), &none)) {
++				aprs_rf_end(sm, APRS_RF_NO_KEY, now_ms);
++				return;
++			}
++			if (!air_session_tx_go(&pkt_ses)) {
++				aprs_rf_end(sm, APRS_RF_NO_AFSK, now_ms);
++				return;
++			}
++			sm->aprs_phase = APRS_RF_SEND;
++			sm->aprs_ms = now_ms;
++			break;
++		}
++#endif
+ 		// APRS's own power level when it has one, else the radio's current one (a temporary change included), as for
+ 		// PTT. The settings' default (the board's default power) ignored a lowered level
+ 		if (!key_tx(sm, sm->aprs_job.hz, sm->aprs_job.narrow ? RADIO_BW_12K5 : RADIO_BW_25K,
+@@ -6183,6 +6318,16 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 		sm->aprs_ms = now_ms;
+ 		break;
+ 	case APRS_RF_SEND:
++#if CONFIG_PKT
++		if (sm->aprs_job.nsyms != 0) {
++			if (air_session_tx_state(&pkt_ses) == AIR_TX_DONE) {
++				aprs_rf_end(sm, APRS_RF_SENT, now_ms);
++			} else if (now_ms - sm->aprs_ms > APRS_SEND_MAX_MS) {
++				aprs_rf_end(sm, APRS_RF_TIMEOUT, now_ms);
++			}
++			break;
++		}
++#endif
+ 		if (!board.afsk->tx_busy()) {
+ 			aprs_rf_end(sm, APRS_RF_SENT, now_ms);
+ 		} else if (now_ms - sm->aprs_ms > APRS_SEND_MAX_MS) {
+@@ -6228,6 +6373,9 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
+ 		aprs_rf_start(sm, now_ms);
+ 	}
+ #endif
++#if CONFIG_PKT
++	pkt_air_rx_service(sm, now_ms);
++#endif
+ }
+ #endif
+ 
+@@ -7006,6 +7154,11 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
+ 
+ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
+ {
++#if CONFIG_PKT
++	if (air_session_is_open(&pkt_ses) && sm->aprs_phase == APRS_RF_OFF) {
++		tune(sm, now_ms);	// a C4FSK receive session holds the chip: the channel back before PTT keys it
++	}
++#endif
+ 	if (sm->ptt) {
+ 		return;
+ 	}

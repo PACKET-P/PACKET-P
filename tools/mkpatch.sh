@@ -1,0 +1,14 @@
+#!/bin/sh
+# The edits in build/rf since the last patch (core/pkt excluded: that is src/pkt) as patches/NNNN-NAME.patch,
+# committed in build/rf so the next one starts from here.
+set -eu
+cd "$(dirname "$0")/.."
+[ $# = 1 ] || { echo "usage: tools/mkpatch.sh NAME"; exit 2; }
+n=$(ls patches/*.patch 2>/dev/null | wc -l)
+out=$(printf 'patches/%04d-%s.patch' $((n + 1)) "$1")
+cd build/rf
+git add -A -- . ':!core/pkt'
+git diff --cached > "../../$out"
+[ -s "../../$out" ] || { rm "../../$out"; echo "nothing to patch"; exit 1; }
+git -c user.name=b -c user.email=b@b commit -qm "$1"
+echo "$out: $(grep -c '^diff' "../../$out") files"

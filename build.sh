@@ -1,0 +1,26 @@
+#!/bin/sh
+# Build the DM-32UV packet image on the build VM (../research/vm/state.env) in RadioFoundry's toolchain container:
+# tools/prepare.sh's tree (the pin + patches/ + src/pkt as core/pkt). Result: build/rfoundry_dm32_packet.{bin,elf,map}
+#   ./build.sh [extra make variables]
+set -eu
+cd "$(dirname "$0")"
+FREERTOS=3a22924e0a9ddbbc8b0758881c33b3422a5cc20d
+IMAGE=ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b
+VM=../research/vm
+HOST=$(sed -n 's/^HOST=//p' $VM/state.env)
+SSH="ssh -i $VM/key -o UserKnownHostsFile=$VM/kh -o BatchMode=yes root@$HOST"
+# The image: packet modes on; P25, NXDN and Spanish out for flash and RAM (the DM-32's RAM is nearly full);
+# dual watch out (one receiver: packet listening wants the APRS channel)
+CONFIG="CONFIG_PKT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_ES=n CONFIG_DUAL_WATCH=n CONFIG_STUB_ENTRY=y"
+
+tools/prepare.sh >/dev/null
+tar cz --exclude=.git -C build/rf . | $SSH 'rm -rf /root/pkt-fw && mkdir /root/pkt-fw && tar xz -C /root/pkt-fw'
+$SSH "set -e
+git -C /root/freertos checkout -q $FREERTOS
+mkdir -p /root/pkt-fw/third_party && rm -rf /root/pkt-fw/third_party/FreeRTOS-Kernel
+cp -r /root/freertos /root/pkt-fw/third_party/FreeRTOS-Kernel
+docker run --rm -v /root/pkt-fw:/src -w /src $IMAGE make -s -j\$(nproc) BOARD=dm32 $CONFIG $* all size"
+for f in rfoundry_dm32.bin rfoundry_dm32.elf rfoundry_dm32.map; do
+	scp -q -i $VM/key -o UserKnownHostsFile=$VM/kh root@$HOST:/root/pkt-fw/build/dm32/$f build/${f%.*}_packet.${f##*.} || true
+done
+ls -l build/rfoundry_dm32_packet.*
