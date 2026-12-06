@@ -5,6 +5,8 @@ as a RadioFoundry derivative: reached through the APRS stack (messaging, beacons
 SETHW mode switching as on a NinoTNC.
 
 - `docs/PLAN.md`: decisions, mode table, wire facts, architecture, status. Start here.
+- `docs/CONNECTED-PACKET-PLAN.md`: the next phase (connected packet, TNC, mail). `docs/TURNAROUND.md`: transmit-to-
+  receive turnaround measured against an MMDVM_HS hat. `docs/GFSK-ON-THE-RADIO.md`: why GFSK uses the baseband path.
 - `src/pkt/`: mode-neutral packet code (IL2P codec, air interface modes), built into RadioFoundry as `core/pkt/`.
 - `tests/`: host tests (`make -C tests test`): IL2P against MMDVM-TNC, the baseband modes through RadioFoundry's
   soft modem and framer.

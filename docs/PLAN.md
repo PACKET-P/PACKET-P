@@ -108,7 +108,8 @@ N9600A-sim, MMDVM-TNC, QtSoundModem)
 
 ## Roadmap: a "connected packet first" radio (user notes, 2026-12-06; not started)
 
-The user's direction for the next phase. Notes only: nothing here is designed or built yet.
+The user's direction for the next phase. The phased plan, with what exists today and the open questions, is
+**docs/CONNECTED-PACKET-PLAN.md**; the notes below are the original list.
 
 1. **Packet on the current channel.** Connected packet and KISS use the channel or memory the radio is on, not
    the APRS frequency. APRS beaconing keeps its own frequency from the APRS settings.
@@ -180,7 +181,7 @@ The user's direction for the next phase. Notes only: nothing here is designed or
   Emulators (VM only, user): DM32EMU (MIT, /root/DM32EMU) boots the image to the FM home screen; UI/KISS smoke test
   in progress. dm32uv-qemu recipe in ../research/dm32qemu (no modem data path).
 
-- 2026-12-06 night: transmit-to-receive turnaround (HS-packet tools/turnaround.py, hat CTURN; settings and method in HS-packet/docs/TURNAROUND.md). Radio hearing the
+- 2026-12-06 night: transmit-to-receive turnaround (HS-packet tools/turnaround.py, hat CTURN; settings and method in docs/TURNAROUND.md). Radio hearing the
   hat N ms after the radio's own carrier dropped, 10 frames each:
   - hat preamble at its 8-byte floor: GFSK 10/10 at 70 ms and up, 7/10 at 50, 0-2/10 at 40 and under; C4FSK 10/10
     at 500 ms and up and 9/10 at 50-70 and 150 ms, but only 5-6/10 at 100-300 ms, 0-1/10 at 40 and under.

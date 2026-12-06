@@ -1,0 +1,170 @@
+# Plan: a "connected packet first" DM-32 (started 2026-12-06)
+
+The next phase after the packet modes: make the DM-32 a packet radio first, an APRS radio second. This plan turns
+the user's feature requests (2026-12-06) into phases. Nothing here is built yet; the open questions at the end need
+answers before the phases that depend on them start.
+
+## The requests
+
+1. Packet uses the current channel or memory, not the APRS frequency. APRS beacons keep the APRS frequency.
+2. A packet channel shows "PACKET" where the home screen shows "FM".
+3. The packet mode (modulation) can be set per channel.
+4. No APRS beacons during a connected-mode session or an active KISS session, so nothing is missed.
+5. Packet settings get their own section, separate from APRS.
+6. TNC behaviour, in the radio's UI and over serial.
+7. Send and read packet mail from the radio.
+8. CATS (https://cats.radio/).
+9. DMR and its vocoder may go if RAM or flash runs out, once the glue the packet paths need is separated from the
+   DMR stack.
+
+## Where things stand
+
+| Item | Today |
+|---|---|
+| Packet's frequency | Every packet path is gated on the APRS frequency: `pkt_air_rx_service` (radio_sm.c, patches 0008/0014) and `aprs_ax25_rx_service` (aprs_ax25.c, 0007) listen only when the FM channel's receive frequency equals `aprs_rx_freq()`; transmit goes out on `aprs_cfg_freq()` |
+| Earlier attempt | patches/parked/0011-packet-follows-channel.patch made APRS and packet follow the selected FM channel or VFO. Parked by the user, whose intended design was: packet works on a chosen channel, the packet modem overrides that channel's mode where needed (C4FSK and GFSK on the DMR baseband on that frequency), without making every FM channel data-only. That is request 3 |
+| Mode word on Home | `mode_word()` in core/ui/ui_screens.c (the top strip's left side: "FM", "DMR", ...); a list row in ui_menus.c builds the same word |
+| Channel records | core/codeplug: channel kinds in codeplug_modes.h (`CODEPLUG_KINDS`, with a `CODEPLUG_KINDS_EXTRA` hook for out-of-tree modes); DM32-dstar added its mode as a channel kind plus KV keys in a high block (DM32-dstar/docs/ui-and-codeplug.md), a pattern to reuse |
+| Settings | the packet modem lives in the APRS settings (patch 0004: `aprs.modem`, `modem_tmp`; UI in ui_aprs.c); TXDELAY, level and power are APRS settings |
+| AX.25 | core/aprs/ax25.c is UI frames only (APRS). No connected mode anywhere in RadioFoundry |
+| Serial | one host port (the programming cable's UART), shared by protocol: KISS, the debug link (patch 0010: KISS then debug in one stream), the MMDVM hotspot, PPP. core/aprs/kiss.c frames KISS |
+| Beacons | core/aprs/aprs_beacon.c schedules them; the radio core keys them through `aprs_rf_start` |
+| Room | RAM 199,648 of 211,456 B (94.4 %, 11.8 KB free); flash 670,768 of 880 KB (74 %, about 230 KB free) |
+
+Where the RAM goes (the 2026-12-06 build's map, by directory): UI 47.9 KB, DMR-related 26.2 KB (core/dmr 9.5,
+the DMR glue and vocoder 10.9, the MMDVM hotspot 5.7), radio core 9.6, the PCM stream mux (core/usbaudio) 6.6, APRS 6.1,
+network services 5.6, storage 4.4, codeplug 3.9, debug link 3.5, SNMP 2.7, packet 2.5. DMR-related flash is about
+148 KB.
+
+## Phases
+
+### Phase 0: room, measured first
+
+A connected-mode stack, a terminal and mail screens will need several KB of RAM, more than the 11.8 KB free leaves
+comfortable. Cheapest first, each a build switch, each measured:
+
+1. Off: `CONFIG_HOTSPOT` (MMDVM hotspot, 5.7 KB), `CONFIG_SFR` (single-frequency repeater), `CONFIG_DMR_IP_GATEWAY`
+   and what it pulls in (TCP, HTTP, rigctld, APRS-IS, mDNS, TFTP, SNMP: about 8 KB), `CONFIG_SATELLITE_TLE`,
+   `CONFIG_BCAST_FM` if unwanted. Each removes features the user may want; the list goes to the user first.
+2. The PCM stream mux (core/usbaudio, 6.6 KB) is built for APRS receive on boards without their own receive path; the
+   DM-32 has its own (hrc_afsk), so it may not be needed. To check.
+3. Only if that is not enough: DMR and the vocoder out. The packet paths depend on the DMR glue
+   (platform/hrc7000/dmr_glue.c): its system interrupt feeds the FM receive copy (AFSK, QPSK), and the air provider
+   (C4FSK, GFSK) and the receive tap halt the slot engine and live in its event queues. A `CONFIG_DMR=n` build needs
+   that glue split from the DMR call stack first; DM32-dstar's `CONFIG_PCM_AUDIO` decoupling is the pattern. A
+   sizeable job: its own sub-plan when needed.
+
+### Phase 1: packet on the current channel, mode per channel, "PACKET" on Home
+
+- A **packet channel**: an FM channel with a packet mode set. Proposed: a codeplug field on the channel (a KV key, or
+  a channel kind "PACKET" carrying the NinoTNC mode number), with "none" meaning an ordinary FM channel.
+- While a packet channel is selected, packet listens and transmits on its frequencies in its mode. The baseband modes
+  (C4FSK, GFSK) take the radio out of FM while listening, as now; the audio modes (AFSK, AFSK IL2P, QPSK) listen on the
+  FM path. Ordinary FM channels are untouched.
+- The gates change from "on the APRS frequency" to "on a packet channel" in `pkt_air_rx_service`,
+  `aprs_ax25_rx_service` and the transmit side; the parked 0011 patch is the starting point.
+- APRS keeps its own frequency for beacons and APRS messaging (request 1). How a beacon goes out while a packet
+  channel on another frequency is selected is an open question (below).
+- Home: `mode_word()` returns "PACKET" on a packet channel (and the channel list row the same). Possibly the mode as
+  well where there is room ("PKT C4FSK").
+- KISS SETHW keeps working: it changes the mode in use until restart (today's `modem_tmp`), on top of the channel's.
+- The CPS web editor (site/) and CSV import/export get the new field, as DM32-dstar did (its patch 0012).
+
+### Phase 2: a Packet settings section
+
+- New settings group "Packet": the default mode (for channels without one), TXDELAY, persistence and slot time,
+  callsign and SSID for packet (default: the radio's callsign), KISS on/off, and later the connected-mode parameters
+  (phase 4).
+- APRS keeps what is APRS's: beacon interval, path, symbol, the APRS frequency and its own modem setting.
+- Settings layout: new fields in the settings record (patch 0009's layout test guards it); the existing saved modem
+  setting migrates once.
+
+### Phase 3: hold beacons during a session
+
+- "Connected session active": any connected-mode link not disconnected (phase 4).
+- "KISS session active": KISS data from the host in the last N seconds (N a setting, default perhaps 60 s), or the
+  host link in KISS mode.
+- While either is true, `aprs_beacon` holds scheduled beacons (and smart-beacon triggers) until the session has been
+  idle for a hold-off time. Manual "send beacon now" still works. The home screen shows it (a small "PKT" or "BCN
+  held" chip).
+- Small and testable on its own: can come before phase 4, driven by the KISS condition only.
+
+### Phase 4: AX.25 connected mode on the radio
+
+- An AX.25 2.0/2.2 link layer in C (the radio has no connected mode at all today): SABM/SABME, UA, DISC, DM, FRMR,
+  I, RR, RNR, REJ (SREJ later); modulo 8 first; timers T1 (adaptive from the measured round trip), T2, T3; N2 retries;
+  window k (default 4) and PACLEN (default 128-256).
+- One or two links at a time (RAM: about k x PACLEN x 2 per link, roughly 1-2 KB each, plus a receive reassembly
+  buffer).
+- Frames go out through the existing transmit path (the APRS queue's packet jobs) on the packet channel and mode;
+  received frames addressed to our callsign go to the link layer instead of APRS.
+- Reference designs: the RP2350-node fork of pico-node has a full AX.25 link layer in Rust (and NET/ROM, INP3); LinBPQ
+  for behaviour. Clean-room C for the radio (RadioFoundry's AGENTS.md rule does not bind this private derivative, but
+  pico-node is AGPL, so read it for behaviour, don't copy code into an MIT-derived image without deciding licensing).
+- Tests: a host test of the state machine (scripted peers, lost and duplicated frames), interop with LinBPQ over KISS
+  on the VM (RP2350-node's interop harness is a model), DM32EMU two-radio runs on the VM, then on air against the
+  RP2350 node through the MMDVM_HS hat.
+
+### Phase 5: TNC behaviour, UI and serial
+
+Serial:
+- A TNC2-style command mode on the host port, beside KISS and the debug link: `cmd:` prompt, `MYCALL`, `CONNECT call
+  [VIA digi]`, `DISCONNECT`, `CONVERSE`/`TRANSPARENT` (and back with Ctrl-C), `MONITOR ON/OFF`, `KISS ON` (to KISS, as
+  a TNC2 does), `PACLEN`, `MAXFRAME`, `FRACK`, `RETRY`, `TXDELAY`, `DISPLAY`.
+- The host link picks the protocol by what arrives (patch 0010 already separates KISS and the debug link in one
+  stream); plain text lines ending in CR would select the TNC. To design with the hotspot and PPP detection in mind.
+
+Radio UI:
+- A Packet screen: connect (callsign entry with the existing text editor, optional digipeater path), a terminal view
+  (scrollback ring of a few KB, the received text, a line of input typed on the keypad), disconnect.
+- A monitor view: the frames heard on the packet channel (source, destination, type, text), like `MONITOR ON`.
+- Keypad text entry is slow; canned messages and a "repeat last" help. Long sessions are a serial-port job.
+
+### Phase 6: packet mail
+
+- A mail client over a connected-mode link to a BBS: the RP2350 node's mailbox (commands L, LM, R, S, K) and LinBPQ's
+  BBS, which share the BPQ-style command set.
+- UI: Mail -> pick the BBS (a callsign, stored in Packet settings) -> list my messages (LM) -> read one (R n) ->
+  reply or compose (S call, subject, text, `/EX`) -> delete (K n).
+- Fetch on demand, no local message store at first (flash wear, RAM); maybe a small cache in core/storage later.
+- Scripted from the client side: send the command, wait for the BBS prompt, parse the list. Needs a tolerant
+  parser; the RP2350 node's output is the first target since we control it.
+
+### Phase 7: CATS (separate track)
+
+- The standard (gitlab.scd31.com/cats/cats-standard, section 8): 2-FSK at 9600 bit/s, 4.8 kHz deviation, 430.500 MHz;
+  occupied bandwidth about 19 kHz (Carson), so a 25 kHz channel.
+- **The DM-32 can't transmit or receive it natively**: binary 9600 baud is twice the HR_C7000 physical layer's 4800
+  symbols/s, and the FM audio path is a voice path (docs/GFSK-ON-THE-RADIO.md).
+- **The MMDVM_HS hat can**: its 9600 set-up is 2FSK at 9600 bit/s with a 25 kHz IF. A CATS mode there needs the CATS
+  framing (preamble, sync AB CD EF 12, length), the whitener, the 32-bit interleaver and LDPC, and `CDEV9` at 4800.
+  The RP2350 node would carry CATS packets (decode, show, gateway).
+- For the DM-32 the realistic route is through the node or hat: e.g. the node relaying CATS messages to the radio over
+  an ordinary packet mode. A plan of its own in HS-packet / RP2350-node, if still wanted.
+
+## Testing throughout
+
+- Host tests on the VM (`tools/vm.sh`), RadioFoundry host tests on the patched tree (aprsTest, aprsRadioTest,
+  radioCoreTest, settingsTest; uiSim screenshots at 240x320 for new screens).
+- DM32EMU two-radio runs on the VM for UI flows and KISS.
+- On air: the bench of docs/TURNAROUND.md (the DM-32 against the MMDVM_HS hat and the RP2350 node).
+
+## Suggested order
+
+Phase 0 (measure, cheap switches) -> 1 -> 3 (KISS hold first) -> 2 -> 4 -> 5 -> 6. Phase 7 separately.
+
+## Open questions for the user
+
+1. Phase 0: which of the hotspot, single-frequency repeater, IP gateway / network services (HTTP, rigctld, APRS-IS,
+   SNMP, mDNS, TFTP), satellite tracking and broadcast FM can go?
+2. Phase 1: while a packet channel on one frequency is selected and a beacon is due on the APRS frequency, should the
+   radio retune briefly to send it (and miss packets meanwhile), skip it, or only beacon on the packet channel's own
+   frequency?
+3. Phase 1: a packet channel as a new channel kind, or an FM channel with a packet-mode field? (The second keeps the
+   channel usable for voice when packet is off.)
+4. Phase 1: the mode word: "PACKET" only, or "PACKET" plus the mode where it fits?
+5. Phase 4: how many simultaneous connected-mode links (1 is simplest)?
+6. Phase 5: does the serial TNC need to be TNC2-compatible for particular software, or is a simple command set
+   enough?
+7. Phase 6: which BBS first: the RP2350 node's mailbox, LinBPQ, or both?
+8. Phase 7: still wanted given the DM-32 can't carry CATS itself (hat/node only)?
