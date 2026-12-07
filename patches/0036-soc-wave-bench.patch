@@ -1,0 +1,361 @@
+diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
+index 3d12eff..0acd4ad 100644
+--- a/core/debuglink/debuglink_chipreg.c
++++ b/core/debuglink/debuglink_chipreg.c
+@@ -5,7 +5,15 @@
+ // addresses); the SoC's own 32-bit registers through board.system->reg (chip DL_CHIP_SOC, a 32-bit address inside the
+ // platform's register windows). No driver knows about a write: its next set-up of that register overwrites it.
+ #include "board.h"
++#include "config.h"
++#include "hal_time.h"
+ #include "debuglink/debuglink.h"
++#if CONFIG_PKT
++#include "pkt/pkt_air.h"
++#endif
++#if CONFIG_PKT
++#include "pkt/pkt_air.h"
++#endif
+ #include "debuglink/debuglink_proto.h"
+ #include "debuglink/dlog.h"
+ 
+@@ -52,6 +60,201 @@ static size_t soc_reg(const uint8_t *req, uint16_t len, uint8_t *out)
+ 	return answer(out, DL_ST_OK, v);
+ }
+ 
++#if CONFIG_PKT
++// chip DL_CHIP_SOC_WAVE (DM32-packet: the transmit waveform bench): address u32, kind u8 (0 a step, 1 sine, 2 square),
++// hz u16, ms u16 (1-3000), then two byte lanes, each shift u8 (bit 0, 8, 16 or 24) and amplitude i8 (steps; 0 = lane
++// unused) -> writes u32, elapsed ms u32, base u32. The register is read as the base, then written back to back with
++// each lane's byte = its base byte + amplitude x the waveform at that microsecond (clamped 0-255), and restored. Meant
++// for a keyed transmitter (the HR_C7000's two-point modulator bias): it works while transmitting, unlike a plain
++// write. Blocks the debug link task meanwhile and takes the CPU from lower priority tasks
++static void put32(uint8_t *p, uint32_t v)
++{
++	p[0] = (uint8_t)v;
++	p[1] = (uint8_t)(v >> 8);
++	p[2] = (uint8_t)(v >> 16);
++	p[3] = (uint8_t)(v >> 24);
++}
++
++// sin over a quarter cycle, 65 points (Q15): the library's sinf took 250 us a write here
++static const int16_t quarter_sin[65] = { 0, 804, 1608, 2410, 3212, 4011, 4808, 5602, 6393, 7179, 7962, 8739, 9512, 10278, 11039, 11793, 12539, 13279, 14010, 14732, 15446, 16151, 16846, 17530, 18204, 18868, 19519, 20159, 20787, 21403, 22005, 22594, 23170, 23731, 24279, 24811, 25329, 25832, 26319, 26790, 27245, 27683, 28105, 28510, 28898, 29268, 29621, 29956, 30273, 30571, 30852, 31113, 31356, 31580, 31785, 31971, 32137, 32285, 32412, 32521, 32609, 32678, 32728, 32757, 32767 };
++
++// The waveform at phase ph (0..65535 a cycle) for kind 1 (sine) or 2 (square), Q15
++static int32_t wave_q15(uint8_t kind, uint32_t ph)
++{
++	if (kind == 2) {
++		return ph < 32768u ? 32767 : -32767;
++	}
++	uint32_t q = (ph >> 8) & 0xFFu;		// 256 a cycle
++	int32_t v = q < 64u ? quarter_sin[q] : q < 128u ? quarter_sin[128u - q] : q < 192u ? -quarter_sin[q - 128u] :
++		-quarter_sin[256u - q];
++	return v;
++}
++
++static size_t soc_wave(const uint8_t *req, uint16_t len, uint8_t *out)
++{
++	if (board.system == NULL || board.system->reg == NULL) {
++		return answer(out, DL_ST_UNAVAILABLE, 0);
++	}
++	if (len != 14) {
++		return answer(out, DL_ST_BAD_ARG, 0);
++	}
++	uint32_t addr = get32(req + 1);
++	uint8_t kind = req[5];
++	uint16_t hz = (uint16_t)(req[6] | req[7] << 8), ms = (uint16_t)(req[8] | req[9] << 8);
++	uint8_t sh[2] = { req[10], req[12] };
++	int8_t amp[2] = { (int8_t)req[11], (int8_t)req[13] };
++	if (kind > 2 || ms == 0 || ms > 3000 || hz > 20000 || (sh[0] & 7u) != 0 || sh[0] > 24 || (sh[1] & 7u) != 0 ||
++	    sh[1] > 24) {
++		return answer(out, DL_ST_BAD_ARG, 0);
++	}
++	uint32_t base;
++	if (!board.system->reg(addr, &base, false)) {
++		return answer(out, DL_ST_REFUSED, 0);
++	}
++	uint32_t writes = 0, t0 = hal_millis(), u0 = hal_micros(), miss = 0, last_rb = 0, last_w = 0;
++	bool ok = true;
++	while (ok && hal_millis() - t0 < ms) {
++		uint32_t us = hal_micros() - u0;
++		int32_t w = 32767;
++		if (kind != 0) {
++			uint32_t ph = (uint32_t)((((uint64_t)us * hz) % 1000000u) * 65536u / 1000000u);
++			w = wave_q15(kind, ph);
++		}
++		uint32_t v = base;
++		for (int k = 0; k < 2; k++) {
++			if (amp[k] == 0) {
++				continue;
++			}
++			int32_t x = (int32_t)((base >> sh[k]) & 0xFFu) * 32768 + w * amp[k];
++			int32_t b = (x + (x >= 0 ? 16384 : -16384)) / 32768;
++			b = b < 0 ? 0 : b > 255 ? 255 : b;
++			v = (v & ~(0xFFu << sh[k])) | ((uint32_t)b << sh[k]);
++		}
++		last_w = v;
++		ok = board.system->reg(addr, &v, true);	// v: what reads back
++		miss += v != last_w;
++		last_rb = v;
++		writes++;
++	}
++	uint32_t back = base;
++	ok = board.system->reg(addr, &back, true) && ok;
++	if (!ok) {
++		return answer(out, DL_ST_REFUSED, 0);
++	}
++	dlog("debuglink: soc wave 0x%08lX kind %u %u Hz %u ms: %lu writes, %lu read back otherwise", (unsigned long)addr,
++	     kind, hz, ms, (unsigned long)writes, (unsigned long)miss);
++	out[0] = DL_ST_OK;
++	put32(out + 1, writes);
++	put32(out + 5, hal_millis() - t0);
++	put32(out + 9, base);
++	put32(out + 13, miss);		// writes whose read-back differed
++	put32(out + 17, last_w);
++	put32(out + 21, last_rb);
++	return 25;
++}
++
++// chip DL_CHIP_SOFT_C4 (DM32-packet: the software C4FSK transmitter's bench, HR_C7000 two-point modulator): preamble
++// ms u16, steps per level unit u8 (the inner level, 833 Hz: about 32 at 26 Hz a step), flags u8 (b0 inverted, b1 keep
++// the modulation amplitudes), then one AX.25 frame -> writes u32, symbols u32, elapsed ms u32. Needs the transmitter
++// keyed (FM: PTT). The burst as 9600 C4FSK symbols (pkt_air_tx_build), Gaussian BT 0.6, timed from the microsecond
++// clock, written into SIG_CENTER b23:16 (on the DM-32 the live bias: DC coupled, about 31 Hz a step at DC and 26 Hz
++// from 1 to 4.8 kHz, measured; b31:24 moved nothing); RF_MOD_BIAS's amplitude bytes zeroed meanwhile unless kept (the
++// chip's own modulation and the microphone); both restored. Blocks the debug link task for the burst
++#define SOFT_SIG_CENTER		0x11000108u
++#define SOFT_MOD_BIAS		0x11000114u
++// The pulse: a rectangular symbol through a Gaussian of BT 0.6, 32 samples a symbol, tau = (j - 80) / 32 symbols
++// from the symbol's centre; a steady level sums to 16384 at any phase
++static const int16_t soft_gauss[160] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 3, 6, 9, 15, 24, 38, 59, 89, 133, 194, 278, 392, 542, 736, 983, 1291, 1666, 2116, 2644, 3250, 3934, 4689, 5506, 6374, 7278, 8199, 9119, 10021, 10888, 11704, 12456, 13136, 13739, 14262, 14705, 15073, 15369, 15601, 15773, 15892, 15961, 15984, 15961, 15892, 15773, 15601, 15369, 15073, 14705, 14262, 13739, 13136, 12456, 11704, 10888, 10021, 9119, 8199, 7278, 6374, 5506, 4689, 3934, 3250, 2644, 2116, 1666, 1291, 983, 736, 542, 392, 278, 194, 133, 89, 59, 38, 24, 15, 9, 6, 3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
++static uint8_t soft_syms[1024];		// 4096 symbols, 853 ms
++
++static int32_t soft_level(size_t m, size_t n)
++{
++	if (m >= n) {
++		return 0;
++	}
++	static const int8_t lv[4] = { 1, 3, -1, -3 };	// dibits 00 01 10 11 (pkt_air.h: the DMR map)
++	return lv[(soft_syms[m >> 2] >> (6u - 2u * (m & 3u))) & 3u];
++}
++
++static size_t soft_c4(const uint8_t *req, uint16_t len, uint8_t *out)
++{
++	if (board.system == NULL || board.system->reg == NULL) {
++		return answer(out, DL_ST_UNAVAILABLE, 0);
++	}
++	if (len < 5u + 15u || len > 5u + PKT_AX25_MAX) {
++		return answer(out, DL_ST_BAD_ARG, 0);
++	}
++	if (!debuglink_transmitting()) {
++		return answer(out, DL_ST_REFUSED, 0);	// key the transmitter first
++	}
++	uint16_t pre = (uint16_t)(req[1] | req[2] << 8);
++	int32_t spu = req[3];
++	bool inv = (req[4] & 1u) != 0, keep = (req[4] & 2u) != 0;
++	const uint8_t *frames[1] = { req + 5 };
++	size_t flen = len - 5u;
++	size_t n = pkt_air_tx_build(&pkt_air_c4fsk9600, frames, &flen, 1, pre, soft_syms, sizeof soft_syms);
++	if (n == 0) {
++		return answer(out, DL_ST_BAD_ARG, 0);
++	}
++	uint32_t sc, mb;
++	if (!board.system->reg(SOFT_SIG_CENTER, &sc, false) || !board.system->reg(SOFT_MOD_BIAS, &mb, false)) {
++		return answer(out, DL_ST_REFUSED, 0);
++	}
++	if (!keep) {
++		uint32_t z = mb & 0xFFFF0000u;
++		(void)board.system->reg(SOFT_MOD_BIAS, &z, true);
++	}
++	int32_t c1 = (int32_t)((sc >> 16) & 0xFFu);
++	// No interrupt may pause the writes (a pause holds the bias on one value: a smeared symbol and a DC step); the
++	// microsecond clock folds the cycle counter on each read, so it keeps counting
++	uint32_t irq = board.system->irq_save != NULL ? board.system->irq_save() : 0u;
++	uint32_t writes = 0, t0 = hal_millis(), u0 = hal_micros();
++	for (;;) {
++		uint32_t us = hal_micros() - u0;
++		uint32_t i32 = (uint32_t)((uint64_t)us * 1536u / 10000u);	// 32 a symbol at 4800 symbols/s
++		size_t i = i32 >> 5;
++		uint32_t f = i32 & 31u;
++		if (i >= n + 3u) {
++			break;
++		}
++		int32_t acc = 0;	// Q14 level units
++		for (int k = -2; k <= 2; k++) {
++			int32_t m = (int32_t)i + k;
++			if (m >= 0) {
++				acc += soft_level((size_t)m, n) * soft_gauss[(int32_t)f + 64 - 32 * k];
++			}
++		}
++		if (inv) {
++			acc = -acc;
++		}
++		int32_t steps = (acc * spu + (acc >= 0 ? 8192 : -8192)) / 16384;
++		int32_t b = c1 + steps;
++		b = b < 0 ? 0 : b > 255 ? 255 : b;
++		uint32_t v = (sc & 0xFF00FFFFu) | ((uint32_t)b << 16);
++		(void)board.system->reg(SOFT_SIG_CENTER, &v, true);
++		writes++;
++	}
++	uint32_t el_us = hal_micros() - u0;
++	if (board.system->irq_restore != NULL) {
++		board.system->irq_restore(irq);
++	}
++	uint32_t back = sc;
++	bool ok = board.system->reg(SOFT_SIG_CENTER, &back, true);
++	back = mb;
++	ok = board.system->reg(SOFT_MOD_BIAS, &back, true) && ok;
++	dlog("debuglink: soft c4 %lu symbols, %lu writes", (unsigned long)n, (unsigned long)writes);
++	if (!ok) {
++		return answer(out, DL_ST_REFUSED, 0);
++	}
++	out[0] = DL_ST_OK;
++	put32(out + 1, writes);
++	put32(out + 5, (uint32_t)n);
++	put32(out + 9, (el_us + 500u) / 1000u);	// hal_millis() doesn't move with interrupts off
++	(void)t0;
++	return 13;
++}
++#endif
++
+ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+ {
+ 	if (cap < 5u) {
+@@ -60,6 +263,14 @@ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, si
+ 	if (len >= 1u && req[0] == DL_CHIP_SOC) {
+ 		return soc_reg(req, len, out);
+ 	}
++#if CONFIG_PKT
++	if (len >= 1u && req[0] == DL_CHIP_SOC_WAVE) {
++		return cap >= 25u ? soc_wave(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
++	}
++	if (len >= 1u && req[0] == DL_CHIP_SOFT_C4) {
++		return cap >= 13u ? soft_c4(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
++	}
++#endif
+ 	if (board.chip_reg == NULL) {
+ 		return answer(out, DL_ST_UNAVAILABLE, 0);
+ 	}
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 197f9ba..7282383 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -131,6 +131,8 @@ enum {
+ // DL_CMD_CHIP_REG's chip number for the SoC's own registers (board.system->reg): an address u32 follows, not a page and
+ // register. The board's RF chips are numbered below it
+ #define DL_CHIP_SOC		0xFFu
++#define DL_CHIP_SOC_WAVE	0xFEu	// CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
++#define DL_CHIP_SOFT_C4		0xFDu	// CHIP_REG: a C4FSK burst by the HR_C7000's modulator bias (DM32-packet bench)
+ 
+ // DL_CMD_AUDIO_PROBE's first operations (the rest in debuglink_audio_probe.c): the ones the air may ask (7.3)
+ #define DL_PROBE_OP_STATUS	0u
+diff --git a/hal/hal_system.h b/hal/hal_system.h
+index 05fa08e..e4c2e1a 100644
+--- a/hal/hal_system.h
++++ b/hal/hal_system.h
+@@ -63,6 +63,10 @@ typedef struct {
+ 	// an aligned word inside the platform's register windows. Writes *val when write, then reads the register back into
+ 	// *val; the read has the register's side effects (a read-to-clear EOI acknowledges). False outside the windows
+ 	bool (*reg)(uint32_t addr, uint32_t *val, bool write);
++	// Optional (NULL: none; DM32-packet's transmit bench): the CPU's interrupts off, returning the state irq_restore
++	// puts back. For a timed register sequence of a few hundred ms that no interrupt may pause
++	uint32_t (*irq_save)(void);
++	void (*irq_restore)(uint32_t state);
+ 	// Optional (NULL: none): where the firmware image lies in program flash, as the release file has it (the
+ 	// application's base, a first stage included, to the end of the data's load copy). read() reads it: the support
+ 	// info's image hash (docs/spec/support-info.md 3)
+diff --git a/platform/hrc7000/mem_window.h b/platform/hrc7000/mem_window.h
+index 21df18b..10d00be 100644
+--- a/platform/hrc7000/mem_window.h
++++ b/platform/hrc7000/mem_window.h
+@@ -61,6 +61,10 @@ static inline bool hrc_reg_allowed(uint32_t addr)
+ 		{ 0x1700003Cu, 0x1700003Fu },
+ 		{ 0x17000044u, 0x1700004Bu },
+ 		{ 0x17000060u, 0x1700008Fu },
++		// DM32-packet: plain read-write modem registers: the work and RF modes, the two-point modulator's
++		// bias (SIG_CENTER) and amplitudes (RF_MOD_BIAS), for the transmit waveform bench (DL_CHIP_SOC_WAVE); not the rest of the block
++		{ 0x11000100u, 0x1100010Bu },	// WORK_MODE, RF_MODE (read to see the modulator's state), SIG_CENTER
++		{ 0x11000114u, 0x11000117u },
+ 	};
+ 	if ((addr & 3u) != 0u) {
+ 		return false;
+diff --git a/platform/hrc7000/system.c b/platform/hrc7000/system.c
+index 5b736ec..70794c2 100644
+--- a/platform/hrc7000/system.c
++++ b/platform/hrc7000/system.c
+@@ -75,6 +75,9 @@ static bool mem_window(unsigned i, hal_mem_window_t *w)
+ 
+ // CHIP_REG's SoC registers (mem_window.h): the write and its read back together, so no handler changes the register
+ // between them
++static uint32_t irq_off(void) { return hrc_irq_save(); }
++static void irq_on(uint32_t psr) { hrc_irq_restore(psr); }
++
+ static bool reg(uint32_t addr, uint32_t *val, bool write)
+ {
+ 	if (!hrc_reg_allowed(addr)) {
+@@ -212,6 +215,8 @@ const hal_system_t hrc_system = {
+ 	.irq_unhandled = hrc_irq_unhandled,
+ 	.irq_stack_free = hrc_irq_stack_free,
+ 	.reg = reg,
++	.irq_save = irq_off,
++	.irq_restore = irq_on,
+ #if CONFIG_SUPPORT_INFO
+ 	.image = image,
+ #endif
+diff --git a/tests/host/debuglinkTest.c b/tests/host/debuglinkTest.c
+index 0e25746..a001cdd 100644
+--- a/tests/host/debuglinkTest.c
++++ b/tests/host/debuglinkTest.c
+@@ -468,6 +468,9 @@ static void test_chip(void)
+ 	CHECK(!hrc_reg_allowed(0x17000009u) && !hrc_reg_allowed(0x17000034u) && !hrc_reg_allowed(0x14010000u) &&
+ 	      !hrc_reg_allowed(0x00010000u) && !hrc_reg_allowed(0x16000980u) && !hrc_reg_allowed(0x11000060u),
+ 	      "reg: unaligned, PIC gaps, watchdog, RAM, modem refused");
++	CHECK(hrc_reg_allowed(0x11000100u) && hrc_reg_allowed(0x11000104u) && hrc_reg_allowed(0x11000108u) &&
++	      hrc_reg_allowed(0x11000114u) && !hrc_reg_allowed(0x1100010Cu) && !hrc_reg_allowed(0x11000110u),
++	      "reg: only WORK_MODE, RF_MODE, SIG_CENTER and RF_MOD_BIAS of the modem");
+ 	CHECK(!dl_mem_allowed(0xFFFFFFFCu, 8, hrc1m) && !dl_mem_allowed(0x00010000u, 0xFFFFFFF0u, hrc1m),
+ 	      "wrap-around refused");
+ 
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 7e56452..4d58911 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -156,6 +156,8 @@ KIND_DMR_TRUNK = SYSTYPE_DMR_TRUNK = 1
+ T3_TAG_NO_FALLBACK = 0x10                   # a trunked channel's tag: never fall back
+ T3_SYS_STUN = 0x0400                        # a Tier III system's option: accept a stun
+ CHIP_SOC = 0xFF                     # CHIP_REG's chip number for the SoC's own registers
++CHIP_SOC_WAVE = 0xFE                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
++CHIP_SOFT_C4 = 0xFD                 # CHIP_REG: a C4FSK burst by the modulator bias, transmitter keyed (DM32-packet)
+ REG_SETTLE_MS = 300                 # a detour's reg step after a radio step: the radio core's change applied first
+ SNMP = 0x19                         # the SNMP agent (CONFIG_SNMP; docs/spec/debuglink.md 3.17, docs/spec/snmp.md)
+ SNMP_OP_SET, SNMP_OP_COMMUNITY, SNMP_OP_TEST_TRAP = range(3)
+@@ -1072,6 +1074,30 @@ class DebugLink:
+         req = struct.pack("<BI", CHIP_SOC, addr) + (b"" if value is None else struct.pack("<I", value))
+         return struct.unpack_from("<I", self.request(CHIP_REG, req)[1])[0]
+ 
++    def soc_wave(self, addr, kind, hz, ms, lanes):
++        """A waveform in a SoC register for ms (DM32-packet's transmit bench): kind "step", "sine" or "square", lanes
++        [(shift, amplitude steps), ...] (up to 2; the byte at shift moves by amplitude x the waveform), then restored.
++        Returns {writes, elapsed_ms, base}"""
++        k = {"step": 0, "sine": 1, "square": 2}[kind]
++        ln = list(lanes) + [(0, 0)] * (2 - len(lanes))
++        req = struct.pack("<BIBHH", CHIP_SOC_WAVE, addr, k, hz, ms) + b"".join(struct.pack("<Bb", s, a) for s, a in ln)
++        r = self.request(CHIP_REG, req, timeout=ms / 1000 + 2)[1]
++        w, e, b = struct.unpack_from("<III", r)
++        out = {"writes": w, "elapsed_ms": e, "base": b}
++        if len(r) >= 24:
++            m, lw, lr = struct.unpack_from("<III", r, 12)
++            out.update(miss=m, last_written=lw, last_read=lr)
++        return out
++
++    def soft_c4(self, frame, preamble_ms=300, steps_per_unit=32, inverted=False, keep_amplitudes=False):
++        """One AX.25 frame as a 9600 C4FSK burst through the HR_C7000's modulator bias (DM32-packet's software
++        transmitter bench); PTT must be held. Returns {writes, symbols, elapsed_ms}"""
++        req = struct.pack("<BHBB", CHIP_SOFT_C4, preamble_ms, steps_per_unit,
++                          (1 if inverted else 0) | (2 if keep_amplitudes else 0)) + bytes(frame)
++        r = self.request(CHIP_REG, req, timeout=3)[1]
++        w, n, e = struct.unpack_from("<III", r)
++        return {"writes": w, "symbols": n, "elapsed_ms": e}
++
+     def version(self):
+         return parse_kv(self.request(VERSION)[1].decode("ascii", "replace"))
+ 

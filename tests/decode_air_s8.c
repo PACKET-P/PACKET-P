@@ -62,8 +62,8 @@ int main(int argc, char **argv)
 			uint16_t k = (uint16_t)(n - at < 256 ? n - at : 256);
 			air_softmodem_rx(&sm, s + at, k, t + (uint32_t)at * 125u);
 		}
-		printf("cpk=%u: %d frames (syncs %u, bad headers %u, bad frames %u, inverted %u)\n", cpk, frames,
-		       prx.syncs, prx.bad_headers, prx.bad_frames, prx.inverted);
+		printf("cpk=%u: %d frames (syncs %u, bad headers %u, bad frames %u, inverted %u, RS fixed %u)\n", cpk,
+		       frames, prx.syncs, prx.bad_headers, prx.bad_frames, prx.inverted, prx.fixed);
 		if (argc <= 3) break;
 	}
 	return 0;
