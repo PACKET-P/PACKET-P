@@ -1,0 +1,135 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index b92b5fa..74b5085 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -4708,9 +4708,9 @@ msgid "Disconnecting"
+ msgstr "Desconectando"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_TYPE"
+-msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
+-msgstr "{OK escribir  # desconectar  Atrás|OK escr  # fin  Atrás}"
++msgctxt "PACKET_HINT_TYPE_KEYS"
++msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
++msgstr "{0-9/OK escribir  # desconectar  Atrás|0-9 escr  # fin  Atrás}"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TERM_EMPTY"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 728af89..8af623a 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -4708,9 +4708,9 @@ msgid "Disconnecting"
+ msgstr "Déconnexion"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_TYPE"
+-msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
+-msgstr "{OK saisir  # déconnecter  Retour|OK saisir  # fin  Ret}"
++msgctxt "PACKET_HINT_TYPE_KEYS"
++msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
++msgstr "{0-9/OK saisir  # déconnecter  Retour|0-9 saisir  # fin  Ret}"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TERM_EMPTY"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 9100eb7..20da21b 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -4708,9 +4708,9 @@ msgid "Disconnecting"
+ msgstr "Disconnessione"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_TYPE"
+-msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
+-msgstr "{OK scrivi  # disconnetti  Indietro|OK scrivi  # fine  Indietro}"
++msgctxt "PACKET_HINT_TYPE_KEYS"
++msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
++msgstr "{0-9/OK scrivi  # disconnetti  Indietro|0-9 scrivi  # fine  Indietro}"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TERM_EMPTY"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index dde536f..4f6fa3a 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -4710,9 +4710,9 @@ msgid "Disconnecting"
+ msgstr "正在断开"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_TYPE"
+-msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
+-msgstr "{OK 输入  # 断开  返回|OK 输入  # 断开  返回}"
++msgctxt "PACKET_HINT_TYPE_KEYS"
++msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
++msgstr "{0-9/OK 输入  # 断开  返回|0-9 输入  # 断开  返回}"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TERM_EMPTY"
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 62b5bf7..e608276 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -2236,6 +2236,14 @@ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)
+ 	text_open(target, max, callsign ? SCR_APRS_TO : SCR_MESSAGE_TEXT);
+ 	text_done = done;
+ }
++
++static bool text_key_fn(const input_event_t *ev);
++
++// The key that opened the editor, typed in it (the Terminal opens it on a digit key: that press is the first letter)
++void ui_menus_packet_text_key(const input_event_t *ev)
++{
++	(void)text_key_fn(ev);
++}
+ #endif
+ 
+ static void text_enter(void)
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 72ca8da..7c5f1ad 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -22,6 +22,7 @@
+ #include "pkt/pkt_mail.h"
+ 
+ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)(void));	// ui_menus.c
++void ui_menus_packet_text_key(const input_event_t *ev);
+ 
+ void item_num_set(ui_item_t *it, uint16_t n);	// ui_menus.c: 1-9, 0 for the 10th, the rest none
+ 
+@@ -370,8 +371,8 @@ static void term_draw(void)
+ 		break;
+ 	default:
+ 		sb_str(&b, l.peer);
+-		hint = TR(PACKET_HINT_TYPE, TEXT_ALT_OPEN "OK type  # disconnect  Back" TEXT_ALT_NEXT "OK type  # end  Back"
+-			TEXT_ALT_CLOSE);
++		hint = TR(PACKET_HINT_TYPE_KEYS, TEXT_ALT_OPEN "0-9/OK type  # disconnect  Back" TEXT_ALT_NEXT
++			"0-9 type  # end  Back" TEXT_ALT_CLOSE);
+ 		break;
+ 	}
+ 	pt_draw(false, TR(PACKET_LABEL_TERMINAL, "Terminal"), state,
+@@ -382,12 +383,21 @@ static bool term_key(const input_event_t *ev)
+ {
+ 	if (pt_scroll(ev))
+ 		return true;
+-	if (ev->gesture != GESTURE_PRESS)
+-		return false;
+ 	aprs_l2_view_t l;
+ 	(void)ui_svc_pkt_view(&l);
++	bool up = l.state == AX25_CONNECTED || l.state == AX25_TIMER_RECOVERY;
++	// Connected, a digit key opens the editor with that press typed (4 once: "G"); a held one types its digit
++	if (up && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 &&
++	    (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
++		pt_typed[0] = 0;
++		ui_menus_packet_text(pt_typed, sizeof pt_typed - 1u, false, term_typed);
++		ui_menus_packet_text_key(ev);
++		return true;
++	}
++	if (ev->gesture != GESTURE_PRESS)
++		return false;
+ 	if (ev->action == ACT_SELECT) {
+-		if (l.state == AX25_CONNECTED || l.state == AX25_TIMER_RECOVERY) {
++		if (up) {
+ 			pt_typed[0] = 0;
+ 			ui_menus_packet_text(pt_typed, sizeof pt_typed - 1u, false, term_typed);
+ 		} else if (l.state == AX25_DISCONNECTED) {
