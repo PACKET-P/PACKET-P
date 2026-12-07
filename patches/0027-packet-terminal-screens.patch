@@ -1,0 +1,1087 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 9f32cbc..9166373 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -125,6 +125,14 @@ void aprs_l2_disconnect(uint32_t now_ms);
+ void aprs_l2_accept(bool on);
+ // What came in (the peer's data, and "*** CONNECTED to ..." lines for events), up to max bytes
+ uint16_t aprs_l2_read(uint8_t *out, uint16_t max);
++// The same as a log, for a reader of its own (the radio's Packet terminal): the bytes from *pos on (the oldest kept,
++// when *pos was written over), *pos moved on. aprs_mon_log likewise for the monitor's lines (every frame heard), and
++// the bytes ever written to each (a reader's "anything new?")
++uint16_t aprs_l2_log(uint32_t *pos, uint8_t *out, uint16_t max);
++uint16_t aprs_mon_log(uint32_t *pos, uint8_t *out, uint16_t max);
++void aprs_pkt_log_totals(uint32_t *l2, uint32_t *mon);
++// aprs_l2_send, and the text in the log too ("> text") for the radio's terminal to show what was sent
++bool aprs_l2_send_echo(const uint8_t *data, size_t n, uint32_t now_ms);
+ void aprs_l2_view(aprs_l2_view_t *v);
+ // The link's parameters (RAM): "PACLEN" 1-128, "MAXFRAME" 1-7, "FRACK" s 1-30, "RETRY" 1-20
+ bool aprs_l2_param_get(const char *name, uint32_t *v);
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 68e3e80..7b583b7 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -734,13 +734,30 @@ bool aprs_pkt_session(uint32_t now_ms)
+ static void l2_put(const uint8_t *d, size_t n)
+ {
+ 	for (size_t i = 0; i < n; i++) {
+-		if (aprs_s.l2_len >= sizeof(aprs_s.l2_ring)) {
+-			aprs_s.l2_lost++;
+-			continue;
++		aprs_s.l2_ring[aprs_s.l2_total % sizeof(aprs_s.l2_ring)] = d[i];
++		aprs_s.l2_total++;
++	}
++}
++
++// A log's bytes from *pos on (lock held): from the oldest still there when *pos has been written over (counted in
++// *lost when given)
++static uint16_t log_read(const uint8_t *ring, uint32_t size, uint32_t total, uint32_t *pos, uint8_t *out, uint16_t max,
++			 uint32_t *lost)
++{
++	if (*pos > total) {
++		*pos = total > size ? total - size : 0;
++	} else if (total - *pos > size) {
++		if (lost != NULL) {
++			*lost += total - size - *pos;
+ 		}
+-		aprs_s.l2_ring[(aprs_s.l2_head + aprs_s.l2_len) % sizeof(aprs_s.l2_ring)] = d[i];
+-		aprs_s.l2_len++;
++		*pos = total - size;
+ 	}
++	uint16_t n = 0;
++	while (n < max && *pos != total) {
++		out[n++] = ring[*pos % size];
++		(*pos)++;
++	}
++	return n;
+ }
+ 
+ static void l2_send(const uint8_t *frame, size_t n, void *ctx)
+@@ -858,16 +875,49 @@ void aprs_l2_accept(bool on)
+ uint16_t aprs_l2_read(uint8_t *out, uint16_t max)
+ {
+ 	LOCK();
+-	uint16_t n = 0;
+-	while (n < max && aprs_s.l2_len > 0) {
+-		out[n++] = aprs_s.l2_ring[aprs_s.l2_head];
+-		aprs_s.l2_head = (uint16_t)((aprs_s.l2_head + 1u) % sizeof(aprs_s.l2_ring));
+-		aprs_s.l2_len--;
+-	}
++	uint16_t n = log_read(aprs_s.l2_ring, sizeof(aprs_s.l2_ring), aprs_s.l2_total, &aprs_s.l2_rd, out, max,
++			      &aprs_s.l2_lost);
+ 	UNLOCK();
+ 	return n;
+ }
+ 
++uint16_t aprs_l2_log(uint32_t *pos, uint8_t *out, uint16_t max)
++{
++	LOCK();
++	uint16_t n = log_read(aprs_s.l2_ring, sizeof(aprs_s.l2_ring), aprs_s.l2_total, pos, out, max, NULL);
++	UNLOCK();
++	return n;
++}
++
++uint16_t aprs_mon_log(uint32_t *pos, uint8_t *out, uint16_t max)
++{
++	LOCK();
++	uint16_t n = log_read(aprs_s.mon_ring, sizeof(aprs_s.mon_ring), aprs_s.mon_total, pos, out, max, NULL);
++	UNLOCK();
++	return n;
++}
++
++void aprs_pkt_log_totals(uint32_t *l2, uint32_t *mon)
++{
++	LOCK();
++	*l2 = aprs_s.l2_total;
++	*mon = aprs_s.mon_total;
++	UNLOCK();
++}
++
++bool aprs_l2_send_echo(const uint8_t *data, size_t n, uint32_t now_ms)
++{
++	LOCK();
++	bool ok = ax25_link_send(&aprs_s.l2, data, n, now_ms);
++	if (ok) {
++		l2_put((const uint8_t *)"> ", 2);
++		l2_put(data, n);
++		aprs_changed();
++	}
++	UNLOCK();
++	return ok;
++}
++
+ bool aprs_l2_param_get(const char *name, uint32_t *v)
+ {
+ 	LOCK();
+@@ -920,7 +970,7 @@ void aprs_mon(bool on)
+ {
+ 	LOCK();
+ 	aprs_s.mon_on = on;
+-	aprs_s.mon_len = 0;
++	aprs_s.mon_rd = aprs_s.mon_total;	// from now on
+ 	UNLOCK();
+ }
+ 
+@@ -932,25 +982,19 @@ bool aprs_mon_on(void)
+ uint16_t aprs_mon_read(uint8_t *out, uint16_t max)
+ {
+ 	LOCK();
+-	uint16_t n = 0;
+-	while (n < max && aprs_s.mon_len > 0) {
+-		out[n++] = aprs_s.mon_ring[aprs_s.mon_head];
+-		aprs_s.mon_head = (uint16_t)((aprs_s.mon_head + 1u) % sizeof(aprs_s.mon_ring));
+-		aprs_s.mon_len--;
+-	}
++	uint16_t n = aprs_s.mon_on ? log_read(aprs_s.mon_ring, sizeof(aprs_s.mon_ring), aprs_s.mon_total, &aprs_s.mon_rd,
++					     out, max, NULL) : 0;
+ 	UNLOCK();
+ 	return n;
+ }
+ 
+ static void mon_put(const char *s, size_t n)
+ {
+-	if (aprs_s.mon_len + n > sizeof(aprs_s.mon_ring)) {
+-		return;		// a whole line or none
+-	}
+ 	for (size_t i = 0; i < n; i++) {
+-		aprs_s.mon_ring[(aprs_s.mon_head + aprs_s.mon_len) % sizeof(aprs_s.mon_ring)] = (uint8_t)s[i];
+-		aprs_s.mon_len++;
++		aprs_s.mon_ring[aprs_s.mon_total % sizeof(aprs_s.mon_ring)] = (uint8_t)s[i];
++		aprs_s.mon_total++;
+ 	}
++	aprs_changed();
+ }
+ 
+ // A heard frame as a monitor line (lock held): "SRC>DST,DIGI*:" then a UI frame's text, or the frame type
+@@ -1066,7 +1110,8 @@ void aprs_l2_view(aprs_l2_view_t *v)
+ 		ax25l_addr_text(&aprs_s.l2.peer, v->peer);
+ 	}
+ 	v->accept = aprs_s.l2.accept;
+-	v->unread = aprs_s.l2_len;
++	v->unread = (uint16_t)(aprs_s.l2_total - aprs_s.l2_rd > sizeof(aprs_s.l2_ring) ? sizeof(aprs_s.l2_ring) :
++			       aprs_s.l2_total - aprs_s.l2_rd);
+ 	v->i_in = aprs_s.l2.i_in;
+ 	v->i_out = aprs_s.l2.i_out;
+ 	v->retries = aprs_s.l2.retries;
+@@ -1412,7 +1457,7 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+ 	aprs_parsed_t p;
+ 	bool ok = ax25_decode(frame, n, &f) && f.control == AX25_CONTROL_UI && f.pid == AX25_PID_NONE;
+ #if CONFIG_PKT
+-	if (aprs_s.mon_on && (ok || ax25_decode_any(frame, n, &f))) {
++	if (ok || ax25_decode_any(frame, n, &f)) {	// the monitor log: every frame heard (MON ON shows it)
+ 		LOCK();
+ 		mon_frame(&f);
+ 		UNLOCK();
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index 9c22343..56e7977 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -94,8 +94,10 @@ typedef struct {
+ 	// "*** " lines) for the terminal, the serial TNC and the debug link to read
+ 	ax25_link_t l2;
+ 	bool l2_accept;
++	// Both rings are logs: written over from the oldest, l2_total / mon_total bytes ever written, and each reader keeps
++	// where it is (the serial terminal and the debug link share l2_rd / mon_rd; the radio's screens their own)
+ 	uint8_t l2_ring[2048];
+-	uint16_t l2_head, l2_len;
++	uint32_t l2_total, l2_rd;
+ 	uint32_t l2_lost;
+ 	// The serial terminal (phase 5): KISS held while it is open (RAM only), and its monitor of frames heard
+ 	bool kiss_held;
+@@ -105,7 +107,7 @@ typedef struct {
+ 	uint32_t ses[4];	// the open session's halves, overruns, chunks, copy restarts
+ 	bool mon_on;
+ 	uint8_t mon_ring[1024];
+-	uint16_t mon_head, mon_len;
++	uint32_t mon_total, mon_rd;
+ #endif
+ 	uint32_t host_refill_ms;
+ 	uint32_t ident_ms;
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 1ffd05c..da21fcc 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -5836,3 +5836,58 @@ msgstr "Zona no legible por esta radio"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "La oferta ya no existe"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminal"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MONITOR"
++msgid "Monitor"
++msgstr "Monitor"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_NOT_SENT"
++msgid "Not sent: the link is busy or down"
++msgstr "No enviado: enlace ocupado o caído"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_CANT_CONNECT"
++msgid "Can't connect: needs a PACKET channel and a callsign"
++msgstr "No se puede conectar: requiere un canal PACKET y un indicativo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_DISCONNECTED"
++msgid "Disconnected"
++msgstr "Desconectado"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CONNECT"
++msgid "OK connect  Back"
++msgstr "OK conectar  Atrás"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CANCEL"
++msgid "# cancel  Back"
++msgstr "# cancelar  Atrás"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_CLOSING"
++msgid "Disconnecting"
++msgstr "Desconectando"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_TYPE"
++msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
++msgstr "{OK escribir  # desconectar  Atrás|OK escr  # fin  Atrás}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TERM_EMPTY"
++msgid "OK connects to a station on this PACKET channel"
++msgstr "OK conecta con una estación en este canal PACKET"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MON_EMPTY"
++msgid "Nothing heard yet"
++msgstr "Nada recibido todavía"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 1df43e8..620a130 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -5836,3 +5836,58 @@ msgstr "Zone non lue radio"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offre a expiré"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminal"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MONITOR"
++msgid "Monitor"
++msgstr "Moniteur"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_NOT_SENT"
++msgid "Not sent: the link is busy or down"
++msgstr "Non envoyé : liaison occupée ou coupée"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_CANT_CONNECT"
++msgid "Can't connect: needs a PACKET channel and a callsign"
++msgstr "Connexion impossible : canal PACKET et indicatif requis"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_DISCONNECTED"
++msgid "Disconnected"
++msgstr "Déconnecté"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CONNECT"
++msgid "OK connect  Back"
++msgstr "OK connecter  Retour"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CANCEL"
++msgid "# cancel  Back"
++msgstr "# annuler  Retour"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_CLOSING"
++msgid "Disconnecting"
++msgstr "Déconnexion"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_TYPE"
++msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
++msgstr "{OK saisir  # déconnecter  Retour|OK saisir  # fin  Ret}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TERM_EMPTY"
++msgid "OK connects to a station on this PACKET channel"
++msgstr "OK se connecte à une station sur ce canal PACKET"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MON_EMPTY"
++msgid "Nothing heard yet"
++msgstr "Rien entendu pour l'instant"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index e4bd1df..363a077 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -5836,3 +5836,58 @@ msgstr "Zona non leggibile qui"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offerta non c'è più"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminale"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MONITOR"
++msgid "Monitor"
++msgstr "Monitor"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_NOT_SENT"
++msgid "Not sent: the link is busy or down"
++msgstr "Non inviato: collegamento occupato o assente"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_CANT_CONNECT"
++msgid "Can't connect: needs a PACKET channel and a callsign"
++msgstr "Impossibile connettersi: servono un canale PACKET e un nominativo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_DISCONNECTED"
++msgid "Disconnected"
++msgstr "Disconnesso"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CONNECT"
++msgid "OK connect  Back"
++msgstr "OK connetti  Indietro"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CANCEL"
++msgid "# cancel  Back"
++msgstr "# annulla  Indietro"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_CLOSING"
++msgid "Disconnecting"
++msgstr "Disconnessione"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_TYPE"
++msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
++msgstr "{OK scrivi  # disconnetti  Indietro|OK scrivi  # fine  Indietro}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TERM_EMPTY"
++msgid "OK connects to a station on this PACKET channel"
++msgstr "OK si connette a una stazione su questo canale PACKET"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MON_EMPTY"
++msgid "Nothing heard yet"
++msgstr "Ancora nulla ricevuto"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index e4b7844..19e470a 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -5838,3 +5838,58 @@ msgstr "本机无法识别该区域"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "该邀请已失效"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "终端"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MONITOR"
++msgid "Monitor"
++msgstr "监听"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_NOT_SENT"
++msgid "Not sent: the link is busy or down"
++msgstr "未发送：链路忙或已断开"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_CANT_CONNECT"
++msgid "Can't connect: needs a PACKET channel and a callsign"
++msgstr "无法连接：需要PACKET信道和呼号"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_DISCONNECTED"
++msgid "Disconnected"
++msgstr "未连接"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CONNECT"
++msgid "OK connect  Back"
++msgstr "OK 连接  返回"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CANCEL"
++msgid "# cancel  Back"
++msgstr "# 取消  返回"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_CLOSING"
++msgid "Disconnecting"
++msgstr "正在断开"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_TYPE"
++msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
++msgstr "{OK 输入  # 断开  返回|OK 输入  # 断开  返回}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TERM_EMPTY"
++msgid "OK connects to a station on this PACKET channel"
++msgstr "按 OK 连接此 PACKET 信道上的电台"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MON_EMPTY"
++msgid "Nothing heard yet"
++msgstr "尚未收到任何帧"
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 7d22758..d271843 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2818,6 +2818,10 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+ 		serial_seen = serial;
+ 		dirty = true;
+ 	}
++#if CONFIG_PKT
++	if (ui_packet_changed(stack[sp].scr))
++		dirty = true;	// Tools > Packet's Terminal or Monitor: its log grew (ui_packet.c)
++#endif
+ 	bool has_batt = board_has_battery();
+ 	uint8_t bat = has_batt && board.power != NULL && board.power->battery_pct != NULL ? board.power->battery_pct() : 0;
+ 	ui_st.no_battery = !has_batt;
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 7f93b24..525c81c 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -41,6 +41,17 @@ WEAK uint8_t ui_svc_aprs_station_count(void) { return 0; }
+ WEAK bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out) { (void)i; (void)out; return false; }
+ WEAK bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out) { (void)call; (void)out; return false; }
+ WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg) { (void)s; (void)m; (void)deg; return false; }
++#if CONFIG_PKT
++WEAK bool ui_svc_pkt_view(aprs_l2_view_t *v) { memset(v, 0, sizeof(*v)); return false; }
++WEAK bool ui_svc_pkt_connect(const char *target) { (void)target; return false; }
++WEAK bool ui_svc_pkt_send(const char *line) { (void)line; return false; }
++WEAK void ui_svc_pkt_disconnect(void) {}
++WEAK uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max)
++{
++	(void)mon; (void)pos; (void)out; (void)max; return 0;
++}
++WEAK void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon) { *l2 = 0; *mon = 0; }
++#endif
+ 
+ enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD, AP_MUTE,
+        AP_MODEM, AP_COUNT };
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 0c7d4d8..d648673 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -62,7 +62,7 @@
+ extern const ui_scr_def_t ui_find_screen;
+ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_screen;	// ui_aprs.c
+ #if CONFIG_PKT
+-extern const ui_scr_def_t ui_packet_screen;	// ui_packet.c (DM32-packet)
++extern const ui_scr_def_t ui_packet_screen, ui_pkt_term_screen, ui_pkt_mon_screen;	// ui_packet.c (DM32-packet)
+ #endif
+ #if CONFIG_POSITION
+ extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
+@@ -2161,6 +2161,11 @@ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
+ 	TEXT_PREFIXES };
+ static uint8_t text_prefix;
+ 
++#if CONFIG_PKT
++static char *text_own;		// a caller's buffer the editor works in, max long (ui_menus_packet_text): NULL none
++static uint8_t text_own_max;
++#endif
++
+ static void text_open(char *target, uint8_t max, uint8_t screen)
+ {
+ 	text_target = target;
+@@ -2177,6 +2182,13 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
+ #endif
+ 	text_prefix = screen == SCR_MESSAGE_TEXT ? TEXT_MESSAGE :
+ 		screen == SCR_APRS_TO ? TEXT_CALLSIGN : TEXT_NAME;
++#if CONFIG_PKT
++	if (text_own != NULL) {
++		text_buf = text_own;
++		text_max = text_own_max;
++		text_own = NULL;
++	}
++#endif
+ #if CONFIG_SATELLITE_TLE
+ 	if (screen == SCR_SATELLITE_TEXT)
+ 		text_prefix = TEXT_SATELLITE;
+@@ -2213,6 +2225,17 @@ void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void))
+ #if CONFIG_APRS_AFSK
+ static void ui_text_open_to(char *target, uint8_t max) { text_open(target, max, SCR_APRS_TO); }
+ #endif
++#if CONFIG_PKT && CONFIG_APRS_AFSK
++// The Packet terminal's entry (ui_packet.c): a station to connect to (callsign keys, "OK keep") or a line to send
++// ("OK send"), edited in the caller's buffer, max characters; done once it is kept
++void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)(void))
++{
++	text_own = target;
++	text_own_max = max;
++	text_open(target, max, callsign ? SCR_APRS_TO : SCR_MESSAGE_TEXT);
++	text_done = done;
++}
++#endif
+ 
+ static void text_enter(void)
+ {
+@@ -8321,6 +8344,8 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
+ #if CONFIG_PKT
+ 	[SCR_PACKET] = &ui_packet_screen,
++	[SCR_PKT_TERM] = &ui_pkt_term_screen,
++	[SCR_PKT_MON] = &ui_pkt_mon_screen,
+ #endif
+ 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
+ 	[SCR_ABOUT] = &about_screen,
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 5976067..18b6d88 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -48,6 +48,7 @@ typedef enum {
+ 	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
+ #if CONFIG_PKT
+ 	SCR_PACKET,			// Tools > Packet: the packet radio's settings (DM32-packet, ui_packet.c)
++	SCR_PKT_TERM, SCR_PKT_MON,	// its Terminal (the radio's own AX.25 link) and Monitor (frames heard)
+ #endif
+ #if CONFIG_BACKLIGHT_TEST
+ 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
+@@ -140,6 +141,9 @@ void ui_pop(void);
+ void ui_backlight_hold(int16_t percent);
+ #endif
+ void ui_go_home(void);
++#if CONFIG_PKT
++bool ui_packet_changed(uint8_t scr);	// ui_packet.c: a Packet log screen has more to show
++#endif
+ void ui_toast(const char *text);
+ // Save temporary channel changes and tell the user why a save cannot start
+ bool ui_try_save_channel(void);
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 8449f1f..01cf961 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -5,17 +5,23 @@
+ // channel), the PACKET channel's transmit timing (TXDELAY, persistence, slot), KISS on the host port (the same setting
+ // as APRS's row), how long a packet session holds beacons, and the packet SSID (connected mode's own address). Each row
+ // steps through its values on OK; hold OK steps back.
++// Above them (phase 5): Terminal, the radio's own AX.25 link on the PACKET channel (connect, what came in, a line typed
++// and sent, disconnect), and Monitor, the frames heard, a line each.
+ #include <string.h>
+ #include "ui_nav.h"
+ #include "ui_svc_aprs.h"
+ #include "fmt.h"
++#include "gfx.h"
+ #include "i18n.h"
+ #include "config.h"
+ 
+ #if CONFIG_PKT
+ #include "pkt/pkt_mode.h"
++#include "pkt/ax25_link.h"
+ 
+-enum { PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KISS, PK_HOLD, PK_SSID, PK_COUNT };
++void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)(void));	// ui_menus.c
++
++enum { PK_TERM, PK_MON, PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KISS, PK_HOLD, PK_SSID, PK_COUNT };
+ 
+ static const uint8_t modes[] = { PKT_MODE_C4FSK9600, PKT_MODE_GFSK4800, PKT_MODE_QPSK3600, PKT_MODE_AFSK1200_IL2P,
+ 				 PKT_MODE_AFSK1200 };
+@@ -46,7 +52,8 @@ static void sb_ms(sbuf_t *b, uint32_t ms)
+ 
+ static void packet_item(uint16_t i, ui_item_t *it)
+ {
+-	static const tr_id_t names[PK_COUNT] = { TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"), TRX(PACKET_LABEL_TXDELAY,
++	static const tr_id_t names[PK_COUNT] = { TRN(PACKET_LABEL_TERMINAL, "Terminal"), TRN(PACKET_LABEL_MONITOR,
++		"Monitor"), TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"), TRX(PACKET_LABEL_TXDELAY,
+ 		"TXDELAY"), TRN(PACKET_LABEL_PERSISTENCE, "Persistence"), TRN(PACKET_LABEL_SLOT_TIME, "Slot time"),
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(PACKET_LABEL_SESSION_HOLD, "Session holds beacons"),
+ 		TRX(APRS_LABEL_SSID, "SSID") };
+@@ -59,6 +66,12 @@ static void packet_item(uint16_t i, ui_item_t *it)
+ 	sbuf_t b;
+ 	sb_init(&b, it->value, sizeof it->value);
+ 	switch (i) {
++	case PK_TERM: {
++		aprs_l2_view_t l;
++		if (ui_svc_pkt_view(&l) && l.state != AX25_DISCONNECTED)
++			sb_str(&b, l.peer);
++		break;
++	}
+ 	case PK_MODE: {
+ 		const pkt_mode_info_t *m = pkt_mode_info(c.pkt_mode);
+ 		sb_str(&b, m != NULL ? m->name : "-");	// a mode's name: not translated
+@@ -80,6 +93,10 @@ static void packet_item(uint16_t i, ui_item_t *it)
+ static void packet_select(uint16_t i, bool hold)
+ {
+ 	aprs_cfg_t c;
++	if (i == PK_TERM || i == PK_MON) {
++		ui_push(i == PK_TERM ? SCR_PKT_TERM : SCR_PKT_MON, 0);
++		return;
++	}
+ 	ui_svc_aprs_cfg(&c);
+ 	switch (i) {
+ 	case PK_MODE: c.pkt_mode = step(modes, sizeof modes, c.pkt_mode, hold); break;
+@@ -99,4 +116,240 @@ const ui_scr_def_t ui_packet_screen = {
+ 	.name = "packet", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(TITLE_PACKET, "Packet"),
+ 	.count = packet_count, .item = packet_item, .select = packet_select,
+ };
++
++// ======================= Terminal and Monitor: a log, the newest line at the bottom =======================
++// The log's newest bytes, read again on each draw (the logs live in the APRS engine, aprs_l2_log / aprs_mon_log),
++// wrapped a character at a time (nodes lay their text out in columns). Up / Down and the knob scroll; the view
++// follows new lines while it is at the bottom.
++#define PT_BUF		1024u
++#define PT_LINES	160u
++static char pt_text[PT_BUF + 1];
++static uint16_t pt_len;
++static uint16_t pt_line[PT_LINES];	// where each shown line starts in pt_text
++static uint16_t pt_lines;
++static uint16_t pt_first, pt_max;
++static bool pt_follow;
++static uint32_t pt_seen;		// the log's total at the last draw
++static uint8_t pt_seen_state;
++static char pt_target[32];		// the last station connected to ("CALL [DIGI [DIGI]]"), offered again
++static char pt_typed[64];
++
++static void pt_load(bool mon)
++{
++	uint32_t l2, mn;
++	ui_svc_pkt_totals(&l2, &mn);
++	uint32_t total = mon ? mn : l2;
++	uint32_t pos = total > PT_BUF ? total - PT_BUF : 0;
++	uint8_t *o = (uint8_t *)pt_text;
++	uint16_t n = ui_svc_pkt_log(mon, &pos, o, PT_BUF);
++	uint16_t from = 0, k = 0;
++	if (total > PT_BUF) {
++		while (from < n && o[from] != '\r')
++			from++;		// the oldest line was cut: start at the next one
++		from++;
++	}
++	for (uint16_t i = from; i < n; i++) {
++		uint8_t c = o[i];
++		if (c == '\n' || (c == '\r' && k == 0))
++			continue;	// CR ends a line (a monitor line's LF dropped); none empty at the top
++		pt_text[k++] = c == '\r' ? '\n' : (c < 32 || c > 126) ? '.' : (char)c;
++	}
++	pt_text[k] = 0;
++	pt_len = k;
++	pt_seen = total;
++}
++
++static void pt_wrap(const font_t *f, int w)
++{
++	pt_lines = 0;
++	uint16_t i = 0;
++	while (i < pt_len) {
++		if (pt_lines == PT_LINES) {
++			memmove(pt_line, pt_line + PT_LINES / 2u, sizeof(pt_line) / 2u);	// keep the newest
++			pt_lines = PT_LINES / 2u;
++		}
++		pt_line[pt_lines++] = i;
++		int x = 0;
++		while (i < pt_len && pt_text[i] != '\n') {
++			char s[2] = { pt_text[i], 0 };
++			int cw = gfx_text_width(f, s);
++			if (x > 0 && x + cw > w)
++				break;
++			x += cw;
++			i++;
++		}
++		if (i < pt_len && pt_text[i] == '\n')
++			i++;
++	}
++}
++
++static void pt_draw(bool mon, const char *title, const char *state, const char *empty, const char *hint)
++{
++	const ui_layout_t *L = &ui_layout;
++	const font_t *f = L->tiny;
++	int w = gfx_width();
++	gfx_clear(ui_col.bg);
++	int y = ui_draw_top(ui_view(), &ui_st, title, state);
++	int y_end = ui_st.hints || ui_st.toast ? L->hint_y : gfx_height();
++	int rows = (y_end - y) / f->h;
++	if (rows < 1)
++		rows = 1;
++	pt_load(mon);
++	pt_wrap(f, w - 4);
++	pt_max = (uint16_t)(pt_lines > rows ? pt_lines - rows : 0);
++	if (pt_follow || pt_first > pt_max)
++		pt_first = pt_max;
++	if (pt_lines == 0)
++		gfx_text(f, 0, y, empty, ui_col.dim);
++	for (int r = 0; r < rows && pt_first + r < pt_lines; r++) {
++		uint16_t at = pt_line[pt_first + r];
++		uint16_t end = pt_first + r + 1 < pt_lines ? pt_line[pt_first + r + 1] : pt_len;
++		char line[64];
++		uint16_t n = 0;
++		while (at < end && pt_text[at] != '\n' && n < sizeof line - 1u)
++			line[n++] = pt_text[at++];
++		line[n] = 0;
++		// what we sent ("> text") dim, the station's text and the link's events as they are
++		gfx_text(f, 0, y + r * f->h, line, line[0] == '>' && !mon ? ui_col.dim : ui_col.fg);
++	}
++	if (pt_first > 0)
++		gfx_fill(w - 3, y, 3, 2, ui_col.dim);
++	if (pt_first < pt_max)
++		gfx_fill(w - 3, y + rows * f->h - 2, 3, 2, ui_col.dim);
++	ui_draw_banner(&ui_st);
++	ui_draw_bottom(&ui_st, hint);
++}
++
++static bool pt_scroll(const input_event_t *ev)
++{
++	int dir = ev->action == ACT_NAV_UP ? -1 : ev->action == ACT_NAV_DOWN ? 1 :
++		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
++	if (dir == 0 || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_REPEAT && ev->gesture != GESTURE_LONG &&
++			ev->action != ACT_ENC_STEP))
++		return false;
++	int n = ev->action == ACT_ENC_STEP ? (ev->value < 0 ? -ev->value : ev->value) : 1;
++	int f = pt_first + dir * n;
++	pt_first = (uint16_t)(f < 0 ? 0 : f > pt_max ? pt_max : f);
++	pt_follow = pt_first == pt_max;
++	ui_dirty();
++	return true;
++}
++
++static void pt_enter(void)
++{
++	pt_first = 0;
++	pt_follow = true;
++}
++
++// --- Terminal ---
++
++static void term_typed(void)
++{
++	if (pt_typed[0] != 0 && !ui_svc_pkt_send(pt_typed))
++		ui_toast(TR(PACKET_TOAST_NOT_SENT, "Not sent: the link is busy or down"));
++	pt_follow = true;
++}
++
++static void term_target(void)
++{
++	if (pt_target[0] != 0 && !ui_svc_pkt_connect(pt_target))
++		ui_toast(TR(PACKET_TOAST_CANT_CONNECT, "Can't connect: needs a PACKET channel and a callsign"));
++	pt_follow = true;
++}
++
++static void term_draw(void)
++{
++	aprs_l2_view_t l;
++	(void)ui_svc_pkt_view(&l);
++	pt_seen_state = l.state;
++	char state[24];
++	sbuf_t b;
++	sb_init(&b, state, sizeof state);
++	const char *hint;
++	switch (l.state) {
++	case AX25_DISCONNECTED:
++		sb_str(&b, TR(PACKET_STATE_DISCONNECTED, "Disconnected"));
++		hint = TR(PACKET_HINT_CONNECT, "OK connect  Back");
++		break;
++	case AX25_AWAITING_CONNECTION:
++		sb_str(&b, l.peer);
++		sb_str(&b, " ...");
++		hint = TR(PACKET_HINT_CANCEL, "# cancel  Back");
++		break;
++	case AX25_AWAITING_RELEASE:
++		sb_str(&b, TR(PACKET_STATE_CLOSING, "Disconnecting"));
++		hint = TR(HINT_BACK, "Back");
++		break;
++	default:
++		sb_str(&b, l.peer);
++		hint = TR(PACKET_HINT_TYPE, TEXT_ALT_OPEN "OK type  # disconnect  Back" TEXT_ALT_NEXT "OK type  # end  Back"
++			TEXT_ALT_CLOSE);
++		break;
++	}
++	pt_draw(false, TR(PACKET_LABEL_TERMINAL, "Terminal"), state,
++		TR(PACKET_TERM_EMPTY, "OK connects to a station on this PACKET channel"), hint);
++}
++
++static bool term_key(const input_event_t *ev)
++{
++	if (pt_scroll(ev))
++		return true;
++	if (ev->gesture != GESTURE_PRESS)
++		return false;
++	aprs_l2_view_t l;
++	(void)ui_svc_pkt_view(&l);
++	if (ev->action == ACT_SELECT) {
++		if (l.state == AX25_CONNECTED || l.state == AX25_TIMER_RECOVERY) {
++			pt_typed[0] = 0;
++			ui_menus_packet_text(pt_typed, sizeof pt_typed - 1u, false, term_typed);
++		} else if (l.state == AX25_DISCONNECTED) {
++			ui_menus_packet_text(pt_target, sizeof pt_target - 1u, true, term_target);
++		}
++		return true;
++	}
++	if (ev->action == ACT_CONTEXT && l.state != AX25_DISCONNECTED) {
++		ui_svc_pkt_disconnect();
++		ui_dirty();
++		return true;
++	}
++	return false;
++}
++
++const ui_scr_def_t ui_pkt_term_screen = {
++	.name = "packet-terminal", .flags = SF_FIELD, .key = term_key, .draw = term_draw, .enter = pt_enter,
++};
++
++// --- Monitor ---
++
++static void mon_draw(void)
++{
++	pt_draw(true, TR(PACKET_LABEL_MONITOR, "Monitor"), NULL, TR(PACKET_MON_EMPTY, "Nothing heard yet"),
++		pt_max > 0 ? TR(PAGE_HINT_MORE, "Up/Dn more  Back") : TR(HINT_BACK, "Back"));
++}
++
++static bool mon_key(const input_event_t *ev)
++{
++	return pt_scroll(ev);
++}
++
++const ui_scr_def_t ui_pkt_mon_screen = {
++	.name = "packet-monitor", .flags = SF_FIELD, .key = mon_key, .draw = mon_draw, .enter = pt_enter,
++};
++
++// The UI's tick: a log screen redraws when its log grew or the link changed
++bool ui_packet_changed(uint8_t scr)
++{
++	if (scr != SCR_PKT_TERM && scr != SCR_PKT_MON)
++		return false;
++	uint32_t l2, mn;
++	ui_svc_pkt_totals(&l2, &mn);
++	if ((scr == SCR_PKT_TERM ? l2 : mn) != pt_seen)
++		return true;
++	if (scr == SCR_PKT_TERM) {
++		aprs_l2_view_t l;
++		(void)ui_svc_pkt_view(&l);
++		return l.state != pt_seen_state;
++	}
++	return false;
++}
+ #endif
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index 1754a28..9a48e19 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -45,6 +45,46 @@ bool ui_svc_aprs_send_now(void)
+ 	return aprs_send_now();
+ }
+ 
++#if CONFIG_PKT
++bool ui_svc_pkt_view(aprs_l2_view_t *v)
++{
++	aprs_l2_view(v);
++	return true;
++}
++
++bool ui_svc_pkt_connect(const char *target)
++{
++	return aprs_l2_connect(target, hal_millis());
++}
++
++bool ui_svc_pkt_send(const char *line)
++{
++	uint8_t buf[130];	// a typed line (ui_packet.c holds fewer) and its CR
++	size_t n = strlen(line);
++	if (n > sizeof buf - 1u) {
++		n = sizeof buf - 1u;
++	}
++	memcpy(buf, line, n);
++	buf[n++] = '\r';
++	return aprs_l2_send_echo(buf, n, hal_millis());
++}
++
++void ui_svc_pkt_disconnect(void)
++{
++	aprs_l2_disconnect(hal_millis());
++}
++
++uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max)
++{
++	return mon ? aprs_mon_log(pos, out, max) : aprs_l2_log(pos, out, max);
++}
++
++void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon)
++{
++	aprs_pkt_log_totals(l2, mon);
++}
++#endif
++
+ bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags)
+ {
+ 	return aprs_send_message_opts(to, text, flags);
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index 9eff771..d873276 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -25,4 +25,17 @@ bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out);
+ // it): false when the station or we have no position
+ bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg);
+ 
++#if CONFIG_PKT
++// The radio's own AX.25 link (DM32-packet, Tools > Packet > Terminal): its state, connect ("CALL [DIGI [DIGI]]"; false:
++// not on a PACKET channel, no callsign, or a bad address), a typed line sent (a CR added; false: not connected or no
++// room), disconnect. The link's log (what came in and what was sent, "*** " lines for events) or the monitor's (a line
++// per frame heard) from *pos on, and the bytes ever written to each (a screen's "anything new?")
++bool ui_svc_pkt_view(aprs_l2_view_t *v);
++bool ui_svc_pkt_connect(const char *target);
++bool ui_svc_pkt_send(const char *line);
++void ui_svc_pkt_disconnect(void);
++uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max);
++void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon);
++#endif
++
+ #endif
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 7d93295..0e92be6 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -547,6 +547,102 @@ static void aprs_sim_reset(void)
+ 	aprs_sim.cfg.pkt_hold_s = 60;
+ #endif
+ }
++#if CONFIG_PKT
++// Tools > Packet's Terminal and Monitor (DM32-packet): the link and the two logs. "pkt:term" a session with a node,
++// "pkt:mon" frames heard; a connect answers at once, a typed line goes in the log as the radio's does
++static struct {
++	uint8_t state;
++	char peer[32];
++	char l2[1024], mon[1024];
++	uint32_t l2_n, mon_n;
++} pkt_sim;
++static void pkt_sim_put(bool mon, const char *s)
++{
++	char *log = mon ? pkt_sim.mon : pkt_sim.l2;
++	uint32_t *n = mon ? &pkt_sim.mon_n : &pkt_sim.l2_n;
++	size_t k = strlen(s);
++	if (*n + k < sizeof pkt_sim.l2) {
++		memcpy(log + *n, s, k);
++		*n += (uint32_t)k;
++	}
++}
++bool ui_svc_pkt_view(aprs_l2_view_t *v)
++{
++	memset(v, 0, sizeof *v);
++	v->state = pkt_sim.state;
++	strcpy(v->me, "Q0SIM-7");
++	snprintf(v->peer, sizeof v->peer, "%.9s", pkt_sim.peer);
++	return true;
++}
++bool ui_svc_pkt_connect(const char *target)
++{
++	if (pkt_sim.state != 0 || !target[0])
++		return false;
++	snprintf(pkt_sim.peer, sizeof pkt_sim.peer, "%s", target);
++	char *sp_ = strchr(pkt_sim.peer, ' ');
++	if (sp_ != NULL)
++		*sp_ = 0;
++	pkt_sim.state = 2;	// AX25_CONNECTED
++	pkt_sim_put(false, "\r*** CONNECTED to ");
++	pkt_sim_put(false, pkt_sim.peer);
++	pkt_sim_put(false, "\r");
++	return true;
++}
++bool ui_svc_pkt_send(const char *line)
++{
++	if (pkt_sim.state != 2)
++		return false;
++	pkt_sim_put(false, "> ");
++	pkt_sim_put(false, line);
++	pkt_sim_put(false, "\r");
++	return true;
++}
++void ui_svc_pkt_disconnect(void)
++{
++	if (pkt_sim.state == 0)
++		return;
++	pkt_sim.state = 0;
++	pkt_sim_put(false, "\r*** DISCONNECTED from ");
++	pkt_sim_put(false, pkt_sim.peer);
++	pkt_sim_put(false, "\r");
++}
++uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max)
++{
++	const char *log = mon ? pkt_sim.mon : pkt_sim.l2;
++	uint32_t n = mon ? pkt_sim.mon_n : pkt_sim.l2_n;
++	uint16_t k = 0;
++	while (*pos < n && k < max)
++		out[k++] = (uint8_t)log[(*pos)++];
++	return k;
++}
++void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon)
++{
++	*l2 = pkt_sim.l2_n;
++	*mon = pkt_sim.mon_n;
++}
++static void pkt_sim_session(void)
++{
++	(void)ui_svc_pkt_connect("GB7PKT");
++	pkt_sim_put(false, "Welcome to GB7PKT, the Example packet node\r"
++		"[BPQ-6.0.24.1]\rPKT:GB7PKT} BBS CHAT CONNECT BYE INFO NODES ROUTES PORTS USERS MHEARD\r");
++	(void)ui_svc_pkt_send("NODES");
++	pkt_sim_put(false, "PKT:GB7PKT} Nodes\rBBSPKT:GB7PKT-1  CHTPKT:GB7PKT-4  NORTH:GB7NTH\r"
++		"SOUTH:GB7STH  WEST:GB7WST\r");
++	(void)ui_svc_pkt_send("BBS");
++	pkt_sim_put(false, "PKT:GB7PKT} Connected to BBS\r[BPQ-6.0.24.1-B1FWIHJM$]\r"
++		"Hello Q0SIM. Latest Message is 1204, Last listed is 0\rde GB7PKT>\r");
++}
++static void pkt_sim_monitor(void)
++{
++	pkt_sim_put(true, "GB7PKT>ID: GB7PKT/R Example packet node\r\n"
++		"Q0SIM-7>GB7PKT <SABM 3F>\r\nGB7PKT>Q0SIM-7 <UA 73>\r\n"
++		"GB7PKT>Q0SIM-7 <I 00>: Welcome to GB7PKT, the Example packet node\r\n"
++		"Q0SIM-7>GB7PKT <RR 31>\r\nQ0SIM-7>GB7PKT <I 10>: NODES\r\n"
++		"GB7PKT>Q0SIM-7 <I 32>: PKT:GB7PKT} Nodes BBSPKT:GB7PKT-1 CHTPKT:GB7PKT-4\r\n"
++		"Q0SIM-7>APDM32,WIDE1-1: !5130.00N/00008.00W-DM32-packet\r\n");
++}
++#endif
++
+ bool ui_svc_aprs_view(aprs_view_t *v)
+ {
+ 	static const uint32_t hz[APRS_REGION_COUNT] = { 144390000, 144800000, 145175000, 144575000, 144640000, 144640000, 0 };
+@@ -2777,6 +2873,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
+ 	hotspot_on = rx_on = usb_net = usb_up = false;
+ 	board.netif = &sim_netif;
+ 	aprs_sim_reset();
++#if CONFIG_PKT
++	memset(&pkt_sim, 0, sizeof pkt_sim);
++#endif
+ #if CONFIG_DMR_TRUNK
+ 	t3_tagged = false;
+ 	memset(&view.t3, 0, sizeof view.t3);
+@@ -3747,6 +3846,16 @@ static bool run_token(char *t, char *err, size_t len)
+ 		advance(200);
+ 		return true;
+ 	}
++#if CONFIG_PKT
++	if (strcmp(t, "pkt") == 0 && arg != NULL) {	// pkt:term (a session with a node), pkt:mon (frames heard)
++		if (strcmp(arg, "term") == 0)
++			pkt_sim_session();
++		if (strcmp(arg, "mon") == 0)
++			pkt_sim_monitor();
++		advance(200);
++		return true;
++	}
++#endif
+ 	if (strcmp(t, "aprs") == 0 && arg != NULL) {	// aprs:off (not built), aprs:nocall, aprs:nopos, aprs:custom (a custom frequency set)
+ 		aprs_sim.off = strcmp(arg, "off") == 0;
+ 		aprs_sim.no_call = strcmp(arg, "nocall") == 0;

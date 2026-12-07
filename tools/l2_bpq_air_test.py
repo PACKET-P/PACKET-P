@@ -9,6 +9,7 @@ frequency. Checks:
   1. the radio connects to the node, gets its CTEXT, runs INFO and NODES, then BYE (the node disconnects it)
   2. a longer answer (?, several I frames)
   3. the node (its telnet console) connects to the radio; text each way; the radio disconnects
+Part 5 drives the radio's own Packet screens by its keys (SHOT_DIR=dir saves screenshots of them).
 Everything is put back: the channel's mode, incoming links off, the hat's mode.
   tools/l2_bpq_air_test.py [--call 2E0SIP] [--mode 3]"""
 import argparse
@@ -368,6 +369,69 @@ def main():
         out = term("quit\r", "Bye", 5)
         check("Bye" in out, "terminal: QUIT")
         time.sleep(1)
+        # 5: the radio's own screens (Tools > Packet > Terminal), by its keys over the debug link: the station typed on
+        # the keypad, connect, a line typed and sent, # disconnects. SHOT_DIR: screenshots of the real screen there
+        shots = os.environ.get("SHOT_DIR")
+
+        def shot(name):
+            if shots:
+                info, data, _ = d.screenshot()
+                w, h, rows = R.to_rgb(info, data, False)
+                R.write_png(os.path.join(shots, name + ".png"), w, h, rows, 2)
+
+        def screen():
+            return d.view(["link"]).get("ui.screen")
+
+        def keys(*names, pause=0.25):
+            for n in names:
+                d.key(n)
+                time.sleep(pause)
+
+        def type_text(text):
+            sets = {"0": " 0", "1": ".-/", "2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS",
+                    "8": "TUV", "9": "WXYZ"}
+            for ch in text.upper():
+                if ch.isdigit():
+                    d.key(ch, R.LONG)	# a held digit types the digit
+                else:
+                    key = next(k for k, v in sets.items() if ch in v)
+                    for _ in range(sets[key].index(ch) + 1):
+                        d.key(key)
+                        time.sleep(0.08)
+                time.sleep(1.2)		# past the multi-tap window: the next press starts a new character
+        keys(*["back"] * 6)
+        d.dmr_fields(mode="packet", cc=a.mode)	# Back at Home drops the channel's temporary changes: again
+        time.sleep(2)
+        keys("ok", "6", "9", "ok")
+        check(screen() == "packet-terminal", f"screens: Tools > Packet > Terminal ({screen()})")
+        keys("ok")
+        check(screen() == "aprs-to", f"screens: OK asks for the station ({screen()})")
+        keys(*["left"] * 20, pause=0.05)	# the last station offered: cleared
+        type_text(node)
+        shot("p5_radio_callsign")
+        d.l2_read()
+        keys("ok")
+        check(wait_state("connected", 40), f"screens: the typed station {node} connected")
+        t = read_text(6)
+        check(f"Welcome to the {node} test node" in t, "screens: the node's CTEXT")
+        keys("ok")
+        check(screen() == "message-text", f"screens: OK types a line ({screen()})")
+        type_text("I")
+        keys("ok")
+        t = read_until("}", 25)
+        check("> I\r" in t and "}" in t, f"screens: the line sent (echoed) and INFO answered ({t.strip()[:50]!r})")
+        check(screen() == "packet-terminal", "screens: back on the terminal")
+        time.sleep(1)
+        shot("p5_radio_terminal")
+        keys("hash")
+        check(wait_state("disconnected", 30), "screens: # disconnects")
+        time.sleep(1)
+        shot("p5_radio_terminal_disconnected")
+        keys("back", "down", "ok")
+        check(screen() == "packet-monitor", f"screens: Monitor ({screen()})")
+        time.sleep(1)
+        shot("p5_radio_monitor")
+        keys(*["back"] * 4)
     finally:
         try:
             d.l2_accept(False)

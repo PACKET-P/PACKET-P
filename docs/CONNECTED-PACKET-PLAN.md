@@ -208,11 +208,23 @@ Ctrl-C, DISPLAY, C, the node's CTEXT, INFO in converse, Ctrl-C, D, QUIT: 7/7.
 - The soft modem's own slicer change tried first (adaptive thresholds in air_softmodem.c) was dropped: the framer
   re-slices the soft values, so it changed nothing.
 
-Radio UI:
-- A Packet screen: connect (callsign entry with the existing text editor, optional digipeater path), a terminal view
-  (scrollback ring of a few KB, the received text, a line of input typed on the keypad), disconnect.
-- A monitor view: the frames heard on the packet channel (source, destination, type, text), like `MONITOR ON`.
-- Keypad text entry is slow; canned messages and a "repeat last" help. Long sessions are a serial-port job.
+Radio UI (done 2026-12-07, patch 0027): Tools > Packet has Terminal and Monitor above the settings.
+- Terminal: the link's log, the newest line at the bottom (followed while the view is at the bottom; Up / Down and the
+  knob scroll), character-wrapped. The title says the state (Disconnected, "CALL ...", the peer, Disconnecting).
+  Disconnected, OK asks for the station with the text editor's callsign keys ("CALL [DIGI [DIGI]]", the last one
+  offered again) and connects; connected, OK types a line (sent with a CR, shown dim as "> text"); # disconnects or
+  cancels a connect. The Packet list's Terminal row shows the peer while a link is up.
+- Monitor: every frame heard, a TNC2-style line each (the same lines as the serial terminal's MON ON).
+- The logs: the link's receive ring (2 KB) and the monitor ring (1 KB) are now logs with a running byte count; each
+  reader keeps its position (the serial terminal and the debug link share one, the screens read the newest 1 KB on
+  each draw), so the screens and the serial terminal both see everything. No new RAM for the logs; the screens' buffer
+  is 1 KB. The UI's tick redraws a log screen when its log grew or the link changed.
+- On air (tools/l2_bpq_air_test.py part 5, by the radio's keys over the debug link): Tools > Packet > Terminal, the
+  node's call typed on the keypad, connect, the CTEXT, "I" typed and sent, the node's answer, # disconnects, Monitor:
+  9/9 (the whole test 30/30).
+- Screens: docs/screens/p5_*.png from the simulator (`pkt:term`, `pkt:mon` tokens), and p5_radio_*.png from the radio
+  itself during that test.
+- Still to do: canned lines and a "repeat last" (keypad typing is slow); long sessions are a serial-port job.
 
 ### Phase 6: packet mail
 
