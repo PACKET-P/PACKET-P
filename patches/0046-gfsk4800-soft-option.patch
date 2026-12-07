@@ -1,0 +1,321 @@
+diff --git a/config/features.mk b/config/features.mk
+index 68c3513..2408602 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -347,6 +347,9 @@ CONFIG_AIR_RAW ?= n
+ # DM32-packet bench: debug link commands for the transmit waveform experiments (DL_CHIP_SOC_WAVE, DL_CHIP_SOFT_C4,
+ # the modulator registers in the register window) and the software modulator's extra figures. Off in images. Needs PKT
+ CONFIG_PKT_BENCH ?= n
++# DM32-packet: 4800GI (GFSK 4800) sent by the software modulator keyed in FM, as 9600CI is, instead of the chip's
++# physical layer (outer two levels through its DMR pulse). Off: not built, 4800GI stays on the chip. Needs PKT
++CONFIG_PKT_GFSK_SOFT ?= n
+ # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
+ # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
+ # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
+@@ -362,7 +365,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH MBE2400
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_GFSK_SOFT MBE2400
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+@@ -433,6 +436,7 @@ $(if $(and $(call feature_on,P25),$(if $(call feature_on,DMR),,x)),$(error CONFI
+ $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,DMR),,x)),$(error CONFIG_NXDN=y needs CONFIG_DMR=y (its voice is the DMR vocoder's)))
+ $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,DEBUGLINK),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_DEBUGLINK=y))
+ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
++$(if $(and $(call feature_on,PKT_GFSK_SOFT),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_GFSK_SOFT=y needs CONFIG_PKT=y))
+ ifneq ($(call feature_on,DEBUGLINK),)
+   ifeq ($(call feature_on,HOSTLINK),)
+     $(error CONFIG_DEBUGLINK=y needs CONFIG_HOSTLINK=y)
+diff --git a/core/config.h b/core/config.h
+index 74af0b4..3685204 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -346,6 +346,10 @@
+ #ifndef CONFIG_PKT_BENCH
+ #define CONFIG_PKT_BENCH		0
+ #endif
++// DM32-packet: 4800GI by the software modulator keyed in FM (as 9600CI), not the chip's physical layer; off by default
++#ifndef CONFIG_PKT_GFSK_SOFT
++#define CONFIG_PKT_GFSK_SOFT		0
++#endif
+ // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
+ // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
+ // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index ce36a84..f2d9ebc 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6120,11 +6120,12 @@ static bool pkt_fm_tx;			// the job's C4FSK goes out keyed in FM by the software
+ static bool pkt_listen_held;		// the job waits for a clear channel with the baseband receiver still open
+ 
+ // 9600 C4FSK keyed in plain FM by the board's software modulator (the default where the board has it), rather than
+-// through an air interface session (the chip's pulse, or the software one inside the physical layer)
++// through an air interface session (the chip's pulse, or the software one inside the physical layer); 4800 GFSK too
++// when built with CONFIG_PKT_GFSK_SOFT
+ static bool pkt_fm_c4(uint8_t modem)
+ {
+ 	hal_air_soft_stats_t st;
+-	return modem == PKT_MODE_C4FSK9600 && board.afsk != NULL && board.afsk->c4_start != NULL &&
++	return (modem == PKT_MODE_C4FSK9600 || (CONFIG_PKT_GFSK_SOFT && modem == PKT_MODE_GFSK4800)) && board.afsk != NULL && board.afsk->c4_start != NULL &&
+ 	       board.system != NULL && board.system->air_soft != NULL && board.system->air_soft(0xFFu, &st) &&
+ 	       st.on == HAL_AIR_SOFT_FM;
+ }
+@@ -6489,8 +6490,9 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 				aprs_rf_end(sm, APRS_RF_NO_KEY, now_ms);
+ 				return;
+ 			}
+-			pkt_fm_tx = board.afsk->c4_start(sm->aprs_job.tones, sm->aprs_job.nsyms,
+-							 pkt_air_mode(sm->aprs_job.modem)->profile.dev_outer_hz);
++			const air_profile_t *pp = &pkt_air_mode(sm->aprs_job.modem)->profile;
++			pkt_fm_tx = board.afsk->c4_start(sm->aprs_job.tones, sm->aprs_job.nsyms, pp->dev_outer_hz,
++							 (uint8_t)pp->shape_param);
+ 			sm->aprs_phase = APRS_RF_SEND;	// before an end: the stop and unkey both happen
+ 			sm->aprs_ms = now_ms;
+ 			if (!pkt_fm_tx) {
+diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
+index 99f8572..afe4a46 100644
+--- a/hal/hal_afsk.h
++++ b/hal/hal_afsk.h
+@@ -47,11 +47,12 @@ typedef struct {
+ 	// with amp = the counts level gives a full tone; it fills up to max samples). flat: the transmitter's band-pass and
+ 	// pre-emphasis off for it (a baseband mode, DM32-packet core/pkt). tx_busy and tx_stop as for tones
+ 	bool (*pcm_start)(size_t (*gen)(int16_t *out, size_t max, int16_t amp), uint8_t level, bool flat);
+-	// Optional (NULL: none; DM32-packet): 9600 C4FSK drawn by the board's software modulator with the transmitter keyed
+-	// in FM: nsyms symbols, four to a byte, first in the top bits (the DMR dibit map: 01 +3, 00 +1, 10 -1, 11 -3),
+-	// dev_outer_hz the outer level's deviation. False when the board's switch (hal_system_t.air_soft) isn't
+-	// HAL_AIR_SOFT_FM, or it can't. syms stays valid until tx_busy() is false; tx_busy and tx_stop as for tones
+-	bool (*c4_start)(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz);
++	// Optional (NULL: none; DM32-packet): 9600 C4FSK (or 4800 GFSK on its outer levels) drawn by the board's software
++	// modulator with the transmitter keyed in FM: nsyms symbols, four to a byte, first in the top bits (the DMR dibit
++	// map: 01 +3, 00 +1, 10 -1, 11 -3), dev_outer_hz the outer level's deviation, bt_x100 the Gaussian pulse's BT
++	// (60 for C4FSK, 50 for GFSK). False when the board's switch (hal_system_t.air_soft) isn't HAL_AIR_SOFT_FM, the
++	// pulse isn't one it has, or it can't. syms stays valid until tx_busy() is false; tx_busy and tx_stop as for tones
++	bool (*c4_start)(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t bt_x100);
+ 	// Optional receive path (NULL / 0 when there is none). Set the rate with HAL_AFSK_RX_RATE()
+ 	uint32_t rx_rate_hz;
+ 	bool (*rx_start)(void);
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index b9f1632..8b18477 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -37,7 +37,14 @@
+ // from the symbol's centre; a steady level sums to 16384 at any phase
+ static const int16_t gauss[160] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 3, 6, 9, 15, 24, 38, 59, 89, 133, 194, 278, 392, 542, 736, 983, 1291, 1666, 2116, 2644, 3250, 3934, 4689, 5506, 6374, 7278, 8199, 9119, 10021, 10888, 11704, 12456, 13136, 13739, 14262, 14705, 15073, 15369, 15601, 15773, 15892, 15961, 15984, 15961, 15892, 15773, 15601, 15369, 15073, 14705, 14262, 13739, 13136, 12456, 11704, 10888, 10021, 9119, 8199, 7278, 6374, 5506, 4689, 3934, 3250, 2644, 2116, 1666, 1291, 983, 736, 542, 392, 278, 194, 133, 89, 59, 38, 24, 15, 9, 6, 3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+ 
++#if CONFIG_PKT_GFSK_SOFT
++// The same for BT 0.5 (NinoTNC's GFSK 4800; its simulator's gauss2fsk_4800.ini), built the same way: each phase's
++// five taps sum to 16384
++static const int16_t gauss05[160] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 3, 5, 8, 12, 18, 26, 38, 55, 78, 109, 150, 205, 277, 369, 485, 630, 809, 1026, 1287, 1594, 1952, 2364, 2830, 3351, 3926, 4550, 5219, 5927, 6664, 7422, 8191, 8959, 9717, 10452, 11157, 11822, 12440, 13007, 13516, 13965, 14354, 14681, 14947, 15153, 15298, 15385, 15414, 15385, 15298, 15153, 14947, 14681, 14354, 13965, 13516, 13007, 12440, 11822, 11157, 10452, 9717, 8959, 8191, 7422, 6664, 5927, 5219, 4550, 3926, 3351, 2830, 2364, 1952, 1594, 1287, 1026, 809, 630, 485, 369, 277, 205, 150, 109, 78, 55, 38, 26, 18, 12, 8, 5, 3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
++#endif
++
+ static struct {
++	const int16_t *pulse;		// the transmission's pulse table (gauss, or gauss05)
+ 	uint8_t mode;			// the switch: HAL_AIR_SOFT_*
+ 	uint8_t shift;
+ 	uint16_t hz_x10;
+@@ -66,7 +73,7 @@ static struct {
+ 	const uint8_t *src;
+ 	uint16_t n;
+ 	uint32_t mod_bias;
+-} s = { .mode = HAL_AIR_SOFT_FM };
++} s = { .pulse = gauss, .mode = HAL_AIR_SOFT_FM };
+ 
+ static HRC_RAMFUNC void fm_end(void);
+ 
+@@ -182,8 +189,9 @@ static HRC_RAMFUNC void tick(void)
+ 		}
+ 	}
+ 	uint32_t f = (uint32_t)(pos >> 27) & 31u;	// 32 phases a symbol
+-	int32_t acc = s.win[0] * gauss[f + 128u] + s.win[1] * gauss[f + 96u] + s.win[2] * gauss[f + 64u] +
+-		      s.win[3] * gauss[f + 32u] + s.win[4] * gauss[f];	// Q14 level units
++	const int16_t *g = s.pulse;
++	int32_t acc = s.win[0] * g[f + 128u] + s.win[1] * g[f + 96u] + s.win[2] * g[f + 64u] + s.win[3] * g[f + 32u] +
++		      s.win[4] * g[f];	// Q14 level units
+ 	int32_t steps = (acc * s.spu_q8 + (1 << 21)) >> 22;	// Q14 x Q8; at most 3 x 16384 x 30 x 256: fits
+ 	int32_t b = s.c + steps;
+ 	b = b < 0 ? 0 : b > 255 ? 255 : b;
+@@ -205,6 +213,7 @@ static bool begin(void *ctx, const air_profile_t *p)
+ 	if (s.mode != HAL_AIR_SOFT_PHY || s.running || p->sym_rate != 4800u) {
+ 		return false;
+ 	}
++	s.pulse = gauss;
+ 	s.base = REG32(SIG_CENTER);
+ 	s.c = (int32_t)((s.base >> s.shift) & 0xFFu);
+ 	// The inner level is a third of the outer deviation: that many steps of hz_x10 / 10
+@@ -308,12 +317,20 @@ static HRC_RAMFUNC void fm_end(void)
+ 	s.running = false;
+ }
+ 
+-bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t shift, uint16_t hz_x10)
++bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t bt_x100, uint8_t shift,
++			   uint16_t hz_x10)
+ {
++	const int16_t *pulse = bt_x100 == 60 ? gauss : NULL;
++#if CONFIG_PKT_GFSK_SOFT
++	if (bt_x100 == 50) {
++		pulse = gauss05;
++	}
++#endif
+ 	if (s.mode != HAL_AIR_SOFT_FM || s.running || syms == NULL || nsyms == 0 || hz_x10 == 0 || shift > 24 ||
+-	    (shift & 7u) != 0) {
++	    (shift & 7u) != 0 || pulse == NULL) {
+ 		return false;
+ 	}
++	s.pulse = pulse;
+ 	s.shift = shift;
+ 	s.hz_x10 = hz_x10;
+ 	s.base = REG32(SIG_CENTER);
+diff --git a/platform/hrc7000/air_softtx.h b/platform/hrc7000/air_softtx.h
+index 21db7a3..5f760ac 100644
+--- a/platform/hrc7000/air_softtx.h
++++ b/platform/hrc7000/air_softtx.h
+@@ -16,7 +16,9 @@ bool hrc_air_soft(uint8_t set, hal_air_soft_stats_t *st);
+ 
+ // The FM way (hal_afsk_t.c4_start through hrc_afsk.c): the transmitter keyed in FM by the caller first. False unless
+ // the switch is HAL_AIR_SOFT_FM and nothing is being sent. Ends by itself after the last symbol (busy goes false)
+-bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t shift, uint16_t hz_x10);
++// bt_x100: the Gaussian pulse, 60 (BT 0.6, C4FSK) or, built with CONFIG_PKT_GFSK_SOFT, 50 (BT 0.5, GFSK 4800)
++bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t bt_x100, uint8_t shift,
++			   uint16_t hz_x10);
+ bool hrc_air_soft_fm_busy(void);
+ void hrc_air_soft_fm_stop(void);
+ 
+diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
+index 944d425..ea3c027 100644
+--- a/platform/hrc7000/hrc_afsk.c
++++ b/platform/hrc7000/hrc_afsk.c
+@@ -167,7 +167,7 @@ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_
+ #if CONFIG_PKT && CONFIG_AIR
+ // 9600 C4FSK by the software modulator, the transmitter keyed in FM (hal_afsk.h): the microphone muted and speaker PCM
+ // held off as for tones (route), the drawing on the bias itself (air_softtx.c), not through the prompt FIFO
+-static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz)
++static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t bt_x100)
+ {
+ 	if (modem == NULL || busy || c4 || hooks->c4_hz_x10 == 0) {
+ 		return false;
+@@ -176,7 +176,7 @@ static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz)
+ 	if (!hrc_air_soft(0xFFu, &st) || st.on != HAL_AIR_SOFT_FM || !route(true)) {
+ 		return false;
+ 	}
+-	if (!hrc_air_soft_fm_start(syms, nsyms, dev_outer_hz, hooks->c4_shift, hooks->c4_hz_x10)) {
++	if (!hrc_air_soft_fm_start(syms, nsyms, dev_outer_hz, bt_x100, hooks->c4_shift, hooks->c4_hz_x10)) {
+ 		route(false);
+ 		return false;
+ 	}
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index c007cee..a50c8ff 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -471,6 +471,10 @@ TESTS   += aprsRadioTestPkt
+ PKTSRC  := $(wildcard $(CORE)/pkt/*.c) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c
+ aprsRadioTestPkt: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
+ 	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PKT=1 -Wno-address -Wno-unused-function -o $@ $(APRSRT) $(PKTSRC) -lm
++# ... and with 4800GI on the software modulator (CONFIG_PKT_GFSK_SOFT)
++TESTS   += aprsRadioTestPktGs
++aprsRadioTestPktGs: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
++	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PKT=1 -DCONFIG_PKT_GFSK_SOFT=1 -Wno-address -Wno-unused-function -o $@ $(APRSRT) $(PKTSRC) -lm
+ 
+ # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
+ TESTS   += radioListenBandsTest
+@@ -529,10 +533,11 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
+ 
+ run: run-core
+-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt quadratureTest serialmicTest miclevelTest resampleTest \
++run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt aprsRadioTestPktGs quadratureTest serialmicTest miclevelTest resampleTest \
+           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
+ 	./aprsRadioTest
+ 	./aprsRadioTestPkt
++	./aprsRadioTestPktGs
+ 	./radioCoreTest
+ 	./radioCoreTestNoVfoDmr
+ 	./radioCoreTestNoAm
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 81d5fbf..00960b6 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -192,9 +192,10 @@ static struct {
+ 	uint8_t mode;		// HAL_AIR_SOFT_*
+ 	int starts;
+ 	uint16_t nsyms, dev;
++	uint8_t bt;
+ 	bool keyed, fm;		// the transmitter keyed, the board in FM, at the start
+ } c4f = { .mode = HAL_AIR_SOFT_FM };
+-static bool a_c4_start(const uint8_t *syms, uint16_t n, uint16_t dev)
++static bool a_c4_start(const uint8_t *syms, uint16_t n, uint16_t dev, uint8_t bt)
+ {
+ 	(void)syms;
+ 	if (c4f.mode != HAL_AIR_SOFT_FM || hw.afsk_busy) {
+@@ -203,6 +204,7 @@ static bool a_c4_start(const uint8_t *syms, uint16_t n, uint16_t dev)
+ 	c4f.starts++;
+ 	c4f.nsyms = n;
+ 	c4f.dev = dev;
++	c4f.bt = bt;
+ 	c4f.keyed = hw.keyed;
+ 	c4f.fm = board_mode_now == RADIO_MODE_FM;
+ 	hw.afsk_busy = true;
+@@ -1382,7 +1384,7 @@ static void test_packet_fm_c4(void)
+ 	int i = 0;
+ 	while (c4f.starts == 0 && i++ < 3000)
+ 		run(1);
+-	CHECK(c4f.starts == 1 && c4f.keyed && c4f.fm && c4f.dev == 2500 && c4f.nsyms > 100);
++	CHECK(c4f.starts == 1 && c4f.keyed && c4f.fm && c4f.dev == 2500 && c4f.bt == 60 && c4f.nsyms > 100);
+ 	CHECK(hw.keyed && hw.tone_hz == 0 && sm.view.state == RS_TX);
+ 	run((uint32_t)c4f.nsyms * 1000u / 4800u + 200u);
+ 	CHECK(!hw.keyed && hw.stops == stops0 + 1 && sm.view.state != RS_TX);
+@@ -1395,6 +1397,44 @@ static void test_packet_fm_c4(void)
+ 	c4f.mode = HAL_AIR_SOFT_FM;
+ }
+ 
++// 4800GI: the software modulator keyed in FM (BT 0.5, 1200 Hz) only when built with CONFIG_PKT_GFSK_SOFT; otherwise the
++// chip's physical layer (an air interface session: none on this board, so no c4_start)
++static void test_packet_fm_gfsk(void)
++{
++	reset();
++	strcpy(cp_name, "Q1TST");
++	aprs_set_test_call("Q1TST");
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	aprs_set_cfg(&c, now);
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = 4;	// 4800GI
++	radio_sm_init(&sm, now);
++	run(1000);
++	c4f.mode = HAL_AIR_SOFT_FM;
++	c4f.starts = 0;
++	aprs_l2_view_t lv;
++	aprs_l2_view(&lv);
++	aprs_l2_accept(true);
++	char sabm[40];
++	snprintf(sabm, sizeof sabm, "Q1ABC-3>%s:", lv.me);
++	ax25_frame_t f;
++	uint8_t buf[AX25_FRAME_MAX];
++	CHECK(ax25_from_tnc2(sabm, strlen(sabm), &f));
++	f.dst.h = true;
++	f.control = 0x3F;
++	size_t fl = ax25_encode(&f, buf, sizeof(buf)) - 1u;
++	aprs_rx_frame(buf, fl, now);
++	run(3000);
++#if CONFIG_PKT_GFSK_SOFT
++	CHECK(c4f.starts == 1 && c4f.keyed && c4f.fm && c4f.dev == 1200 && c4f.bt == 50 && c4f.nsyms > 100);
++#else
++	CHECK(c4f.starts == 0);
++#endif
++	aprs_l2_disconnect(now);
++	run(5000);
++}
++
+ static void test_packet_stations(void)
+ {
+ 	reset();
+@@ -2635,6 +2675,7 @@ int main(void)
+ 	// KISS frame from the host opens one, which holds beacons and the digipeater
+ 	test_packet_carrier_led();
+ 	test_packet_fm_c4();
++	test_packet_fm_gfsk();
+ 	test_packet_stations();
+ 	printf("# aprsRadioTestPkt: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+ 	return failures != 0;
