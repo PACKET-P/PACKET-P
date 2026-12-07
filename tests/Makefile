@@ -22,11 +22,16 @@ test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link
 	$(RUN) $(B)/test_il2p
 	$(RUN) $(B)/test_air
 	$(RUN) $(B)/test_audio
+	$(MAKE) caps
 
-$(T)/.linked:
-	mkdir -p $(T)/core
+# core/air copied, with the patches' core/air changes applied (the framer's level tracking)
+AIR_PATCHES = $(shell grep -l '^diff --git a/core/air/' ../patches/*.patch)
+$(T)/.linked: $(AIR_PATCHES)
+	rm -rf $(T)/core/air && mkdir -p $(T)/core
 	ln -sfn $(abspath $(RF))/hal $(T)/hal
-	ln -sfn $(abspath $(RF))/core/air $(T)/core/air
+	cp -r $(RF)/core/air $(T)/core/air
+	for p in $(AIR_PATCHES); do awk '/^diff --git /{on = index($$0, " a/core/air/") > 0} on' $$p | \
+		patch -s -p1 -d $(T) || exit 1; done
 	ln -sfn $(abspath $(RF))/core/dsp $(T)/core/dsp
 	touch $@
 
@@ -72,6 +77,21 @@ $(B)/test_term: test_term.c ../src/pkt/pkt_term.c ../src/pkt/pkt_term.h
 $(B)/link_kiss_peer: link_kiss_peer.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
 	mkdir -p $(B)
 	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I../src/pkt -o $@ link_kiss_peer.c ../src/pkt/ax25_link.c
+
+# The radio's own captures of C4FSK frames from an MMDVM_HS hat (debug link tap, 16-bit, 8 kHz), through air_softmodem
+# and air_framer as the radio runs them: each must decode the frames it holds. live_bad1 and live_bad2 are I frames
+# with P=1 the radio lost before the framer tracked the levels (two inner symbols read as outer ones, header RS failed)
+CAPS = live_bad0.s16:1 live_bad1.s16:1 live_bad2.s16:1 c4copy_frames.s8:4 c4copy_p1.s8:6
+$(B)/decode_air_s8: decode_air_s8.c $(T)/core/pkt/.copied
+	$(CC) -O2 -std=c11 -Wall -Wextra -Werror -I$(T) -o $@ decode_air_s8.c $(T)/core/pkt/pkt_air.c \
+		$(T)/core/pkt/il2p.c $(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c -lm
+
+.PHONY: caps
+caps: $(B)/decode_air_s8
+	@fail=0; for c in $(CAPS); do f=$${c%%:*}; want=$${c##*:}; \
+		got=$$($(B)/decode_air_s8 caps/$$f c4fsk 5500 | sed -n 's/^cpk=[0-9]*: \([0-9]*\) frames.*/\1/p'); \
+		if [ "$$got" -ge "$$want" ]; then echo "PASS caps/$$f: $$got frames"; \
+		else echo "FAIL caps/$$f: $$got frames, want $$want"; fail=1; fi; done; exit $$fail
 
 .PHONY: interop-bpq
 interop-bpq: $(B)/link_kiss_peer

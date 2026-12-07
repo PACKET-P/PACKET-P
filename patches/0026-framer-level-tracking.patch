@@ -1,0 +1,67 @@
+diff --git a/core/air/air_framer.c b/core/air/air_framer.c
+index 6809501..f053a98 100644
+--- a/core/air/air_framer.c
++++ b/core/air/air_framer.c
+@@ -83,6 +83,30 @@ static uint8_t slice(const air_framer_t *fr, int8_t s)
+ 	return v > -th ? 2 : 3;
+ }
+ 
++// The levels tracked in a frame: nominal at the lock, from this sync's fit
++static void track_reset(air_framer_t *fr)
++{
++	fr->lvl16[0] = (int16_t)(fr->lvl * 16);
++	fr->lvl16[1] = (int16_t)(fr->lvl * 16 / 3);
++	fr->lvl16[2] = (int16_t)(-fr->lvl * 16 / 3);
++	fr->lvl16[3] = (int16_t)(-fr->lvl * 16);
++}
++
++// A frame's symbol, 4 levels: sliced midway between the levels as they land, which then follow it (1/16 a symbol,
++// kept in order and apart)
++static uint8_t slice_track(air_framer_t *fr, int8_t s)
++{
++	static const uint8_t dibit[4] = { 1, 0, 2, 3 };
++	int v = (s - fr->off) * 16;
++	int t_hi = (fr->lvl16[0] + fr->lvl16[1]) / 2, t_mid = (fr->lvl16[1] + fr->lvl16[2]) / 2;
++	int t_lo = (fr->lvl16[2] + fr->lvl16[3]) / 2;
++	unsigned c = v >= t_hi ? 0u : v >= t_mid ? 1u : v >= t_lo ? 2u : 3u;
++	int nv = fr->lvl16[c] + (v - fr->lvl16[c]) / 16;
++	if ((c == 0 || nv < fr->lvl16[c - 1] - 16) && (c == 3 || nv > fr->lvl16[c + 1] + 16))
++		fr->lvl16[c] = (int16_t)nv;
++	return dibit[c];
++}
++
+ // The soft value a mode gets: offset removed, +3 at AIR_SOFT_OUTER
+ static int8_t rescale(const air_framer_t *fr, int8_t s)
+ {
+@@ -334,6 +358,7 @@ static bool lock(air_framer_t *fr, const air_sync_t *s, uint8_t errs)
+ 			buf_put(fr, k, (uint8_t)((fr->reg >> (2 * back)) & 3), fr->relock ? hist_get(fr, back) : 0);
+ 	}
+ 	fr->state = ST_LOCKED;
++	track_reset(fr);
+ 	fr->misses = 0;
+ 	fr->sync_seen = true;
+ 	fr->sync_id = s->id;
+@@ -364,7 +389,7 @@ static void rx_sym(air_framer_t *fr, uint8_t d, int8_t soft, bool search)
+ 		fr->hist_at = (uint8_t)((fr->hist_at + 1) % AIR_SYNC_SYMS_MAX);
+ 	}
+ 	if (fr->soft_in) {
+-		d = slice(fr, soft);
++		d = fr->state == ST_LOCKED && p->levels == 4 ? slice_track(fr, soft) : slice(fr, soft);
+ 		keep = rescale(fr, soft);
+ 	}
+ 	fr->reg = ((fr->reg << 2) | d) & REG_MASK;
+diff --git a/core/air/air_framer.h b/core/air/air_framer.h
+index fa9e08d..ef47630 100644
+--- a/core/air/air_framer.h
++++ b/core/air/air_framer.h
+@@ -86,6 +86,10 @@ typedef struct {
+ 	uint16_t bpos;			// of them, in the buffer (after a piece went out: fewer than upos)
+ 	uint16_t head_at;		// call the head hook when upos reaches this; 0 = done
+ 	int16_t lvl, off;		// the outer symbol's soft level and the zero offset, as measured on syncs
++	// 4 levels, in a frame (DM32-packet): where each level lands (soft units x 16, offset removed), from the
++	// decisions since the lock; the frame's symbols are sliced midway between these, so a station's lopsided inner
++	// levels and the shaping's ISI don't push an inner symbol over a fixed two-thirds threshold
++	int16_t lvl16[4];		// +3, +1, -1, -3
+ 	int16_t rssi_dbm;
+ 	uint32_t t_frame;		// time of the unit's first symbol
+ 	uint32_t t_sym;			// time of the symbol in hand

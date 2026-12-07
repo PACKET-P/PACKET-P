@@ -189,22 +189,24 @@ Help. A connect goes to converse mode (TNC2's auto converse); Ctrl-C back to cmd
 back. Host test tests/test_term.c (20 checks). On air through the hat to LinBPQ (tools/l2_bpq_air_test.py part 4):
 Ctrl-C, DISPLAY, C, the node's CTEXT, INFO in converse, Ctrl-C, D, QUIT: 7/7.
 
-**Open issue: C4FSK frames with the P bit set are often lost live (2026-12-07).**
-- Connected mode with LinBPQ through the hat (tools/l2_bpq_air_test.py with BRIDGE_LOG / RADIO_LOG: both sides'
-  frames, decoded, timed): the radio hears every RR poll, UA, SABM, DISC; it misses many of LinBPQ's I frames
-  (P=1). LinBPQ polls and resends every FRACK, so text takes 6-45 s instead of 1-3 s; the link recovers.
-- Isolated (the hat sending one frame every 2.3 s, no link): I frames with P=0 10/10 and 10/10, UI 10/10, the same
-  text as an I frame with P=1 5/10 and 3/10, every loss a bad IL2P header.
-- **GFSK 4800 is clean** in the same connected test (tap + pkt_gfsk_rx): every exchange 2.3-2.7 s, 25/25.
-- Ruled out: the receiver reopening (pkt.rx_*: opens never fail, 25 ms after our transmissions); the soft modem's
-  unknown gain (patch 0024 gives it the DM-32 copy's gain, 5500 counts/kHz, measured from tests/caps/c4copy_frames.s8:
-  it decodes with 3500-8000; no change on air); the preamble (LinBPQ's TXDELAY is in ms: 30 and 300 both lose);
-  the bit pattern (tests/test_air.c's on-air frames decode 10/10 in simulation; the P=1 header has no long runs);
-  the decoder (the copy recorded off air while the hat sent six P=1 frames, tests/caps/c4copy_p1.s8, decodes 5/6
-  offline with the same soft modem and framer).
-- So live sessions lose what the same code decodes from a recording: next, the live session's own counters (copy
-  halves, ring overruns, the modem task's timing) and a capture taken inside the session.
-- Until then: GFSK 4800 for connected packet on the DM-32.
+**Fixed: C4FSK frames with the P bit set were often lost live (found and fixed 2026-12-07).**
+- Symptom: connected mode with LinBPQ through the hat lost many of LinBPQ's I frames (P=1); LinBPQ polled and resent
+  every FRACK, so text took 6-45 s. Isolated (the hat sending a frame every 2.3 s): P=0 and UI 10/10, the same text
+  with P=1 5/10 and 3/10, every loss a bad IL2P header. GFSK 4800 was clean.
+- Ruled out on the way: the receiver reopening, the soft modem's gain (patch 0024 gives it the DM-32's 5500
+  counts/kHz anyway), the preamble, the timestamps, overruns, the IL2P decoder.
+- Found with a capture inside the live session (patch 0025: a 4096-sample ring after the tap, frozen on a bad header,
+  read over the debug link; tests/caps/live_bad0-2.s16): the framer's re-slice read two inner symbols (-1) as outer
+  ones (-3), in two different header bytes, one more than the header's RS corrects. The hat's negative inner level
+  lands near -40 against -33 nominal, and the shaping's ISI in -3 -1 -3 pushes it past the framer's fixed threshold
+  (two thirds of the outer level fitted at the sync). P=1 changes the header bits enough to make that pattern.
+- Fix (patch 0026, core/air/air_framer.c): in a locked 4-level frame the framer tracks where each of the four levels
+  lands (decision directed, 1/16 a symbol, from the sync's fit) and slices midway between them. live_bad1/2 decode
+  (0 before), the off-air P=1 copies 5/6 -> 6/6; `make -C tests caps` keeps them decoding. Live: P=1 10/10 twice,
+  P=0 10/10, no bad headers; tools/l2_bpq_air_test.py in C4FSK with six I frames back from the node: 26/26, every
+  exchange 2.7 s, no retries.
+- The soft modem's own slicer change tried first (adaptive thresholds in air_softmodem.c) was dropped: the framer
+  re-slices the soft values, so it changed nothing.
 
 Radio UI:
 - A Packet screen: connect (callsign entry with the existing text editor, optional digipeater path), a terminal view

@@ -1,5 +1,12 @@
 // The NinoTNC baseband packet modes as air interface modes (pkt_air.h)
 #include "pkt_air.h"
+#ifdef PKT_AIR_DEBUG
+#include <stdio.h>
+#include "../air/air_syms.h"
+#endif
+
+// pkt_cap.c where it is built (a radio's bench build); weak: the host tests run without it
+void pkt_cap_trigger(void) __attribute__((weak));
 
 #include <string.h>
 
@@ -65,8 +72,16 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	uint8_t enc[IL2P_HDR_ENC];
 	syms_to_bytes(m, f->hard, sync_syms(m), (f->sync_id & 1u) == SYNC_INVERTED, enc, sizeof(enc));
 	int rest = il2p_header(enc, rx->crc, &rx->hdr);
+#ifdef PKT_AIR_DEBUG
+	printf("head: sync_id %u, header %s:", f->sync_id, rest < 0 ? "BAD" : "ok");
+	for (unsigned k = 0; k < 4u * IL2P_HDR_ENC; k++)
+		printf("%+d", air_sym_level(air_sym_get(f->hard, (uint16_t)(sync_syms(m) + k))));
+	printf("\n");
+#endif
 	if (rest < 0 || (size_t)rest + IL2P_HDR_ENC > PKT_IL2P_ENC_MAX) {
 		rx->bad_headers++;
+		if (pkt_cap_trigger != NULL)
+			pkt_cap_trigger();	// a bench capture of the live input around it (pkt_cap.c, CONFIG_AIR_RAW)
 		return 0;
 	}
 	rx->syncs++;

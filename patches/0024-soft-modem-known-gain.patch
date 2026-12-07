@@ -15,6 +15,170 @@ index 2abe7e3..6e8efe6 100644
  
  // Per-burst keying off (task level): waits for the RF task to finish the burst it is in and leave the RF receiving
  static void dmr_disarm(void)
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 5593daa..9f32cbc 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -116,6 +116,7 @@ typedef struct {
+ 	uint32_t i_in, i_out, retries, lost;
+ 	uint32_t rx_opens, rx_fails, rx_gap_last, rx_gap_max;	// the baseband receiver's reopening (aprs_pkt_rx_note)
+ 	uint32_t dec[5];	// aprs_pkt_dec_note's: syncs, bad headers, frames, bad frames, fixed
++	uint32_t ses[4];	// aprs_pkt_session_counts': halves, overruns, chunks, copy restarts
+ } aprs_l2_view_t;
+ // "CALL[-n] [DIGI[-n] [DIGI[-n]]]": false when the link is in use or the address is bad
+ bool aprs_l2_connect(const char *target, uint32_t now_ms);
+@@ -142,6 +143,8 @@ bool aprs_pkt_mode_override(uint8_t mode);
+ void aprs_pkt_rx_note(bool ok, uint32_t since_tx_ms);
+ // The C4FSK session receiver's decoder counters (pkt_air_rx_t), for the debug view pkt.dec_*
+ void aprs_pkt_dec_note(uint32_t syncs, uint32_t bad_headers, uint32_t frames, uint32_t bad_frames, uint32_t fixed);
++// The open C4FSK session's receive counters (hal_air_t.rx_counts), for the debug view pkt.ses_*
++void aprs_pkt_session_counts(uint32_t halves, uint32_t overruns, uint32_t chunks, uint32_t copy_restarts);
+ #endif
+ #endif
+ 
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 31ce7d2..68e3e80 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1014,6 +1014,16 @@ void aprs_pkt_dec_note(uint32_t syncs, uint32_t bad_headers, uint32_t frames, ui
+ 	UNLOCK();
+ }
+ 
++void aprs_pkt_session_counts(uint32_t halves, uint32_t overruns, uint32_t chunks, uint32_t copy_restarts)
++{
++	LOCK();
++	aprs_s.ses[0] = halves;
++	aprs_s.ses[1] = overruns;
++	aprs_s.ses[2] = chunks;
++	aprs_s.ses[3] = copy_restarts;
++	UNLOCK();
++}
++
+ void aprs_pkt_rx_note(bool ok, uint32_t since_tx_ms)
+ {
+ 	LOCK();
+@@ -1066,6 +1076,7 @@ void aprs_l2_view(aprs_l2_view_t *v)
+ 	v->rx_gap_last = aprs_s.rxs_gap_last;
+ 	v->rx_gap_max = aprs_s.rxs_gap_max;
+ 	memcpy(v->dec, aprs_s.dec, sizeof v->dec);
++	memcpy(v->ses, aprs_s.ses, sizeof v->ses);
+ 	UNLOCK();
+ }
+ #endif
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index 266f7bf..9c22343 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -102,6 +102,7 @@ typedef struct {
+ 	uint32_t rxs_opens, rxs_fails, rxs_gap_last, rxs_gap_max;
+ 	uint32_t dec[5];	// syncs, bad headers, frames, bad frames, symbols fixed (accumulated over sessions)
+ 	uint32_t dec_seen[5];	// the open session's counts already added
++	uint32_t ses[4];	// the open session's halves, overruns, chunks, copy restarts
+ 	bool mon_on;
+ 	uint8_t mon_ring[1024];
+ 	uint16_t mon_head, mon_len;
+diff --git a/core/debuglink/debuglink.h b/core/debuglink/debuglink.h
+index 6b756a2..d401e0d 100644
+--- a/core/debuglink/debuglink.h
++++ b/core/debuglink/debuglink.h
+@@ -59,6 +59,7 @@ enum {
+ 	DL_VIEW_P25_TRUNK,	// a trunked P25 channel's follower: system, channels, call followed, counters (the same file)
+ 	DL_VIEW_NXDN,		// NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c)
+ 	DL_VIEW_POWER,		// the power levels' drives and the DMR PA key-up (were in DL_VIEW_CORE until view version 6)
++	DL_VIEW_PKT,		// DM32-packet: the PACKET channel, the radio's own link, the receivers' counters (pkt.*)
+ 	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
+ #if CONFIG_DEBUGLINK_DMRIP
+ 	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 9c90fda..d959027 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -60,6 +60,27 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+ 		view_settings(t);
+ 		return;
+ 	}
++#if CONFIG_PKT
++	if (part == 2) {
++		// DM32-packet: its own section (the aprs one is full)
++	{
++		static const char *const l2s[] = { "disconnected", "connecting", "connected", "recovery", "releasing" };
++		aprs_l2_view_t l2;
++		aprs_l2_view(&l2);
++		dl_text(t, "pkt.l2_state=%s\npkt.l2_me=%s\npkt.l2_peer=%s\npkt.l2_accept=%u\npkt.l2_unread=%u\n",
++			l2.state < 5 ? l2s[l2.state] : "?", l2.me, l2.peer, l2.accept, l2.unread);
++		dl_text(t, "pkt.l2_i_in=%u\npkt.l2_i_out=%u\npkt.l2_retries=%u\npkt.l2_lost=%u\n", (unsigned)l2.i_in,
++			(unsigned)l2.i_out, (unsigned)l2.retries, (unsigned)l2.lost);
++		dl_text(t, "pkt.rx_opens=%u\npkt.rx_fails=%u\npkt.rx_gap_last=%u\npkt.rx_gap_max=%u\n", (unsigned)l2.rx_opens,
++			(unsigned)l2.rx_fails, (unsigned)l2.rx_gap_last, (unsigned)l2.rx_gap_max);
++		dl_text(t, "pkt.dec_syncs=%u\npkt.dec_bad_headers=%u\npkt.dec_frames=%u\npkt.dec_bad_frames=%u\npkt.dec_fixed=%u\n",
++			(unsigned)l2.dec[0], (unsigned)l2.dec[1], (unsigned)l2.dec[2], (unsigned)l2.dec[3], (unsigned)l2.dec[4]);
++		dl_text(t, "pkt.ses_halves=%u\npkt.ses_overruns=%u\npkt.ses_chunks=%u\npkt.ses_copy_restarts=%u\n",
++			(unsigned)l2.ses[0], (unsigned)l2.ses[1], (unsigned)l2.ses[2], (unsigned)l2.ses[3]);
++	}
++		return;
++	}
++#endif
+ 	aprs_get_view(&v);
+ 	dl_text(t, "aprs.built=1\naprs.afsk_built=%u\naprs.dmr_built=%u\naprs.rx_built=%u\naprs.igate_built=%u\n",
+ 		CONFIG_APRS_AFSK, CONFIG_APRS_DMR, CONFIG_APRS_RX, CONFIG_APRS_IGATE);
+@@ -86,19 +107,6 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+ #if CONFIG_PKT
+ 	dl_text(t, "aprs.beacon_held=%u\naprs.pkt_ch=%u\naprs.pkt_mode=%u\naprs.pkt_override=%u\n", v.beacon_held,
+ 		v.pkt_ch, v.pkt_mode, v.pkt_override);
+-	{
+-		static const char *const l2s[] = { "disconnected", "connecting", "connected", "recovery", "releasing" };
+-		aprs_l2_view_t l2;
+-		aprs_l2_view(&l2);
+-		dl_text(t, "pkt.l2_state=%s\npkt.l2_me=%s\npkt.l2_peer=%s\npkt.l2_accept=%u\npkt.l2_unread=%u\n",
+-			l2.state < 5 ? l2s[l2.state] : "?", l2.me, l2.peer, l2.accept, l2.unread);
+-		dl_text(t, "pkt.l2_i_in=%u\npkt.l2_i_out=%u\npkt.l2_retries=%u\npkt.l2_lost=%u\n", (unsigned)l2.i_in,
+-			(unsigned)l2.i_out, (unsigned)l2.retries, (unsigned)l2.lost);
+-		dl_text(t, "pkt.rx_opens=%u\npkt.rx_fails=%u\npkt.rx_gap_last=%u\npkt.rx_gap_max=%u\n", (unsigned)l2.rx_opens,
+-			(unsigned)l2.rx_fails, (unsigned)l2.rx_gap_last, (unsigned)l2.rx_gap_max);
+-		dl_text(t, "pkt.dec_syncs=%u\npkt.dec_bad_headers=%u\npkt.dec_frames=%u\npkt.dec_bad_frames=%u\npkt.dec_fixed=%u\n",
+-			(unsigned)l2.dec[0], (unsigned)l2.dec[1], (unsigned)l2.dec[2], (unsigned)l2.dec[3], (unsigned)l2.dec[4]);
+-	}
+ #endif
+ 	dl_text_kv_str(t, "aprs.last_info", v.last_info);
+ 	dl_text(t, "aprs.rf_sent=%u\naprs.rf_failed=%u\naprs.rf_fail=%s\naprs.rf_busy=%u\naprs.dmr_sent=%u\n"
+diff --git a/core/debuglink/debuglink_view.c b/core/debuglink/debuglink_view.c
+index fdb82bf..0ae3e1a 100644
+--- a/core/debuglink/debuglink_view.c
++++ b/core/debuglink/debuglink_view.c
+@@ -608,7 +608,7 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
+ 						  "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
+ 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
+ 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
+-						  "t3_ra", "p25", "p25_trunk", "nxdn", "power",
++						  "t3_ra", "p25", "p25_trunk", "nxdn", "power", "pkt",
+ #if CONFIG_DEBUGLINK_DMRIP
+ 						  "dmrip",
+ #endif
+@@ -750,6 +750,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
+ 	case DL_VIEW_POWER:
+ 		power_section(v, t);
+ 		break;
++	case DL_VIEW_PKT:
++		debuglink_view_aprs(2, t);
++		break;
+ 	case DL_VIEW_NXDN:
+ 		debuglink_view_nxdn(v, t);
+ 		break;
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 83a3a90..2051d7d 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6214,6 +6214,10 @@ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
+ 	pkt_now = now_ms;
+ 	if (air_session_is_open(&pkt_ses)) {
+ 		aprs_pkt_dec_note(pkt_rx.syncs, pkt_rx.bad_headers, pkt_rx.frames, pkt_rx.bad_frames, pkt_rx.fixed);
++		air_rx_counts_t rc;
++		if (board.air->rx_counts != NULL && board.air->rx_counts(&rc)) {
++			aprs_pkt_session_counts(rc.halves, rc.overruns, rc.chunks, rc.copy_restarts);
++		}
+ 	}
+ 	uint8_t modem = aprs_modem();
+ 	const pkt_mode_info_t *mi = pkt_mode_info(modem);
 diff --git a/drivers/modem/hrc7000/hrc7000_air.c b/drivers/modem/hrc7000/hrc7000_air.c
 index a2fab0c..07b916f 100644
 --- a/drivers/modem/hrc7000/hrc7000_air.c
@@ -67,3 +231,16 @@ index d4a7c89..719bf90 100644
  } hrc_dmr_board_t;
  
  #if CONFIG_DMR
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 47afd90..f6f4bd9 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -221,7 +221,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
+                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
+                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
+                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power",
+-                 "dmrip"]
++                 "pkt", "dmrip"]	# pkt: DM32-packet
+ 
+ OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
+     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \

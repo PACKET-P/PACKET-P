@@ -234,7 +234,7 @@ def main():
                           f"cd /tmp/bpqair && (nohup {LINBPQ} >/dev/null 2>&1 &)"], input=cfg, text=True, check=True)
 
     def l2():
-        kv = d.view(["aprs"])
+        kv = d.view(["aprs", "pkt"])
         return kv.get("pkt.l2_state"), kv.get("pkt.l2_peer")
 
     radio_log = open(os.environ["RADIO_LOG"], "w") if os.environ.get("RADIO_LOG") else None
@@ -312,7 +312,7 @@ def main():
         tn.expect("password:", 5)
         tn.send("test")
         tn.expect(r"\}|Connected", 10)
-        own = d.view(["aprs"]).get("pkt.l2_me")
+        own = d.view(["aprs", "pkt"]).get("pkt.l2_me")
         tn.send(f"C 1 {own}")
         check(wait_state("connected", 40), f"the node connects to the radio ({own}): incoming")
         check(tn.expect(f"Connected to {own}", 30), "the node says it is connected")
@@ -333,7 +333,7 @@ def main():
         d.l2_disconnect()
         check(wait_state("disconnected", 30), "the radio disconnects")
         check(tn.expect(r"(?i)disconnected|returned to node", 30), "the node sees it")
-        v = d.view(["aprs"])
+        v = d.view(["aprs", "pkt"])
         print(f"  radio link counters: I in {v.get('pkt.l2_i_in')}, I out {v.get('pkt.l2_i_out')}, "
               f"retries {v.get('pkt.l2_retries')}")
         # 4: the serial terminal (TNC2-like) on the radio's own serial port, as a user at a terminal

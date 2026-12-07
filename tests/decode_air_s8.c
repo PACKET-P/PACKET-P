@@ -1,6 +1,7 @@
 // Decode 8-bit samples (the radio's debug link tap: int16 >> 8, 8 kHz) through RadioFoundry's air_softmodem and
 // air_framer with a pkt air mode on top: what an air session's receive would make of a capture.
 // Usage: decode_air_s8 FILE gfsk|c4fsk [counts_per_khz...]  -> frames decoded for each counts_per_khz (0 = unknown)
+// A FILE ending in .s16 holds 16-bit little-endian samples (the tap's full width) instead
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,11 +35,17 @@ int main(int argc, char **argv)
 	if (argc < 3) return 2;
 	FILE *f = fopen(argv[1], "rb");
 	if (!f) return 2;
-	static int8_t raw[400000];
+	static int8_t raw[800000];
 	static int16_t s[400000];
 	size_t n = fread(raw, 1, sizeof(raw), f);
 	fclose(f);
-	for (size_t i = 0; i < n; i++) s[i] = (int16_t)(raw[i] * 256);
+	size_t L = strlen(argv[1]);
+	if (L > 4 && strcmp(argv[1] + L - 4, ".s16") == 0) {
+		n /= 2;
+		for (size_t i = 0; i < n; i++) s[i] = (int16_t)((uint8_t)raw[2 * i] | ((uint8_t)raw[2 * i + 1] << 8));
+	} else {
+		for (size_t i = 0; i < n; i++) s[i] = (int16_t)(raw[i] * 256);
+	}
 	const air_mode_t *m = strcmp(argv[2], "c4fsk") == 0 ? &pkt_air_c4fsk9600 : &pkt_air_gfsk4800;
 	for (int ai = 3; ai < argc || ai == 3; ai++) {
 		uint16_t cpk = argc > ai ? (uint16_t)atoi(argv[ai]) : 0;

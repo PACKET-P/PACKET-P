@@ -1,0 +1,103 @@
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index d959027..933b4c4 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -12,6 +12,7 @@
+ #if CONFIG_APRS
+ #if CONFIG_PKT
+ #include "pkt/pkt_mode.h"
++#include "pkt/pkt_cap.h"
+ #endif
+ #include "hal_time.h"
+ #include "aprs/aprs.h"
+@@ -352,6 +353,23 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 		out[2] = (uint8_t)(k >> 8);
+ 		return 3u + k;
+ 	}
++	case DL_APRS_OP_CAP_ARM:
++		pkt_cap_arm();
++		break;
++	case DL_APRS_OP_CAP_READ: {
++		if (n != 4) {
++			st = DL_ST_BAD_ARG;
++			break;
++		}
++		bool frozen;
++		uint16_t room = (uint16_t)((cap > 4u ? cap - 4u : 0u) / 2u);
++		uint16_t k = pkt_cap_read(get32(a), (int16_t *)(void *)(out + 4), room, &frozen);
++		out[0] = DL_ST_OK;
++		out[1] = frozen;
++		out[2] = (uint8_t)k;
++		out[3] = (uint8_t)(k >> 8);
++		return 4u + 2u * k;
++	}
+ 	case DL_APRS_OP_L2_ACCEPT:
+ 		if (n != 1) {
+ 			st = DL_ST_BAD_ARG;
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 43c9ecc..ac04ad1 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -230,6 +230,8 @@ enum {
+ 	DL_APRS_OP_L2_ACCEPT,		// u8: incoming links on / off (RAM only)
+ 	DL_APRS_OP_MON,			// u8: the frame monitor on / off (the serial terminal's MONITOR, RAM only)
+ 	DL_APRS_OP_MON_READ,		// -> n u16, n bytes of monitor lines
++	DL_APRS_OP_CAP_ARM,		// CONFIG_AIR_RAW: the live demodulator's input capture (pkt_cap.h) armed again
++	DL_APRS_OP_CAP_READ,		// offset u32 -> frozen u8, n u16, n int16 LE samples (from the oldest)
+ };
+ 
+ // DL_APRS_OP_SET fields
+diff --git a/drivers/modem/hrc7000/hrc7000_air.c b/drivers/modem/hrc7000/hrc7000_air.c
+index 07b916f..cebb69d 100644
+--- a/drivers/modem/hrc7000/hrc7000_air.c
++++ b/drivers/modem/hrc7000/hrc7000_air.c
+@@ -4,6 +4,10 @@
+ #include <stddef.h>
+ #include <string.h>
+ #include "hrc7000_air.h"
++#include "config.h"
++#if CONFIG_AIR_RAW && CONFIG_PKT
++#include "pkt/pkt_cap.h"
++#endif
+ 
+ #if CONFIG_AIR	// the whole file
+ 
+@@ -571,6 +575,9 @@ static void rx_samples(hrc7000_air_t *a)
+ 			air_softmodem_rx_reset(a->sm);	// lost samples or a new set-up before this one: timing starts over
+ 		}
+ 		uint32_t t0 = now(a);
++#if CONFIG_AIR_RAW && CONFIG_PKT
++		pkt_cap_feed(&a->buf->ring[t % HRC7000_AIR_RING], HALF);	// DM32-packet's bench capture
++#endif
+ 		air_softmodem_rx(a->sm, &a->buf->ring[t % HRC7000_AIR_RING], HALF, sample_time(a, t));
+ 		a->st.modem_us += now(a) - t0;
+ 		a->st.modem_span_us += HALF * SAMPLE_US;
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index f6f4bd9..6ca7189 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -100,7 +100,7 @@ SPLIT_OP_VARIANT, SPLIT_OP_VIEW = 1, 2
+ APRS = 0x11
+ APRS_OP_SEND_NOW, APRS_OP_STATUS, APRS_OP_MESSAGE, APRS_OP_TEST_CALL, APRS_OP_SET, APRS_OP_NMEA, APRS_OP_TAP, \
+     APRS_OP_TAP_READ, APRS_OP_L2_CONNECT, APRS_OP_L2_SEND, APRS_OP_L2_DISC, APRS_OP_L2_READ, \
+-    APRS_OP_L2_ACCEPT, APRS_OP_MON, APRS_OP_MON_READ = range(1, 16)
++    APRS_OP_L2_ACCEPT, APRS_OP_MON, APRS_OP_MON_READ, APRS_OP_CAP_ARM, APRS_OP_CAP_READ = range(1, 18)
+ CRASH = 0x1B                        # the crash log (CONFIG_CRASH_LOG; docs/spec/debuglink.md 3.19)
+ CRASH_OP_CLEAR, CRASH_OP_TEST = range(2)
+ HWOPT = 0x21                        # the board's hardware options (docs/spec/debuglink.md 3.25)
+@@ -1792,6 +1792,15 @@ class DebugLink:
+         n = struct.unpack_from("<H", r)[0]
+         return bytes(r[2:2 + n])
+ 
++    def cap_arm(self):
++        self.request(APRS, bytes([APRS_OP_CAP_ARM]))
++
++    def cap_read(self, off):
++        """(frozen, samples) from offset off (the oldest is 0)"""
++        r = self.request(APRS, bytes([APRS_OP_CAP_READ]) + struct.pack("<I", off))[1]
++        frozen, n = r[0], struct.unpack_from("<H", r, 1)[0]
++        return bool(frozen), list(struct.unpack_from(f"<{n}h", r, 3))
++
+     def mon(self, on):
+         self.request(APRS, bytes([APRS_OP_MON, 1 if on else 0]))
+ 
