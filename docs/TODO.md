@@ -1,0 +1,43 @@
+# DM32-packet: next work
+
+Items 1-5 done 2026-12-07 (patches 0031-0035; docs/CONNECTED-PACKET-PLAN.md "The user's list"): simulator and
+host tests only, not yet checked on the radio. Add items below.
+
+1. *(done, patch 0031)* **Packet menu: link settings in a submenu.** Tools > Packet gets a "Link settings" row (the last one) holding
+   FRACK, RETRY, MAXFRAME and PACLEN. Packet drops from 15 rows to 12, numbered by RadioFoundry's rule: 1-9, then 0
+   for the 10th row (SSID), the rest unnumbered. The submenu is numbered 1-4.
+2. *(done, patch 0032)* **Terminal: any key opens the text editor while connected.** A digit key, or any other key that types in the
+   editor, opens it with that press already counted: 4 once opens it with "G" typed. OK still opens an empty
+   editor, # still disconnects, Up/Down still scroll and Back still leaves. When disconnected, OK still asks for the
+   station.
+3. *(done, patch 0033)* **LED: green on receive in PACKET mode.** The LED doesn't light green when the radio receives on a PACKET channel
+   or VFO, as it does in FM. Receiving = a carrier on the channel (squelch open), as FM, not only a decoded frame
+   (user, 2026-12-07). To find: why the radio core's receive indication doesn't reach the LED while a PACKET channel
+   keeps the speaker silent.
+4. *(done, patch 0035)* **Terminal: pick a station from recent and heard ones.** OK on a disconnected Terminal opens a list instead of
+   going straight to the callsign editor: "Type a callsign..." first (today's editor), then the stations connected
+   to last (newest first), then stations heard on the channel (newest first, with how long ago), each shown once.
+   OK on one connects. Proposed: up to 5 recent and 8 heard; heard kept in RAM (gone at restart); recent saved with
+   the settings (about 50 bytes) so they survive a restart (user: yes, 2026-12-07). The Mail BBS setting picks from
+   the same list (user: yes).
+5. *(done, patch 0034)* **Packet mode short names: baud + modulation.** Where a mode's name is short (the Quick tiles, the Home strip,
+   list values), show the user's style, baud + modulation + I for IL2P: `9600CI` (C4FSK 9600 IL2P), `4800GI` (GFSK 4800 IL2P),
+   `3600QI` (QPSK 3600 IL2P), `1200AI` (AFSK 1200 IL2P), `1200A` (AFSK 1200 AX.25). The NinoTNC material in ref/ names modes in full
+   ("9600 GFSK IL2Pc", "300 AFSK AX.25"), no compact form, so these are new. The serial terminal's MODE command takes the new names as well as today's.
+6. *(done, patch 0039, checked on the radio 2026-12-07)* **APRS and Packet in the main menu.** Move APRS and Packet out of Tools into the main menu (the hub), above Tools
+   (user, 2026-12-07). Do it with the next rebuild and flash.
+7. *(done, patch 0039, checked on the radio in all five modes 2026-12-07)* **LED: green on receive in the baseband modes (9600CI, 4800GI).** Patch 0033 lights it from the FM squelch, but the
+   baseband modes let go of the FM receiver (pkt_air_rx_service), so the radio never enters RS_RX there: no green on
+   the radio (user, 2026-12-07; TX red works). Find a carrier signal on the baseband path (RSSI, if it keeps
+   updating, or the decoder's sync) and light the LED from it. With the next build, alongside item 6.
+8. *(done, patch 0039, checked on the radio 2026-12-07)* **Home's activity panel on a PACKET channel.** It says "No activity yet" forever in the baseband modes (the same
+   cause as item 7: last_rx_ms is never set). On a PACKET channel show the link instead ("Connected to 2E0SIP-7")
+   while one is up, else the last station heard ("Heard 2E0SIP-7 30s ago", from aprs_pkt_stations' heard list), else
+   today's text (user, 2026-12-07). With the next build.
+
+Patch 0039 notes. Main menu: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
+(gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the
+baseband modes from the signal strength (-114 dBm or more; the DM-32 reads -126 with nothing) or the decoders' DCD,
+held 250 ms; an APRS-style job's wait for a clear channel too. Testing note: a full-deviation C4FSK carrier reads as
+noise to the FM squelch (even on a plain FM channel), so the FM-path modes were checked with the hat's DEV4 at 500 Hz.
+Home: "Connecting to / Connected to / Disconnecting from X" while the link is up, else "Heard X 16s ago".

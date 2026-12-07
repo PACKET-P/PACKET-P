@@ -1,0 +1,582 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 692618c..c2275a6 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -176,6 +176,9 @@ typedef struct {
+ 	uint32_t heard_s;	// how long ago it was last heard, s (UINT32_MAX: not heard since the restart)
+ } aprs_pkt_station_t;
+ uint8_t aprs_pkt_stations(aprs_pkt_station_t *out, uint8_t max, uint32_t now_ms);
++// Home's activity panel on a PACKET channel: the link's state (ax25_state_t) with its peer in call while one is up,
++// else AX25_DISCONNECTED with the station heard last in call and how long ago in *heard_s (call "" when none)
++uint8_t aprs_pkt_activity(char call[10], uint32_t *heard_s, uint32_t now_ms);
+ // The C4FSK session receiver's decoder counters (pkt_air_rx_t), for the debug view pkt.dec_*
+ void aprs_pkt_dec_note(uint32_t syncs, uint32_t bad_headers, uint32_t frames, uint32_t bad_frames, uint32_t fixed);
+ // The open C4FSK session's receive counters (hal_air_t.rx_counts), for the debug view pkt.ses_*
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 6a8f283..c898ad3 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -863,6 +863,29 @@ uint8_t aprs_pkt_stations(aprs_pkt_station_t *out, uint8_t max, uint32_t now_ms)
+ 	return n;
+ }
+ 
++uint8_t aprs_pkt_activity(char call[10], uint32_t *heard_s, uint32_t now_ms)
++{
++	LOCK();
++	uint8_t state = (uint8_t)aprs_s.l2.state;
++	call[0] = 0;
++	*heard_s = 0;
++	if (state != AX25_DISCONNECTED) {
++		ax25l_addr_text(&aprs_s.l2.peer, call);
++	} else {
++		uint32_t best = UINT32_MAX;
++		for (uint8_t k = 0; k < APRS_PKT_HEARD; k++) {
++			uint32_t age = now_ms - aprs_s.heard[k].ms;
++			if (aprs_s.heard[k].call[0] != 0 && age < best) {
++				best = age;
++				memcpy(call, aprs_s.heard[k].call, 10);
++			}
++		}
++		*heard_s = best / 1000u;
++	}
++	UNLOCK();
++	return state;
++}
++
+ static void l2_event(ax25_event_t ev, void *ctx)
+ {
+ 	(void)ctx;
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 61d4b6e..dec53d0 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -809,6 +809,10 @@ static bool channel_read(uint16_t number, channel_t *ch)
+ 	return true;
+ }
+ 
++#if CONFIG_PKT
++static bool pkt_rx_led(const radio_sm_t *sm);
++#endif
++
+ // Speaker and LEDs follow the state; only changes go to the board
+ // FM: the board's speaker path follows the squelch (or the monitor). DMR voice goes out as PCM from the vocoder
+ // (core/dmr/ambe routes the speaker itself); the green LED shows a call being played
+@@ -912,7 +916,7 @@ static void outputs(radio_sm_t *sm)
+ 	// A PACKET channel's carrier (its squelch open, as FM's opens) lights the LED; the speaker stays silent, so the LED
+ 	// alone, not the receive audio, the dual watch hold or rx_open above
+ 	if (sm->view.ch.mode == RADIO_MODE_PACKET && !tx && !sm->hotspot && !parked(&sm->view.ch) &&
+-	    sm->view.state == RS_RX) {
++	    (sm->view.state == RS_RX || pkt_rx_led(sm))) {
+ 		green = true;
+ 	}
+ #endif
+@@ -6099,6 +6103,8 @@ static bool aprs_can_start(const radio_sm_t *sm)
+ // it, since the soft modem needs the copy's gain to find 2-level syncs and this board doesn't know it. tune() closes
+ // either first thing, so every way off the channel (a retune, a mode change, the end of a transmission) puts the
+ // board back
++#define PKT_LED_RSSI_DBM	(-114)	// a carrier for the green LED in the baseband modes (the DM-32's floor reads -126)
++#define PKT_LED_HOLD_MS		250u	// the green LED held after the last sign of a station
+ #define PKT_C4FSK_BUF_SYMS	(PKT_C4FSK_SYNC_SYMS + 4u * PKT_IL2P_ENC_MAX)
+ static air_session_t pkt_ses;
+ static pkt_air_rx_t pkt_rx;
+@@ -6109,6 +6115,7 @@ static volatile uint32_t pkt_now;	// the radio task's clock, for frames the prov
+ static bool pkt_tap_on;			// GFSK receive: the tap is open
+ static uint32_t pkt_dcd_ms;		// the packet receivers' last sign of traffic: a frame or a preamble (CSMA)
+ static uint32_t pkt_pre_seen;
++static uint32_t pkt_led_ms;		// the green LED's last sign of a station: a carrier or the decoders' DCD
+ static pkt_gfsk_rx_t pkt_grx;
+ 
+ static const air_mode_t *pkt_air_mode(uint8_t modem)
+@@ -6212,6 +6219,7 @@ static void pkt_dcd_poll(uint32_t now_ms)
+ 	}
+ 	if (frame || hits != pkt_pre_seen) {
+ 		pkt_dcd_ms = now_ms != 0 ? now_ms : 1u;
++		pkt_led_ms = pkt_dcd_ms;
+ 	}
+ 	pkt_pre_seen = hits;
+ }
+@@ -6221,6 +6229,34 @@ static bool pkt_air_held(void)
+ 	return air_session_is_open(&pkt_ses) || pkt_tap_on;
+ }
+ 
++// The green LED on a PACKET channel apart from the FM squelch (outputs() lights it in RS_RX, the FM-path modes' carrier).
++// Where the squelch doesn't run, a station heard: the baseband modes (the FM receiver let go: the board's signal
++// strength still reads, and the decoders' DCD), and an APRS-style job waiting for a clear channel (its own carrier
++// sense in FM, the decoders in baseband). Held a little so a short frame shows (radio_sm_poll, radio_sm_tick)
++static void pkt_led_poll(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
++{
++	if (sm->view.ch.mode != RADIO_MODE_PACKET) {
++		return;
++	}
++	bool heard = false;
++	if (pkt_air_held()) {
++		heard = st->rssi_dbm >= PKT_LED_RSSI_DBM;
++	} else if (sm->aprs_phase == APRS_RF_LISTEN) {
++		heard = st->noise < radio_sm_squelch_open_below(sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT);
++	}
++	if (heard) {
++		pkt_led_ms = now_ms != 0 ? now_ms : 1u;
++	}
++}
++
++static bool pkt_rx_led(const radio_sm_t *sm)
++{
++	if (!pkt_air_held() && sm->aprs_phase != APRS_RF_LISTEN) {
++		return false;
++	}
++	return pkt_led_ms != 0 && sm->led_now - pkt_led_ms < PKT_LED_HOLD_MS;
++}
++
+ // True when a session or the tap was open (the board is in its DMR set-up: the caller tunes)
+ static bool pkt_air_close(void)
+ {
+@@ -10411,6 +10447,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+ #endif
+ 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
+ 	sm->view.noise = st.noise;
++#if CONFIG_PKT
++	pkt_led_poll(sm, &st, now_ms);
++#endif
+ #if CONFIG_DMR
+ 	// The modem may not report a level per burst: then the call's level is the held one while a call is heard. A
+ 	// finished call keeps its last value (dmr_publish leaves it alone once the stack's own is 0 and the state is idle).
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index b5a385b..350a237 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1582,6 +1582,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
+ msgid "1-7 open  Back"
+ msgstr "1-7 abrir  Atrás"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 abrir  Atrás"
++
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_ROW_TALK_TO"
+ msgid "Talk to "
+@@ -4759,8 +4764,8 @@ msgstr "Arr/Ab más  Atrás"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Tools > Packet"
+-msgstr "Defina la BBS de correo en Herramientas > Packet"
++msgid "Set the Mail BBS in Packet"
++msgstr "Defina la BBS de correo en Packet"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+@@ -5986,3 +5991,23 @@ msgstr "Zona no legible por esta radio"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "La oferta ya no existe"
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_CONNECTING"
++msgid "Connecting to "
++msgstr "Conectando con "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_DISCONNECTING"
++msgid "Disconnecting from "
++msgstr "Desconectando de "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_CONNECTED"
++msgid "Connected to "
++msgstr "Conectado a "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_HEARD"
++msgid "Heard "
++msgstr "Oído "
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index a61fc25..8f7c717 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1582,6 +1582,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
+ msgid "1-7 open  Back"
+ msgstr "1-7 ouvrir  Retour"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 ouvrir  Retour"
++
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_ROW_TALK_TO"
+ msgid "Talk to "
+@@ -4759,8 +4764,8 @@ msgstr "Ht/Bas plus Ret."
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Tools > Packet"
+-msgstr "Définir la BBS courrier dans Outils > Packet"
++msgid "Set the Mail BBS in Packet"
++msgstr "Définir la BBS courrier dans Packet"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+@@ -5986,3 +5991,23 @@ msgstr "Zone non lue radio"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offre a expiré"
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_CONNECTING"
++msgid "Connecting to "
++msgstr "Connexion à "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_DISCONNECTING"
++msgid "Disconnecting from "
++msgstr "Déconnexion de "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_CONNECTED"
++msgid "Connected to "
++msgstr "Connecté à "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_HEARD"
++msgid "Heard "
++msgstr "Entendu "
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 9f94982..5591795 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1582,6 +1582,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
+ msgid "1-7 open  Back"
+ msgstr "1-7 apri  Indietro"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 apri  Indietro"
++
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_ROW_TALK_TO"
+ msgid "Talk to "
+@@ -4759,8 +4764,8 @@ msgstr "Su/Giù altro  Indietro"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Tools > Packet"
+-msgstr "Imposta la BBS posta in Strumenti > Packet"
++msgid "Set the Mail BBS in Packet"
++msgstr "Imposta la BBS posta in Packet"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+@@ -5986,3 +5991,23 @@ msgstr "Zona non leggibile qui"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offerta non c'è più"
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_CONNECTING"
++msgid "Connecting to "
++msgstr "Connessione a "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_DISCONNECTING"
++msgid "Disconnecting from "
++msgstr "Disconnessione da "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_CONNECTED"
++msgid "Connected to "
++msgstr "Connesso a "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_HEARD"
++msgid "Heard "
++msgstr "Sentito "
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 862c842..61e6c34 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1584,6 +1584,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
+ msgid "1-7 open  Back"
+ msgstr "1-7 打开  返回"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 打开  返回"
++
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_ROW_TALK_TO"
+ msgid "Talk to "
+@@ -4761,8 +4766,8 @@ msgstr "上下 更多  返回"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Tools > Packet"
+-msgstr "请在 工具 > Packet 中设置邮件 BBS"
++msgid "Set the Mail BBS in Packet"
++msgstr "请在 Packet 中设置邮件 BBS"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+@@ -5988,3 +5993,23 @@ msgstr "本机无法识别该区域"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "该邀请已失效"
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_CONNECTING"
++msgid "Connecting to "
++msgstr "正在连接 "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_DISCONNECTING"
++msgid "Disconnecting from "
++msgstr "正在断开 "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_CONNECTED"
++msgid "Connected to "
++msgstr "已连接 "
++
++#: core/ui/ui_screens.c
++msgctxt "PACKET_ACTIVITY_HEARD"
++msgid "Heard "
++msgstr "听到 "
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 8ba40f4..e34b96c 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// Tools > APRS (docs/spec/aprs.md 10): what APRS is doing (callsign, frequency, position, next beacon, or why nothing
++// APRS (Tools > APRS; with the packet modes the main menu) (docs/spec/aprs.md 10): what APRS is doing (callsign, frequency, position, next beacon, or why nothing
+ // can be sent) and the everyday choices, one row each: send now, automatic beacons, the frequency (region), the RF
+ // power (as the channel, or a level of its own), the digipeater path (the hops), our SSID, the interval, SmartBeaconing, the
+ // way out (radio / DMR / both), KISS on the host port, and the stations heard (receive builds). Where the position
+@@ -48,6 +48,7 @@ WEAK uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max) { (void)o
+ WEAK bool ui_svc_pkt_send(const char *line) { (void)line; return false; }
+ WEAK bool ui_svc_pkt_send_raw(const char *line) { (void)line; return false; }
+ WEAK void ui_svc_pkt_disconnect(void) {}
++WEAK uint8_t ui_svc_pkt_activity(char call[10], uint32_t *heard_s) { call[0] = 0; *heard_s = 0; return 0; }
+ WEAK uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max)
+ {
+ 	(void)mon; (void)pos; (void)out; (void)max; return 0;
+diff --git a/core/ui/ui_find.c b/core/ui/ui_find.c
+index 14f2bee..6c4e61a 100644
+--- a/core/ui/ui_find.c
++++ b/core/ui/ui_find.c
+@@ -46,6 +46,9 @@ static const struct {
+ #if CONFIG_APRS
+ 	{ TRX(WORD_APRS, "APRS"), "beacon smartbeaconing symbol path kiss tnc gps", SCR_APRS },
+ #endif
++#if CONFIG_PKT
++	{ TRN(TITLE_PACKET, "Packet"), "terminal monitor mail bbs connect il2p ax25 ssid", SCR_PACKET },
++#endif
+ };
+ #define PLACES_N	((uint8_t)(sizeof places / sizeof places[0]))
+ 
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 3234227..2daddc2 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -89,14 +89,21 @@ void item_num_set(ui_item_t *it, uint16_t n)
+ 
+ // ======================= Hub =======================
+ 
+-enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS };
++// With the packet modes (DM32-packet) APRS and Packet sit here, above Tools, rather than in Tools: 6 and 7, Tools 8,
++// Settings 9
++#if CONFIG_PKT
++enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_APRS, HUB_PACKET, HUB_TOOLS,
++       HUB_SETTINGS, HUB_N };
++#else
++enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS, HUB_N };
++#endif
+ 
+ static bool hub_has_last(void)
+ {
+ 	return !ui_has_action(ACT_CONTEXT);	// few-key boards: "Last caller" stands in for CONTEXT (7.5)
+ }
+ 
+-static uint16_t hub_count(void) { return hub_has_last() ? 8 : 7; }
++static uint16_t hub_count(void) { return hub_has_last() ? HUB_N : HUB_N - 1; }
+ 
+ static uint8_t hub_entry(uint16_t i)
+ {
+@@ -107,7 +114,11 @@ static void hub_item(uint16_t i, ui_item_t *it)
+ {
+ 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
+ 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
+-		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings") };
++		TRN(TITLE_CHANNELS, "Channels"),
++#if CONFIG_PKT
++		TRX(WORD_APRS, "APRS"), TRN(TITLE_PACKET, "Packet"),
++#endif
++		TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings") };
+ 	uint8_t e = hub_entry(i);
+ 	str_copy(it->label, sizeof it->label, tr(names[e]));
+ 	item_num(it, e);
+@@ -130,6 +141,9 @@ static void hub_item(uint16_t i, ui_item_t *it)
+ static void hub_select(uint16_t i, bool hold)
+ {
+ 	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, SCR_ZONES, SCR_CHANNELS,
++#if CONFIG_PKT
++				       SCR_APRS, SCR_PACKET,
++#endif
+ 				       SCR_TOOLS, SCR_SETTINGS };
+ 	(void)hold;
+ 	uint8_t e = hub_entry(i);
+@@ -152,7 +166,11 @@ static void hub_select(uint16_t i, bool hold)
+ }
+ 
+ static const ui_scr_def_t hub_screen = {
++#if CONFIG_PKT
++	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_9_OPEN_BACK, "1-9 open  Back"),
++#else
+ 	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
++#endif
+ 	.count = hub_count, .item = hub_item, .select = hub_select,
+ };
+ 
+@@ -6483,11 +6501,12 @@ void ui_crash_tick(uint32_t now_ms)
+ 
+ // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
+ // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
+-// Each tool's number is its place here (the keypad digit). With the packet modes (DM32-packet) Packet takes 9,
+-// Zones received stays on 0 and Satellite goes after them (no digit); without them the list is as it was
++// Each tool's number is its place here (the keypad digit). With the packet modes (DM32-packet) APRS and Packet are in
++// the main menu instead (the hub): Satellite takes 8, 9 is free, Zones received stays on 0; without them the list is as
++// it was
+ #if CONFIG_PKT
+-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_PACKET, T_ZONE_OFFER, T_SATELLITE,
+-       T_COUNT };
++enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_SATELLITE, T_APRS, T_ZONE_OFFER, T_COUNT,
++       T_PACKET = T_COUNT };
+ #else
+ enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_COUNT,
+        T_PACKET = T_COUNT };
+@@ -6501,7 +6520,7 @@ static bool tool_shown(uint16_t i)
+ 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
+ #endif
+ 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
+-	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR)));
++	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR) && i != T_APRS));
+ }
+ 
+ static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
+@@ -6550,9 +6569,6 @@ static void tools_item(uint16_t row, ui_item_t *it)
+ 		[T_ROAM] = TRN(TITLE_ROAMING, "Roaming"), [T_DIAG] = TRN(TITLE_DIAGNOSTICS, "Diagnostics"),
+ 		[T_APRS] = TRX(WORD_APRS, "APRS"), [T_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
+ 		[T_ZONE_OFFER] = TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
+-#if CONFIG_PKT
+-		[T_PACKET] = TRN(TITLE_PACKET, "Packet"),
+-#endif
+ 	};
+ 	uint16_t i = tools_row(row);
+ 	if (i >= T_COUNT)
+@@ -6642,9 +6658,6 @@ static void tools_select(uint16_t row, bool hold)
+ 	case T_DIAG: ui_push(SCR_DIAG, 0); break;
+ 	case T_ROAM: ui_push(SCR_ROAM, 0); break;
+ 	case T_APRS: ui_push(SCR_APRS, 0); break;
+-#if CONFIG_PKT
+-	case T_PACKET: ui_push(SCR_PACKET, 0); break;
+-#endif
+ 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
+ 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
+ 	default: break;
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index bf1a45a..0c8fedf 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The DM32-packet authors (a RadioFoundry derivative)
+-// Tools > Packet (DM32-packet, CONFIG_PKT; CONNECTED-PACKET-PLAN.md phase 2): the packet radio's settings, apart from
++// Packet, in the main menu (DM32-packet, CONFIG_PKT; CONNECTED-PACKET-PLAN.md phase 2): the packet radio's settings, apart from
+ // APRS's. The default packet mode (a PACKET channel without one, the VFO's first, KISS SETHW's saved mode on a PACKET
+ // channel), the PACKET channel's transmit timing (TXDELAY, persistence, slot), KISS on the host port (the same setting
+ // as APRS's row), how long a packet session holds beacons, and the packet SSID (connected mode's own address). Each row
+@@ -563,7 +563,7 @@ static void mail_open(void)
+ 	aprs_cfg_t c;
+ 	ui_svc_aprs_cfg(&c);
+ 	if (c.pkt_bbs[0] == 0) {
+-		ui_toast(TR(PACKET_TOAST_SET_BBS, "Set the Mail BBS in Tools > Packet"));
++		ui_toast(TR(PACKET_TOAST_SET_BBS, "Set the Mail BBS in Packet"));
+ 		return;
+ 	}
+ 	aprs_l2_view_t l;
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 09a9b50..c368f5b 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -10,6 +10,9 @@
+ #include "i18n.h"
+ #include "ui_svc.h"
+ #include "ui_svc_aprs.h"
++#if CONFIG_PKT
++#include "pkt/ax25_link.h"
++#endif
+ #include "cjk_font.h"	// CJK_FONT_H: the line height a CJK language needs (CONFIG_LANG_ZH)
+ #include "config.h"
+ #if CONFIG_PKT
+@@ -2371,6 +2374,29 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+ 			break;
+ 		}
+ #endif
++#if CONFIG_PKT
++		// A PACKET channel (DM32-packet): the link while one is up, else the station heard last (the baseband modes
++		// never open the squelch, so "Last activity" would never come); nothing yet: as any channel
++		char pcall[10];
++		uint32_t pheard_s;
++		uint8_t pst = v->ch.mode == RADIO_MODE_PACKET ? ui_svc_pkt_activity(pcall, &pheard_s) : AX25_DISCONNECTED;
++		if (v->ch.mode == RADIO_MODE_PACKET && pcall[0] != 0) {
++			if (pst == AX25_AWAITING_CONNECTION) {
++				sb_str(&b, TR(PACKET_ACTIVITY_CONNECTING, "Connecting to "));
++			} else if (pst == AX25_AWAITING_RELEASE) {
++				sb_str(&b, TR(PACKET_ACTIVITY_DISCONNECTING, "Disconnecting from "));
++			} else if (pst != AX25_DISCONNECTED) {
++				sb_str(&b, TR(PACKET_ACTIVITY_CONNECTED, "Connected to "));
++			} else {
++				sb_str(&b, TR(PACKET_ACTIVITY_HEARD, "Heard "));
++			}
++			sb_str(&b, pcall);
++			if (pst == AX25_DISCONNECTED) {
++				sb_str(&b, " ");
++				sb_age(&b, pheard_s * 1000u);
++			}
++		} else
++#endif
+ #if CONFIG_APRS_RX
+ 		{
+ 			aprs_view_t aprs_v;
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index 4ac6c2b..be1063b 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -52,6 +52,11 @@ bool ui_svc_pkt_view(aprs_l2_view_t *v)
+ 	return true;
+ }
+ 
++uint8_t ui_svc_pkt_activity(char call[10], uint32_t *heard_s)
++{
++	return aprs_pkt_activity(call, heard_s, hal_millis());
++}
++
+ uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max)
+ {
+ 	return aprs_pkt_stations(out, max, hal_millis());
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index d3e078a..a084579 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -36,6 +36,7 @@ uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max);	// aprs_pkt_s
+ bool ui_svc_pkt_send(const char *line);
+ bool ui_svc_pkt_send_raw(const char *line);	// the same, not shown in the log (the mail client's commands)
+ void ui_svc_pkt_disconnect(void);
++uint8_t ui_svc_pkt_activity(char call[10], uint32_t *heard_s);	// aprs_pkt_activity: the link, or the station heard last
+ uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max);
+ void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon);
+ #endif
