@@ -35,10 +35,16 @@ host tests only, not yet checked on the radio. Add items below.
    while one is up, else the last station heard ("Heard 2E0SIP-7 30s ago", from aprs_pkt_stations' heard list), else
    today's text (user, 2026-12-07). With the next build.
 
-9. **Busy detect while waiting to transmit.** A transmit job closes the baseband receive session and puts the board in
+9. *(done, patches 0044 and 0045, checked on the radio 2026-12-07)* **Busy detect while waiting to transmit.** A transmit job closes the baseband receive session and puts the board in
    FM for its clear-channel wait (aprs_rf_start), so the decoders' busy detect (patch 0038) only knows what it heard
    before the wait began; during the wait only the FM carrier (with "Decoder + carrier") or the job's own slot timing
    can hold it off. Found 2026-12-07 while doing patch 0041; not yet looked into.
+
+   Fix: the receiver stays open through the wait when it already listens on the job's frequency (the optional carrier
+   is then the signal strength, -114 dBm), and the board changes over at keyup (0044). The real gap was the decoder:
+   the soft modem emits nothing before a sync, so the framer saw only a preamble's last 30 symbols; a 2400 Hz tone
+   detector on the provider's samples now counts the preamble every 10 ms (air_rx_counts_t.idle_tone, 0045). Against
+   the hat with a 2.5 s preamble, the radio held its frame until the hat finished in 16 of 16 tries.
 
 Patch 0039 notes. Main menu: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
 (gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the

@@ -1,7 +1,8 @@
-# 9600CI transmit: software pulse shaping
+# 9600CI (and 4800GI) transmit: software pulse shaping
 
 The DM-32 draws its 9600 C4FSK signal in software rather than letting the HR_C7000 shape it. This note says why, how
-it works, how well it does, and how to switch back.
+it works, how well it does, and how to switch back. 4800GI can be built to do the same (off by default; see its
+section near the end).
 
 | Patch | What |
 |---|---|
@@ -10,6 +11,7 @@ it works, how well it does, and how to switch back.
 | 0041 | The transmission keyed in plain FM instead, with no physical layer (the default since) |
 | 0042 | Bench only: a per-interrupt profile of a transmission |
 | 0043 | No receiver readings during a burst (they stalled the modulator every 25 ms) |
+| 0046 | 4800GI on the same path, behind `CONFIG_PKT_GFSK_SOFT` (off by default) |
 
 ## The problem
 
@@ -133,7 +135,27 @@ With decoder busy detect on both ends as well (patch 0038, hat firmware 0.2.2), 
   d.air_soft("chip")    # the chip's DMR pulse (False works too)
   ```
 
-- 4800GI still uses the chip's own path; software shaping for it is parked.
+- 4800GI uses the chip's own path unless the image is built with `CONFIG_PKT_GFSK_SOFT=y` (below).
+
+## 4800GI (`CONFIG_PKT_GFSK_SOFT`, off by default)
+
+4800GI has the same problem: the chip sends it through its DMR transmit on the outer two levels, so it gets the
+root-raised-cosine pulse too. Built with `CONFIG_PKT_GFSK_SOFT=y`, a 4800GI job goes out the way 9600CI does, keyed in
+FM by the software modulator, with NinoTNC's GFSK 4800 pulse: Gaussian BT 0.5 (Nino's simulator,
+`gauss2fsk_4800.ini`) at ±1.2 kHz. The BT 0.5 table is only compiled in with the switch (324 bytes). Receive is
+unchanged. `hal_afsk_t.c4_start` takes the pulse's BT, so the job passes its profile's (60 for C4FSK, 50 for GFSK).
+Host test: aprsRadioTestPktGs (aprsRadioTest built with the switch on).
+
+![4800GI eye diagrams: software Gaussian, the chip's pulse, the hat](screens/gfsk4800_eye_compare.png)
+
+| Signal | Level spread (std dev) | Worst-case opening | Opening, 1st to 99th percentile | Levels | 99% bandwidth |
+|---|---|---|---|---|---|
+| Software Gaussian BT 0.5 keyed in FM | 117 Hz | 68% | 79% | ±1.2 kHz | 5.2 kHz |
+| Chip DMR pulse (the default) | 239 Hz | 26% | 60% | about ±1.37 kHz | 6.5 kHz |
+| Hat | 64 Hz | 86% | 89% | ±1.12 kHz | 5.0 kHz |
+
+The software capture was at about half the chip capture's signal level, so if anything the comparison flatters the
+chip's pulse. On the air (switch on): 4 of 4 connects to the hat first time.
 
 ## Bench tools (`CONFIG_PKT_BENCH`)
 

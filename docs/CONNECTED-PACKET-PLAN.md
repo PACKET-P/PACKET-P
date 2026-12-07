@@ -316,7 +316,7 @@ one's default).
 - Screens: docs/screens/p8_*.png (the simulator).
 - On the radio, still to check: a connect landing in the list after a restart. (The LED: see 0039 below.)
 
-### 9600CI shaping, busy detect, the rest of the list (2026-12-07, patches 0036-0043, on the radio as build p31)
+### 9600CI shaping, busy detect, the rest of the list (2026-12-07, patches 0036-0046, on the radio as build p34)
 
 - **0036 Bench commands** for the transmit waveform investigation (DL_CHIP_SOC_WAVE, DL_CHIP_SOFT_C4), and
   **0037 software Gaussian shaping** for 9600CI: the chip's DMR root-raised-cosine pulse nearly closed the eye at the
@@ -349,6 +349,11 @@ one's default).
 - Simulated weak signals (SDR captures plus software noise): the FM-keyed path needs about 4 dB less signal than the
   chip's pulse for 1% symbol errors with a wide receiver, about 0.5 dB with a narrow one, and has no error floor.
   docs/C4FSK-SOFT-SHAPING.md has the figures. Build p31: flash 69.65%, RAM 94.29%.
+- **0044 + 0045 busy detect while waiting to transmit** (TODO item 9): the receiver stays open through the
+  clear-channel wait, and a 2400 Hz tone detector on the modem driver's samples sees a preamble while it lasts (the
+  soft modem only emits after a sync). Build p33.
+- **0046 4800GI on the software modulator** behind CONFIG_PKT_GFSK_SOFT (off by default): BT 0.5 at ±1.2 kHz, level
+  spread 239 -> 117 Hz, bandwidth 6.5 -> 5.2 kHz (docs/C4FSK-SOFT-SHAPING.md). Build p34 (default) / p34gs (switch on).
 
 ### Future: nearby nodes by GPS distance (user note, 2026-12-06; not scheduled)
 
