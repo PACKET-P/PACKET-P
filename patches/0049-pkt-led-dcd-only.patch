@@ -1,0 +1,38 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index f2d9ebc..ea12dc6 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6103,7 +6103,7 @@ static bool aprs_can_start(const radio_sm_t *sm)
+ // it, since the soft modem needs the copy's gain to find 2-level syncs and this board doesn't know it. tune() closes
+ // either first thing, so every way off the channel (a retune, a mode change, the end of a transmission) puts the
+ // board back
+-#define PKT_CARRIER_DBM		(-114)	// a carrier in the baseband modes, by signal strength (the DM-32's floor reads -126)
++#define PKT_CARRIER_DBM		(-114)	// a carrier in the baseband modes by signal strength, for "busy on carrier" only
+ #define PKT_LED_HOLD_MS		250u	// the green LED held after the last sign of a station
+ #define PKT_C4FSK_BUF_SYMS	(PKT_C4FSK_SYNC_SYMS + 4u * PKT_IL2P_ENC_MAX)
+ static air_session_t pkt_ses;
+@@ -6249,18 +6249,17 @@ static bool pkt_air_held(void)
+ }
+ 
+ // The green LED on a PACKET channel apart from the FM squelch (outputs() lights it in RS_RX, the FM-path modes' carrier).
+-// Where the squelch doesn't run, a station heard: the baseband modes (the FM receiver let go: the board's signal
+-// strength still reads, and the decoders' DCD), and an APRS-style job waiting for a clear channel (its own carrier
+-// sense in FM, the decoders in baseband). Held a little so a short frame shows (radio_sm_poll, radio_sm_tick)
++// Where the squelch doesn't run, a station heard: the baseband modes by the decoders' DCD alone, as a TNC's DCD LED and
++// as their CSMA judges it (pkt_dcd_poll sets pkt_led_ms; the signal strength would light it on a noisy site's floor),
++// and an APRS-style FM job waiting for a clear channel by its own carrier sense. Held a little so a short frame shows
++// (radio_sm_poll, radio_sm_tick)
+ static void pkt_led_poll(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
+ {
+-	if (sm->view.ch.mode != RADIO_MODE_PACKET) {
++	if (sm->view.ch.mode != RADIO_MODE_PACKET || pkt_air_held()) {
+ 		return;
+ 	}
+ 	bool heard = false;
+-	if (pkt_air_held()) {
+-		heard = st->rssi_dbm >= PKT_CARRIER_DBM;
+-	} else if (sm->aprs_phase == APRS_RF_LISTEN) {
++	if (sm->aprs_phase == APRS_RF_LISTEN) {
+ 		heard = st->noise < radio_sm_squelch_open_below(sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT);
+ 	}
+ 	if (heard) {

@@ -48,7 +48,8 @@ host tests only, not yet checked on the radio. Add items below.
 
 Patch 0039 notes. Main menu: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
 (gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the
-baseband modes from the signal strength (-114 dBm or more; the DM-32 reads -126 with nothing) or the decoders' DCD,
-held 250 ms; an APRS-style job's wait for a clear channel too. Testing note: a full-deviation C4FSK carrier reads as
+baseband modes from the decoders' DCD, held 250 ms (0039 also used the signal strength, -114 dBm or more; with an
+antenna two radios read -103 to -107 dBm of broadband noise on 438.800 and the LED stayed on, so 0049 made it DCD
+only, as CSMA judges it); an APRS-style job's wait for a clear channel too. Testing note: a full-deviation C4FSK carrier reads as
 noise to the FM squelch (even on a plain FM channel), so the FM-path modes were checked with the hat's DEV4 at 500 Hz.
 Home: "Connecting to / Connected to / Disconnecting from X" while the link is up, else "Heard X 16s ago".

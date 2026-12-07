@@ -329,8 +329,8 @@ one's default).
 - **0039 TODO items 6-8:**
   - The main menu: 6 APRS, 7 Packet, 8 Tools, 9 Settings. Tools keeps its numbers, apart from APRS (gone) and
     Satellite (now 8).
-  - The green LED in every packet mode. FM-path modes: the squelch, as 0033. Baseband modes: the signal strength
-    (-114 dBm or more; the DM-32 reads -126 with nothing) or the decoders' DCD, held 250 ms. Also during an
+  - The green LED in every packet mode. FM-path modes: the squelch, as 0033. Baseband modes: the decoders' DCD
+    only, held 250 ms (0049; 0039 also lit it at -114 dBm or more, which an antenna's broadband noise reached). Also during an
     APRS-style job's wait for a clear channel.
   - Home on a PACKET channel: "Connected to X" (or Connecting / Disconnecting) while the link is up, else "Heard X
     16s ago" (aprs_pkt_activity), else as before.
