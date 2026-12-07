@@ -62,6 +62,15 @@ $(B)/test_link: test_link.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_link.c ../src/pkt/ax25_link.c
 
+# The link layer behind a KISS TCP server, for the LinBPQ interop (tests/link_bpq.py)
+$(B)/link_kiss_peer: link_kiss_peer.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
+	mkdir -p $(B)
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I../src/pkt -o $@ link_kiss_peer.c ../src/pkt/ax25_link.c
+
+.PHONY: interop-bpq
+interop-bpq: $(B)/link_kiss_peer
+	python3 link_bpq.py $(B)/link_kiss_peer
+
 $(B)/test_mode: test_mode.c ../src/pkt/pkt_mode.c ../src/pkt/pkt_mode.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -o $@ test_mode.c ../src/pkt/pkt_mode.c
