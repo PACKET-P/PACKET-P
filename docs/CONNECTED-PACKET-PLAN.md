@@ -90,8 +90,13 @@ C4FSK and GFSK still pass 5/5 both ways against the hat. Network services stay u
   Screens: docs/screens/p1_*.png (uiSimPkt, the simulator with CONFIG_PKT; `chpkt:n,mode[,hz[,name]]`).
 - On air (tools/pkt_channel_test.py, the radio's channel on the hat's frequency, the APRS frequency moved away):
   C4FSK 5/5 each way, a SABM each way through KISS; SETHW to GFSK 4800 then 5/5 each way and a SABM each way.
-- Not yet: the web CPS editor and CSV (site/) for PACKET channels; a beacon sent from a PACKET channel on another
-  frequency not exercised on air (it would transmit a real beacon on the APRS frequency).
+- Web CPS editor and CSV (patch 0018): Mode PACKET (offered with no radio connected, on a radio whose build reports
+  PKT, or on a PACKET channel), a Packet section with the packet mode, width, tones and squelch; CSV Mode "PACKET"
+  and a Packet Mode column. site/tests/packet.test.mjs (3 tests) passes in Node 22 on the VM; the editor's other
+  codeplug, CSV, modes and editor tests pass too, except three that need fixtures the VM can't generate (they fail
+  the same way without the change).
+- Not yet: a beacon sent from a PACKET channel on another frequency, not exercised on air (it would transmit a real
+  beacon on the APRS frequency).
 
 ### Phase 2: a Packet settings section
 

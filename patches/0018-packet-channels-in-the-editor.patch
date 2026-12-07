@@ -1,0 +1,288 @@
+diff --git a/site/i18n/en.json b/site/i18n/en.json
+index dce25c8..13c1b3f 100644
+--- a/site/i18n/en.json
++++ b/site/i18n/en.json
+@@ -1670,6 +1670,7 @@
+  "editor.col.rx_tone": "RX Tone",
+  "editor.col.tx_tone": "TX Tone",
+  "editor.col.cc": "Color Code",
++ "editor.col.packet_mode": "Packet mode",
+  "editor.col.ts": "Timeslot",
+  "editor.col.contact": "TX Contact",
+  "editor.col.rx_list": "RX Group List",
+@@ -1730,6 +1731,7 @@
+  "editor.form.location": "Location",
+  "editor.form.sfr": "Single Frequency Repeater",
+  "editor.form.mode_params": "Mode",
++ "editor.form.packet": "Packet",
+  "editor.form.advanced": "Advanced",
+  "editor.empty.systems": "No systems. A system holds what the channels of a trunked mode share: its identity, sites and control channels.",
+  "editor.modes.intro": "A trunked system is a network that assigns a channel for each call. Add the system here, then pick it on each trunked channel: the radio finds the system on its control channels.",
+diff --git a/site/i18n/es.json b/site/i18n/es.json
+index 26341e4..0dac7aa 100644
+--- a/site/i18n/es.json
++++ b/site/i18n/es.json
+@@ -1670,6 +1670,7 @@
+  "editor.col.rx_tone": "Tono RX",
+  "editor.col.tx_tone": "Tono TX",
+  "editor.col.cc": "Código de color",
++ "editor.col.packet_mode": "Modo paquete",
+  "editor.col.ts": "Timeslot",
+  "editor.col.contact": "Contacto TX",
+  "editor.col.rx_list": "Lista de grupos RX",
+@@ -1730,6 +1731,7 @@
+  "editor.form.location": "Ubicación",
+  "editor.form.sfr": "Repetidor de frecuencia única",
+  "editor.form.mode_params": "Modo",
++ "editor.form.packet": "Paquete",
+  "editor.form.advanced": "Avanzado",
+  "editor.empty.systems": "No hay sistemas. Un sistema guarda lo que comparten los canales de un modo troncalizado: su identidad, sitios y canales de control.",
+  "editor.modes.intro": "Un sistema troncalizado es una red que asigna un canal a cada llamada. Agregue el sistema aquí y elíjalo en cada canal troncalizado: la radio encuentra el sistema en sus canales de control.",
+diff --git a/site/i18n/it.json b/site/i18n/it.json
+index 2557e84..5880ec9 100644
+--- a/site/i18n/it.json
++++ b/site/i18n/it.json
+@@ -1670,6 +1670,7 @@
+  "editor.col.rx_tone": "Tono RX",
+  "editor.col.tx_tone": "Tono TX",
+  "editor.col.cc": "Color code",
++ "editor.col.packet_mode": "Modo pacchetto",
+  "editor.col.ts": "Timeslot",
+  "editor.col.contact": "Contatto TX",
+  "editor.col.rx_list": "Lista gruppi RX",
+@@ -1730,6 +1731,7 @@
+  "editor.form.location": "Posizione",
+  "editor.form.sfr": "Ripetitore a frequenza singola",
+  "editor.form.mode_params": "Modo",
++ "editor.form.packet": "Pacchetto",
+  "editor.form.advanced": "Avanzate",
+  "editor.empty.systems": "Nessun sistema. Un sistema contiene ciò che i canali di un modo trunking hanno in comune: identità, siti e canali di controllo.",
+  "editor.modes.intro": "Un sistema trunking è una rete che assegna un canale a ogni chiamata. Aggiungi qui il sistema, poi sceglilo in ogni canale trunking: la radio trova il sistema sui suoi canali di controllo.",
+diff --git a/site/i18n/zh.json b/site/i18n/zh.json
+index 8fab1b4..9ca2fb9 100644
+--- a/site/i18n/zh.json
++++ b/site/i18n/zh.json
+@@ -1670,6 +1670,7 @@
+  "editor.col.rx_tone": "接收亚音",
+  "editor.col.tx_tone": "发射亚音",
+  "editor.col.cc": "色码",
++ "editor.col.packet_mode": "分组模式",
+  "editor.col.ts": "时隙",
+  "editor.col.contact": "发射联系人",
+  "editor.col.rx_list": "接收组列表",
+@@ -1730,6 +1731,7 @@
+  "editor.form.location": "位置",
+  "editor.form.sfr": "单频中继",
+  "editor.form.mode_params": "模式",
++ "editor.form.packet": "分组",
+  "editor.form.advanced": "高级",
+  "editor.empty.systems": "没有系统。系统保存集群模式各信道共用的内容：系统标识、站点和控制信道。",
+  "editor.modes.intro": "集群系统是为每次呼叫分配信道的网络。在此添加系统，然后在每个集群信道中选择它：电台会在系统的控制信道上找到它。",
+diff --git a/site/static/js/codeplug/csv.js b/site/static/js/codeplug/csv.js
+index 679fb44..6ed60e8 100644
+--- a/site/static/js/codeplug/csv.js
++++ b/site/static/js/codeplug/csv.js
+@@ -6,6 +6,7 @@
+ // their references cleared. A file may hold only some columns: the others keep their values. Problems come back as
+ // {row, column, code, params}, and the page words them.
+ 
++import { PACKET_MODES } from "./packet.js";
+ import { parseFreq, parseTone, mhz } from "./fields.js";
+ import { LIMITS, POWER_NAMES, CALL_TYPES, validDtmf } from "./records.js";
+ import { newChannel, newContact, remove, assignNumbers } from "./model.js";
+@@ -145,7 +146,7 @@ const asWord = (words, dflt, lo, hi) => (s) => {
+ 
+ const POWER = { ...POWER_NAMES };
+ const powerText = (n) => POWER_NAMES[n] || String(n);
+-const MODES = { fm: "FM", dmr: "DMR" };
++const MODES = { fm: "FM", dmr: "DMR", packet: "PACKET" };
+ const TYPES = Object.fromEntries(CALL_TYPES.map((k) => [k, k[0].toUpperCase() + k.slice(1)]));
+ 
+ // --- References by name ---
+@@ -310,6 +311,14 @@ export const TABLES = {
+ 			c("TX Tone", "txTone", asTone, undefined, ["TX CTCSS/DCS", "Encode", "TX CTCSS"]),
+ 			c("Squelch", "squelch", asInt(0, 21, 0)),
+ 			c("Color Code", "colorCode", asInt(0, 15, 1), undefined, ["CC", "Colour Code"]),
++			// DM32-packet: a PACKET channel's packet mode, the same field (after Color Code, so it wins when given)
++			{ header: "Packet Mode", aliases: ["Packet Modem", "Modem"], key: "packetMode",
++				get: (r) => (r.mode === "packet" ? PACKET_MODES[r.colorCode] ?? String(r.colorCode) : ""),
++				set: (r, s) => {
++					const v = s.trim();
++					if (!v) return;
++					r.colorCode = asWord(PACKET_MODES, 3, 3, 7)(v);
++				} },
+ 			c("Timeslot", "timeslot", asInt(1, 2, 1), undefined, ["TS", "Time Slot", "Slot"]),
+ 			ref("TX Contact", "contact", "contacts", ["Contact"]),
+ 			ref("RX Group List", "rxList", "rxLists", ["Group List", "RX List"]),
+diff --git a/site/static/js/codeplug/packet.js b/site/static/js/codeplug/packet.js
+new file mode 100644
+index 0000000..9273ed2
+--- /dev/null
++++ b/site/static/js/codeplug/packet.js
+@@ -0,0 +1,5 @@
++// DM32-packet: PACKET channels (record mode byte 6, the packet mode in the color code nibble) and the packet modes the
++// radio carries, by NinoTNC number (DM32-packet src/pkt/pkt_mode.c)
++export const PACKET_MODE_BYTE = 6;
++export const PACKET_MODES = { 3: "C4FSK 9600", 4: "GFSK 4800", 5: "QPSK 3600", 6: "AFSK 1200", 7: "AFSK 1200 IL2P" };
++export const packetModeOk = (n) => Object.prototype.hasOwnProperty.call(PACKET_MODES, n);
+diff --git a/site/static/js/codeplug/records.js b/site/static/js/codeplug/records.js
+index a66a642..597e603 100644
+--- a/site/static/js/codeplug/records.js
++++ b/site/static/js/codeplug/records.js
+@@ -5,6 +5,7 @@
+ // field covers survive an edit. Addresses are image addresses (image.js). References between records (a channel's
+ // contact, a zone's channels) are 1-based numbers here; model.js turns them into objects.
+ 
++import { PACKET_MODE_BYTE } from "./packet.js";
+ import { EE, FL } from "./image.js";
+ import {
+ 	getFreq, putFreq, getBcdId, putBcdId, getTone, putTone, getName, putName, getCoord, coordBytes, u16, put16,
+@@ -67,7 +68,7 @@ export function decodeChannel(r) {
+ 	return {
+ 		name: getName(r, 0, 16),
+ 		rxHz, txHz,
+-		mode: r[0x18] === 1 ? "dmr" : "fm",
++		mode: r[0x18] === 1 ? "dmr" : r[0x18] === PACKET_MODE_BYTE ? "packet" : "fm",
+ 		power: r[0x19],
+ 		tot: r[0x1B] * 15,
+ 		rxTone: getTone(r, 0x20),
+@@ -107,7 +108,7 @@ export function encodeChannel(c, r) {
+ 	putName(r, 0, 16, c.name);
+ 	putFreq(r, 0x10, c.rxHz);
+ 	putFreq(r, 0x14, c.txHz);
+-	r[0x18] = c.mode === "dmr" ? 1 : 0;
++	r[0x18] = c.mode === "dmr" ? 1 : c.mode === "packet" ? PACKET_MODE_BYTE : 0;
+ 	r[0x19] = clamp(c.power, 0, 255);
+ 	r[0x1B] = clamp(Math.ceil((c.tot || 0) / 15), 0, 255);
+ 	putTone(r, 0x20, c.rxTone);
+diff --git a/site/static/js/editor/views.js b/site/static/js/editor/views.js
+index b160893..868893b 100644
+--- a/site/static/js/editor/views.js
++++ b/site/static/js/editor/views.js
+@@ -4,6 +4,7 @@
+ // membership editor for zones and RX group lists. Setters parse what was typed and return an error text, or
+ // nothing when the value was taken.
+ 
++import { PACKET_MODES, packetModeOk } from "../codeplug/packet.js";
+ import { h, button } from "../flasher/dom.js";
+ import { parseFreq, parseTone, mhz, TONES } from "../codeplug/fields.js";
+ import { LIMITS, POWER_NAMES } from "../codeplug/records.js";
+@@ -61,7 +62,7 @@ const kindText = (id, t) => {
+ 	const key = `editor.mode_name.${kindRow(id)?.token}`, s = kindRow(id) ? t(key) : key;
+ 	return s === key ? kindName(id) : s;
+ };
+-const modeText = (r, t) => (r.kind ? kindText(r.kind, t) : r.mode === "dmr" ? "DMR" : listenBand(r.rxHz) ? t(`editor.mode.${listenBand(r.rxHz)}`) : "FM");
++const modeText = (r, t) => (r.kind ? kindText(r.kind, t) : r.mode === "dmr" ? "DMR" : r.mode === "packet" ? "PACKET" : listenBand(r.rxHz) ? t(`editor.mode.${listenBand(r.rxHz)}`) : "FM");
+ 
+ // A channel's Mode, in its form and in the table: FM, DMR and the kinds offered (modes.js), the channel's own kind too.
+ // The value is "fm", "dmr" or "k<kind>"
+@@ -69,7 +70,11 @@ function modeColumn(m, t, features) {
+ 	const kinds = offeredKinds(m, features);
+ 	return {
+ 		options: (r) => {
+-			const out = [["fm", "FM"], ["dmr", "DMR"], ...kinds.map((k) => [`k${k.id}`, kindText(k.id, t)])];
++			// PACKET (DM32-packet): with no radio to ask, on a radio whose build has the packet modes (PKT), or a
++			// channel that already is one
++			const pkt = features == null || String(features).split(",").includes("PKT") || r?.mode === "packet";
++			const out = [["fm", "FM"], ["dmr", "DMR"], ...(pkt ? [["packet", "PACKET"]] : []),
++				...kinds.map((k) => [`k${k.id}`, kindText(k.id, t)])];
+ 			if (r?.kind && !kinds.some((k) => k.id === r.kind)) out.push([`k${r.kind}`, kindText(r.kind, t)]);
+ 			return out;
+ 		},
+@@ -78,6 +83,7 @@ function modeColumn(m, t, features) {
+ 			if (v === (r.kind ? `k${r.kind}` : r.mode)) return;
+ 			if (v.startsWith("k")) setKind(m, r, Number(v.slice(1)));
+ 			else setKind(m, r, 0, v);
++			if (v === "packet" && !packetModeOk(r.colorCode)) r.colorCode = 3;	// a new PACKET channel: C4FSK 9600
+ 		},
+ 	};
+ }
+@@ -310,6 +316,9 @@ export function channelForm(m, t, { features = null } = {}) {
+ 	// the FM and DMR parts show only for a channel of that mode; the other mode's values are kept as they are. A
+ 	// channel of a kind shows the DMR record fields its module uses
+ 	const fm = (f) => ({ ...f, show: (r) => r.mode === "fm" && !r.kind });
++	// DM32-packet: a PACKET channel's own part, and the FM fields it shares (width, tones, squelch)
++	const pkt = (f) => ({ ...f, show: (r) => r.mode === "packet" && !r.kind });
++	const fmPkt = (f) => ({ ...f, show: (r) => (r.mode === "fm" || r.mode === "packet") && !r.kind });
+ 	const dmr = (f) => ({ ...f, show: (r) => r.mode === "dmr" && recordField(r, f.key) && (!f.show || f.show(r)) });
+ 	const sfr = (f, label, options) => dmr({ ...sfrField(...f), label: t(label), type: "select", options, show: (r) => r.sfr && !r.kind });
+ 	const kinds = offeredKinds(m, features);
+@@ -364,11 +373,13 @@ export function channelForm(m, t, { features = null } = {}) {
+ 		{ ...chk("rxOnly", "editor.col.rx_only"), implied: listening, get: rxOnlyGet, set: rxOnlySet },
+ 		{ group: t("editor.form.mode_params"), show: (r) => !!r.kind },
+ 		...kindFields,
++		pkt({ group: t("editor.form.packet") }),
++		pkt(sel("colorCode", "editor.col.packet_mode", () => Object.entries(PACKET_MODES).map(([n, name]) => [Number(n), name]))),
+ 		fm({ group: t("editor.form.analog") }),
+-		fm(sel("bw", "editor.col.bw", () => [[12.5, "12.5 kHz"], [25, "25 kHz"]])),
+-		fm({ ...txt("rxTone", "editor.col.rx_tone", tone(t), (v) => v), combo: toneCombo(t) }),
+-		fm({ ...txt("txTone", "editor.col.tx_tone", tone(t), (v) => v), combo: toneCombo(t), disabled: noTx }),
+-		fm(sel("squelch", "editor.col.squelch", () => [[0, t("editor.squelch.default")], ...[...Array(21).keys()].map((n) => [n + 1, String(n + 1)])])),
++		fmPkt(sel("bw", "editor.col.bw", () => [[12.5, "12.5 kHz"], [25, "25 kHz"]])),
++		fmPkt({ ...txt("rxTone", "editor.col.rx_tone", tone(t), (v) => v), combo: toneCombo(t) }),
++		fmPkt({ ...txt("txTone", "editor.col.tx_tone", tone(t), (v) => v), combo: toneCombo(t), disabled: noTx }),
++		fmPkt(sel("squelch", "editor.col.squelch", () => [[0, t("editor.squelch.default")], ...[...Array(21).keys()].map((n) => [n + 1, String(n + 1)])])),
+ 		fm({ ...chk("vox", "editor.col.vox"), disabled: noTx }),
+ 		fm({ ...chk("toneBurst", "editor.col.tone_burst"), disabled: noTx }),
+ 		dmr({ group: t("editor.form.digital") }),
+diff --git a/site/tests/packet.test.mjs b/site/tests/packet.test.mjs
+new file mode 100644
+index 0000000..5676d1d
+--- /dev/null
++++ b/site/tests/packet.test.mjs
+@@ -0,0 +1,55 @@
++// DM32-packet: PACKET channels in the codeplug editor (records.js mode byte 6, the packet mode in the color code
++// nibble) and in the CSV tables (Mode "PACKET", the Packet Mode column)
++
++import { test } from "node:test";
++import assert from "node:assert/strict";
++
++import { decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
++import { empty, newChannel } from "../static/js/codeplug/model.js";
++import { exportTable, importTable, parse } from "../static/js/codeplug/csv.js";
++import { PACKET_MODES } from "../static/js/codeplug/packet.js";
++
++const RECORD = 0x40;
++
++test("a PACKET channel's record: mode byte 6, the packet mode in the color code nibble, and back", () => {
++	const r = new Uint8Array(RECORD);
++	const c = newChannel({ name: "GB7PKT", rxHz: 144950000, txHz: 144950000, mode: "packet", colorCode: 4 });
++	encodeChannel(c, r);
++	assert.equal(r[0x18], 6);
++	assert.equal(r[0x2C] & 0x0F, 4);
++	const d = decodeChannel(r);
++	assert.equal(d.mode, "packet");
++	assert.equal(d.colorCode, 4);
++	assert.equal(d.rxHz, 144950000);
++});
++
++test("CSV: a PACKET channel exports as PACKET with its packet mode, and imports back", () => {
++	const m = empty();
++	const c = newChannel({ name: "GB7PKT", rxHz: 144950000, txHz: 144950000, mode: "packet", colorCode: 3 });
++	m.channels.push(c);
++	const text = exportTable(m, "channels");
++	const rows = parse(text);
++	const head = rows[0], row = rows.find((x) => x[head.indexOf("Name")] === "GB7PKT");
++	assert.equal(row[head.indexOf("Mode")], "PACKET");
++	assert.equal(row[head.indexOf("Packet Mode")], PACKET_MODES[3]);
++	// a file that names another mode: it wins over the color code column
++	const m2 = empty();
++	const edited = text.replace("C4FSK 9600", "GFSK 4800");
++	importTable(m2, edited, "channels");
++	const got = m2.channels.find((x) => x.name === "GB7PKT");
++	assert.equal(got.mode, "packet");
++	assert.equal(got.colorCode, 4);
++});
++
++test("channel form: PACKET is offered with no radio, on a packet build (PKT), and on a PACKET channel", async () => {
++	const { channelForm } = await import("../static/js/editor/views.js");
++	const t = (k) => k;
++	const m = empty();
++	const c = newChannel({ name: "Ch" });
++	m.channels.push(c);
++	const opts = (features, r) => channelForm(m, t, { features }).find((x) => x.key === "mode").options(r).map(([v]) => v);
++	assert.ok(opts(null, c).includes("packet"));
++	assert.ok(opts("FM,DMR,PKT", c).includes("packet"));
++	assert.ok(!opts("FM,DMR", c).includes("packet"));
++	assert.ok(opts("FM,DMR", { ...c, mode: "packet" }).includes("packet"));
++});
