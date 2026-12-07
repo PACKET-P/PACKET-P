@@ -281,6 +281,41 @@ one's default).
   refused, the terminal and the keys change them; tools/l2_bpq_air_test.py 43/43.
 - Screen: docs/screens/p7_packet_link_settings.png (the radio).
 
+### The user's list (docs/TODO.md, 2026-12-07, patches 0031-0035; simulator and host tests only, not yet on the radio)
+
+- **0031 Link settings submenu.** Tools > Packet: FRACK, RETRY, MAXFRAME and PACLEN move to a last row, Link
+  settings (its own list, numbered 1-4). Packet has 12 rows, numbered by RadioFoundry's rule (item_num_set: 1-9,
+  0 for the 10th, SSID; Mail BBS and Link settings unnumbered).
+- **0032 Terminal: a digit key types.** Connected, a digit key opens the text editor with that press counted (4 once
+  gives "G", 4 twice "H"; a held key its digit). OK still opens it empty; # disconnects, Up/Down scroll, Back leaves
+  as before. Hint: "0-9/OK type  # disconnect  Back".
+- **0033 Green LED on a PACKET channel's carrier.** The radio core lit the LED only on FM (or PACKET with Monitor).
+  A PACKET channel runs the FM squelch (RS_RX on a carrier), so the LED now follows it; the speaker stays silent and
+  nothing else that reads the receive state changes. Host test: aprsRadioTestPkt (a new build of aprsRadioTest with
+  CONFIG_PKT, packet tests only: the APRS tests assume no packet session, which a host KISS frame opens).
+- **0034 Mode short names.** Baud, modulation letter, I for IL2P: 9600CI (C4FSK 9600), 4800GI (GFSK 4800), 3600QI
+  (QPSK 3600), 1200AI (AFSK 1200 IL2P), 1200A (AFSK 1200 AX.25). pkt_mode_short gives them to the Quick tile, its
+  toast, Default mode, the channel editor and APRS's Modem row; the debug link keeps the full names (the test tools
+  read them). The serial terminal's MODE takes the new names and the older words (C4FSK, GFSK, QPSK, AFSK, IL2P) and
+  shows "9600CI (C4FSK 9600)".
+- **0035 Pick a station.** OK on a disconnected Terminal, and the Mail BBS row, open a list: "Type a callsign..."
+  (the editor, as before), then the stations the link connected to last (newest first; value "Recent", or how long
+  ago it was heard), then stations heard on the PACKET channel (newest first, how long ago), each once. With nothing
+  to offer the editor opens at once. A station picked from the list reuses the last target's digipeater path when
+  it is the same station.
+  - The engine keeps them (aprs_pkt_stations): the recent 5 in settings_t.pkt_recent (each the AX.25 address's 6
+    characters and SSID, 35 bytes and a spare: settings_t 436 -> 472, page 1 full, no third page), saved from
+    aprs_ax25_poll outside the lock when a connect (ours or incoming) changes the list; the heard 8 in RAM, noted in
+    aprs_rx_frame on a PACKET channel only, our own address left out.
+  - Tests: aprsRadioTestPkt (heard, an incoming SABM makes it recent and saved, a restart keeps the recent and
+    drops the heard, nothing noted off a PACKET channel), settingsTest layout (472), radioCoreTest's flash cut 512
+    (both records 252 + 4 bytes); the simulator (`pkt:stations`).
+- Build: flash 69.14%, RAM 93.52% (was 93.24%); no warnings. uiSimPkt --layout at 160x120 reports the Terminal's
+  empty-screen line on the gallery's satellite pages (its route reaches the Terminal in the packet build); not
+  checked whether that predates this work.
+- Screens: docs/screens/p8_*.png (the simulator).
+- On the radio, still to check: the LED on a real carrier; a connect landing in the list after a restart.
+
 ### Future: nearby nodes by GPS distance (user note, 2026-12-06; not scheduled)
 
 For reaching mail away from home: the radio has GPS, so it could suggest the nearest packet nodes to connect through,
