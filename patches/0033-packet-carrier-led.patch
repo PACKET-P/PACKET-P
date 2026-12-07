@@ -1,0 +1,130 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 2051d7d..29a5684 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -908,6 +908,14 @@ static void outputs(radio_sm_t *sm)
+ 	if (bcast) {
+ 		green = false;	// a broadcast station playing isn't a call: the LED stays dark (after dual watch's use above)
+ 	}
++#if CONFIG_PKT
++	// A PACKET channel's carrier (its squelch open, as FM's opens) lights the LED; the speaker stays silent, so the LED
++	// alone, not the receive audio, the dual watch hold or rx_open above
++	if (sm->view.ch.mode == RADIO_MODE_PACKET && !tx && !sm->hotspot && !parked(&sm->view.ch) &&
++	    sm->view.state == RS_RX) {
++		green = true;
++	}
++#endif
+ 	led_signals(sm, &red, &green);
+ 	if (sm->green_out != (int8_t)green) {
+ 		sm->green_out = (int8_t)green;
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 57fbca4..c007cee 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -466,6 +466,12 @@ APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_ke
+ aprsRadioTest: $(APRSRT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
+ 	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -o $@ $(APRSRT) -lm
+ 
++# DM32-packet: the same with the packet modes (PACKET channels; the green LED on a PACKET channel's carrier)
++TESTS   += aprsRadioTestPkt
++PKTSRC  := $(wildcard $(CORE)/pkt/*.c) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c
++aprsRadioTestPkt: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
++	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PKT=1 -Wno-address -Wno-unused-function -o $@ $(APRSRT) $(PKTSRC) -lm
++
+ # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
+ TESTS   += radioListenBandsTest
+ AMTEST  := radioListenBandsTest.c $(filter-out radioFeaturesTest.c,$(RFTEST))
+@@ -523,9 +529,10 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
+ 
+ run: run-core
+-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
++run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt quadratureTest serialmicTest miclevelTest resampleTest \
+           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
+ 	./aprsRadioTest
++	./aprsRadioTestPkt
+ 	./radioCoreTest
+ 	./radioCoreTestNoVfoDmr
+ 	./radioCoreTestNoAm
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index f4b76ef..d1b49cc 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -42,6 +42,8 @@ static struct {
+ 	bool keyed;
+ 	uint16_t tone_hz;	// the TX tone in force (0 = the microphone)
+ 	uint8_t noise_on_aprs;	// noise reading on 144.390 (low = a carrier)
++	uint8_t noise_on_ch;	// ... on any other frequency (0: 120, no carrier)
++	bool green;		// the green LED
+ 	// AFSK
+ 	uint8_t tones[600];
+ 	uint16_t nbits;
+@@ -101,7 +103,7 @@ static void r_tx_off(void)
+ }
+ static void r_status(radio_status_t *st)
+ {
+-	st->noise = hw.rx_hz == APRS_HZ ? hw.noise_on_aprs : 120;
++	st->noise = hw.rx_hz == APRS_HZ ? hw.noise_on_aprs : hw.noise_on_ch != 0 ? hw.noise_on_ch : 120;
+ 	st->rssi_dbm = st->noise < 64 ? -80 : -120;	// a signal reads above the floor (a voice peak's noise doesn't drop it)
+ 	st->carrier = false;
+ 	st->tone_ok = true;
+@@ -128,7 +130,11 @@ static hal_radio_t fake_radio = {	// not const: test_mute gives it speaker_mute
+ 	.audio = r_audio, .tx_tone = r_tone,
+ };
+ 
+-static void p_led(uint8_t which, bool on) { (void)which; (void)on; }
++static void p_led(uint8_t which, bool on)
++{
++	if (which == LED_GREEN)
++		hw.green = on;
++}
+ static uint16_t p_battery_mv(void) { return 7600; }
+ static uint8_t p_battery_pct(void) { return 80; }
+ static uint8_t p_mic(void) { return 0; }
+@@ -1269,6 +1275,32 @@ static void test_queue_refused_counted(void)
+ 	CHECK(v1.txq_dropped == v0.txq_dropped + 1u);
+ }
+ 
++#if CONFIG_PKT
++// A PACKET channel's carrier lights the green LED as FM's does (DM32-packet), and its speaker stays silent
++static void test_packet_carrier_led(void)
++{
++	reset();
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = 3;	// C4FSK 9600 (NinoTNC numbering)
++	radio_sm_init(&sm, now);
++	run(1000);
++	CHECK(sm.view.state == RS_IDLE && !hw.green && (sm.view.leds & RADIO_LED_GREEN) == 0);
++	hw.noise_on_ch = 30;	// a carrier
++	run(500);
++	CHECK(sm.view.state == RS_RX && hw.green && (sm.view.leds & RADIO_LED_GREEN) != 0 && !spk_on);
++	hw.noise_on_ch = 0;	// gone
++	run(2000);
++	CHECK(sm.view.state == RS_IDLE && !hw.green && (sm.view.leds & RADIO_LED_GREEN) == 0);
++	// Monitor: the squelch held open plays the channel, the LED as FM's
++	sm.view.monitor = true;
++	run(200);
++	CHECK(hw.green && spk_on);
++	sm.view.monitor = false;
++	run(200);
++	CHECK(!hw.green);
++}
++#endif
++
+ // The output ring holds plain frames: the serial port gets them KISS-escaped a byte at a time, net.c whole; a frame
+ // the serial port had begun is lost to the other, never passed on in part
+ static void test_host_output_framing(void)
+@@ -2451,6 +2483,13 @@ static void test_kiss_shared_decoder(void)
+ 
+ int main(void)
+ {
++#if CONFIG_PKT
++	// The packet build (aprsRadioTestPkt): its own tests only. The APRS ones above assume no packet session, and a
++	// KISS frame from the host opens one, which holds beacons and the digipeater
++	test_packet_carrier_led();
++	printf("# aprsRadioTestPkt: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
++	return failures != 0;
++#endif
+ 	test_defaults();
+ 	test_beacon_on_air();
+ 	test_tx_limit();
