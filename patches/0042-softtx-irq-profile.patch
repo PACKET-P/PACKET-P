@@ -1,0 +1,100 @@
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index 308c6eb..b9f1632 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -70,6 +70,61 @@ static struct {
+ 
+ static HRC_RAMFUNC void fm_end(void);
+ 
++#if CONFIG_PKT_BENCH
++// Bench: what holds the tick off in an FM transmission. Every other handler wrapped for the transmission (its count,
++// longest and total time in clock ticks, by PIC source), and the last gaps over 60 us between ticks (when, how long).
++// Read with the debug link's memory read at the symbol's address
++#define PROF_GAPS	64u
++volatile uint32_t hrc_softtx_prof[PIC_SOURCES][3];
++volatile uint32_t hrc_softtx_gaps[PROF_GAPS][2];
++volatile uint32_t hrc_softtx_ngaps;
++static hrc_irq_fn prof_saved[PIC_SOURCES];
++static bool prof_on;
++
++static HRC_RAMFUNC void prof_tramp(void)
++{
++	uint32_t psr;
++	__asm__ volatile ("mfcr %0, psr" : "=r"(psr));
++	uint32_t src = ((psr >> 16) & 0xFFu) - 32u;
++	uint32_t t = hrc_cycles();
++	prof_saved[src]();
++	uint32_t d = hrc_cycles() - t;
++	hrc_softtx_prof[src][0]++;
++	if (d > hrc_softtx_prof[src][1]) {
++		hrc_softtx_prof[src][1] = d;
++	}
++	hrc_softtx_prof[src][2] += d;
++}
++
++static void prof_start(void)
++{
++	uint32_t ps = hrc_irq_save();
++	memset((void *)hrc_softtx_prof, 0, sizeof hrc_softtx_prof);
++	hrc_softtx_ngaps = 0;
++	for (unsigned i = 0; i < PIC_SOURCES; i++) {
++		prof_saved[i] = hrc_irq_table[i];
++		if (i != IRQ_TIMER4 && hrc_irq_table[i] != NULL) {
++			hrc_irq_table[i] = prof_tramp;
++		}
++	}
++	prof_on = true;
++	hrc_irq_restore(ps);
++}
++
++static HRC_RAMFUNC void prof_stop(void)
++{
++	if (!prof_on) {
++		return;
++	}
++	for (unsigned i = 0; i < PIC_SOURCES; i++) {
++		if (i != IRQ_TIMER4 && hrc_irq_table[i] == prof_tramp) {
++			hrc_irq_table[i] = prof_saved[i];
++		}
++	}
++	prof_on = false;
++}
++#endif
++
+ static HRC_RAMFUNC void tick(void)
+ {
+ 	uint32_t c0 = hrc_cycles();
+@@ -85,6 +140,13 @@ static HRC_RAMFUNC void tick(void)
+ 	if (s.ticks != 0 && c0 - s.c_last > s.gap_max) {
+ 		s.gap_max = c0 - s.c_last;
+ 	}
++#if CONFIG_PKT_BENCH
++	if (s.fm && s.ticks != 0 && c0 - s.c_last > CLK_HZ / 16667u) {	// over 60 us
++		uint32_t k = hrc_softtx_ngaps++ % PROF_GAPS;
++		hrc_softtx_gaps[k][0] = s.c_last - s.t_begin;
++		hrc_softtx_gaps[k][1] = c0 - s.c_last;
++	}
++#endif
+ 	s.c_last = c0;
+ 	uint64_t pos = (uint64_t)(c0 - s.t0) * SYM_K;	// symbols since the start, Q32
+ 	uint32_t sym = (uint32_t)(pos >> 32);
+@@ -234,6 +296,9 @@ static const hrc7000_air_soft_ops_t ops = { begin, chunk, end, NULL };
+ // FM: the end, from the tick after the last symbol or from hrc_air_soft_fm_stop
+ static HRC_RAMFUNC void fm_end(void)
+ {
++#if CONFIG_PKT_BENCH
++	prof_stop();
++#endif
+ 	hrc_timer_stop(TIMER_AFSK);
+ 	hrc_irq_enable(IRQ_TIMER4, false);
+ 	REG32(SIG_CENTER) = s.base;
+@@ -274,6 +339,9 @@ bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_out
+ 	s.t0 = s.t_begin;
+ 	s.fm = true;
+ 	s.running = true;
++#if CONFIG_PKT_BENCH
++	prof_start();
++#endif
+ 	hrc_irq_register(IRQ_TIMER4, tick);
+ 	hrc_irq_enable(IRQ_TIMER4, true);
+ 	hrc_timer_periodic(TIMER_AFSK, TICK_US);
