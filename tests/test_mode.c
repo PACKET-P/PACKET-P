@@ -1,5 +1,6 @@
 // Mode table and SETHW parsing
 #include <stdio.h>
+#include <string.h>
 #include "../src/pkt/pkt_mode.h"
 
 static int fails, checks;
@@ -32,6 +33,15 @@ int main(void)
 	CHECK(pkt_sethw_parse((const uint8_t *)"GM0ABC>APRS:hi", 14, &s) == PKT_SETHW_NOT_OURS, "G tag");
 	CHECK(pkt_sethw_parse((const uint8_t *)"N$G", 3, &s) == PKT_SETHW_NOT_OURS, "N tag of three bytes");
 	CHECK(pkt_sethw_parse((const uint8_t *)"", 0, &s) == PKT_SETHW_NOT_OURS, "empty");
+	CHECK(strcmp(pkt_mode_short(3), "9600CI") == 0 && strcmp(pkt_mode_short(4), "4800GI") == 0 &&
+	      strcmp(pkt_mode_short(5), "3600QI") == 0 && strcmp(pkt_mode_short(7), "1200AI") == 0 &&
+	      strcmp(pkt_mode_short(6), "1200A") == 0 && strcmp(pkt_mode_short(0), "-") == 0, "short names");
+	CHECK(pkt_mode_by_name("9600CI") == 3 && pkt_mode_by_name("4800GI") == 4 && pkt_mode_by_name("3600QI") == 5 &&
+	      pkt_mode_by_name("1200AI") == 7 && pkt_mode_by_name("1200A") == 6, "by short name");
+	CHECK(pkt_mode_by_name("C4FSK") == 3 && pkt_mode_by_name("GFSK") == 4 && pkt_mode_by_name("QPSK") == 5 &&
+	      pkt_mode_by_name("AFSK") == 6 && pkt_mode_by_name("IL2P") == 7, "by the older words");
+	CHECK(pkt_mode_by_name("9600G") == PKT_MODE_NONE && pkt_mode_by_name("") == PKT_MODE_NONE &&
+	      pkt_mode_by_name("1200") == PKT_MODE_NONE, "not a mode");
 	CHECK(pkt_mode_info(15) == NULL && pkt_mode_ok(3) && !pkt_mode_ok(0), "table bounds");
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
 	return fails != 0;

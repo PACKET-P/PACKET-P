@@ -1,0 +1,99 @@
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 837e698..ac56b3f 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -104,9 +104,15 @@ static bool t_get(const char *name, char *out, size_t max, void *ctx)
+ 	} else if (strcmp(name, "MODE") == 0) {
+ 		aprs_view_t av;
+ 		aprs_get_view(&av);
+-		const pkt_mode_info_t *m = pkt_mode_info(av.pkt_ch ? av.pkt_mode : c.pkt_mode);
+-		strncpy(out, m != NULL ? m->name : "-", max - 1u);
++		uint8_t mode = av.pkt_ch ? av.pkt_mode : c.pkt_mode;
++		const pkt_mode_info_t *m = pkt_mode_info(mode);
++		strncpy(out, pkt_mode_short(mode), max - 1u);	// "9600CI (C4FSK 9600)": the short name, then in full
+ 		out[max - 1u] = '\0';
++		if (m != NULL && strlen(out) + strlen(m->name) + 3u < max) {
++			strcat(out, " (");
++			strcat(out, m->name);
++			strcat(out, ")");
++		}
+ 		if (!av.pkt_ch && strlen(out) + 22u < max)
+ 			strcat(out, " (not a PACKET channel)");
+ 	} else if (strcmp(name, "TXDELAY") == 0) {
+@@ -138,15 +144,8 @@ static bool t_set(const char *name, const char *value, void *ctx)
+ 		return true;
+ 	}
+ 	if (strcmp(name, "MODE") == 0) {
+-		static const struct { const char *name; uint8_t mode; } names[] = { { "C4FSK", PKT_MODE_C4FSK9600 },
+-			{ "GFSK", PKT_MODE_GFSK4800 }, { "QPSK", PKT_MODE_QPSK3600 }, { "AFSK", PKT_MODE_AFSK1200 },
+-			{ "IL2P", PKT_MODE_AFSK1200_IL2P } };
+-		for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+-			if (strcmp(value, names[i].name) == 0) {
+-				v = names[i].mode;
+-				ok = true;
+-			}
+-		return ok && v <= 0xFFu && aprs_pkt_mode_override((uint8_t)v);
++		uint8_t mode = pkt_mode_by_name(value);	// 9600CI ... or the older C4FSK ...
++		return mode != PKT_MODE_NONE && aprs_pkt_mode_override(mode);
+ 	}
+ 	if (strcmp(name, "TXDELAY") == 0) {
+ 		if (!ok || v < 1 || v > 100)
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index d271843..ad7ee69 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1565,8 +1565,7 @@ static void quick_activate(int tile)
+ 			quick_unavailable(kind);
+ 			break;
+ 		}
+-		const pkt_mode_info_t *mi = pkt_mode_info(to);
+-		ui_toast(mi != NULL ? mi->name : "-");	// a mode's name, never translated
++		ui_toast(pkt_mode_short(to));	// a mode's name, never translated
+ 		break;
+ 	}
+ #endif
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 493a9b5..9765dd7 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -333,8 +333,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 	case AP_VIA: sb_str(&b, tr(via_names[c.via < APRS_VIA_COUNT ? c.via : 0])); break;
+ #if CONFIG_PKT
+ 	case AP_MODEM: {
+-		const pkt_mode_info_t *m = pkt_mode_info(c.modem);
+-		sb_str(&b, m != NULL ? m->name : "?");	// mode names are protocol names: not translated
++		sb_str(&b, pkt_mode_short(c.modem));	// mode names are protocol names: not translated
+ 		break;
+ 	}
+ #endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index e608276..9aff278 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -3258,8 +3258,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
+ 		break;
+ #if CONFIG_PKT
+ 	case CE_PKT: {
+-		const pkt_mode_info_t *mi = pkt_mode_info(ch->color_code);
+-		sb_str(&b, mi != NULL && mi->path != PKT_PATH_NONE ? mi->name : "-");	// a mode's name, never translated
++		sb_str(&b, pkt_mode_short(ch->color_code));	// a mode's name, never translated ("-" if not carried)
+ 		break;
+ 	}
+ #endif
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 7c5f1ad..dba9449 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -90,11 +90,7 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 			sb_str(&b, l.peer);
+ 		break;
+ 	}
+-	case PK_MODE: {
+-		const pkt_mode_info_t *m = pkt_mode_info(c.pkt_mode);
+-		sb_str(&b, m != NULL ? m->name : "-");	// a mode's name: not translated
+-		break;
+-	}
++	case PK_MODE: sb_str(&b, pkt_mode_short(c.pkt_mode)); break;	// a mode's name: not translated
+ 	case PK_TXDELAY: sb_ms(&b, c.pkt_txdelay * 10u); break;
+ 	case PK_PERSIST: sb_u32(&b, c.pkt_persist, 1); break;
+ 	case PK_SLOT: sb_ms(&b, c.pkt_slot * 10u); break;

@@ -156,8 +156,8 @@ static void command(pkt_term_t *t, char *s)
 		t->ops->leave(false, t->ctx);
 	} else if (is(s, "HELP", 1) || strcmp(s, "?") == 0) {
 		put(t, "Connect CALL [Via DIGI [DIGI]]  Disconnect  Converse (K)  MONitor ON|OFF\r\n"
-		       "MYcall [SSID]  MODE [C4FSK|GFSK|QPSK|AFSK|IL2P]  PACLEN n  MAXframe n  FRACK s  RETRY n\r\n"
-		       "TXDELAY n (10 ms)  DISPlay  KISS ON  QUIT   Ctrl-C: back here from converse\r\n");
+		       "MYcall [SSID]  MODE [9600CI|4800GI|3600QI|1200AI|1200A]  PACLEN n  MAXframe n  FRACK s\r\n"
+		       "RETRY n  TXDELAY n (10 ms)  DISPlay  KISS ON  QUIT   Ctrl-C: back here from converse\r\n");
 	} else {
 		put(t, "?EH\r\n");
 	}

@@ -29,16 +29,28 @@ const pkt_mode_info_t *pkt_mode_info(uint8_t mode)
 	return mode < PKT_MODE_COUNT ? &modes[mode] : NULL;
 }
 
+// Baud, then the modulation's letter (C4FSK, GFSK, QPSK, AFSK), then I for IL2P: the user's names; NinoTNC's papers
+// name modes only in full ("9600 GFSK IL2Pc")
+static const struct { const char *name, *old; uint8_t mode; } names[] = {
+	{ "9600CI", "C4FSK", PKT_MODE_C4FSK9600 }, { "4800GI", "GFSK", PKT_MODE_GFSK4800 },
+	{ "3600QI", "QPSK", PKT_MODE_QPSK3600 }, { "1200AI", "IL2P", PKT_MODE_AFSK1200_IL2P },
+	{ "1200A", "AFSK", PKT_MODE_AFSK1200 },
+};
+
 const char *pkt_mode_short(uint8_t mode)
 {
-	switch (mode) {
-	case PKT_MODE_C4FSK9600: return "C4FSK";
-	case PKT_MODE_GFSK4800: return "GFSK";
-	case PKT_MODE_QPSK3600: return "QPSK";
-	case PKT_MODE_AFSK1200: return "AFSK";
-	case PKT_MODE_AFSK1200_IL2P: return "AFSK IL2P";
-	default: return "-";
-	}
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (names[i].mode == mode)
+			return names[i].name;
+	return "-";
+}
+
+uint8_t pkt_mode_by_name(const char *s)
+{
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (strcmp(s, names[i].name) == 0 || strcmp(s, names[i].old) == 0)
+			return names[i].mode;
+	return PKT_MODE_NONE;
 }
 #endif
 

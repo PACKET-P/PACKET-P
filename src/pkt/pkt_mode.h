@@ -22,6 +22,7 @@ enum {
 	PKT_MODE_AFSK1200 = 6,		// RadioFoundry's APRS AFSK (AX.25 HDLC): the default
 	PKT_MODE_AFSK1200_IL2P = 7,
 	PKT_MODE_COUNT = 15,
+	PKT_MODE_NONE = 0xFF,
 };
 
 typedef enum {
@@ -40,8 +41,12 @@ typedef struct {
 
 // The mode's facts; name "-" and PKT_PATH_NONE for a NinoTNC mode this radio can't carry, NULL past the table
 const pkt_mode_info_t *pkt_mode_info(uint8_t mode);
-// A carried mode's short name for a narrow place (a quick tile): "C4FSK", "GFSK", "QPSK", "AFSK", "AFSK IL2P"; "-"
+// A carried mode's short name, baud + modulation + I for IL2P, for the radio's screens: "9600CI" (C4FSK 9600 IL2P),
+// "4800GI" (GFSK), "3600QI" (QPSK), "1200AI" (AFSK IL2P), "1200A" (AFSK AX.25); "-" for any other
 const char *pkt_mode_short(uint8_t mode);
+// A carried mode from its short name or the serial terminal's older word (C4FSK, GFSK, QPSK, AFSK, IL2P), upper
+// case; PKT_MODE_NONE for neither
+uint8_t pkt_mode_by_name(const char *s);
 static inline bool pkt_mode_ok(uint8_t mode)
 {
 	const pkt_mode_info_t *m = pkt_mode_info(mode);
