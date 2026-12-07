@@ -503,18 +503,20 @@ void ax25_link_tick(ax25_link_t *l, uint32_t now)
 		l->t1_at = 0;
 		switch (l->state) {
 		case AX25_AWAITING_CONNECTION:
-			if (++l->rc >= l->n2) {
+			if (l->rc >= l->n2) {	// N2 retries after the first try (AX.25 2.2 C4.3, TNC2 RETRY)
 				to_disconnected(l, AX25_EV_FAILED);
 			} else {
+				l->rc++;
 				out(l, true, C_SABM | PF, NULL, 0);
 				t1_start(l, now);
 				l->retries++;
 			}
 			break;
 		case AX25_AWAITING_RELEASE:
-			if (++l->rc >= l->n2) {
+			if (l->rc >= l->n2) {	// N2 retries after the first try (AX.25 2.2 C4.3, TNC2 RETRY)
 				to_disconnected(l, AX25_EV_DISCONNECTED);
 			} else {
+				l->rc++;
 				out(l, true, C_DISC | PF, NULL, 0);
 				t1_start(l, now);
 			}
@@ -527,10 +529,11 @@ void ax25_link_tick(ax25_link_t *l, uint32_t now)
 			l->retries++;
 			break;
 		case AX25_TIMER_RECOVERY:
-			if (++l->rc >= l->n2) {
+			if (l->rc >= l->n2) {	// N2 retries after the first try (AX.25 2.2 C4.3, TNC2 RETRY)
 				out(l, false, C_DM, NULL, 0);
 				to_disconnected(l, AX25_EV_FAILED);
 			} else {
+				l->rc++;
 				s_frame(l, C_RR, true, true);
 				t1_start(l, now);
 				l->retries++;

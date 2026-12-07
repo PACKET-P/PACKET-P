@@ -252,7 +252,7 @@ static void test_absent(void)
 	run(4000u * 12u);
 	CHECK(A.l.state == AX25_DISCONNECTED && A.nev == 1 && A.ev[0] == AX25_EV_FAILED, "no answer: failed (state %d)",
 	      A.l.state);
-	CHECK(A.frames_out == A.l.n2, "SABM n2 times (%u)", A.frames_out);
+	CHECK(A.frames_out == A.l.n2 + 1u, "SABM once and n2 retries (%u)", A.frames_out);
 }
 
 static void test_refused(void)

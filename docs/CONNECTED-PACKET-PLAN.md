@@ -184,7 +184,7 @@ TNC2-like terminal whatever the KISS setting (the TNC protocol claims 0x03; KISS
 RAM; the host link's TNC idle timeout leaves an open terminal alone through a new `holds` hook; 10 minutes without
 typing closes it). Commands: Connect CALL [Via DIGI [DIGI]], Disconnect, Converse/K, MONitor ON|OFF (heard frames,
 TNC2-style lines, at the prompt), MYcall [SSID], MODE (the PACKET channel's, a SETHW-like override), PACLEN,
-MAXframe, FRACK, RETRY (the link's, RAM), TXDELAY (the Packet setting), DISPlay, KISS ON (leaves, KISS on), QUIT,
+MAXframe, FRACK, RETRY (the link's; saved Packet settings since patch 0029), TXDELAY (the Packet setting), DISPlay, KISS ON (leaves, KISS on), QUIT,
 Help. A connect goes to converse mode (TNC2's auto converse); Ctrl-C back to cmd:; a disconnect brings the prompt
 back. Host test tests/test_term.c (20 checks). On air through the hat to LinBPQ (tools/l2_bpq_air_test.py part 4):
 Ctrl-C, DISPLAY, C, the node's CTEXT, INFO in converse, Ctrl-C, D, QUIT: 7/7.
@@ -256,6 +256,23 @@ setting (Packet's last row; settings_t.pkt_bbs, 12 bytes appended: 420 -> 432).
   ending -1) and p6_radio_*.png from the radio during that test.
 - Not yet: the client's status words are English (the BBS's own text is); bulletins (L, LB) and a message longer than
   1 KB (cut); a reply quoting the original; a choice of BBS beyond the one setting.
+
+### Link settings (done 2026-12-07, patch 0029)
+
+The radio's connected-mode link parameters are Packet settings, saved: FRACK (T1, 1-30 s, 4), RETRY (N2, 1-20, 10),
+MAXFRAME (k, 1-7, 4), PACLEN (1-128, 128). settings_t grows by 4 bytes (432 -> 436; an older record reads 0, each
+one's default).
+- Tools > Packet: four rows after SSID (OK steps forward, held OK back: FRACK 1-30 s, RETRY 1-20, MAXFRAME 1-7, PACLEN
+  32/64/96/128); the serial terminal's FRACK, RETRY, MAXFRAME, PACLEN commands read and save the same settings; the
+  debug link: `aprs set pkt_frack|pkt_retry|pkt_maxframe|pkt_paclen N`, `set.pkt_frack_s` ... in the view.
+- The link takes a change at once, on a link that is up too (l2_me copies them in at each step).
+- RETRY now means retries after the first try, as in AX.25 2.2 and TNC2 (the link layer used to send N2 tries in
+  all, one short): RETRY 2 with FRACK 2 gives up on a station that doesn't answer after 6 s (measured on air: 6.1 s;
+  FRACK 3 RETRY 3: 12.1 s).
+- Tests: settingsTest layout (436), radioCoreTest's flash cut moved to 476 (the records 220 + 256 bytes), test_link
+  (SABM once and n2 retries); on the radio: an older record reads the defaults, set/reboot/read back, out of range
+  refused, the terminal and the keys change them; tools/l2_bpq_air_test.py 43/43.
+- Screen: docs/screens/p7_packet_link_settings.png (the radio).
 
 ### Future: nearby nodes by GPS distance (user note, 2026-12-06; not scheduled)
 

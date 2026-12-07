@@ -1,0 +1,402 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index 3b4e433..d20f80b 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -52,6 +52,10 @@ void aprs_cfg_default(aprs_cfg_t *c)
+ 	c->pkt_hold_s = APRS_PKT_HOLD_DEFAULT;
+ 	c->pkt_ssid = 0;
+ 	c->pkt_bbs[0] = 0;
++	c->pkt_frack_s = APRS_PKT_FRACK_DEFAULT;
++	c->pkt_retry = APRS_PKT_RETRY_DEFAULT;
++	c->pkt_maxframe = APRS_PKT_MAXFRAME_DEFAULT;
++	c->pkt_paclen = APRS_PKT_PACLEN_DEFAULT;
+ #endif
+ }
+ 
+@@ -115,6 +119,11 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
+ 	c->pkt_slot = s->pkt_slot != 0 && s->pkt_slot <= 50 ? s->pkt_slot : APRS_PKT_SLOT_DEFAULT;
+ 	c->pkt_hold_s = s->pkt_hold_s >= 5 ? s->pkt_hold_s : APRS_PKT_HOLD_DEFAULT;
+ 	c->pkt_ssid = s->pkt_ssid <= 15 ? s->pkt_ssid : 0;
++	// The link's: 0 (an older record) or out of range, the default
++	c->pkt_frack_s = aprs_pkt_frack_ok(s->pkt_frack_s) ? s->pkt_frack_s : APRS_PKT_FRACK_DEFAULT;
++	c->pkt_retry = aprs_pkt_retry_ok(s->pkt_retry) ? s->pkt_retry : APRS_PKT_RETRY_DEFAULT;
++	c->pkt_maxframe = aprs_pkt_maxframe_ok(s->pkt_maxframe) ? s->pkt_maxframe : APRS_PKT_MAXFRAME_DEFAULT;
++	c->pkt_paclen = aprs_pkt_paclen_ok(s->pkt_paclen) ? s->pkt_paclen : APRS_PKT_PACLEN_DEFAULT;
+ 	// The Mail BBS: a callsign's letters, digits and '-' up to its NUL, else none
+ 	c->pkt_bbs[0] = 0;
+ 	for (size_t i = 0; i < sizeof(c->pkt_bbs); i++) {
+@@ -168,6 +177,10 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
+ 	s->pkt_ssid = c->pkt_ssid;
+ 	memcpy(s->pkt_bbs, c->pkt_bbs, sizeof(s->pkt_bbs));
+ 	s->pkt_bbs[sizeof(s->pkt_bbs) - 1u] = 0;
++	s->pkt_frack_s = c->pkt_frack_s;
++	s->pkt_retry = c->pkt_retry;
++	s->pkt_maxframe = c->pkt_maxframe;
++	s->pkt_paclen = c->pkt_paclen;
+ #endif
+ 	s->aprs_stored = 1;
+ }
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 8996c50..af863f2 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -87,6 +87,11 @@ typedef struct {
+ 	uint8_t pkt_hold_s;	// 5-255 s
+ 	uint8_t pkt_ssid;	// 0-15
+ 	char pkt_bbs[12];	// the Mail BBS ("CALL-n"), "" none
++	// The radio's connected-mode link: FRACK (T1, s), RETRY (N2), MAXFRAME (k), PACLEN; the serial terminal's commands
++	uint8_t pkt_frack_s;	// 1-30
++	uint8_t pkt_retry;	// 1-20
++	uint8_t pkt_maxframe;	// 1-7
++	uint8_t pkt_paclen;	// 1-128
+ #endif
+ } aprs_cfg_t;	// where our position comes from and its ambiguity: the position service's settings (position.h)
+ 
+@@ -104,6 +109,16 @@ bool aprs_set_modem(uint8_t mode, bool persist, uint32_t now_ms);
+ #define APRS_PKT_PERSIST_DEFAULT 63u
+ #define APRS_PKT_SLOT_DEFAULT	10u	// 100 ms
+ #define APRS_PKT_HOLD_DEFAULT	60u	// s
++#define APRS_PKT_FRACK_DEFAULT	4u	// s
++#define APRS_PKT_RETRY_DEFAULT	10u
++#define APRS_PKT_MAXFRAME_DEFAULT 4u
++#define APRS_PKT_PACLEN_DEFAULT	128u
++#define APRS_PKT_PACLEN_MIN	1u
++// The link settings' ranges (true: v is one)
++static inline bool aprs_pkt_frack_ok(uint32_t v) { return v >= 1u && v <= 30u; }
++static inline bool aprs_pkt_retry_ok(uint32_t v) { return v >= 1u && v <= 20u; }
++static inline bool aprs_pkt_maxframe_ok(uint32_t v) { return v >= 1u && v <= 7u; }
++static inline bool aprs_pkt_paclen_ok(uint32_t v) { return v >= APRS_PKT_PACLEN_MIN && v <= APRS_PKT_PACLEN_DEFAULT; }
+ // The Packet settings' default packet mode
+ uint8_t aprs_pkt_mode_default(void);
+ 
+@@ -135,9 +150,9 @@ void aprs_pkt_log_totals(uint32_t *l2, uint32_t *mon);
+ // aprs_l2_send, and the text in the log too ("> text") for the radio's terminal to show what was sent
+ bool aprs_l2_send_echo(const uint8_t *data, size_t n, uint32_t now_ms);
+ void aprs_l2_view(aprs_l2_view_t *v);
+-// The link's parameters (RAM): "PACLEN" 1-128, "MAXFRAME" 1-7, "FRACK" s 1-30, "RETRY" 1-20
++// The link's parameters, the Packet settings (saved): "PACLEN" 1-128, "MAXFRAME" 1-7, "FRACK" s 1-30, "RETRY" 1-20
+ bool aprs_l2_param_get(const char *name, uint32_t *v);
+-bool aprs_l2_param_set(const char *name, uint32_t v);
++bool aprs_l2_param_set(const char *name, uint32_t v, uint32_t now_ms);
+ // The serial terminal (DM32-packet phase 5): KISS held while it is open (RAM only: the setting stays)
+ void aprs_kiss_hold(bool on);
+ // Its monitor: frames heard on the PACKET channel, a TNC2-style line each ("SRC>DST,DIGI*: text" or "<I R1 S2>")
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 7b583b7..51fb7fc 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -806,6 +806,11 @@ static void l2_me(void)
+ 			aprs_s.l2.me = me;
+ 		}
+ 	}
++	// The Packet settings' link parameters (they take effect at once, on a link that is up too)
++	aprs_s.l2.t1_ms = (uint32_t)aprs_s.cfg.pkt_frack_s * 1000u;
++	aprs_s.l2.n2 = aprs_s.cfg.pkt_retry;
++	aprs_s.l2.k = aprs_s.cfg.pkt_maxframe;
++	aprs_s.l2.paclen = aprs_s.cfg.pkt_paclen;
+ 	// Incoming links when asked for, and not while a host's KISS is the TNC (it may answer to the same call)
+ 	aprs_s.l2.accept = aprs_s.l2_accept && (!aprs_s.cfg.kiss || aprs_s.kiss_held);
+ }
+@@ -921,16 +926,16 @@ bool aprs_l2_send_echo(const uint8_t *data, size_t n, uint32_t now_ms)
+ bool aprs_l2_param_get(const char *name, uint32_t *v)
+ {
+ 	LOCK();
+-	l2_me();
++	const aprs_cfg_t *c = &aprs_s.cfg;
+ 	bool ok = true;
+ 	if (strcmp(name, "PACLEN") == 0) {
+-		*v = aprs_s.l2.paclen;
++		*v = c->pkt_paclen;
+ 	} else if (strcmp(name, "MAXFRAME") == 0) {
+-		*v = aprs_s.l2.k;
++		*v = c->pkt_maxframe;
+ 	} else if (strcmp(name, "FRACK") == 0) {
+-		*v = aprs_s.l2.t1_ms / 1000u;
++		*v = c->pkt_frack_s;
+ 	} else if (strcmp(name, "RETRY") == 0) {
+-		*v = aprs_s.l2.n2;
++		*v = c->pkt_retry;
+ 	} else {
+ 		ok = false;
+ 	}
+@@ -938,24 +943,27 @@ bool aprs_l2_param_get(const char *name, uint32_t *v)
+ 	return ok;
+ }
+ 
+-bool aprs_l2_param_set(const char *name, uint32_t v)
++// A Packet setting, saved (the link takes it at its next step, l2_me)
++bool aprs_l2_param_set(const char *name, uint32_t v, uint32_t now_ms)
+ {
+-	LOCK();
+-	l2_me();
+-	bool ok = true;
+-	if (strcmp(name, "PACLEN") == 0 && v >= 1 && v <= AX25_LINK_PACLEN_MAX) {
+-		aprs_s.l2.paclen = (uint8_t)v;
+-	} else if (strcmp(name, "MAXFRAME") == 0 && v >= 1 && v <= 7) {
+-		aprs_s.l2.k = (uint8_t)v;
+-	} else if (strcmp(name, "FRACK") == 0 && v >= 1 && v <= 30) {
+-		aprs_s.l2.t1_ms = v * 1000u;
+-	} else if (strcmp(name, "RETRY") == 0 && v >= 1 && v <= 20) {
+-		aprs_s.l2.n2 = (uint8_t)v;
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	if (strcmp(name, "PACLEN") == 0 && aprs_pkt_paclen_ok(v)) {
++		c.pkt_paclen = (uint8_t)v;
++	} else if (strcmp(name, "MAXFRAME") == 0 && aprs_pkt_maxframe_ok(v)) {
++		c.pkt_maxframe = (uint8_t)v;
++	} else if (strcmp(name, "FRACK") == 0 && aprs_pkt_frack_ok(v)) {
++		c.pkt_frack_s = (uint8_t)v;
++	} else if (strcmp(name, "RETRY") == 0 && aprs_pkt_retry_ok(v)) {
++		c.pkt_retry = (uint8_t)v;
+ 	} else {
+-		ok = false;
++		return false;
+ 	}
++	aprs_set_cfg(&c, now_ms);
++	LOCK();
++	l2_me();
+ 	UNLOCK();
+-	return ok;
++	return true;
+ }
+ 
+ void aprs_kiss_hold(bool on)
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 50473c1..215a4ea 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -161,7 +161,7 @@ static bool t_set(const char *name, const char *value, void *ctx)
+ 		aprs_mon(value[1] == 'N');
+ 		return true;
+ 	}
+-	return ok && aprs_l2_param_set(name, v);
++	return ok && aprs_l2_param_set(name, v, term_ms);
+ }
+ 
+ static void t_leave(bool to_kiss, void *ctx)
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 9c56f1d..3a57152 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -46,6 +46,8 @@ static void view_settings(dl_text_t *t)
+ 	dl_text(t, "set.pkt_mode=%u\nset.pkt_txdelay=%u\nset.pkt_persist=%u\nset.pkt_slot=%u\nset.pkt_hold_s=%u\n"
+ 		"set.pkt_ssid=%u\n", c.pkt_mode, c.pkt_txdelay, c.pkt_persist, c.pkt_slot, c.pkt_hold_s, c.pkt_ssid);
+ 	dl_text(t, "set.pkt_bbs=%s\n", c.pkt_bbs);
++	dl_text(t, "set.pkt_frack_s=%u\nset.pkt_retry=%u\nset.pkt_maxframe=%u\nset.pkt_paclen=%u\n", c.pkt_frack_s,
++		c.pkt_retry, c.pkt_maxframe, c.pkt_paclen);
+ #endif
+ }
+ 
+@@ -241,6 +243,30 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+ 		}
+ 		c.pkt_ssid = (uint8_t)val;
+ 		break;
++	case DL_APRS_F_PKT_FRACK:
++		if (!aprs_pkt_frack_ok(val)) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_frack_s = (uint8_t)val;
++		break;
++	case DL_APRS_F_PKT_RETRY:
++		if (!aprs_pkt_retry_ok(val)) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_retry = (uint8_t)val;
++		break;
++	case DL_APRS_F_PKT_MAXFRAME:
++		if (!aprs_pkt_maxframe_ok(val)) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_maxframe = (uint8_t)val;
++		break;
++	case DL_APRS_F_PKT_PACLEN:
++		if (!aprs_pkt_paclen_ok(val)) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_paclen = (uint8_t)val;
++		break;
+ #endif
+ 	case DL_APRS_F_POWER:
+ 		if (val > board.power_count) {
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index ac04ad1..197f9ba 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -274,6 +274,11 @@ enum {
+ 	DL_APRS_F_PKT_SLOT,
+ 	DL_APRS_F_PKT_HOLD_S,
+ 	DL_APRS_F_PKT_SSID,
++	// CONFIG_PKT, the radio's connected-mode link (saved): FRACK (s, 1-30), RETRY (1-20), MAXFRAME (1-7), PACLEN (1-128)
++	DL_APRS_F_PKT_FRACK,
++	DL_APRS_F_PKT_RETRY,
++	DL_APRS_F_PKT_MAXFRAME,
++	DL_APRS_F_PKT_PACLEN,
+ };
+ 
+ // DL_CMD_SNMP operations (first payload byte; docs/spec/debuglink.md 3.17)
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+index c6e8750..cf3fcc7 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -29,7 +29,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
+ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
+ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
+ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+-_Static_assert(sizeof(settings_t) == 432, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(sizeof(settings_t) == 436, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+ 
+ static settings_t live;			// under the quick lock
+ static settings_t saved;		// what the newest record holds (or the defaults)
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index 633e3ea..0f1665b 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -272,6 +272,11 @@ typedef struct {
+ 	uint8_t pkt_flags;		// 0
+ 	uint8_t reserved12;		// 0
+ 	char pkt_bbs[12];		// the Mail BBS ("GB7PKT-1", phase 6), NUL-terminated; "" (an older record) none set
++	// The radio's connected-mode link (aprs_cfg_t.pkt_frack_s ...; appended: an older record reads 0, each one's default)
++	uint8_t pkt_frack_s;		// FRACK (T1), 1-30 s, 0 = 4 s
++	uint8_t pkt_retry;		// RETRY (N2), 1-20, 0 = 10
++	uint8_t pkt_maxframe;		// MAXFRAME (k), 1-7, 0 = 4
++	uint8_t pkt_paclen;		// PACLEN, 1-128, 0 = 128
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 96a4e56..5b93274 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -23,7 +23,8 @@
+ 
+ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)(void));	// ui_menus.c
+ 
+-enum { PK_TERM, PK_MON, PK_MAIL, PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KISS, PK_HOLD, PK_SSID, PK_BBS, PK_COUNT };
++enum { PK_TERM, PK_MON, PK_MAIL, PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KISS, PK_HOLD, PK_SSID, PK_FRACK, PK_RETRY,
++       PK_MAXFRAME, PK_PACLEN, PK_BBS, PK_COUNT };
+ static char bbs_edit[12];	// the Mail BBS being typed
+ 
+ static const uint8_t modes[] = { PKT_MODE_C4FSK9600, PKT_MODE_GFSK4800, PKT_MODE_QPSK3600, PKT_MODE_AFSK1200_IL2P,
+@@ -32,6 +33,11 @@ static const uint8_t txdelays[] = { 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 100 };	//
+ static const uint8_t persists[] = { 31, 63, 95, 127, 191, 255 };
+ static const uint8_t slots[] = { 5, 10, 15, 20, 30 };				// 10 ms units
+ static const uint8_t holds[] = { 30, 60, 120, 180, 255 };			// s
++// The connected-mode link's (the serial terminal's FRACK, RETRY, MAXFRAME, PACLEN set the same ones)
++static const uint8_t fracks[] = { 1, 2, 3, 4, 5, 7, 10, 15, 20, 30 };		// s
++static const uint8_t retries[] = { 1, 2, 3, 5, 7, 10, 15, 20 };
++static const uint8_t maxframes[] = { 1, 2, 3, 4, 5, 6, 7 };
++static const uint8_t paclens[] = { 32, 64, 96, 128 };
+ 
+ // The next value after v in a list (or the first one at or above it, for a value set elsewhere); back = the one before
+ static uint8_t step(const uint8_t *list, uint8_t n, uint8_t v, bool back)
+@@ -59,7 +65,9 @@ static void packet_item(uint16_t i, ui_item_t *it)
+ 		"Monitor"), TRN(PACKET_LABEL_MAIL, "Mail"), TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"), TRX(PACKET_LABEL_TXDELAY,
+ 		"TXDELAY"), TRN(PACKET_LABEL_PERSISTENCE, "Persistence"), TRN(PACKET_LABEL_SLOT_TIME, "Slot time"),
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(PACKET_LABEL_SESSION_HOLD, "Session holds beacons"),
+-		TRX(APRS_LABEL_SSID, "SSID"), TRN(PACKET_LABEL_MAIL_BBS, "Mail BBS") };
++		TRX(APRS_LABEL_SSID, "SSID"), TRX(PACKET_LABEL_FRACK, "FRACK"), TRX(PACKET_LABEL_RETRY, "RETRY"),
++		TRX(PACKET_LABEL_MAXFRAME, "MAXFRAME"), TRX(PACKET_LABEL_PACLEN, "PACLEN"), TRN(PACKET_LABEL_MAIL_BBS,
++		"Mail BBS") };
+ 	aprs_cfg_t c;
+ 	ui_svc_aprs_cfg(&c);
+ 	it->num = i < 9 ? (char)('1' + i) : ' ';
+@@ -89,6 +97,13 @@ static void packet_item(uint16_t i, ui_item_t *it)
+ 		sb_str(&b, " s");
+ 		break;
+ 	case PK_SSID: sb_u32(&b, c.pkt_ssid, 1); break;
++	case PK_FRACK:
++		sb_u32(&b, c.pkt_frack_s, 1);
++		sb_str(&b, " s");
++		break;
++	case PK_RETRY: sb_u32(&b, c.pkt_retry, 1); break;
++	case PK_MAXFRAME: sb_u32(&b, c.pkt_maxframe, 1); break;
++	case PK_PACLEN: sb_u32(&b, c.pkt_paclen, 1); break;
+ 	case PK_MAIL:
+ 	case PK_BBS: sb_str(&b, c.pkt_bbs[0] ? c.pkt_bbs : TR(PACKET_VALUE_NOT_SET, "Not set")); break;
+ 	default: break;
+@@ -136,6 +151,10 @@ static void packet_select(uint16_t i, bool hold)
+ 	case PK_KISS: c.kiss = !c.kiss; break;
+ 	case PK_HOLD: c.pkt_hold_s = step(holds, sizeof holds, c.pkt_hold_s, hold); break;
+ 	case PK_SSID: c.pkt_ssid = (uint8_t)((c.pkt_ssid + (hold ? 15u : 1u)) % 16u); break;
++	case PK_FRACK: c.pkt_frack_s = step(fracks, sizeof fracks, c.pkt_frack_s, hold); break;
++	case PK_RETRY: c.pkt_retry = step(retries, sizeof retries, c.pkt_retry, hold); break;
++	case PK_MAXFRAME: c.pkt_maxframe = step(maxframes, sizeof maxframes, c.pkt_maxframe, hold); break;
++	case PK_PACLEN: c.pkt_paclen = step(paclens, sizeof paclens, c.pkt_paclen, hold); break;
+ 	default: return;
+ 	}
+ 	ui_svc_aprs_set_cfg(&c);
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index 91d1453..0761b4b 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -76,7 +76,7 @@ so with two pages a sector is erased once every 64 saves.
+ ### 2.1 Pages
+ 
+ `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
+-`SETTINGS_PAGES` is the number its size needs (2 now, 432 bytes); the page field allows 16 (3776 bytes). Each page is
++`SETTINGS_PAGES` is the number its size needs (2 now, 436 bytes); the page field allows 16 (3776 bytes). Each page is
+ a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
+ 
+ | Rule | Why |
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 4f0c80a..d6f66fb 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
+ 	CHECK(settings_flush());
+ 	n_ev = 0;
+ 	CHECK(ui_svc_factory_reset());
+-	sim_flash_cut_after(472);	// the settings records (page 1: 212 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
++	sim_flash_cut_after(476);	// the settings records (page 1: 216 + 4 bytes, page 0: 252 + 4) go in, the native erase fails
+ 	storage_job_poll();
+ 	sim_flash_power_on();
+ 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 1666041..0499ece 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -971,8 +971,14 @@ static void test_settings_layout(void)
+ 		{ offsetof(settings_t, pkt_ssid), 417 },
+ 		{ offsetof(settings_t, pkt_flags), 418 },
+ 		{ offsetof(settings_t, reserved12), 419 },
++		{ offsetof(settings_t, pkt_bbs), 420 },
++		// The connected-mode link's, appended: 0 reads as each one's default
++		{ offsetof(settings_t, pkt_frack_s), 432 },
++		{ offsetof(settings_t, pkt_retry), 433 },
++		{ offsetof(settings_t, pkt_maxframe), 434 },
++		{ offsetof(settings_t, pkt_paclen), 435 },
+ 	};
+-	CHECK(sizeof(settings_t) == 432);
++	CHECK(sizeof(settings_t) == 436);
+ 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
+ 		if (offs[i].got != offs[i].want) {
+ 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 8c002dd..5aa68d9 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -546,6 +546,10 @@ static void aprs_sim_reset(void)
+ 	aprs_sim.cfg.pkt_persist = 63;
+ 	aprs_sim.cfg.pkt_slot = 10;
+ 	aprs_sim.cfg.pkt_hold_s = 60;
++	aprs_sim.cfg.pkt_frack_s = 4;
++	aprs_sim.cfg.pkt_retry = 10;
++	aprs_sim.cfg.pkt_maxframe = 4;
++	aprs_sim.cfg.pkt_paclen = 128;
+ #endif
+ }
+ #if CONFIG_PKT
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 6ca7189..7e56452 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -169,7 +169,8 @@ APRS_FIELDS = {name: i for i, name in enumerate(
+      "path", "kiss", "dmr_udt", "after_ptt", "distance_m", "rx", "igate", "igate_tx", "digi", "txdelay",
+      "dmr_gps", "to_is", "power", "ambiguity", "mute", "modem", "modem_tmp",
+      # the Packet settings (DM32-packet)
+-     "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid"])}
++     "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid",
++     "pkt_frack", "pkt_retry", "pkt_maxframe", "pkt_paclen"])}
+ # The packet modems (CONFIG_PKT; NinoTNC's mode numbers): names for "aprs set modem|modem_tmp NAME"
+ APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3}
+ APRS_REGIONS = {"na": 0, "eu": 1, "au": 2, "nz": 3, "jp": 4, "cn": 5, "custom": 6}
