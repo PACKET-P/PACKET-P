@@ -12,6 +12,7 @@
 #define PKT_CAP_AFTER	1536u	// samples kept after the trigger
 
 void pkt_cap_arm(void);				// start (again): the ring runs until a trigger
+void pkt_cap_arm_once(void);			// start (again): one ring's worth from now, then frozen
 void pkt_cap_feed(const int16_t *s, size_t n);	// the driver, with every block the demodulator gets
 void pkt_cap_trigger(void);			// a header failed: freeze PKT_CAP_AFTER samples later
 // Samples from the oldest, off and on; *frozen: the capture is complete. Returns how many were copied

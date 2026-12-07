@@ -1,0 +1,129 @@
+diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
+index e01492e..f9360d1 100644
+--- a/core/debuglink/debuglink_chipreg.c
++++ b/core/debuglink/debuglink_chipreg.c
+@@ -254,6 +254,57 @@ static size_t soft_c4(const uint8_t *req, uint16_t len, uint8_t *out)
+ }
+ #endif
+ 
++#if CONFIG_PKT_BENCH
++// chip DL_CHIP_SOC_SAMPLE (DM32-packet: the direct receive path's experiments, docs/RX-DIRECT-PLAN.md): address u32,
++// period us u16 (5-1000), count u16 (1-SOC_SAMPLES) -> count u32, elapsed us u32, the buffer's address u32, the longest
++// gap between two reads in us u32. Reads the register count times, one every period, with interrupts off (nothing
++// pauses the sampling; the debug link task and everything else wait for it), into soc_samples, which READ_MEM reads
++// back at the address returned
++#define SOC_SAMPLES	1024u
++static uint32_t soc_samples[SOC_SAMPLES];
++
++static size_t soc_sample(const uint8_t *req, uint16_t len, uint8_t *out)
++{
++	if (board.system == NULL || board.system->reg == NULL) {
++		return answer(out, DL_ST_UNAVAILABLE, 0);
++	}
++	if (len != 9) {
++		return answer(out, DL_ST_BAD_ARG, 0);
++	}
++	uint32_t addr = get32(req + 1);
++	uint16_t period = (uint16_t)(req[5] | req[6] << 8), n = (uint16_t)(req[7] | req[8] << 8);
++	if (period < 5u || period > 1000u || n == 0 || n > SOC_SAMPLES) {
++		return answer(out, DL_ST_BAD_ARG, 0);
++	}
++	uint32_t v;
++	if (!board.system->reg(addr, &v, false)) {
++		return answer(out, DL_ST_REFUSED, 0);
++	}
++	uint32_t irq = board.system->irq_save != NULL ? board.system->irq_save() : 0u;
++	uint32_t u0 = hal_micros(), last = u0, gap = 0;
++	for (uint16_t i = 0; i < n; i++) {
++		uint32_t due = u0 + (uint32_t)i * period, now;
++		while ((int32_t)((now = hal_micros()) - due) < 0) {
++		}
++		(void)board.system->reg(addr, &soc_samples[i], false);
++		if (i != 0 && now - last > gap) {
++			gap = now - last;
++		}
++		last = now;
++	}
++	uint32_t el = hal_micros() - u0;
++	if (board.system->irq_restore != NULL) {
++		board.system->irq_restore(irq);
++	}
++	out[0] = DL_ST_OK;
++	put32(out + 1, n);
++	put32(out + 5, el);
++	put32(out + 9, (uint32_t)(uintptr_t)soc_samples);
++	put32(out + 13, gap);
++	return 17;
++}
++#endif
++
+ #if CONFIG_PKT
+ // chip DL_CHIP_AIR_SOFT: set u8 (HAL_AIR_SOFT_*: 0 the chip pulse, 1 soft keyed in FM, 2 soft in the physical layer; else read) -> method u8, ticks u32, isr avg u32, isr max u32, clock Hz u32,
+ // busy per mille u32, underruns u32, symbols u32: the software pulse shaping of 9600 C4FSK (hal_system_t.air_soft) and
+@@ -307,6 +358,9 @@ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, si
+ 	if (len >= 1u && req[0] == DL_CHIP_SOFT_C4) {
+ 		return cap >= 13u ? soft_c4(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
+ 	}
++	if (len >= 1u && req[0] == DL_CHIP_SOC_SAMPLE) {
++		return cap >= 17u ? soc_sample(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
++	}
+ #endif
+ #if CONFIG_PKT
+ 	// The software pulse shaping's switch (on at every start) and figures: kept in every packet image
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 8bae687..49972c3 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -133,6 +133,7 @@ enum {
+ #define DL_CHIP_SOC		0xFFu
+ #define DL_CHIP_SOC_WAVE	0xFEu	// CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
+ #define DL_CHIP_SOFT_C4		0xFDu	// CHIP_REG: a C4FSK burst by the HR_C7000's modulator bias (DM32-packet bench)
++#define DL_CHIP_SOC_SAMPLE	0xFBu	// CHIP_REG: one SoC register sampled at a fixed rate, interrupts off (DM32-packet bench)
+ #define DL_CHIP_AIR_SOFT	0xFCu	// CHIP_REG: the air interface's software pulse shaping switch and figures
+ 
+ // DL_CMD_AUDIO_PROBE's first operations (the rest in debuglink_audio_probe.c): the ones the air may ask (7.3)
+diff --git a/platform/hrc7000/mem_window.h b/platform/hrc7000/mem_window.h
+index 606aa82..b789714 100644
+--- a/platform/hrc7000/mem_window.h
++++ b/platform/hrc7000/mem_window.h
+@@ -67,6 +67,11 @@ static inline bool hrc_reg_allowed(uint32_t addr)
+ 		// bias (SIG_CENTER) and amplitudes (RF_MOD_BIAS), for the transmit waveform bench (DL_CHIP_SOC_WAVE); not the rest of the block
+ 		{ 0x11000100u, 0x1100010Bu },	// WORK_MODE, RF_MODE (read to see the modulator's state), SIG_CENTER
+ 		{ 0x11000114u, 0x11000117u },
++		// The direct receive path's experiments (docs/RX-DIRECT-PLAN.md): RSSI_BIAS_VALUE, PHASE_OUT, and the
++		// undocumented receive status block from PHY_RECEIVE_STATE on
++		{ 0x1100011Cu, 0x1100011Fu },
++		{ 0x11000128u, 0x1100012Bu },
++		{ 0x110001C0u, 0x110001FFu },
+ #endif
+ 	};
+ 	if ((addr & 3u) != 0u) {
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 76529f1..12494df 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -157,6 +157,7 @@ T3_TAG_NO_FALLBACK = 0x10                   # a trunked channel's tag: never fal
+ T3_SYS_STUN = 0x0400                        # a Tier III system's option: accept a stun
+ CHIP_SOC = 0xFF                     # CHIP_REG's chip number for the SoC's own registers
+ CHIP_SOC_WAVE = 0xFE                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet; CONFIG_PKT_BENCH=y images)
++CHIP_SOC_SAMPLE = 0xFB              # CHIP_REG: a SoC register sampled at a fixed rate, interrupts off (DM32-packet; CONFIG_PKT_BENCH=y)
+ CHIP_SOFT_C4 = 0xFD                 # CHIP_REG: a C4FSK burst by the modulator bias, transmitter keyed (DM32-packet; CONFIG_PKT_BENCH=y)
+ CHIP_AIR_SOFT = 0xFC                # CHIP_REG: 9600 C4FSK's software pulse shaping switch and figures (DM32-packet)
+ REG_SETTLE_MS = 300                 # a detour's reg step after a radio step: the radio core's change applied first
+@@ -1090,6 +1091,16 @@ class DebugLink:
+             out.update(miss=m, last_written=lw, last_read=lr)
+         return out
+ 
++    def soc_sample(self, addr, period_us, n):
++        """Sample SoC register addr n times (<= 1024), one every period_us, interrupts off (DM32-packet bench build).
++        Returns (samples, elapsed_us, longest_gap_us)."""
++        r = self.request(CHIP_REG, struct.pack("<BIHH", CHIP_SOC_SAMPLE, addr, period_us, n), timeout=3)[1]
++        cnt, el, buf, gap = struct.unpack_from("<IIII", r)
++        raw = b""
++        while len(raw) < 4 * cnt:
++            raw += self.read_mem(buf + len(raw), min(960, 4 * cnt - len(raw)))
++        return list(struct.unpack("<%dI" % cnt, raw)), el, gap
++
+     def soft_c4(self, frame, preamble_ms=300, steps_per_unit=32, inverted=False, keep_amplitudes=False):
+         """One AX.25 frame as a 9600 C4FSK burst through the HR_C7000's modulator bias (DM32-packet's software
+         transmitter bench); PTT must be held. Returns {writes, symbols, elapsed_ms}"""

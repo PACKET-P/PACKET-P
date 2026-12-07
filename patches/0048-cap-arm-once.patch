@@ -1,0 +1,33 @@
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index c94c7fb..9e2a1f1 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -388,7 +388,11 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 		return 3u + k;
+ 	}
+ 	case DL_APRS_OP_CAP_ARM:
+-		pkt_cap_arm();
++		if (n >= 1u && a[0] == 1u) {
++			pkt_cap_arm_once();	// one ring's worth, then frozen (the direct receive path's experiments)
++		} else {
++			pkt_cap_arm();
++		}
+ 		break;
+ 	case DL_APRS_OP_CAP_READ: {
+ 		if (n != 4) {
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 12494df..c223c24 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -1861,8 +1861,9 @@ class DebugLink:
+         n = struct.unpack_from("<H", r)[0]
+         return bytes(r[2:2 + n])
+ 
+-    def cap_arm(self):
+-        self.request(APRS, bytes([APRS_OP_CAP_ARM]))
++    def cap_arm(self, once=False):
++        """Arm the live demodulator-input capture: until a failed header (default), or once: a full ring from now"""
++        self.request(APRS, bytes([APRS_OP_CAP_ARM]) + (b"\x01" if once else b""))
+ 
+     def cap_read(self, off):
+         """(frozen, samples) from offset off (the oldest is 0)"""

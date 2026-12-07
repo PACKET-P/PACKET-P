@@ -1,6 +1,7 @@
 # A direct receive path: plan and findings
 
-Status: planned, experiments not yet run (2026-12-07). The transmit side bypasses the HR_C7000's packaged processing
+Status: first experiments run 2026-12-07 (results below): a faster FM receive copy works, and the receive chain is
+flat to about 6 kHz. The transmit side bypasses the HR_C7000's packaged processing
 (docs/C4FSK-SOFT-SHAPING.md). This is the plan for doing the same on receive, and what the FD6818 programming guide
 says about the limits.
 
@@ -76,11 +77,56 @@ don't (0x2B, 0x24), so everything below is "the guide says", unverified on the D
 - **Separately, cheap and immediately useful:** the 0x43 weak-signal bandwidth on 9600CI receive (simulated weak
   signal and against the hat).
 
+## Results (2026-12-07)
+
+Tools: `DL_CHIP_SOC_SAMPLE` (patch 0047, bench build: one register read at a fixed rate with interrupts off), and the
+live demodulator-input capture with a one-shot mode (`d.cap_arm(once=True)`, patch 0048, `CONFIG_AIR_RAW=y` images:
+4,096 samples of what the soft modem gets). Signal: the hat's test pattern in its 9600-baud GFSK mode (a 1,200 Hz
+square at ±3 kHz, odd harmonics at 3.6, 6.0, 8.4 kHz), with the RTL-SDR's demodulated capture as the reference for
+what the hat sent. The radio sat in its normal 9600CI receive set-up.
+
+- **E1, PHASE_OUT: ruled out as a sample source.** It reads ±32 × the AF gain field whatever the signal (1216 at
+  0x26; 512, 256 and 2048 at gains 0x10, 0x08 and 0x40), the same word in every one of 1,024 reads at 25 µs, and it
+  holds its largest value (2048 stayed after the gain went back to 0x26): a peak-hold of the clipped AF input that
+  never resets in this set-up. The status block 0x1C0-0x1FC reads 0x00012001 then zeros.
+- **E3, a faster copy: works.** CLK_MGR 0x1C is 0x2E002900 (defaults: 32 kHz numerator 0x600 and 192 kHz 0x100 over
+  denominators of 5, apparently from 49.152 MHz). Halving the 32 kHz numerator (0x2B002900) doubled the copy from
+  8,000 to 16,000 samples/s exactly, with no overruns or copy restarts; 0x200 gave 24,000 and 0x180 32,000. Putting
+  the register back restored 8,000. The radio stayed up throughout. Side effects on other blocks clocked from the
+  32 kHz divider (FM playback, CTCSS/DTMF decode, anything timed by it) are not yet checked.
+- **E2, the chain's bandwidth: flat to about 6 kHz.** Response at each harmonic, radio copy against the SDR,
+  normalised at 1.2 kHz:
+
+  | Copy rate | 3.6 kHz | 6.0 kHz | 8.4 kHz |
+  |---|---|---|---|
+  | 8 kHz (today) | −16.2 dB | (above Nyquist) | |
+  | 16 kHz | −0.4 dB | −7.4 dB | |
+  | 24 kHz | +0.5 dB | −1.4 dB | −8.5 dB |
+  | 32 kHz | −0.9 dB | −2.4 dB | −6.9 dB |
+
+  The copy's own decimation filter scales with its rate; the FD6818 and the HR_C7000's AF input stay within about
+  2 dB to 6 kHz and are 7-8 dB down at 8.4 kHz. **Enough audio bandwidth for 9600-baud 2FSK.** The copy also showed
+  even harmonics (2.4, 4.8, 7.2 kHz) the SDR didn't: some distortion in the chain at ±3 kHz deviation, possibly the
+  AF input clipping; not yet looked into.
+
+![Receive chain response by copy rate](screens/rx_chain_bandwidth.png)
+
+**So the plan changes:** candidate B (a faster copy) replaces candidate A. The design keeps today's copy path and
+its interrupt, at a higher rate (24 or 32 kHz, or 38.4 kHz with numerator 0x140 if that works), with receivers that
+know the rate. E4 (the status block) and E5 (the MCU ADC) no longer matter.
+
+**Next steps:**
+1. Check what else the 32 kHz divider clocks (FM receive audio, CTCSS, DTMF, timers) and limit the faster copy to
+   the packet receive session.
+2. Measure the soft modem's and the GFSK demodulator's CPU at the higher rates (they expect 8 kHz today and would
+   need their rate set).
+3. Look into the even-harmonic distortion (AF gain against deviation).
+4. Then the receiver design below, and a 9600-baud GFSK receiver (NinoTNC modes 0 and 2) as the new capability.
+
 ## If a candidate works: design sketch
 
-- A sampling interrupt on TIMER_AFSK (receive and transmit never run together) at 38.4 kHz, the ADC's own rate:
-  each tick stores PHASE_OUT's midpoint into a ring with a timestamp per block (about 4-5% CPU, estimated). With a
-  faster copy (B) the existing half interrupt just comes more often.
+- With the faster copy (B, the one that works) the existing half interrupt just comes more often: no new sampling
+  interrupt. (The PHASE_OUT design, a 38.4 kHz timer reading it, is moot after E1.)
 - A `hal_baseband_t` provider at the new rate, chosen by a switch like the transmit side's (copy, the default, or
   direct), with a debug link command like `air_soft`.
 - Per mode: DC and offset removal, a low-pass matched to the Gaussian pulse, a free-running Gardner timing loop

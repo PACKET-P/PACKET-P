@@ -14,6 +14,12 @@ void pkt_cap_arm(void)
 	left = -1;
 }
 
+void pkt_cap_arm_once(void)
+{
+	w = 0;
+	left = (int32_t)PKT_CAP_SAMPLES;	// counts down from the first sample: a full ring, then frozen
+}
+
 void pkt_cap_feed(const int16_t *s, size_t n)
 {
 	if (left == -2 || left == 0)
@@ -46,6 +52,7 @@ uint16_t pkt_cap_read(uint32_t off, int16_t *out, uint16_t max, bool *frozen)
 }
 #else
 void pkt_cap_arm(void) {}
+void pkt_cap_arm_once(void) {}
 void pkt_cap_feed(const int16_t *s, size_t n) { (void)s; (void)n; }
 void pkt_cap_trigger(void) {}
 uint16_t pkt_cap_read(uint32_t off, int16_t *out, uint16_t max, bool *frozen)
