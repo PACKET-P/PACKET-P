@@ -1,0 +1,117 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 16ebda0..ce36a84 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6223,6 +6223,12 @@ static void pkt_dcd_poll(uint32_t now_ms)
+ 	if (air_session_is_open(&pkt_ses)) {
+ 		frame = air_framer_locked(&pkt_ses.fr);
+ 		hits = air_framer_preamble_hits(&pkt_ses.fr);
++		// The framer sees a preamble only once a sync has timed the soft modem (its last symbols); the provider's
++		// tone detector sees it throughout (air_rx_counts_t.idle_tone)
++		air_rx_counts_t rc;
++		if (board.air->rx_counts != NULL && board.air->rx_counts(&rc)) {
++			hits += rc.idle_tone;
++		}
+ 	} else if (pkt_tap_on) {
+ 		frame = pkt_gfsk_rx_in_frame(&pkt_grx);
+ 		hits = pkt_grx.pre_hits;
+diff --git a/drivers/modem/hrc7000/hrc7000_air.c b/drivers/modem/hrc7000/hrc7000_air.c
+index eb588fe..99d8dcc 100644
+--- a/drivers/modem/hrc7000/hrc7000_air.c
++++ b/drivers/modem/hrc7000/hrc7000_air.c
+@@ -568,6 +568,41 @@ void hrc7000_air_resume(hrc7000_air_t *a)
+ 	unlock(a);
+ }
+ 
++#if CONFIG_PKT
++// DM32-packet: a packet preamble (the 0x77 or 0x55 alternation) is a tone at half the symbol rate, which the soft
++// modem can't time before a sync comes (it emits nothing until then), so a TNC-style busy detect would miss all but its
++// last symbols. A Goertzel filter at 2400 Hz (4800 symbols/s at 8 kHz: 24 whole cycles in a 10 ms block, so the
++// samples' offset falls out) counts the blocks where that tone holds most of the energy (st.idle_tone)
++#define TONE_N		80		// samples a block, 10 ms
++#define TONE_COEF	(-10126)	// 2 cos(2 pi 2400 / 8000) in Q14
++static void tone_feed(hrc7000_air_t *a, const int16_t *x, uint32_t n)
++{
++	if (a->p == NULL || a->p->sym_rate != 4800u) {
++		return;
++	}
++	hrc7000_air_stats_t *s = &a->st;
++	for (uint32_t i = 0; i < n; i++) {
++		int32_t v = x[i];
++		int32_t g = v + (int32_t)(((int64_t)TONE_COEF * s->tone_s1) >> 14) - s->tone_s2;
++		s->tone_s2 = s->tone_s1;
++		s->tone_s1 = g;
++		s->tone_sum += v;
++		s->tone_sq += (int64_t)v * v;
++		if (++s->tone_n == TONE_N) {
++			int64_t s1 = s->tone_s1, s2 = s->tone_s2;
++			int64_t p = s1 * s1 + s2 * s2 - ((TONE_COEF * s1) >> 14) * s2;	// the tone's power, x N^2 / 4 for amplitude A^2
++			int64_t e = s->tone_sq - ((int64_t)s->tone_sum * s->tone_sum) / TONE_N;	// the block's energy, less its offset
++			if (e > 0 && 4 * p > (int64_t)TONE_N * e) {	// over half the energy in the tone
++				s->idle_tone++;
++			}
++			s->tone_s1 = s->tone_s2 = s->tone_sum = 0;
++			s->tone_sq = 0;
++			s->tone_n = 0;
++		}
++	}
++}
++#endif
++
+ // Samples the interrupt put in the ring, through the soft modem, a copy half at a time (each has its own time stamp
+ // and gap flag). Head, tail and a restart all move by whole halves, so each pass is one
+ static void rx_samples(hrc7000_air_t *a)
+@@ -586,6 +621,9 @@ static void rx_samples(hrc7000_air_t *a)
+ 		pkt_cap_feed(&a->buf->ring[t % HRC7000_AIR_RING], HALF);	// DM32-packet's bench capture
+ #endif
+ 		air_softmodem_rx(a->sm, &a->buf->ring[t % HRC7000_AIR_RING], HALF, sample_time(a, t));
++#if CONFIG_PKT
++		tone_feed(a, &a->buf->ring[t % HRC7000_AIR_RING], HALF);
++#endif
+ 		a->st.modem_us += now(a) - t0;
+ 		a->st.modem_span_us += HALF * SAMPLE_US;
+ 		__atomic_thread_fence(__ATOMIC_RELEASE);
+diff --git a/drivers/modem/hrc7000/hrc7000_air.h b/drivers/modem/hrc7000/hrc7000_air.h
+index 6646903..85f50fb 100644
+--- a/drivers/modem/hrc7000/hrc7000_air.h
++++ b/drivers/modem/hrc7000/hrc7000_air.h
+@@ -82,6 +82,12 @@ typedef struct {
+ 	uint32_t copy_restarts;	// no copy half for 200 ms while receiving: the copy set up again
+ 	uint32_t modem_us;	// time in the soft modem ...
+ 	uint32_t modem_span_us;	// ... for this much signal
++	uint32_t idle_tone;	// DM32-packet: 10 ms blocks mostly the preamble's tone (air_rx_counts_t.idle_tone)
++	// ... the detector: a Goertzel filter at half the symbol rate over each block, and the block's sum and energy
++	int32_t tone_s1, tone_s2;
++	int32_t tone_sum;
++	int64_t tone_sq;
++	uint8_t tone_n;
+ } hrc7000_air_stats_t;
+ 
+ // Receive is the rest state; the transmit states follow the slots: START (set up, the first slot not yet taken), RUN,
+diff --git a/hal/hal_air.h b/hal/hal_air.h
+index d27706f..2d4098b 100644
+--- a/hal/hal_air.h
++++ b/hal/hal_air.h
+@@ -129,6 +129,9 @@ typedef struct {
+ 	uint32_t overruns;	// ... dropped: the task was behind
+ 	uint32_t chunks;	// chunks handed to the framer (AIR_EV_RX)
+ 	uint32_t copy_restarts;	// the copy set up again after no half came for a while (a tap provider)
++	// DM32-packet: 10 ms blocks of received signal that were mostly a tone at half the symbol rate: a packet
++	// preamble's alternation (C4FSK 0x77, GFSK 0x55), before any sync gives the soft modem its timing (a tap provider)
++	uint32_t idle_tone;
+ 	uint32_t lost_ms;	// ... the first since start-up or a stats reset: its uptime (0: none) and four words the
+ 	uint32_t lost_regs[4];	// platform took around the poll that found it, as its provider's spec lists them
+ } air_rx_counts_t;
+diff --git a/platform/hrc7000/dmr_glue.c b/platform/hrc7000/dmr_glue.c
+index 5b5c5f1..42618cf 100644
+--- a/platform/hrc7000/dmr_glue.c
++++ b/platform/hrc7000/dmr_glue.c
+@@ -663,7 +663,7 @@ static bool air_rx_counts(air_rx_counts_t *c)
+ 		return false;
+ 	}
+ 	*c = (air_rx_counts_t){ .halves = AIR->st.halves, .overruns = AIR->st.overruns, .chunks = AIR->st.chunks,
+-				.copy_restarts = AIR->st.copy_restarts };
++				.copy_restarts = AIR->st.copy_restarts, .idle_tone = AIR->st.idle_tone };
+ 	c->lost_ms = air_lost.ms;
+ 	memcpy(c->lost_regs, air_lost.regs, sizeof c->lost_regs);
+ 	hrc_irq_restore(s);
