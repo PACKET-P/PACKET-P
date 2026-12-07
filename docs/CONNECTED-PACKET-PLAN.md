@@ -107,6 +107,21 @@ C4FSK and GFSK still pass 5/5 both ways against the hat. Network services stay u
 - Settings layout: new fields in the settings record (patch 0009's layout test guards it); the existing saved modem
   setting migrates once.
 
+**Done 2026-12-07 (patch 0019 packet-settings):** Tools > Packet (key 9; Zones received stays on 0, Satellite moves
+after it; Hotspot and Single-freq repeater hidden when not built), with: Default mode, TXDELAY, Persistence, Slot
+time, KISS on USB (the same setting as APRS's), Session holds beacons, SSID. Stored in 8 bytes appended to
+settings_t (412 -> 420; an older record reads 0 = each default: C4FSK 9600, 300 ms, 63, 100 ms, 60 s, SSID 0).
+- The default mode is a new PACKET channel's, the VFO's first and the fallback for a channel without a valid one;
+  a saved KISS SETHW (0-14) on a PACKET channel also sets it.
+- TXDELAY, persistence and slot apply to the PACKET channel's transmissions (carried in the job; RadioFoundry's
+  CSMA uses them); APRS's own frames keep APRS's TXDELAY and fixed CSMA.
+- The beacon hold time is the setting.
+- Debug link APRS SET fields pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid (view set.pkt_*).
+- Checked on the radio: defaults read from the older record; the channel test passes at 300 ms and 50 ms TXDELAY;
+  the radio's carrier for one KISS frame measured 479 ms at 300 ms and 237 ms at 50 ms (the hat's CTURN).
+- Screens: docs/screens/p2_*.png. RadioFoundry host tests pass (radioCoreTest's flash-cut test follows the 8 bytes).
+- APRS's own Modem setting stays in the APRS menu (APRS frames and APRS receive on the APRS frequency).
+
 ### Phase 3: hold beacons during a session
 
 - "Connected session active": any connected-mode link not disconnected (phase 4).

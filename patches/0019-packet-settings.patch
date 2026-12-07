@@ -1,0 +1,990 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index cf1090a..59d2081 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -44,6 +44,14 @@ void aprs_cfg_default(aprs_cfg_t *c)
+ 	c->dmr_dst = APRS_DMR_DST_DEFAULT;
+ 	c->rx_on = c->messaging;
+ 	c->modem = APRS_MODEM_AFSK;
++#if CONFIG_PKT
++	c->pkt_mode = APRS_PKT_MODE_DEFAULT;
++	c->pkt_txdelay = APRS_PKT_TXDELAY_DEFAULT;
++	c->pkt_persist = APRS_PKT_PERSIST_DEFAULT;
++	c->pkt_slot = APRS_PKT_SLOT_DEFAULT;
++	c->pkt_hold_s = APRS_PKT_HOLD_DEFAULT;
++	c->pkt_ssid = 0;
++#endif
+ }
+ 
+ // A modem number this build carries, else AFSK
+@@ -99,6 +107,14 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
+ 		c->digi = APRS_DIGI_OFF;
+ 	}
+ 	c->modem = modem_ok(s->aprs_modem != 0 ? s->aprs_modem : (uint8_t)APRS_MODEM_AFSK);
++#if CONFIG_PKT
++	c->pkt_mode = s->pkt_mode != 0 && pkt_mode_ok(s->pkt_mode) ? s->pkt_mode : APRS_PKT_MODE_DEFAULT;
++	c->pkt_txdelay = s->pkt_txdelay != 0 && s->pkt_txdelay <= 100 ? s->pkt_txdelay : APRS_PKT_TXDELAY_DEFAULT;
++	c->pkt_persist = s->pkt_persist != 0 ? s->pkt_persist : APRS_PKT_PERSIST_DEFAULT;
++	c->pkt_slot = s->pkt_slot != 0 && s->pkt_slot <= 50 ? s->pkt_slot : APRS_PKT_SLOT_DEFAULT;
++	c->pkt_hold_s = s->pkt_hold_s >= 5 ? s->pkt_hold_s : APRS_PKT_HOLD_DEFAULT;
++	c->pkt_ssid = s->pkt_ssid <= 15 ? s->pkt_ssid : 0;
++#endif
+ }
+ 
+ // The position settings share this block (the fixed position, the source, the ambiguity, the DMR GPS Info flag): the
+@@ -130,6 +146,14 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
+ 	s->aprs_txdelay = c->txdelay;
+ 	s->aprs_misc = (uint8_t)((s->aprs_misc & 0xF0u) | (c->via & 3u) | ((c->digi & 3u) << 2));
+ 	s->aprs_modem = c->modem == APRS_MODEM_AFSK ? 0u : c->modem;
++#if CONFIG_PKT
++	s->pkt_mode = c->pkt_mode;
++	s->pkt_txdelay = c->pkt_txdelay;
++	s->pkt_persist = c->pkt_persist;
++	s->pkt_slot = c->pkt_slot;
++	s->pkt_hold_s = c->pkt_hold_s;
++	s->pkt_ssid = c->pkt_ssid;
++#endif
+ 	s->aprs_stored = 1;
+ }
+ 
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 83d2cfc..ff3a26a 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -77,6 +77,16 @@ typedef struct {
+ 	uint8_t digi;		// aprs_digi_mode_t
+ 	bool mute;		// the speaker stays off on the APRS frequency in FM; decoding goes on, Monitor plays it
+ 	uint8_t modem;		// how packets go on RF: a NinoTNC mode number (core/pkt/pkt_mode.h); APRS_MODEM_AFSK = AX.25
++#if CONFIG_PKT
++	// The Packet settings (DM32-packet; the Packet menu): the default packet mode (a PACKET channel without one, the
++	// VFO's first, KISS SETHW's saved one on a PACKET channel), and the PACKET channel's transmit timing
++	uint8_t pkt_mode;
++	uint8_t pkt_txdelay;	// 10 ms units, 1-100
++	uint8_t pkt_persist;	// 0-255: p = (n + 1) / 256
++	uint8_t pkt_slot;	// 10 ms units, 1-50
++	uint8_t pkt_hold_s;	// 5-255 s
++	uint8_t pkt_ssid;	// 0-15
++#endif
+ } aprs_cfg_t;	// where our position comes from and its ambiguity: the position service's settings (position.h)
+ 
+ // NinoTNC mode 6: 1200 baud AFSK AX.25, the APRS standard and the only one without CONFIG_PKT
+@@ -87,6 +97,15 @@ uint8_t aprs_modem(void);
+ // The modem (APRS_MODEM_AFSK or a packet mode pkt_mode_ok() accepts): saved, or until restart (as KISS SETHW 16-30).
+ // False for a mode this radio can't carry. KISS SETHW and the debug link both come here
+ bool aprs_set_modem(uint8_t mode, bool persist, uint32_t now_ms);
++#if CONFIG_PKT
++#define APRS_PKT_MODE_DEFAULT	3u	// C4FSK 9600
++#define APRS_PKT_TXDELAY_DEFAULT 30u	// 300 ms
++#define APRS_PKT_PERSIST_DEFAULT 63u
++#define APRS_PKT_SLOT_DEFAULT	10u	// 100 ms
++#define APRS_PKT_HOLD_DEFAULT	60u	// s
++// The Packet settings' default packet mode
++uint8_t aprs_pkt_mode_default(void);
++#endif
+ #endif
+ 
+ void aprs_cfg_default(aprs_cfg_t *c);
+@@ -211,6 +230,8 @@ typedef struct {
+ 	bool pcm;		// FM audio PCM from aprs_rf_pcm (board.afsk->pcm_start), not tones
+ 	bool flat;		// ... with the transmitter's band-pass and pre-emphasis off (a baseband mode on FM)
+ 	uint16_t nsyms;		// air interface symbols at tones (a 4FSK mode), not tones
++	uint8_t persist;	// CSMA for this job (a PACKET channel's, the Packet settings): p-persistence; 0 = APRS's
++	uint16_t slot_ms;	// ... and its slot; 0 = APRS's
+ } aprs_rf_job_t;
+ #if CONFIG_PKT
+ // A PCM job's audio (8 kHz), amp = the counts the board gives the job's level (interrupt context): 0 when done
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index b51eafd..987c50f 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -520,7 +520,15 @@ static uint8_t modem_channel(void)
+ 	if (aprs_s.ch_override != 0) {
+ 		return aprs_s.ch_override;
+ 	}
+-	return pkt_mode_ok(aprs_s.ch_mode) ? aprs_s.ch_mode : aprs_s.cfg.modem;
++	return pkt_mode_ok(aprs_s.ch_mode) ? aprs_s.ch_mode : aprs_s.cfg.pkt_mode;
++}
++
++uint8_t aprs_pkt_mode_default(void)
++{
++	LOCK();
++	uint8_t m = aprs_s.cfg.pkt_mode;
++	UNLOCK();
++	return m;
+ }
+ 
+ void aprs_ax25_channel(const aprs_radio_t *r)
+@@ -597,7 +605,7 @@ bool aprs_pkt_sethw(const uint8_t *p, size_t n, uint32_t now_ms)
+ 		LOCK();
+ 		bool ch = aprs_s.ch_pkt;
+ 		if (ch && pkt_mode_ok(h.mode)) {
+-			// On a PACKET channel: the channel's mode overridden until a restart or a channel change (saved or not)
++			// On a PACKET channel: the channel's mode overridden until a restart or a channel change
+ 			aprs_s.ch_override = h.mode == aprs_s.ch_mode ? 0u : h.mode;
+ 			aprs_s.v.pkt_mode = modem_channel();
+ 			aprs_s.v.pkt_override = aprs_s.ch_override != 0;
+@@ -606,6 +614,13 @@ bool aprs_pkt_sethw(const uint8_t *p, size_t n, uint32_t now_ms)
+ 		UNLOCK();
+ 		if (!ch) {
+ 			(void)aprs_set_modem(h.mode, h.persist, now_ms);
++		} else if (h.persist && pkt_mode_ok(h.mode)) {
++			aprs_cfg_t c;	// a saved SETHW (0-14) is the Packet settings' default mode too
++			aprs_get_cfg(&c);
++			if (c.pkt_mode != h.mode) {
++				c.pkt_mode = h.mode;
++				aprs_set_cfg(&c, now_ms);
++			}
+ 		}
+ 	} else {
+ 		aprs_cfg_t c;
+@@ -701,7 +716,7 @@ bool aprs_ax25_beacon(const position_fix_t *f, bool rf)
+ #if CONFIG_PKT
+ bool aprs_pkt_session(uint32_t now_ms)
+ {
+-	return aprs_s.host_ms != 0 && now_ms - aprs_s.host_ms < APRS_SESSION_HOLD_MS;
++	return aprs_s.host_ms != 0 && now_ms - aprs_s.host_ms < (uint32_t)aprs_s.cfg.pkt_hold_s * 1000u;
+ }
+ #endif
+ 
+@@ -1397,6 +1412,9 @@ typedef struct {
+ 	uint8_t modem;
+ 	uint32_t hz;
+ 	bool narrow;
++	uint8_t txdelay;	// 10 ms units: the Packet settings' on a PACKET channel, APRS's otherwise
++	uint8_t persist;	// 0: APRS's CSMA
++	uint16_t slot_ms;
+ } route_t;
+ 
+ static void route_head(route_t *r)
+@@ -1415,6 +1433,9 @@ static void route_head(route_t *r)
+ 	r->modem = r->ch ? modem_channel() : modem_aprs();
+ 	r->hz = r->ch ? aprs_s.ch_tx_hz : aprs_cfg_freq(&aprs_s.cfg);
+ 	r->narrow = r->ch ? aprs_s.ch_narrow : aprs_s.cfg.narrow;
++	r->txdelay = r->ch ? aprs_s.cfg.pkt_txdelay : aprs_s.cfg.txdelay;
++	r->persist = r->ch ? aprs_s.cfg.pkt_persist : 0u;
++	r->slot_ms = r->ch ? (uint16_t)(aprs_s.cfg.pkt_slot * 10u) : 0u;
+ }
+ 
+ // aprs_rf_take for a packet mode (lock held)
+@@ -1422,7 +1443,7 @@ static bool take_pkt(aprs_rf_job_t *job, const route_t *rt)
+ {
+ 	uint8_t modem = rt->modem;
+ 	uint32_t units = 0;
+-	uint8_t n = take_il2p(modem, (uint16_t)(aprs_s.cfg.txdelay * 10u), rt->limit, &units);
++	uint8_t n = take_il2p(modem, (uint16_t)(rt->txdelay * 10u), rt->limit, &units);
+ 	if (n == 0) {
+ 		queue_drop(1);		// can't fit at all
+ 		aprs_s.v.rf_failed++;
+@@ -1433,6 +1454,8 @@ static bool take_pkt(aprs_rf_job_t *job, const route_t *rt)
+ 	aprs_s.taken = n;
+ 	job->hz = rt->hz;
+ 	job->narrow = rt->narrow;
++	job->persist = rt->persist;
++	job->slot_ms = rt->slot_ms;
+ 	job->level = aprs_s.cfg.level;
+ 	job->tones = aprs_s.tones;
+ 	job->modem = modem;
+@@ -1461,6 +1484,8 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
+ 	uint8_t limit = aprs_s.qn;
+ 	uint32_t job_hz = aprs_cfg_freq(&aprs_s.cfg);
+ 	bool job_narrow = aprs_s.cfg.narrow;
++	uint8_t txdelay = aprs_s.cfg.txdelay, persist = 0;
++	uint16_t slot_ms = 0;
+ #if CONFIG_PKT
+ 	route_t rt;
+ 	route_head(&rt);
+@@ -1472,11 +1497,14 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
+ 	limit = rt.limit;
+ 	job_hz = rt.hz;
+ 	job_narrow = rt.narrow;
++	txdelay = rt.txdelay;
++	persist = rt.persist;
++	slot_ms = rt.slot_ms;
+ 	job->modem = APRS_MODEM_AFSK;
+ 	job->pcm = job->flat = false;
+ 	job->nsyms = 0;
+ #endif
+-	uint16_t flags = hdlc_flags_for_ms((uint16_t)(aprs_s.cfg.txdelay * 10u), AFSK_BAUD, MIN_FLAGS);
++	uint16_t flags = hdlc_flags_for_ms((uint16_t)(txdelay * 10u), AFSK_BAUD, MIN_FLAGS);
+ 	hdlc_enc_t e;
+ 	uint8_t n = 0;
+ 	for (;;) {
+@@ -1516,6 +1544,8 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
+ 	job->level = aprs_s.cfg.level;
+ 	job->tones = aprs_s.tones;
+ 	job->nbits = (uint16_t)e.nbits;
++	job->persist = persist;
++	job->slot_ms = slot_ms;
+ 	aprs_s.v.rf_active = true;
+ 	aprs_changed();
+ 	UNLOCK();
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index 31bf3ed..ea774cb 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -108,9 +108,8 @@ typedef struct {
+ #endif
+ } aprs_state_t;
+ #if CONFIG_PKT
+-// A packet session is going on (lock held): the host sent a KISS data frame in the last APRS_SESSION_HOLD_MS.
+-// Automatic beacons wait until it has been idle that long (docs: DM32-packet CONNECTED-PACKET-PLAN.md phase 3)
+-#define APRS_SESSION_HOLD_MS	60000u
++// A packet session is going on (lock held): the host sent a KISS data frame in the last pkt_hold_s (the Packet
++// settings). Automatic beacons wait until it has been idle that long (DM32-packet CONNECTED-PACKET-PLAN.md phase 3)
+ bool aprs_pkt_session(uint32_t now_ms);
+ // The radio core's channel facts (aprs_tick, lock held): a PACKET channel or VFO, and a change of it
+ void aprs_ax25_channel(const aprs_radio_t *r);
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 55e388a..faa9bba 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -42,6 +42,8 @@ static void view_settings(dl_text_t *t)
+ 		c.mute);
+ #if CONFIG_PKT
+ 	dl_text(t, "set.aprs_modem=%u\n", c.modem);
++	dl_text(t, "set.pkt_mode=%u\nset.pkt_txdelay=%u\nset.pkt_persist=%u\nset.pkt_slot=%u\nset.pkt_hold_s=%u\n"
++		"set.pkt_ssid=%u\n", c.pkt_mode, c.pkt_txdelay, c.pkt_persist, c.pkt_slot, c.pkt_hold_s, c.pkt_ssid);
+ #endif
+ }
+ 
+@@ -180,6 +182,42 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+ 		// Not through c: the temporary one isn't a setting, and aprs_set_modem keeps the two in step
+ 		return val <= 0xFFu && aprs_set_modem((uint8_t)val, field == DL_APRS_F_MODEM, hal_millis()) ? DL_ST_OK
+ 										     : DL_ST_BAD_ARG;
++	case DL_APRS_F_PKT_MODE:
++		if (val > 0xFFu || !pkt_mode_ok((uint8_t)val)) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_mode = (uint8_t)val;
++		break;
++	case DL_APRS_F_PKT_TXDELAY:
++		if (val < 1 || val > 100) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_txdelay = (uint8_t)val;
++		break;
++	case DL_APRS_F_PKT_PERSIST:
++		if (val > 255) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_persist = (uint8_t)val;
++		break;
++	case DL_APRS_F_PKT_SLOT:
++		if (val < 1 || val > 50) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_slot = (uint8_t)val;
++		break;
++	case DL_APRS_F_PKT_HOLD_S:
++		if (val < 5 || val > 255) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_hold_s = (uint8_t)val;
++		break;
++	case DL_APRS_F_PKT_SSID:
++		if (val > 15) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_ssid = (uint8_t)val;
++		break;
+ #endif
+ 	case DL_APRS_F_POWER:
+ 		if (val > board.power_count) {
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 4172ed5..4708518 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -256,6 +256,14 @@ enum {
+ 	DL_APRS_F_MODEM,		// CONFIG_PKT: the modem, a NinoTNC mode number (6 = AFSK 1200, 3 C4FSK 9600, 4 GFSK
+ 					// 4800, 5 QPSK 3600, 7 AFSK 1200 IL2P): saved
+ 	DL_APRS_F_MODEM_TMP,		// CONFIG_PKT: the same until restart (KISS SETHW 16-30's "temporary")
++	// CONFIG_PKT, the Packet settings (DM32-packet): the default packet mode (a NinoTNC number the radio carries),
++	// TXDELAY (10 ms units, 1-100), persistence (0-255), slot (10 ms units, 1-50), session hold (5-255 s), SSID 0-15
++	DL_APRS_F_PKT_MODE,
++	DL_APRS_F_PKT_TXDELAY,
++	DL_APRS_F_PKT_PERSIST,
++	DL_APRS_F_PKT_SLOT,
++	DL_APRS_F_PKT_HOLD_S,
++	DL_APRS_F_PKT_SSID,
+ };
+ 
+ // DL_CMD_SNMP operations (first payload byte; docs/spec/debuglink.md 3.17)
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index a4cda6a..9078f5b 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6327,7 +6327,10 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 			aprs_rf_end(sm, APRS_RF_BUSY, now_ms);
+ 			return;
+ 		}
+-		if (now_ms - sm->aprs_ms < APRS_SETTLE_MS + APRS_SLOT_MS) {
++		// A PACKET channel's job brings the Packet settings' slot and persistence (0: APRS's)
++		uint32_t slot = sm->aprs_job.slot_ms != 0 ? sm->aprs_job.slot_ms : APRS_SLOT_MS;
++		uint32_t persist = sm->aprs_job.slot_ms != 0 ? sm->aprs_job.persist : APRS_PERSIST;
++		if (now_ms - sm->aprs_ms < APRS_SETTLE_MS + slot) {
+ 			return;
+ 		}
+ 		sm->aprs_ms = now_ms - APRS_SETTLE_MS;	// the next check a slot later
+@@ -6335,7 +6338,7 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 			return;		// a carrier: wait
+ 		}
+ 		sm->aprs_rand = sm->aprs_rand * 1103515245u + 12345u;
+-		if ((sm->aprs_rand >> 24) > APRS_PERSIST) {
++		if ((sm->aprs_rand >> 24) > persist) {
+ 			return;		// clear, but not our turn this slot
+ 		}
+ 		sm->aprs_phase = APRS_RF_KEYUP;		// before tx(): aprs_rf_end unkeys from here on
+@@ -9530,7 +9533,7 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
+ 	}
+ #if CONFIG_PKT
+ 	if (sm->view.ch.mode == RADIO_MODE_PACKET && !pkt_mode_ok(sm->view.ch.color_code)) {
+-		sm->view.ch.color_code = aprs_modem();	// into PACKET with no packet mode yet: the one in use
++		sm->view.ch.color_code = aprs_pkt_mode_default();	// into PACKET with no packet mode yet: the default
+ 	}
+ #endif
+ 	split_dmr(sm);
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+index 6918669..83ba453 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -29,7 +29,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
+ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
+ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
+ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+-_Static_assert(sizeof(settings_t) == 412, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(sizeof(settings_t) == 420, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+ 
+ static settings_t live;			// under the quick lock
+ static settings_t saved;		// what the newest record holds (or the defaults)
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index 5c53ed0..b5f0fe2 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -262,6 +262,15 @@ typedef struct {
+ 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
+ 	// record reads 0, no position yet). A restart starts here, past every position sent
+ 	uint32_t aes_mi_res;
++	// DM32-packet: the Packet settings (aprs_cfg_t.pkt_*; appended: an older record reads 0, each one's default)
++	uint8_t pkt_mode;		// the default packet mode (a NinoTNC number), 0 = C4FSK 9600
++	uint8_t pkt_txdelay;		// 10 ms units, 0 = 300 ms
++	uint8_t pkt_persist;		// p-persistence: p = (n + 1) / 256 per clear slot, 0 = 63
++	uint8_t pkt_slot;		// the CSMA slot, 10 ms units, 0 = 100 ms
++	uint8_t pkt_hold_s;		// a packet session holds beacons this long after its last traffic, 0 = 60 s
++	uint8_t pkt_ssid;		// the packet SSID 0-15 (connected mode's own address)
++	uint8_t pkt_flags;		// 0
++	uint8_t reserved12;		// 0
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 0c664ca..1ffd05c 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
+ msgid "not set"
+ msgstr "sin definir"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "No"
+@@ -957,7 +957,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+ msgid "Send via"
+ msgstr "Enviar por"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
+ msgctxt "APRS_LABEL_KISS_ON_USB"
+ msgid "KISS on USB"
+ msgstr "KISS por USB"
+@@ -982,7 +982,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "NMEA por USB"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "Sí"
+@@ -3587,6 +3587,11 @@ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
+ msgid "Zones/Chs Received"
+ msgstr "Zonas/Can recibidos"
+ 
++#: core/ui/ui_menus.c core/ui/ui_packet.c
++msgctxt "TITLE_PACKET"
++msgid "Packet"
++msgstr "Paquete"
++
+ #: core/ui/ui_menus.c
+ msgctxt "WORD_DUAL_WATCH"
+ msgid "Dual watch"
+@@ -4617,6 +4622,26 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Codeplug anterior"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_DEFAULT_MODE"
++msgid "Default mode"
++msgstr "Modo predeterminado"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_PERSISTENCE"
++msgid "Persistence"
++msgstr "Persistencia"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SLOT_TIME"
++msgid "Slot time"
++msgstr "Tiempo de ranura"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SESSION_HOLD"
++msgid "Session holds beacons"
++msgstr "Sesión retiene balizas"
++
+ #: core/ui/ui_position.c
+ msgctxt "POS_LABEL_LATITUDE"
+ msgid "Latitude"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 7da2381..1df43e8 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
+ msgid "not set"
+ msgstr "non défini"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "Désactivé"
+@@ -957,7 +957,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+ msgid "Send via"
+ msgstr "Envoyer via"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
+ msgctxt "APRS_LABEL_KISS_ON_USB"
+ msgid "KISS on USB"
+ msgstr "KISS via USB"
+@@ -982,7 +982,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "NMEA sur USB"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "Activé"
+@@ -3587,6 +3587,11 @@ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
+ msgid "Zones/Chs Received"
+ msgstr "Zones/Canaux reçus"
+ 
++#: core/ui/ui_menus.c core/ui/ui_packet.c
++msgctxt "TITLE_PACKET"
++msgid "Packet"
++msgstr "Paquet"
++
+ #: core/ui/ui_menus.c
+ msgctxt "WORD_DUAL_WATCH"
+ msgid "Dual watch"
+@@ -4617,6 +4622,26 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Ancien codeplug"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_DEFAULT_MODE"
++msgid "Default mode"
++msgstr "Mode par défaut"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_PERSISTENCE"
++msgid "Persistence"
++msgstr "Persistance"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SLOT_TIME"
++msgid "Slot time"
++msgstr "Durée de créneau"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SESSION_HOLD"
++msgid "Session holds beacons"
++msgstr "Session retient balises"
++
+ #: core/ui/ui_position.c
+ msgctxt "POS_LABEL_LATITUDE"
+ msgid "Latitude"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index cfc63e2..e4bd1df 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
+ msgid "not set"
+ msgstr "non impostato"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "No"
+@@ -957,7 +957,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+ msgid "Send via"
+ msgstr "Invia via"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
+ msgctxt "APRS_LABEL_KISS_ON_USB"
+ msgid "KISS on USB"
+ msgstr "KISS su USB"
+@@ -982,7 +982,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "NMEA su USB"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "Sì"
+@@ -3587,6 +3587,11 @@ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
+ msgid "Zones/Chs Received"
+ msgstr "Zone/Can. ricevuti"
+ 
++#: core/ui/ui_menus.c core/ui/ui_packet.c
++msgctxt "TITLE_PACKET"
++msgid "Packet"
++msgstr "Pacchetto"
++
+ #: core/ui/ui_menus.c
+ msgctxt "WORD_DUAL_WATCH"
+ msgid "Dual watch"
+@@ -4617,6 +4622,26 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Codeplug precedente"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_DEFAULT_MODE"
++msgid "Default mode"
++msgstr "Modo predefinito"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_PERSISTENCE"
++msgid "Persistence"
++msgstr "Persistenza"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SLOT_TIME"
++msgid "Slot time"
++msgstr "Tempo di slot"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SESSION_HOLD"
++msgid "Session holds beacons"
++msgstr "Sessione trattiene beacon"
++
+ #: core/ui/ui_position.c
+ msgctxt "POS_LABEL_LATITUDE"
+ msgid "Latitude"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 259f7b3..e4b7844 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -94,7 +94,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
+ msgid "not set"
+ msgstr "未设置"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "关"
+@@ -959,7 +959,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+ msgid "Send via"
+ msgstr "发送方式"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
+ msgctxt "APRS_LABEL_KISS_ON_USB"
+ msgid "KISS on USB"
+ msgstr "USB KISS"
+@@ -984,7 +984,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "USB NMEA"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "开"
+@@ -3589,6 +3589,11 @@ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
+ msgid "Zones/Chs Received"
+ msgstr "收到的区域/信道"
+ 
++#: core/ui/ui_menus.c core/ui/ui_packet.c
++msgctxt "TITLE_PACKET"
++msgid "Packet"
++msgstr "分组"
++
+ #: core/ui/ui_menus.c
+ msgctxt "WORD_DUAL_WATCH"
+ msgid "Dual watch"
+@@ -4619,6 +4624,26 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "旧电台频率"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_DEFAULT_MODE"
++msgid "Default mode"
++msgstr "默认模式"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_PERSISTENCE"
++msgid "Persistence"
++msgstr "持续度"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SLOT_TIME"
++msgid "Slot time"
++msgstr "时隙"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SESSION_HOLD"
++msgid "Session holds beacons"
++msgstr "会话暂停信标"
++
+ #: core/ui/ui_position.c
+ msgctxt "POS_LABEL_LATITUDE"
+ msgid "Latitude"
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 26cd6a1..27fd3f7 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -61,6 +61,9 @@
+ 
+ extern const ui_scr_def_t ui_find_screen;
+ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_screen;	// ui_aprs.c
++#if CONFIG_PKT
++extern const ui_scr_def_t ui_packet_screen;	// ui_packet.c (DM32-packet)
++#endif
+ #if CONFIG_POSITION
+ extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
+ #endif
+@@ -2770,7 +2773,7 @@ static void ced_step_set(channel_t *c, uint8_t s)
+ 	if (s == CED_PACKET) {
+ 		c->mode = RADIO_MODE_PACKET;
+ 		if (!pkt_mode_ok(c->color_code))
+-			c->color_code = aprs_modem();	// a new PACKET channel starts in the packet mode in use
++			c->color_code = aprs_pkt_mode_default();	// a new PACKET channel: the Packet settings' mode
+ 	}
+ #endif
+ #if CONFIG_P25
+@@ -6448,7 +6451,15 @@ void ui_crash_tick(uint32_t now_ms)
+ 
+ // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
+ // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
+-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_COUNT };
++// Each tool's number is its place here (the keypad digit). With the packet modes (DM32-packet) Packet takes 9,
++// Zones received stays on 0 and Satellite goes after them (no digit); without them the list is as it was
++#if CONFIG_PKT
++enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_PACKET, T_ZONE_OFFER, T_SATELLITE,
++       T_COUNT };
++#else
++enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_COUNT,
++       T_PACKET = T_COUNT };
++#endif
+ 
+ // A tool this build doesn't have is left out of the list
+ static bool tool_shown(uint16_t i)
+@@ -6457,7 +6468,8 @@ static bool tool_shown(uint16_t i)
+ 	if (i == T_ZONE_OFFER)
+ 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
+ #endif
+-	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE);
++	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
++	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR)));
+ }
+ 
+ static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
+@@ -6500,10 +6512,16 @@ static uint16_t tools_row(uint16_t row)
+ 
+ static void tools_item(uint16_t row, ui_item_t *it)
+ {
+-	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(TITLE_POSITION, "Position"), TRN(TITLE_HOTSPOT, "Hotspot"),
+-					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
+-					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
+-					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
++	static const tr_id_t names[T_COUNT] = { [T_SCAN] = TRN(WORD_SCAN, "Scan"),
++		[T_POSITION] = TRN(TITLE_POSITION, "Position"), [T_HOTSPOT] = TRN(TITLE_HOTSPOT, "Hotspot"),
++		[T_USB_NET] = TRN(TOOLS_ROW_USB_NETWORK, "USB network"), [T_SFR] = TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
++		[T_ROAM] = TRN(TITLE_ROAMING, "Roaming"), [T_DIAG] = TRN(TITLE_DIAGNOSTICS, "Diagnostics"),
++		[T_APRS] = TRX(WORD_APRS, "APRS"), [T_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
++		[T_ZONE_OFFER] = TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
++#if CONFIG_PKT
++		[T_PACKET] = TRN(TITLE_PACKET, "Packet"),
++#endif
++	};
+ 	uint16_t i = tools_row(row);
+ 	if (i >= T_COUNT)
+ 		return;
+@@ -6592,6 +6610,9 @@ static void tools_select(uint16_t row, bool hold)
+ 	case T_DIAG: ui_push(SCR_DIAG, 0); break;
+ 	case T_ROAM: ui_push(SCR_ROAM, 0); break;
+ 	case T_APRS: ui_push(SCR_APRS, 0); break;
++#if CONFIG_PKT
++	case T_PACKET: ui_push(SCR_PACKET, 0); break;
++#endif
+ 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
+ 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
+ 	default: break;
+@@ -8297,6 +8318,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ #endif
+ 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
+ 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
++#if CONFIG_PKT
++	[SCR_PACKET] = &ui_packet_screen,
++#endif
+ 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
+ 	[SCR_ABOUT] = &about_screen,
+ #if CONFIG_POSITION
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index d81329e..5976067 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -46,6 +46,9 @@ typedef enum {
+ 	SCR_SATELLITE,			// selected satellite: live pass details and tracking controls
+ 	SCR_SATELLITE_TEXT,		// one 69-character TLE line
+ 	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
++#if CONFIG_PKT
++	SCR_PACKET,			// Tools > Packet: the packet radio's settings (DM32-packet, ui_packet.c)
++#endif
+ #if CONFIG_BACKLIGHT_TEST
+ 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
+ #endif
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+new file mode 100644
+index 0000000..8449f1f
+--- /dev/null
++++ b/core/ui/ui_packet.c
+@@ -0,0 +1,102 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The DM32-packet authors (a RadioFoundry derivative)
++// Tools > Packet (DM32-packet, CONFIG_PKT; CONNECTED-PACKET-PLAN.md phase 2): the packet radio's settings, apart from
++// APRS's. The default packet mode (a PACKET channel without one, the VFO's first, KISS SETHW's saved mode on a PACKET
++// channel), the PACKET channel's transmit timing (TXDELAY, persistence, slot), KISS on the host port (the same setting
++// as APRS's row), how long a packet session holds beacons, and the packet SSID (connected mode's own address). Each row
++// steps through its values on OK; hold OK steps back.
++#include <string.h>
++#include "ui_nav.h"
++#include "ui_svc_aprs.h"
++#include "fmt.h"
++#include "i18n.h"
++#include "config.h"
++
++#if CONFIG_PKT
++#include "pkt/pkt_mode.h"
++
++enum { PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KISS, PK_HOLD, PK_SSID, PK_COUNT };
++
++static const uint8_t modes[] = { PKT_MODE_C4FSK9600, PKT_MODE_GFSK4800, PKT_MODE_QPSK3600, PKT_MODE_AFSK1200_IL2P,
++				 PKT_MODE_AFSK1200 };
++static const uint8_t txdelays[] = { 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 100 };	// 10 ms units
++static const uint8_t persists[] = { 31, 63, 95, 127, 191, 255 };
++static const uint8_t slots[] = { 5, 10, 15, 20, 30 };				// 10 ms units
++static const uint8_t holds[] = { 30, 60, 120, 180, 255 };			// s
++
++// The next value after v in a list (or the first one at or above it, for a value set elsewhere); back = the one before
++static uint8_t step(const uint8_t *list, uint8_t n, uint8_t v, bool back)
++{
++	uint8_t at = 0;
++	while (at < n && list[at] < v)
++		at++;
++	bool exact = at < n && list[at] == v;
++	if (back)
++		return list[(at + n - 1u) % n];
++	return list[exact ? (at + 1u) % n : at % n];
++}
++
++static uint16_t packet_count(void) { return PK_COUNT; }
++
++static void sb_ms(sbuf_t *b, uint32_t ms)
++{
++	sb_u32(b, ms, 1);
++	sb_str(b, " ms");
++}
++
++static void packet_item(uint16_t i, ui_item_t *it)
++{
++	static const tr_id_t names[PK_COUNT] = { TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"), TRX(PACKET_LABEL_TXDELAY,
++		"TXDELAY"), TRN(PACKET_LABEL_PERSISTENCE, "Persistence"), TRN(PACKET_LABEL_SLOT_TIME, "Slot time"),
++		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(PACKET_LABEL_SESSION_HOLD, "Session holds beacons"),
++		TRX(APRS_LABEL_SSID, "SSID") };
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	it->num = (char)('1' + i);
++	if (i >= PK_COUNT)
++		return;
++	str_copy(it->label, sizeof it->label, tr(names[i]));
++	sbuf_t b;
++	sb_init(&b, it->value, sizeof it->value);
++	switch (i) {
++	case PK_MODE: {
++		const pkt_mode_info_t *m = pkt_mode_info(c.pkt_mode);
++		sb_str(&b, m != NULL ? m->name : "-");	// a mode's name: not translated
++		break;
++	}
++	case PK_TXDELAY: sb_ms(&b, c.pkt_txdelay * 10u); break;
++	case PK_PERSIST: sb_u32(&b, c.pkt_persist, 1); break;
++	case PK_SLOT: sb_ms(&b, c.pkt_slot * 10u); break;
++	case PK_KISS: sb_str(&b, c.kiss ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
++	case PK_HOLD:
++		sb_u32(&b, c.pkt_hold_s, 1);
++		sb_str(&b, " s");
++		break;
++	case PK_SSID: sb_u32(&b, c.pkt_ssid, 1); break;
++	default: break;
++	}
++}
++
++static void packet_select(uint16_t i, bool hold)
++{
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	switch (i) {
++	case PK_MODE: c.pkt_mode = step(modes, sizeof modes, c.pkt_mode, hold); break;
++	case PK_TXDELAY: c.pkt_txdelay = step(txdelays, sizeof txdelays, c.pkt_txdelay, hold); break;
++	case PK_PERSIST: c.pkt_persist = step(persists, sizeof persists, c.pkt_persist, hold); break;
++	case PK_SLOT: c.pkt_slot = step(slots, sizeof slots, c.pkt_slot, hold); break;
++	case PK_KISS: c.kiss = !c.kiss; break;
++	case PK_HOLD: c.pkt_hold_s = step(holds, sizeof holds, c.pkt_hold_s, hold); break;
++	case PK_SSID: c.pkt_ssid = (uint8_t)((c.pkt_ssid + (hold ? 15u : 1u)) % 16u); break;
++	default: return;
++	}
++	ui_svc_aprs_set_cfg(&c);
++	ui_dirty();
++}
++
++const ui_scr_def_t ui_packet_screen = {
++	.name = "packet", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(TITLE_PACKET, "Packet"),
++	.count = packet_count, .item = packet_item, .select = packet_select,
++};
++#endif
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index fdcff89..1df85d4 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -76,7 +76,7 @@ so with two pages a sector is erased once every 64 saves.
+ ### 2.1 Pages
+ 
+ `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
+-`SETTINGS_PAGES` is the number its size needs (2 now, 412 bytes); the page field allows 16 (3776 bytes). Each page is
++`SETTINGS_PAGES` is the number its size needs (2 now, 420 bytes); the page field allows 16 (3776 bytes). Each page is
+ a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
+ 
+ | Rule | Why |
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 7d8fa1e..4f1b346 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -782,9 +782,9 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
+ 
+ # DM32-packet: the simulator with the packet modes (PACKET channels and VFO, their quick tiles and editor rows) for the
+ # screenshots in DM32-packet docs/screens
+-uiSimPkt: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c
++uiSimPkt: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c $(CORE)/ui/ui_packet.c
+ 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_PKT=1 -o $@ uiSim.c $(UIAPP) $(CJK) \
+-		$(CORE)/pkt/pkt_mode.c -lz
++		$(CORE)/pkt/pkt_mode.c $(CORE)/ui/ui_packet.c -lz
+ 
+ # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
+ # commit's beeps for a before and after comparison. We copy that beep.h into out/beep/radio/ and put out/beep first on
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index bd48cb8..18e9aa5 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
+ 	CHECK(settings_flush());
+ 	n_ev = 0;
+ 	CHECK(ui_svc_factory_reset());
+-	sim_flash_cut_after(452);	// the settings records (page 1: 192 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
++	sim_flash_cut_after(460);	// the settings records (page 1: 200 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
+ 	storage_job_poll();
+ 	sim_flash_power_on();
+ 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 87d771a..9812175 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -962,8 +962,17 @@ static void test_settings_layout(void)
+ 		{ offsetof(settings_t, aprs_modem), 406 },	// was reserved11[0]: an older record reads 0, AFSK
+ 		{ offsetof(settings_t, reserved11), 407 },
+ 		{ offsetof(settings_t, aes_mi_res), 408 },
++		// DM32-packet's Packet settings, appended: an older record reads 0, each one's default
++		{ offsetof(settings_t, pkt_mode), 412 },
++		{ offsetof(settings_t, pkt_txdelay), 413 },
++		{ offsetof(settings_t, pkt_persist), 414 },
++		{ offsetof(settings_t, pkt_slot), 415 },
++		{ offsetof(settings_t, pkt_hold_s), 416 },
++		{ offsetof(settings_t, pkt_ssid), 417 },
++		{ offsetof(settings_t, pkt_flags), 418 },
++		{ offsetof(settings_t, reserved12), 419 },
+ 	};
+-	CHECK(sizeof(settings_t) == 412);
++	CHECK(sizeof(settings_t) == 420);
+ 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
+ 		if (offs[i].got != offs[i].want) {
+ 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index b706772..3fbca6d 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -538,6 +538,14 @@ static void aprs_sim_reset(void)
+ 	aprs_sim.cfg.ssid = 7;
+ 	aprs_sim.cfg.path = APRS_PATH_WIDE1_WIDE2;
+ 	aprs_sim.cfg.level = 50;
++#if CONFIG_PKT
++	aprs_sim.cfg.kiss = true;		// the Packet settings' defaults (DM32-packet aprs.c)
++	aprs_sim.cfg.pkt_mode = 3;
++	aprs_sim.cfg.pkt_txdelay = 30;
++	aprs_sim.cfg.pkt_persist = 63;
++	aprs_sim.cfg.pkt_slot = 10;
++	aprs_sim.cfg.pkt_hold_s = 60;
++#endif
+ }
+ bool ui_svc_aprs_view(aprs_view_t *v)
+ {
+@@ -1992,6 +2000,10 @@ uint8_t aprs_modem(void)
+ {
+ 	return 3;
+ }
++uint8_t aprs_pkt_mode_default(void)
++{
++	return 3;
++}
+ 
+ // A PACKET channel's or VFO's packet mode (DM32-packet): its color code field, as the radio core keeps it
+ bool ui_svc_pkt_mode(uint8_t mode)
+@@ -2016,7 +2028,7 @@ bool ui_svc_mode(uint8_t mode)
+ 	view.dmr.active = mode == RADIO_MODE_DMR;
+ #if CONFIG_PKT
+ 	if (mode == RADIO_MODE_PACKET && !pkt_mode_ok(view.ch.color_code)) {
+-		view.ch.color_code = aprs_modem();	// as the radio core: the packet mode in use
++		view.ch.color_code = aprs_pkt_mode_default();	// as the radio core: the default packet mode
+ 		if (view.vfo)
+ 			vfo_cc = view.ch.color_code;
+ 	}
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 383b2e8..1bad681 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -166,7 +166,9 @@ SNMP_FLAGS = {"off": 0x01, "rf_off": 0x02, "rf_write": 0x04, "usb_traps_off": 0x
+ APRS_FIELDS = {name: i for i, name in enumerate(
+     ["tx", "region", "freq_hz", "ssid", "lat", "lon", "pos_src", "interval_s", "smart", "via", "dmr_dst", "level",
+      "path", "kiss", "dmr_udt", "after_ptt", "distance_m", "rx", "igate", "igate_tx", "digi", "txdelay",
+-     "dmr_gps", "to_is", "power", "ambiguity", "mute", "modem", "modem_tmp"])}
++     "dmr_gps", "to_is", "power", "ambiguity", "mute", "modem", "modem_tmp",
++     # the Packet settings (DM32-packet)
++     "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid"])}
+ # The packet modems (CONFIG_PKT; NinoTNC's mode numbers): names for "aprs set modem|modem_tmp NAME"
+ APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3}
+ APRS_REGIONS = {"na": 0, "eu": 1, "au": 2, "nz": 3, "jp": 4, "cn": 5, "custom": 6}
