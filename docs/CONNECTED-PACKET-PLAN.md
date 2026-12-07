@@ -189,6 +189,13 @@ Help. A connect goes to converse mode (TNC2's auto converse); Ctrl-C back to cmd
 back. Host test tests/test_term.c (20 checks). On air through the hat to LinBPQ (tools/l2_bpq_air_test.py part 4):
 Ctrl-C, DISPLAY, C, the node's CTEXT, INFO in converse, Ctrl-C, D, QUIT: 7/7.
 
+**KISS return (2026-12-07, patch 0030):** KISS's return frame (C0 FF C0) on the serial port leaves KISS as a TNC2
+does: the KISS setting goes off (saved; KISS ON at the prompt turns it back on) and the terminal's `cmd:` prompt
+opens. A network KISS client's return frame is still ignored (its closing would turn the serial port's KISS off).
+On the radio: KISS on, C0 FF C0 gives the prompt, DISPLAY answers, QUIT leaves KISS off, KISS ON turns it on again;
+tools/l2_bpq_air_test.py 43/43 (two earlier runs 38/43, details not kept, and 42/43, an unanswered query with link
+retries; the test runs with KISS off, so the new code isn't on its path).
+
 **Fixed: C4FSK frames with the P bit set were often lost live (found and fixed 2026-12-07).**
 - Symptom: connected mode with LinBPQ through the hat lost many of LinBPQ's I frames (P=1); LinBPQ polled and resent
   every FRACK, so text took 6-45 s. Isolated (the hat sending a frame every 2.3 s): P=0 and UI 10/10, the same text

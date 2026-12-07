@@ -1,0 +1,60 @@
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 215a4ea..837e698 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -287,6 +287,29 @@ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms)
+ 	}
+ }
+ 
++#if CONFIG_PKT
++// KISS's return frame (C0 FF C0) on the serial port: out of KISS, as a TNC2 leaves it: the KISS setting off (saved;
++// KISS ON turns it back on) and the terminal's prompt. Not from a network client: its going away would turn the
++// serial port's KISS off
++static void kiss_return(uint32_t now_ms)
++{
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	if (c.kiss) {
++		c.kiss = false;
++		aprs_set_cfg(&c, now_ms);
++	}
++	if (term.ops == NULL) {
++		pkt_term_init(&term, &term_ops, NULL);
++	}
++	if (!term.open) {
++		aprs_kiss_hold(true);
++	}
++	term_ms = term.idle_ms = now_ms;
++	pkt_term_open(&term);
++}
++#endif
++
+ static bool kiss_byte(aprs_kiss_src_t src, uint8_t b, uint32_t now_ms)
+ {
+ 	if (src == APRS_KISS_SERIAL) {
+@@ -305,6 +328,12 @@ static bool kiss_byte(aprs_kiss_src_t src, uint8_t b, uint32_t now_ms)
+ 	if (n == 0) {
+ 		return false;
+ 	}
++#if CONFIG_PKT
++	if (src == APRS_KISS_SERIAL && n == 1u && kiss.buf[0] == KISS_CMD_RETURN) {
++		kiss_return(now_ms);
++		return true;
++	}
++#endif
+ 	aprs_host_kiss_frame(kiss.buf, n, now_ms);
+ 	return true;
+ }
+@@ -371,6 +400,12 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
+ 		}
+ #if CONFIG_APRS_AFSK
+ 		(void)kiss_byte(APRS_KISS_SERIAL, b, now_ms);
++#if CONFIG_PKT
++		if (term.open) {	// a KISS return frame opened the terminal: the rest is typing
++			pkt_term_input(&term, buf + i + 1, len - i - 1u);
++			return;
++		}
++#endif
+ #endif
+ 	}
+ }
