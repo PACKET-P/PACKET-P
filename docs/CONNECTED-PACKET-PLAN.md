@@ -281,7 +281,7 @@ one's default).
   refused, the terminal and the keys change them; tools/l2_bpq_air_test.py 43/43.
 - Screen: docs/screens/p7_packet_link_settings.png (the radio).
 
-### The user's list (docs/TODO.md, 2026-12-07, patches 0031-0035; simulator and host tests only, not yet on the radio)
+### The user's list (docs/TODO.md, 2026-12-07, patches 0031-0035; on the radio since build p26)
 
 - **0031 Link settings submenu.** Tools > Packet: FRACK, RETRY, MAXFRAME and PACLEN move to a last row, Link
   settings (its own list, numbered 1-4). Packet has 12 rows, numbered by RadioFoundry's rule (item_num_set: 1-9,
@@ -314,7 +314,41 @@ one's default).
   empty-screen line on the gallery's satellite pages (its route reaches the Terminal in the packet build); not
   checked whether that predates this work.
 - Screens: docs/screens/p8_*.png (the simulator).
-- On the radio, still to check: the LED on a real carrier; a connect landing in the list after a restart.
+- On the radio, still to check: a connect landing in the list after a restart. (The LED: see 0039 below.)
+
+### 9600CI shaping, busy detect, the rest of the list (2026-12-07, patches 0036-0043, on the radio as build p31)
+
+- **0036 Bench commands** for the transmit waveform investigation (DL_CHIP_SOC_WAVE, DL_CHIP_SOFT_C4), and
+  **0037 software Gaussian shaping** for 9600CI: the chip's DMR root-raised-cosine pulse nearly closed the eye at the
+  hat. docs/C4FSK-SOFT-SHAPING.md has the cause, the method, eye diagrams and results.
+- **0038 Busy detect by the decoder**, as packet TNCs do it: a frame being received, or a preamble seen, within the
+  last slot. The FM carrier counts too only with Packet > Link settings > Busy detect "Decoder + carrier". A whole
+  clear slot after any busy moment before each p-persistence draw. The decoders count preambles
+  (air_framer_preamble_hits, pkt_gfsk pre_hits). The hat does the same from firmware 0.2.2
+  (HS-packet docs/KISS.md). With both: 40 of 40 connects first time.
+- **0039 TODO items 6-8:**
+  - The main menu: 6 APRS, 7 Packet, 8 Tools, 9 Settings. Tools keeps its numbers, apart from APRS (gone) and
+    Satellite (now 8).
+  - The green LED in every packet mode. FM-path modes: the squelch, as 0033. Baseband modes: the signal strength
+    (-114 dBm or more; the DM-32 reads -126 with nothing) or the decoders' DCD, held 250 ms. Also during an
+    APRS-style job's wait for a clear channel.
+  - Home on a PACKET channel: "Connected to X" (or Connecting / Disconnecting) while the link is up, else "Heard X
+    16s ago" (aprs_pkt_activity), else as before.
+  - Checked on the radio in all five modes. A full-deviation C4FSK carrier reads as noise to the FM squelch, even on
+    a plain FM channel, so the FM-path modes were checked with the hat at `CDEV4 500`.
+- **0040 CONFIG_PKT_BENCH** (default off): 0036's commands, the modulator registers in the register window and the
+  software modulator's extra figures are left out of images; the soft shaping switch (DL_CHIP_AIR_SOFT) stays.
+  2.3 KB flash and 1.3 KB RAM back. Build: flash 69.54%, RAM 94.22%.
+- **0041 9600CI keyed in plain FM** (the default; build p29): the job keys the radio in FM with no sub-tone and the
+  software modulator draws the job's symbols itself (hal_afsk_t.c4_start), with no air interface session and no slot
+  interrupt. The switch (DL_CHIP_AIR_SOFT, `d.air_soft`) has three settings: "fm", "phy" (0037's version), "chip".
+  Host test: aprsRadioTestPkt test_packet_fm_c4. Level spread about halved on the SDR (96 Hz against 183).
+- **0042 interrupt profile** (bench only): found what still stalled the modulator.
+- **0043 no receiver readings during a burst:** the 25 ms RSSI and noise reads run with interrupts off on the DM-32
+  (about 185 + 140 µs); skipped while an FM-keyed burst goes out. Longest stall 197 -> 98 µs.
+- Simulated weak signals (SDR captures plus software noise): the FM-keyed path needs about 4 dB less signal than the
+  chip's pulse for 1% symbol errors with a wide receiver, about 0.5 dB with a narrow one, and has no error floor.
+  docs/C4FSK-SOFT-SHAPING.md has the figures. Build p31: flash 69.65%, RAM 94.29%.
 
 ### Future: nearby nodes by GPS distance (user note, 2026-12-06; not scheduled)
 

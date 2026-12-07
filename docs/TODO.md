@@ -35,6 +35,11 @@ host tests only, not yet checked on the radio. Add items below.
    while one is up, else the last station heard ("Heard 2E0SIP-7 30s ago", from aprs_pkt_stations' heard list), else
    today's text (user, 2026-12-07). With the next build.
 
+9. **Busy detect while waiting to transmit.** A transmit job closes the baseband receive session and puts the board in
+   FM for its clear-channel wait (aprs_rf_start), so the decoders' busy detect (patch 0038) only knows what it heard
+   before the wait began; during the wait only the FM carrier (with "Decoder + carrier") or the job's own slot timing
+   can hold it off. Found 2026-12-07 while doing patch 0041; not yet looked into.
+
 Patch 0039 notes. Main menu: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
 (gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the
 baseband modes from the signal strength (-114 dBm or more; the DM-32 reads -126 with nothing) or the decoders' DCD,
