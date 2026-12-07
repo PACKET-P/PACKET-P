@@ -1,0 +1,157 @@
+# 9600CI transmit: software pulse shaping
+
+The DM-32 draws its 9600 C4FSK signal in software rather than letting the HR_C7000 shape it. This note says why, how
+it works, how well it does, and how to switch back.
+
+| Patch | What |
+|---|---|
+| 0037 | Software Gaussian shaping, inside the chip's physical layer (the first version) |
+| 0040 | The bench tools behind a build switch, `CONFIG_PKT_BENCH` |
+| 0041 | The transmission keyed in plain FM instead, with no physical layer (the default since) |
+| 0042 | Bench only: a per-interrupt profile of a transmission |
+| 0043 | No receiver readings during a burst (they stalled the modulator every 25 ms) |
+
+## The problem
+
+Connecting from the radio to an MMDVM_HS hat in 9600CI often needed retries. The hat counted many frames it could
+not correct, even on a strong signal. In the other direction, hat to radio, it was clean.
+
+## The cause: the chip's DMR pulse
+
+- The HR_C7000's physical layer shapes 4FSK with DMR's root-raised-cosine pulse (roll-off 0.2), always. The
+  datasheet has no transmit filter setting.
+- A root-raised-cosine pulse only gives a clean eye with the matching filter at the receiver. DMR radios have it. A
+  packet receiver like the hat's ADF7021, or a NinoTNC, has none: it slices the demodulated signal directly.
+- NinoTNC and MMDVM-TNC both send and expect a Gaussian pulse of BT 0.6 (MMDVM-TNC `Mode2TX.cpp`; Nino's simulator
+  `gauss4fsk_9600.ini`; M0LTE's soundmodem matches it). An ideal BT 0.6 pulse spreads the levels by only about
+  31 Hz at the symbol centre, so it isn't the limit.
+- The deviation was not wrong. An alternating preamble through root-raised cosine peaks about √2 higher than the
+  outer level, which looked like over-deviation on the SDR. (A first "fix" that lowered the deviation was wrong and
+  was withdrawn.)
+
+## How it works
+
+- The two-point modulator's bias register, SIG_CENTER (modem register 0x11000108), moves the carrier. On the DM-32,
+  bits 23:16 are the live byte: DC coupled, about 29-31 Hz a step at DC and 26 Hz a step flat from 1 to 4.8 kHz.
+  28.7 Hz a step is used. Bits 31:24 move nothing. This is not the 8 kHz audio path: the bias is written directly.
+- A 40 kHz timer interrupt (TIMER_AFSK) writes the bias every 25 µs: the sum of the five symbols around that moment,
+  each through a Gaussian pulse of BT 0.6 (32 phases a symbol).
+- The symbol timing comes from the free-running 84 MHz clock, not from counting ticks, so a late tick doesn't slip
+  the symbol rate (a tick-counted stream ran at 4791 symbols/s).
+- **Keyed in FM (the default, patch 0041):** a 9600CI job keys the radio in plain FM with no sub-tone, the board
+  already being in FM for the clear-channel wait. The microphone is muted and the chip's own modulation turned to
+  nothing (RF_MOD_BIAS's amplitude bytes 0), and the timer draws the job's symbols straight from its buffer, TXDELAY's
+  preamble included, then stops itself. No physical layer and no slot interrupt are involved. Code:
+  `hal_afsk_t.c4_start` (`platform/hrc7000/hrc_afsk.c`) and `platform/hrc7000/air_softtx.c`; the job in
+  `core/radio/radio_sm.c`. The DM-32's bias byte and step are in its board file (`c4_shift = 16`,
+  `c4_hz_x10 = 287`).
+- **No receiver readings during a burst (patch 0043):** the radio task reads the RF chip's signal strength and noise
+  every 25 ms, and on the DM-32 each register read is a bus frame with interrupts off (about 185 and 140 µs). That
+  stalled the modulator for most of a symbol every 25 ms. The readings are skipped while a burst goes out (nothing
+  uses them while transmitting). The longest stall fell from 197 to 98 µs; what's left is the operating system's
+  1 ms tick (60-98 µs).
+- **Stuck timer:** the interrupt controller acts on a rising edge only, so a request still raised when the handler
+  returns leaves the timer silent. The handler clears the request until it stays clear, and the transmit job's
+  busy check restarts the timer if no tick has come for 2 ms.
+
+CPU cost while transmitting: about 10%. The handler takes 2.6 µs on average and 9.8 µs at most.
+
+## The signal
+
+![Eye diagrams, level histograms and spectra from an RTL-SDR](screens/c4fsk_eye_compare.png)
+
+From an RTL-SDR, with the radio on 438.800 MHz into a dummy load. Each row is the data part of one transmission,
+without its preamble:
+- **Top:** software shaping keyed in FM (the default).
+- **Second:** software shaping inside the physical layer (patch 0037's version).
+- **Third:** the chip's own DMR pulse (before patch 0037).
+- **Bottom:** the hat, for reference, at a much stronger level.
+
+At the symbol centre:
+
+| Signal | Level spread (std dev) | Worst-case opening | Opening, 1st to 99th percentile | 99% bandwidth |
+|---|---|---|---|---|
+| Software Gaussian keyed in FM | 96 Hz | 65% | 74% | 8.5 kHz |
+| Software Gaussian in the physical layer | 183 Hz | 16% | 44% | 8.8 kHz |
+| Chip DMR pulse | 363 Hz | 0% | 14% | 9.8 kHz |
+| Hat | 38 Hz | 83% | 90% | 8.5 kHz |
+
+The opening is the narrowest gap between neighbouring levels, as a share of the level spacing (about 1.7 kHz). The
+chip's pulse also puts its outer levels about 12% high (±2.8 kHz against ±2.5) and smears its crossings across the
+symbol, so a receiver that times itself from them, as the hat's does, samples away from the best moment.
+
+## Weak signals
+
+![Symbol error rate against C/N for the three transmit paths](screens/c4fsk_weak_signal.png)
+
+The same captures, data only, with noise added in software at each signal level (the same noise for every path),
+then FM-demodulated and hard-sliced as a simple receiver would, with two post-detection filters: wide (A, 7.2 kHz)
+and narrow (B, 3.6 kHz). Signal level for a 1% symbol error rate:
+
+| Transmit path | Receiver A | Receiver B |
+|---|---|---|
+| Software Gaussian keyed in FM | **15.6 dB** | **9.8 dB** |
+| The same, before patch 0043 | 16.3 dB | 10.3 dB |
+| Software Gaussian in the physical layer | 18.9 dB | 13.7 dB |
+| Chip DMR pulse | 19.4 dB | 10.3 dB |
+
+- Against a wide receiver the FM-keyed path needs about 4 dB less signal than the chip's pulse; against a narrow
+  one, about 0.5 dB less. A narrow filter partly undoes the chip's pulse (it acts a little like DMR's matching
+  filter), which is why the gap closes there.
+- The FM-keyed path has no error floor: no errors from 22 dB up. The chip's pulse keeps making errors at strong
+  signals (0.3% with receiver A, 0.1% with B), its leftover inter-symbol interference, which matches the hat's
+  uncorrectable frames at -47 dBm.
+- Limits: a model receiver with ideal timing and thresholds, not the hat's chip; about 1,600-1,900 data symbols per
+  path with 10 noise runs each, so rates under about 1e-4 aren't resolved. C/N is measured in 12.5 kHz.
+
+## Results on the air
+
+Radio to the hat, connects to the node at 2E0SIP-7 on 438.800 MHz (a strong signal, so these show reliability, not
+margin):
+
+| Transmit path | TXDELAY | First-time connects | Frames the hat couldn't correct |
+|---|---|---|---|
+| Chip DMR pulse | 300 ms | 6 of 10 | 9 |
+| Software Gaussian in the physical layer | 300 ms | 19 of 20 | 2 |
+| Software Gaussian in the physical layer | 150 ms | 10 of 10 | |
+| Software Gaussian keyed in FM | 300 ms | 20 of 20, then 8 of 8 after patch 0043 | 1 in 61 |
+
+With decoder busy detect on both ends as well (patch 0038, hat firmware 0.2.2), the physical-layer version got 40 of
+40 first time.
+
+## The switch
+
+- Keyed in FM is the default at every start. It isn't in the menus.
+- The debug link picks the path until the next restart, and reports the last transmission's figures:
+
+  ```python
+  import rfoundry_debug as R
+  d = R.DebugLink('/dev/ttyUSB0')
+  d.air_soft()          # read: mode, ticks, interrupt time, underruns, ...
+  d.air_soft("fm")      # software Gaussian keyed in FM (the default; True works too)
+  d.air_soft("phy")     # software Gaussian inside the physical layer (patch 0037's version)
+  d.air_soft("chip")    # the chip's DMR pulse (False works too)
+  ```
+
+- 4800GI still uses the chip's own path; software shaping for it is parked.
+
+## Bench tools (`CONFIG_PKT_BENCH`)
+
+None of these are in a normal image:
+- **`DL_CHIP_SOC_WAVE`:** writes a step, sine or square into a SoC register for a while.
+- **`DL_CHIP_SOFT_C4`:** a whole C4FSK burst written into SIG_CENTER with interrupts off (radio keyed with the
+  debug link's PTT).
+- **The modulator registers** opened to the debug link's register window.
+- **Extra figures** from the software modulator: chunk sizes, the longest run of one symbol, the timer's state at the
+  end.
+- **Interrupt profile (patch 0042):** during an FM-keyed transmission every other interrupt handler is wrapped and
+  timed by source, and every gap over 60 µs between ticks is logged. Read `hrc_softtx_prof`, `hrc_softtx_gaps` and
+  `hrc_softtx_ngaps` at their addresses (from `nm` on the ELF) with the debug link's memory read.
+
+To build with them:
+
+```sh
+./build.sh CONFIG_PKT_BENCH=y
+```
+
+Python: `d.soc_wave(...)`, `d.soft_c4(...)`; both answer "bad argument" on an image without the bench.

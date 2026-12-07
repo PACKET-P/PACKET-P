@@ -35,6 +35,8 @@ DM-32 Packet supports five of the [NinoTNC](https://tarpn.net/t/nino-tnc/nino-tn
 | AFSK 1200 baud, IL2P | 1200AI | FM | 7 | – | Untested |
 | AFSK 1200 baud, AX.25 | 1200A | FM | 6 | 1 | Works upstream |
 
+The DMR chip shapes 4FSK for DMR receivers only, so 9600CI is shaped in software instead: see [docs/C4FSK-SOFT-SHAPING.md](docs/C4FSK-SOFT-SHAPING.md).
+
 ## Attribution
 
 | Project | Author | Used for |
