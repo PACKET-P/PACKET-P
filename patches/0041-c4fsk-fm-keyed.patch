@@ -1,0 +1,618 @@
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+index 5f47bd1..c028775 100644
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -386,6 +386,7 @@ static void aprs_listen_route(bool on);
+ // under space. Bench, 25 kHz: 435 gave 3.1 kHz peak, 725 4.7 kHz; 1450 and up are limited near 5.2 kHz
+ static const hrc_afsk_board_t afsk_board = {
+ 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = 9,
++	.c4_shift = 16, .c4_hz_x10 = 287,	// as the air interface's (air_softtx.c)
+ };
+ #endif
+ 
+diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
+index 8a85146..e01492e 100644
+--- a/core/debuglink/debuglink_chipreg.c
++++ b/core/debuglink/debuglink_chipreg.c
+@@ -255,7 +255,7 @@ static size_t soft_c4(const uint8_t *req, uint16_t len, uint8_t *out)
+ #endif
+ 
+ #if CONFIG_PKT
+-// chip DL_CHIP_AIR_SOFT: set u8 (0 off, 1 on, else read) -> on u8, ticks u32, isr avg u32, isr max u32, clock Hz u32,
++// chip DL_CHIP_AIR_SOFT: set u8 (HAL_AIR_SOFT_*: 0 the chip pulse, 1 soft keyed in FM, 2 soft in the physical layer; else read) -> method u8, ticks u32, isr avg u32, isr max u32, clock Hz u32,
+ // busy per mille u32, underruns u32, symbols u32: the software pulse shaping of 9600 C4FSK (hal_system_t.air_soft) and
+ // its last transmission's figures
+ static size_t air_soft(const uint8_t *req, uint16_t len, uint8_t *out)
+@@ -266,7 +266,7 @@ static size_t air_soft(const uint8_t *req, uint16_t len, uint8_t *out)
+ 		return answer(out, DL_ST_UNAVAILABLE, 0);
+ 	}
+ 	out[0] = DL_ST_OK;
+-	out[1] = st.on ? 1u : 0u;
++	out[1] = st.on;
+ 	put32(out + 2, st.ticks);
+ 	put32(out + 6, st.isr_avg);
+ 	put32(out + 10, st.isr_max);
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index dec53d0..64d9b61 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6116,6 +6116,17 @@ static bool pkt_tap_on;			// GFSK receive: the tap is open
+ static uint32_t pkt_dcd_ms;		// the packet receivers' last sign of traffic: a frame or a preamble (CSMA)
+ static uint32_t pkt_pre_seen;
+ static uint32_t pkt_led_ms;		// the green LED's last sign of a station: a carrier or the decoders' DCD
++static bool pkt_fm_tx;			// the job's C4FSK goes out keyed in FM by the software modulator (afsk c4_start)
++
++// 9600 C4FSK keyed in plain FM by the board's software modulator (the default where the board has it), rather than
++// through an air interface session (the chip's pulse, or the software one inside the physical layer)
++static bool pkt_fm_c4(uint8_t modem)
++{
++	hal_air_soft_stats_t st;
++	return modem == PKT_MODE_C4FSK9600 && board.afsk != NULL && board.afsk->c4_start != NULL &&
++	       board.system != NULL && board.system->air_soft != NULL && board.system->air_soft(0xFFu, &st) &&
++	       st.on == HAL_AIR_SOFT_FM;
++}
+ static pkt_gfsk_rx_t pkt_grx;
+ 
+ static const air_mode_t *pkt_air_mode(uint8_t modem)
+@@ -6317,11 +6328,13 @@ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
+ 	if (phase == APRS_RF_OFF) {
+ 		return;
+ 	}
+-	bool air_job = false;
++	bool air_job = false, fm_c4 = false;
+ #if CONFIG_PKT
+ 	air_job = sm->aprs_job.nsyms != 0;
++	fm_c4 = pkt_fm_tx;
++	pkt_fm_tx = false;
+ #endif
+-	if (phase == APRS_RF_SEND && !air_job) {
++	if (phase == APRS_RF_SEND && (!air_job || fm_c4)) {
+ 		board.afsk->tx_stop();
+ 	}
+ 	if (phase >= APRS_RF_KEYUP) {
+@@ -6435,6 +6448,24 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 		outputs(sm);
+ 		changed(sm);
+ #if CONFIG_PKT
++		if (sm->aprs_job.nsyms != 0 && pkt_fm_c4(sm->aprs_job.modem)) {
++			// 9600 C4FSK keyed in FM (the board is in FM for the listen above), no sub-tone: the software modulator
++			// draws the symbols, TXDELAY's preamble among them, on the modulator's bias; no air interface session
++			if (!key_tx(sm, sm->aprs_job.hz, RADIO_BW_12K5, aprs_tx_power(sm->view.power), &none)) {
++				aprs_rf_end(sm, APRS_RF_NO_KEY, now_ms);
++				return;
++			}
++			pkt_fm_tx = board.afsk->c4_start(sm->aprs_job.tones, sm->aprs_job.nsyms,
++							 pkt_air_mode(sm->aprs_job.modem)->profile.dev_outer_hz);
++			sm->aprs_phase = APRS_RF_SEND;	// before an end: the stop and unkey both happen
++			sm->aprs_ms = now_ms;
++			if (!pkt_fm_tx) {
++				pkt_fm_tx = true;	// so the end stops the routing c4_start may have left
++				aprs_rf_end(sm, APRS_RF_NO_AFSK, now_ms);
++				return;
++			}
++			break;
++		}
+ 		if (sm->aprs_job.nsyms != 0) {
+ 			// C4FSK and GFSK: the session primed before the key goes down, started after it (air_session.h)
+ 			pkt_tx_syms = sm->aprs_job.tones;
+@@ -6490,6 +6521,14 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 		break;
+ 	case APRS_RF_SEND:
+ #if CONFIG_PKT
++		if (pkt_fm_tx) {
++			if (!board.afsk->tx_busy()) {
++				aprs_rf_end(sm, APRS_RF_SENT, now_ms);
++			} else if (now_ms - sm->aprs_ms > APRS_SEND_MAX_MS) {
++				aprs_rf_end(sm, APRS_RF_TIMEOUT, now_ms);
++			}
++			break;
++		}
+ 		if (sm->aprs_job.nsyms != 0) {
+ 			if (air_session_tx_state(&pkt_ses) == AIR_TX_DONE) {
+ 				aprs_rf_end(sm, APRS_RF_SENT, now_ms);
+diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
+index eee64ab..99f8572 100644
+--- a/hal/hal_afsk.h
++++ b/hal/hal_afsk.h
+@@ -47,6 +47,11 @@ typedef struct {
+ 	// with amp = the counts level gives a full tone; it fills up to max samples). flat: the transmitter's band-pass and
+ 	// pre-emphasis off for it (a baseband mode, DM32-packet core/pkt). tx_busy and tx_stop as for tones
+ 	bool (*pcm_start)(size_t (*gen)(int16_t *out, size_t max, int16_t amp), uint8_t level, bool flat);
++	// Optional (NULL: none; DM32-packet): 9600 C4FSK drawn by the board's software modulator with the transmitter keyed
++	// in FM: nsyms symbols, four to a byte, first in the top bits (the DMR dibit map: 01 +3, 00 +1, 10 -1, 11 -3),
++	// dev_outer_hz the outer level's deviation. False when the board's switch (hal_system_t.air_soft) isn't
++	// HAL_AIR_SOFT_FM, or it can't. syms stays valid until tx_busy() is false; tx_busy and tx_stop as for tones
++	bool (*c4_start)(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz);
+ 	// Optional receive path (NULL / 0 when there is none). Set the rate with HAL_AFSK_RX_RATE()
+ 	uint32_t rx_rate_hz;
+ 	bool (*rx_start)(void);
+diff --git a/hal/hal_system.h b/hal/hal_system.h
+index 48ef728..9fdbaec 100644
+--- a/hal/hal_system.h
++++ b/hal/hal_system.h
+@@ -13,9 +13,15 @@
+ // the UID and leave the rest 0
+ enum { HAL_CHIP_STM32F4 = 0, HAL_CHIP_HRC7000 = 1 };
+ 
++// 9600 C4FSK's transmit method (hal_system_t.air_soft; DM32-packet): the chip's own DMR pulse through the physical
++// layer; the software Gaussian with the radio keyed in plain FM (hal_afsk_t.c4_start: no physical layer, no slot
++// interrupt; the default); the software Gaussian inside the physical layer's transmission (its slot interrupt holds
++// the drawing off for about 200 us a slot)
++enum { HAL_AIR_SOFT_CHIP = 0, HAL_AIR_SOFT_FM = 1, HAL_AIR_SOFT_PHY = 2 };
++
+ // The software modulator's figures (hal_system_t.air_soft; DM32-packet)
+ typedef struct {
+-	bool on;			// the switch (the next transmission)
++	uint8_t on;			// the switch for the next 9600 C4FSK transmission: HAL_AIR_SOFT_*
+ 	uint32_t ticks;			// its interrupts in the last transmission
+ 	uint32_t isr_avg, isr_max;	// their duration, in the platform's clock (isr_clk_hz)
+ 	uint32_t isr_clk_hz;
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index df7685c..308c6eb 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -10,8 +10,14 @@
+ // TIMER_AFSK at 40 kHz (no AFSK transmission runs meanwhile; hrc_afsk.c registers its own handler at each start):
+ // each tick writes the bias: the sum of the five symbols around the moment, each through the pulse (BT 0.6, 32 phases
+ // a symbol). The moment comes from the free-running clock, not a count of ticks: the slot interrupt runs long enough
+-// to lose a tick or two each slot, which slipped a tick-counted stream to 4791 symbols/s (measured). The symbols come from the physical layer's slot interrupt, the chunk
+-// it gives the chip, through a ring; with none queued the carrier sits unmodulated.
++// to lose a tick or two each slot, which slipped a tick-counted stream to 4791 symbols/s (measured).
++//
++// Two ways to send (the switch, hal_system.h HAL_AIR_SOFT_*):
++// - FM (the default, hrc_air_soft_fm_start): the radio keyed in plain FM, the symbols straight from the job's buffer,
++//   the chip's own modulation and the microphone off. No physical layer, so no slot interrupt holds the drawing off:
++//   the levels came out about half as spread as the other way (SDR, 2026-12-07).
++// - PHY (hrc_air_soft_ops): inside the physical layer's transmission, the symbols from its slot interrupt, the chunk
++//   it gives the chip, through a ring; with none queued the carrier sits unmodulated.
+ #include <string.h>
+ #include "config.h"
+ #include "platform.h"
+@@ -25,13 +31,14 @@
+ #define SYM_K		245427u		// symbols a clock tick, Q32: 4800 x 2^32 / 84 MHz (1.3 ppm)
+ #define RING		512u		// symbols: three and a half slots of 144
+ #define SIG_CENTER	(HRC7000_REG_BASE + C7_SIG_CENTER)
++#define MOD_BIAS	(HRC7000_REG_BASE + C7_RF_MOD_BIAS)
+ 
+ // The pulse: a rectangular symbol through a Gaussian of BT 0.6, 32 samples a symbol, tau = (j - 80) / 32 symbols
+ // from the symbol's centre; a steady level sums to 16384 at any phase
+ static const int16_t gauss[160] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 3, 6, 9, 15, 24, 38, 59, 89, 133, 194, 278, 392, 542, 736, 983, 1291, 1666, 2116, 2644, 3250, 3934, 4689, 5506, 6374, 7278, 8199, 9119, 10021, 10888, 11704, 12456, 13136, 13739, 14262, 14705, 15073, 15369, 15601, 15773, 15892, 15961, 15984, 15961, 15892, 15773, 15601, 15369, 15073, 14705, 14262, 13739, 13136, 12456, 11704, 10888, 10021, 9119, 8199, 7278, 6374, 5506, 4689, 3934, 3250, 2644, 2116, 1666, 1291, 983, 736, 542, 392, 278, 194, 133, 89, 59, 38, 24, 15, 9, 6, 3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+ 
+ static struct {
+-	bool on;			// the switch
++	uint8_t mode;			// the switch: HAL_AIR_SOFT_*
+ 	uint8_t shift;
+ 	uint16_t hz_x10;
+ 	bool running;
+@@ -54,7 +61,14 @@ static struct {
+ 	uint16_t kicks;
+ 	uint8_t end_ctrl;
+ 	bool end_masked, end_ours;
+-} s = { .on = true };
++	// FM: the job's symbols, how many, and RF_MOD_BIAS as it was
++	bool fm;
++	const uint8_t *src;
++	uint16_t n;
++	uint32_t mod_bias;
++} s = { .mode = HAL_AIR_SOFT_FM };
++
++static HRC_RAMFUNC void fm_end(void);
+ 
+ static HRC_RAMFUNC void tick(void)
+ {
+@@ -65,6 +79,9 @@ static HRC_RAMFUNC void tick(void)
+ 	for (int k = 0; k < 4 && (TMR_INTSTAT(TIMER_AFSK) & 1u) != 0; k++) {
+ 		hrc_timer_ack(TIMER_AFSK);
+ 	}
++	if (!s.running) {
++		return;		// one raised before the end: the bias is back as it was
++	}
+ 	if (s.ticks != 0 && c0 - s.c_last > s.gap_max) {
+ 		s.gap_max = c0 - s.c_last;
+ 	}
+@@ -78,7 +95,12 @@ static HRC_RAMFUNC void tick(void)
+ 		s.win[2] = s.win[3];
+ 		s.win[3] = s.win[4];
+ 		uint16_t t = s.tail;
+-		if (t != s.head) {
++		if (s.fm) {
++			static const int8_t lv[4] = { 1, 3, -1, -3 };
++			uint32_t k = s.idx - 1u;	// the symbol entering the window
++			s.win[4] = k < s.n ? lv[(s.src[k >> 2] >> (6u - 2u * (k & 3u))) & 3u] : 0;
++			s.symbols += k < s.n;
++		} else if (t != s.head) {
+ 			s.win[4] = s.ring[t % RING];
+ 			s.tail = (uint16_t)(t + 1u);
+ 			s.symbols++;
+@@ -110,12 +132,15 @@ static HRC_RAMFUNC void tick(void)
+ 	if (d > s.isr_max) {
+ 		s.isr_max = d;
+ 	}
++	if (s.fm && s.idx >= (uint32_t)s.n + 3u) {
++		fm_end();	// the last symbol's pulse has played out (it sits two symbols back in the window)
++	}
+ }
+ 
+ static bool begin(void *ctx, const air_profile_t *p)
+ {
+ 	(void)ctx;
+-	if (!s.on || s.running || p->sym_rate != 4800u) {
++	if (s.mode != HAL_AIR_SOFT_PHY || s.running || p->sym_rate != 4800u) {
+ 		return false;
+ 	}
+ 	s.base = REG32(SIG_CENTER);
+@@ -206,6 +231,79 @@ static HRC_RAMFUNC void end(void *ctx)
+ 
+ static const hrc7000_air_soft_ops_t ops = { begin, chunk, end, NULL };
+ 
++// FM: the end, from the tick after the last symbol or from hrc_air_soft_fm_stop
++static HRC_RAMFUNC void fm_end(void)
++{
++	hrc_timer_stop(TIMER_AFSK);
++	hrc_irq_enable(IRQ_TIMER4, false);
++	REG32(SIG_CENTER) = s.base;
++	REG32(MOD_BIAS) = s.mod_bias;
++	s.t_end = hrc_cycles();
++	s.fm = false;
++	s.running = false;
++}
++
++bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t shift, uint16_t hz_x10)
++{
++	if (s.mode != HAL_AIR_SOFT_FM || s.running || syms == NULL || nsyms == 0 || hz_x10 == 0 || shift > 24 ||
++	    (shift & 7u) != 0) {
++		return false;
++	}
++	s.shift = shift;
++	s.hz_x10 = hz_x10;
++	s.base = REG32(SIG_CENTER);
++	s.c = (int32_t)((s.base >> s.shift) & 0xFFu);
++	s.spu_q8 = (int32_t)(((uint32_t)dev_outer_hz * 2560u) / (3u * s.hz_x10));
++	// The chip's own modulation (and with it the microphone) off while the bias carries the signal (in FM 0 is none;
++	// the physical layer's set-up reads 0 as full scale, hence its 0x0101)
++	s.mod_bias = REG32(MOD_BIAS);
++	REG32(MOD_BIAS) = s.mod_bias & 0xFFFF0000u;
++	s.src = syms;
++	s.n = nsyms;
++	s.idx = 0;
++	memset(s.win, 0, sizeof s.win);
++	s.head = s.tail = 0;
++	s.fed = true;
++	s.ticks = s.isr_sum = s.isr_max = s.underruns = s.symbols = 0;
++	s.chunks = s.chunk_max = s.uni_chunks = s.uni_at = s.run = s.run_max = 0;
++	s.chunk_min = 0xFFFFu;
++	s.last = s.run_level = 0;
++	s.gap_max = s.end_age = 0;
++	s.kicks = 0;
++	s.t_begin = hrc_cycles();
++	s.t0 = s.t_begin;
++	s.fm = true;
++	s.running = true;
++	hrc_irq_register(IRQ_TIMER4, tick);
++	hrc_irq_enable(IRQ_TIMER4, true);
++	hrc_timer_periodic(TIMER_AFSK, TICK_US);
++	return true;
++}
++
++// From the task polling it (tx_busy): no tick for 2 ms means the interrupt went silent (the PIC acts on a rise only;
++// the PHY way's slot interrupt restarts it, and there is none here), so its request is dropped and cleared to rise again
++bool hrc_air_soft_fm_busy(void)
++{
++	uint32_t ps = hrc_irq_save();
++	bool busy = s.fm && s.running;
++	if (busy && hrc_cycles() - (s.ticks != 0 ? s.c_last : s.t_begin) > CLK_HZ / 500u) {
++		hrc_timer_ack(TIMER_AFSK);
++		PIC_INT_ST = 1u << IRQ_TIMER4;
++		s.kicks++;
++	}
++	hrc_irq_restore(ps);
++	return busy;
++}
++
++void hrc_air_soft_fm_stop(void)
++{
++	uint32_t ps = hrc_irq_save();
++	if (s.fm && s.running) {
++		fm_end();
++	}
++	hrc_irq_restore(ps);
++}
++
+ const hrc7000_air_soft_ops_t *hrc_air_soft_ops(uint8_t shift, uint16_t hz_x10)
+ {
+ 	if (s.running || hz_x10 == 0 || shift > 24 || (shift & 7u) != 0) {
+@@ -218,12 +316,12 @@ const hrc7000_air_soft_ops_t *hrc_air_soft_ops(uint8_t shift, uint16_t hz_x10)
+ 
+ bool hrc_air_soft(uint8_t set, hal_air_soft_stats_t *st)
+ {
+-	if (set <= 1u) {
+-		s.on = set != 0;
++	if (set <= HAL_AIR_SOFT_PHY) {
++		s.mode = set;
+ 	}
+ 	if (st != NULL) {
+ 		memset(st, 0, sizeof *st);
+-		st->on = s.on;
++		st->on = s.mode;
+ 		st->ticks = s.ticks;
+ 		st->isr_avg = s.ticks != 0 ? s.isr_sum / s.ticks : 0;
+ 		st->isr_max = s.isr_max;
+diff --git a/platform/hrc7000/air_softtx.h b/platform/hrc7000/air_softtx.h
+index 7ffe6b7..21db7a3 100644
+--- a/platform/hrc7000/air_softtx.h
++++ b/platform/hrc7000/air_softtx.h
+@@ -11,7 +11,13 @@
+ 
+ // The ops for hrc7000_air_t.soft_ops: the bias byte at shift in SIG_CENTER, hz_x10 its step in 0.1 Hz
+ const hrc7000_air_soft_ops_t *hrc_air_soft_ops(uint8_t shift, uint16_t hz_x10);
+-// hal_system_t.air_soft: the switch (set 0 / 1, else read) and the last transmission's figures
++// hal_system_t.air_soft: the switch (set HAL_AIR_SOFT_*, else read) and the last transmission's figures
+ bool hrc_air_soft(uint8_t set, hal_air_soft_stats_t *st);
+ 
++// The FM way (hal_afsk_t.c4_start through hrc_afsk.c): the transmitter keyed in FM by the caller first. False unless
++// the switch is HAL_AIR_SOFT_FM and nothing is being sent. Ends by itself after the last symbol (busy goes false)
++bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t shift, uint16_t hz_x10);
++bool hrc_air_soft_fm_busy(void);
++void hrc_air_soft_fm_stop(void);
++
+ #endif
+diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
+index 13510b7..944d425 100644
+--- a/platform/hrc7000/hrc_afsk.c
++++ b/platform/hrc7000/hrc_afsk.c
+@@ -19,6 +19,9 @@
+ #include "prompt_fifo.h"
+ #include "fm_rx_audio.h"
+ #include "aprs/afsk.h"
++#if CONFIG_PKT && CONFIG_AIR
++#include "air_softtx.h"
++#endif
+ 
+ #define TICK_US		2000u	// FIFO top-up period: 16 samples' time, half a chunk
+ #define DRAIN_TICKS	8u	// after the last chunk: 16 ms for what the FIFO still holds
+@@ -36,6 +39,7 @@ static uint8_t drain;
+ static size_t (*gen)(int16_t *out, size_t max, int16_t amp);	// a PCM job's source (pcm_start), else tones
+ static bool flat;
+ static uint32_t saved_bw;	// FM_BANDWIDTH before a flat job
++static bool c4;			// a c4_start job: the software modulator draws it (air_softtx.c), not the FIFO
+ 
+ // Generate and push chunks while the FIFO has room (interrupt context, or task level before the timer starts). A chunk
+ // the full FIFO refused waits in chunk[] for the next tick: the modulator's phase has moved past it
+@@ -160,13 +164,45 @@ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_
+ }
+ #endif
+ 
++#if CONFIG_PKT && CONFIG_AIR
++// 9600 C4FSK by the software modulator, the transmitter keyed in FM (hal_afsk.h): the microphone muted and speaker PCM
++// held off as for tones (route), the drawing on the bias itself (air_softtx.c), not through the prompt FIFO
++static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz)
++{
++	if (modem == NULL || busy || c4 || hooks->c4_hz_x10 == 0) {
++		return false;
++	}
++	hal_air_soft_stats_t st;
++	if (!hrc_air_soft(0xFFu, &st) || st.on != HAL_AIR_SOFT_FM || !route(true)) {
++		return false;
++	}
++	if (!hrc_air_soft_fm_start(syms, nsyms, dev_outer_hz, hooks->c4_shift, hooks->c4_hz_x10)) {
++		route(false);
++		return false;
++	}
++	c4 = true;
++	return true;
++}
++#endif
++
+ static bool tx_busy(void)
+ {
++#if CONFIG_PKT && CONFIG_AIR
++	if (c4) {
++		return hrc_air_soft_fm_busy();
++	}
++#endif
+ 	return busy;
+ }
+ 
+ static void tx_stop(void)
+ {
++#if CONFIG_PKT && CONFIG_AIR
++	if (c4) {
++		hrc_air_soft_fm_stop();
++		c4 = false;
++	}
++#endif
+ 	uint32_t s = hrc_irq_save();
+ 	hrc_timer_stop(TIMER_AFSK);
+ 	busy = false;
+@@ -225,6 +261,9 @@ const hal_afsk_t hrc_afsk = {
+ #if CONFIG_PKT
+ 	.pcm_start = pcm_start,
+ #endif
++#if CONFIG_PKT && CONFIG_AIR
++	.c4_start = c4_start,
++#endif
+ #if CONFIG_APRS_RX && CONFIG_DMR
+ 	.rx_rate_hz = HAL_AFSK_RX_RATE(HRC7000_FM_RX_RATE),
+ 	.rx_start = rx_start,
+diff --git a/platform/hrc7000/hrc_afsk.h b/platform/hrc7000/hrc_afsk.h
+index bb07118..432c19c 100644
+--- a/platform/hrc7000/hrc_afsk.h
++++ b/platform/hrc7000/hrc_afsk.h
+@@ -19,6 +19,10 @@ typedef struct {
+ 	void (*listen)(bool on);
+ 	// PCM amplitude per level step (level 50 is the nominal 3 kHz peak; the modulator gain differs per board)
+ 	int16_t amp_per_level;
++	// DM32-packet: the software modulator's bias byte in SIG_CENTER (its shift) and its step in 0.1 Hz, for c4_start;
++	// 0 = none
++	uint8_t c4_shift;
++	uint16_t c4_hz_x10;
+ } hrc_afsk_board_t;
+ 
+ #if CONFIG_APRS_AFSK
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index c9298d6..81d5fbf 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -70,7 +70,8 @@ static char frames[8][AX25_TNC2_MAX];	// what went out, decoded from the tones
+ static int nframes;
+ 
+ static void r_init(void) {}
+-static void r_set_mode(radio_mode_t m) { (void)m; }
++static radio_mode_t board_mode_now;	// the board's last set_mode
++static void r_set_mode(radio_mode_t m) { board_mode_now = m; }
+ // Tunes off the APRS frequency with APRS receive still holding the FM audio: on the HR_C7000 a P25, NXDN or YSF
+ // engine can't start then (dmr_glue.c air_take), so this must stay 0
+ static int retune_while_aprs;
+@@ -185,7 +186,47 @@ static void a_tx_stop(void)
+ 	hw.stops++;
+ 	hw.afsk_busy = false;
+ }
+-static hal_afsk_t fake_afsk = { .tx_start = a_tx_start, .tx_busy = a_tx_busy, .tx_stop = a_tx_stop };	// a test swaps it
++#if CONFIG_PKT
++// 9600 C4FSK by a software modulator keyed in FM (hal_afsk_t.c4_start), behind the board's switch (hal_system_t.air_soft)
++static struct {
++	uint8_t mode;		// HAL_AIR_SOFT_*
++	int starts;
++	uint16_t nsyms, dev;
++	bool keyed, fm;		// the transmitter keyed, the board in FM, at the start
++} c4f = { .mode = HAL_AIR_SOFT_FM };
++static bool a_c4_start(const uint8_t *syms, uint16_t n, uint16_t dev)
++{
++	(void)syms;
++	if (c4f.mode != HAL_AIR_SOFT_FM || hw.afsk_busy) {
++		return false;
++	}
++	c4f.starts++;
++	c4f.nsyms = n;
++	c4f.dev = dev;
++	c4f.keyed = hw.keyed;
++	c4f.fm = board_mode_now == RADIO_MODE_FM;
++	hw.afsk_busy = true;
++	hw.afsk_end_ms = now + (uint32_t)n * 1000u / 4800u;
++	return true;
++}
++static bool y_air_soft(uint8_t set, hal_air_soft_stats_t *st)
++{
++	if (set <= HAL_AIR_SOFT_PHY) {
++		c4f.mode = set;
++	}
++	if (st != NULL) {
++		memset(st, 0, sizeof(*st));
++		st->on = c4f.mode;
++	}
++	return true;
++}
++static const hal_system_t fake_system = { .air_soft = y_air_soft };
++#endif
++static hal_afsk_t fake_afsk = { .tx_start = a_tx_start, .tx_busy = a_tx_busy, .tx_stop = a_tx_stop,	// a test swaps it
++#if CONFIG_PKT
++	.c4_start = a_c4_start,
++#endif
++};
+ 
+ // The PCM stream (no receive path of the AFSK's own): FM receive audio on its input when the tap says so
+ static struct {
+@@ -276,6 +317,9 @@ const board_t board = {
+ 	.battery_low_mv = 6400,
+ 	.battery_critical_mv = 6000,
+ 	.afsk = &fake_afsk,
++#if CONFIG_PKT
++	.system = &fake_system,
++#endif
+ 	.audio = &fake_audio,
+ 	.audio_tap = &fake_tap,
+ 	.bcast = &fake_bcast,
+@@ -1305,6 +1349,52 @@ static void test_packet_carrier_led(void)
+ 
+ // The stations offered for a connect (aprs_pkt_stations): heard on the PACKET channel (RAM), connected to (saved with
+ // the settings, newest first), each once
++// 9600CI keyed in plain FM by the software modulator (the switch's default): the job keys in FM with no sub-tone, hands
++// the symbols to c4_start, and unkeys once they have gone; with the switch on the chip's pulse it takes the air
++// interface instead (none on this board: refused, no c4_start)
++static void test_packet_fm_c4(void)
++{
++	reset();
++	strcpy(cp_name, "Q1TST");	// a callsign: the link's frames go on the air
++	aprs_set_test_call("Q1TST");
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	aprs_set_cfg(&c, now);
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = 3;	// 9600CI
++	radio_sm_init(&sm, now);
++	run(1000);
++	c4f.mode = HAL_AIR_SOFT_FM;
++	c4f.starts = 0;
++	int stops0 = hw.stops;
++	aprs_l2_view_t lv;
++	aprs_l2_view(&lv);
++	aprs_l2_accept(true);
++	char sabm[40];
++	snprintf(sabm, sizeof sabm, "Q1ABC-2>%s:", lv.me);
++	ax25_frame_t f;
++	uint8_t buf[AX25_FRAME_MAX];
++	CHECK(ax25_from_tnc2(sabm, strlen(sabm), &f));
++	f.dst.h = true;
++	f.control = 0x3F;	// SABM, P: the UA answers it
++	size_t fl = ax25_encode(&f, buf, sizeof(buf)) - 1u;
++	aprs_rx_frame(buf, fl, now);
++	int i = 0;
++	while (c4f.starts == 0 && i++ < 3000)
++		run(1);
++	CHECK(c4f.starts == 1 && c4f.keyed && c4f.fm && c4f.dev == 2500 && c4f.nsyms > 100);
++	CHECK(hw.keyed && hw.tone_hz == 0 && sm.view.state == RS_TX);
++	run((uint32_t)c4f.nsyms * 1000u / 4800u + 200u);
++	CHECK(!hw.keyed && hw.stops == stops0 + 1 && sm.view.state != RS_TX);
++	// The chip's pulse: an air interface session (none here), never c4_start
++	aprs_l2_disconnect(now);
++	c4f.mode = HAL_AIR_SOFT_CHIP;
++	c4f.starts = 0;
++	run(5000);
++	CHECK(c4f.starts == 0);
++	c4f.mode = HAL_AIR_SOFT_FM;
++}
++
+ static void test_packet_stations(void)
+ {
+ 	reset();
+@@ -2544,6 +2634,7 @@ int main(void)
+ 	// The packet build (aprsRadioTestPkt): its own tests only. The APRS ones above assume no packet session, and a
+ 	// KISS frame from the host opens one, which holds beacons and the digipeater
+ 	test_packet_carrier_led();
++	test_packet_fm_c4();
+ 	test_packet_stations();
+ 	printf("# aprsRadioTestPkt: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+ 	return failures != 0;
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index e2712b7..76529f1 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -1099,13 +1099,23 @@ class DebugLink:
+         w, n, e = struct.unpack_from("<III", r)
+         return {"writes": w, "symbols": n, "elapsed_ms": e}
+ 
++    AIR_SOFT_MODES = {0: "chip", 1: "fm", 2: "phy"}
++
+     def air_soft(self, on=None):
+-        """9600 C4FSK's software pulse shaping (DM32-packet): on True / False sets the switch, None reads. Returns the
+-        switch and the last transmission's figures (the interrupt's ticks, its average and worst duration in us, its
+-        share of the transmission, underruns, symbols)"""
+-        r = self.request(CHIP_REG, struct.pack("<BB", CHIP_AIR_SOFT, 0xFF if on is None else (1 if on else 0)))[1]
++        """9600 C4FSK's transmit method (DM32-packet): None reads; True or "fm" = the software Gaussian keyed in plain FM
++        (the default), False or "chip" = the chip's own DMR pulse, "phy" = the software Gaussian inside the physical
++        layer's transmission (0, 1, 2 also work). Until the next restart. Returns the method ("on": anything but chip;
++        "mode": its name) and the last transmission's figures (the interrupt's ticks, its average and worst duration
++        in us, its share of the transmission, underruns, symbols)"""
++        if on is None:
++            v = 0xFF
++        elif isinstance(on, str):
++            v = {n: k for k, n in self.AIR_SOFT_MODES.items()}[on]
++        else:
++            v = int(on) if not isinstance(on, bool) else (1 if on else 0)
++        r = self.request(CHIP_REG, struct.pack("<BB", CHIP_AIR_SOFT, v))[1]
+         o, t, avg, mx, clk, busy, un, sy = struct.unpack_from("<BIIIIIII", r)
+-        out = {"on": bool(o), "ticks": t, "isr_avg_us": avg * 1e6 / clk if clk else 0,
++        out = {"on": o != 0, "mode": self.AIR_SOFT_MODES.get(o, o), "ticks": t, "isr_avg_us": avg * 1e6 / clk if clk else 0,
+                "isr_max_us": mx * 1e6 / clk if clk else 0, "busy_pct": busy / 10, "underruns": un, "symbols": sy}
+         if len(r) >= 43:		# r is what follows the status byte
+             ch, cmin, cmax, uc, ua, ub, rm, rl = struct.unpack_from("<HHHHHBHb", r, 29)
