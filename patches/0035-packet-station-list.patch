@@ -1,0 +1,703 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index d20f80b..2aea1ee 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -226,6 +226,12 @@ static void __attribute__((noinline)) load_cfg(void)
+ 	LOCK();
+ 	aprs_s.cfg = c;
+ 	apply_cfg();
++#if CONFIG_PKT
++	memcpy(aprs_s.recent, st.pkt_recent, sizeof aprs_s.recent);	// the stations connected to last
++	for (uint8_t i = 0; i < APRS_PKT_RECENT; i++) {
++		aprs_s.recent[i][6] &= 15u;
++	}
++#endif
+ 	UNLOCK();
+ }
+ 
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index af863f2..30b12ff 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -165,6 +165,16 @@ bool aprs_pkt_mode_override(uint8_t mode);
+ // The baseband receiver's reopening (radio_sm.c, for the debug view pkt.rx_*): an open tried (ok or refused), and the
+ // time since the radio's last transmission ended
+ void aprs_pkt_rx_note(bool ok, uint32_t since_tx_ms);
++// The stations to offer a connect to (the radio's Terminal, the Mail BBS setting): those connected to last, newest first
++// (saved with the settings), then those heard on the PACKET channel, newest first, each once; up to max, how many
++#define APRS_PKT_RECENT	5
++#define APRS_PKT_HEARD	8
++typedef struct {
++	char call[10];		// "G0ABC-7"
++	bool recent;		// connected to (else only heard)
++	uint32_t heard_s;	// how long ago it was last heard, s (UINT32_MAX: not heard since the restart)
++} aprs_pkt_station_t;
++uint8_t aprs_pkt_stations(aprs_pkt_station_t *out, uint8_t max, uint32_t now_ms);
+ // The C4FSK session receiver's decoder counters (pkt_air_rx_t), for the debug view pkt.dec_*
+ void aprs_pkt_dec_note(uint32_t syncs, uint32_t bad_headers, uint32_t frames, uint32_t bad_frames, uint32_t fixed);
+ // The open C4FSK session's receive counters (hal_air_t.rx_counts), for the debug view pkt.ses_*
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 51fb7fc..1f1eebd 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -776,6 +776,93 @@ static void l2_deliver(const uint8_t *d, size_t n, void *ctx)
+ 	aprs_changed();
+ }
+ 
++// The link connected to a: first in the recent stations (lock held), saved by aprs_ax25_poll when the list changed
++static void recent_note(const ax25l_addr_t *a)
++{
++	uint8_t e[7];
++	memset(e, 0, sizeof e);
++	memcpy(e, a->call, strnlen(a->call, 6));
++	e[6] = a->ssid;
++	uint8_t at = APRS_PKT_RECENT - 1u;	// not there: the oldest goes
++	for (uint8_t i = 0; i < APRS_PKT_RECENT; i++) {
++		if (memcmp(aprs_s.recent[i], e, sizeof e) == 0 || aprs_s.recent[i][0] == 0) {
++			at = i;
++			break;
++		}
++	}
++	if (at == 0 && memcmp(aprs_s.recent[0], e, sizeof e) == 0) {
++		return;		// first already: no save
++	}
++	memmove(aprs_s.recent[1], aprs_s.recent[0], (size_t)at * sizeof e);
++	memcpy(aprs_s.recent[0], e, sizeof e);
++	aprs_s.recent_due = true;
++}
++
++// A station heard on the PACKET channel (lock held): first in the heard list, the oldest dropped when it is full
++static void heard_note(const ax25_addr_t *src, uint32_t now_ms)
++{
++	char call[12], me[10];
++	size_t n = ax25_addr_format(src, false, call);
++	call[n < sizeof call ? n : sizeof call - 1u] = 0;
++	ax25l_addr_text(&aprs_s.l2.me, me);
++	if (n == 0 || n >= sizeof aprs_s.heard[0].call || strcmp(call, me) == 0) {
++		return;
++	}
++	uint8_t at = APRS_PKT_HEARD - 1u;
++	for (uint8_t i = 0; i < APRS_PKT_HEARD; i++) {
++		if (strcmp(aprs_s.heard[i].call, call) == 0 || aprs_s.heard[i].call[0] == 0) {
++			at = i;
++			break;
++		}
++	}
++	memmove(&aprs_s.heard[1], &aprs_s.heard[0], (size_t)at * sizeof aprs_s.heard[0]);
++	memcpy(aprs_s.heard[0].call, call, n + 1u);
++	aprs_s.heard[0].ms = now_ms;
++}
++
++uint8_t aprs_pkt_stations(aprs_pkt_station_t *out, uint8_t max, uint32_t now_ms)
++{
++	uint8_t n = 0;
++	LOCK();
++	for (uint8_t i = 0; i < APRS_PKT_RECENT + APRS_PKT_HEARD && n < max; i++) {
++		aprs_pkt_station_t s;
++		memset(&s, 0, sizeof s);
++		if (i < APRS_PKT_RECENT) {
++			ax25l_addr_t a;
++			memset(&a, 0, sizeof a);
++			memcpy(a.call, aprs_s.recent[i], 6);
++			a.ssid = aprs_s.recent[i][6] & 15u;
++			if (a.call[0] == 0) {
++				continue;
++			}
++			ax25l_addr_text(&a, s.call);
++			s.recent = true;
++		} else {
++			if (aprs_s.heard[i - APRS_PKT_RECENT].call[0] == 0) {
++				continue;
++			}
++			memcpy(s.call, aprs_s.heard[i - APRS_PKT_RECENT].call, sizeof s.call);
++		}
++		bool dup = false;
++		for (uint8_t k = 0; k < n; k++) {
++			dup = dup || strcmp(out[k].call, s.call) == 0;
++		}
++		if (dup) {
++			continue;	// a recent station heard too: once, as recent
++		}
++		s.heard_s = UINT32_MAX;
++		for (uint8_t k = 0; k < APRS_PKT_HEARD; k++) {
++			if (strcmp(aprs_s.heard[k].call, s.call) == 0) {
++				s.heard_s = (now_ms - aprs_s.heard[k].ms) / 1000u;
++				break;
++			}
++		}
++		out[n++] = s;
++	}
++	UNLOCK();
++	return n;
++}
++
+ static void l2_event(ax25_event_t ev, void *ctx)
+ {
+ 	(void)ctx;
+@@ -783,6 +870,9 @@ static void l2_event(ax25_event_t ev, void *ctx)
+ 					    "RESET by" };
+ 	char peer[10];
+ 	ax25l_addr_text(&aprs_s.l2.peer, peer);
++	if (ev == AX25_EV_CONNECTED) {
++		recent_note(&aprs_s.l2.peer);
++	}
+ 	l2_put((const uint8_t *)"\r*** ", 5);
+ 	l2_put((const uint8_t *)what[ev], strlen(what[ev]));
+ 	l2_put((const uint8_t *)" ", 1);
+@@ -1169,7 +1259,20 @@ void aprs_ax25_poll(uint32_t now_ms)
+ {
+ 	LOCK();
+ 	bool writing = aprs_s.cp_writing;
++#if CONFIG_PKT
++	uint8_t recent[APRS_PKT_RECENT][7];
++	bool recent_due = aprs_s.recent_due;
++	aprs_s.recent_due = false;
++	memcpy(recent, aprs_s.recent, sizeof recent);
++#endif
+ 	UNLOCK();
++#if CONFIG_PKT
++	if (recent_due) {	// the link connected to a new station: the recent ones saved (outside the lock)
++		settings_t *s = settings_begin();
++		memcpy(s->pkt_recent, recent, sizeof s->pkt_recent);
++		settings_end(now_ms);
++	}
++#endif
+ 	if (writing) {
+ 		return;		// the serial it moves is looked at once the job is done
+ 	}
+@@ -1468,6 +1571,9 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+ 	if (ok || ax25_decode_any(frame, n, &f)) {	// the monitor log: every frame heard (MON ON shows it)
+ 		LOCK();
+ 		mon_frame(&f);
++		if (aprs_s.ch_pkt) {
++			heard_note(&f.src, now_ms);	// a station to offer a connect to
++		}
+ 		UNLOCK();
+ 	}
+ 	if (!ok && ax25_decode_any(frame, n, &f)) {
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index 56e7977..35f2a5b 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -108,6 +108,14 @@ typedef struct {
+ 	bool mon_on;
+ 	uint8_t mon_ring[1024];
+ 	uint32_t mon_total, mon_rd;
++	// The stations to offer a connect to (aprs_pkt_stations): those the link connected to last (the settings'
++	// pkt_recent, saved by aprs_ax25_poll once recent_due), and those heard on the PACKET channel (RAM only)
++	uint8_t recent[APRS_PKT_RECENT][7];
++	bool recent_due;
++	struct {
++		char call[10];
++		uint32_t ms;
++	} heard[APRS_PKT_HEARD];
+ #endif
+ 	uint32_t host_refill_ms;
+ 	uint32_t ident_ms;
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+index cf3fcc7..67f4a1e 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -29,7 +29,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
+ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
+ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
+ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+-_Static_assert(sizeof(settings_t) == 436, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(sizeof(settings_t) == 472, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+ 
+ static settings_t live;			// under the quick lock
+ static settings_t saved;		// what the newest record holds (or the defaults)
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index 0f1665b..f33117b 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -277,6 +277,11 @@ typedef struct {
+ 	uint8_t pkt_retry;		// RETRY (N2), 1-20, 0 = 10
+ 	uint8_t pkt_maxframe;		// MAXFRAME (k), 1-7, 0 = 4
+ 	uint8_t pkt_paclen;		// PACLEN, 1-128, 0 = 128
++	// The stations the radio's link connected to last, newest first (aprs_pkt_stations): each the AX.25 address's
++	// callsign, 6 characters NUL padded, then its SSID; an empty callsign ends the list (appended: an older record
++	// has none). Fills page 1 to its end, so no field crosses into page 2
++	uint8_t pkt_recent[5][7];
++	uint8_t pkt_spare;		// 0
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 74b5085..5f75656 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -4717,6 +4717,21 @@ msgctxt "PACKET_TERM_EMPTY"
+ msgid "OK connects to a station on this PACKET channel"
+ msgstr "OK conecta con una estación en este canal PACKET"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_PICK_TYPE"
++msgid "Type a callsign..."
++msgstr "Escribir indicativo..."
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_RECENT"
++msgid "Recent"
++msgstr "Reciente"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TITLE_CONNECT"
++msgid "Connect to"
++msgstr "Conectar a"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_MON_EMPTY"
+ msgid "Nothing heard yet"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 8af623a..991cbf3 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -4717,6 +4717,21 @@ msgctxt "PACKET_TERM_EMPTY"
+ msgid "OK connects to a station on this PACKET channel"
+ msgstr "OK se connecte à une station sur ce canal PACKET"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_PICK_TYPE"
++msgid "Type a callsign..."
++msgstr "Saisir un indicatif..."
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_RECENT"
++msgid "Recent"
++msgstr "Récent"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TITLE_CONNECT"
++msgid "Connect to"
++msgstr "Connexion à"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_MON_EMPTY"
+ msgid "Nothing heard yet"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 20da21b..78951cb 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -4717,6 +4717,21 @@ msgctxt "PACKET_TERM_EMPTY"
+ msgid "OK connects to a station on this PACKET channel"
+ msgstr "OK si connette a una stazione su questo canale PACKET"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_PICK_TYPE"
++msgid "Type a callsign..."
++msgstr "Scrivi nominativo..."
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_RECENT"
++msgid "Recent"
++msgstr "Recente"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TITLE_CONNECT"
++msgid "Connect to"
++msgstr "Connetti a"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_MON_EMPTY"
+ msgid "Nothing heard yet"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 4f6fa3a..5e1e814 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -4719,6 +4719,21 @@ msgctxt "PACKET_TERM_EMPTY"
+ msgid "OK connects to a station on this PACKET channel"
+ msgstr "按 OK 连接此 PACKET 信道上的电台"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_PICK_TYPE"
++msgid "Type a callsign..."
++msgstr "输入呼号..."
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_RECENT"
++msgid "Recent"
++msgstr "最近"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TITLE_CONNECT"
++msgid "Connect to"
++msgstr "连接到"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_MON_EMPTY"
+ msgid "Nothing heard yet"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 9765dd7..8ba40f4 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -44,6 +44,7 @@ WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg)
+ #if CONFIG_PKT
+ WEAK bool ui_svc_pkt_view(aprs_l2_view_t *v) { memset(v, 0, sizeof(*v)); return false; }
+ WEAK bool ui_svc_pkt_connect(const char *target) { (void)target; return false; }
++WEAK uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max) { (void)out; (void)max; return 0; }
+ WEAK bool ui_svc_pkt_send(const char *line) { (void)line; return false; }
+ WEAK bool ui_svc_pkt_send_raw(const char *line) { (void)line; return false; }
+ WEAK void ui_svc_pkt_disconnect(void) {}
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 9aff278..3234227 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -63,7 +63,7 @@ extern const ui_scr_def_t ui_find_screen;
+ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_screen;	// ui_aprs.c
+ #if CONFIG_PKT
+ extern const ui_scr_def_t ui_packet_screen, ui_pkt_term_screen, ui_pkt_mon_screen;	// ui_packet.c (DM32-packet)
+-extern const ui_scr_def_t ui_pkt_mail_screen, ui_pkt_mail_read_screen, ui_pkt_link_screen;
++extern const ui_scr_def_t ui_pkt_mail_screen, ui_pkt_mail_read_screen, ui_pkt_link_screen, ui_pkt_pick_screen;
+ #endif
+ #if CONFIG_POSITION
+ extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
+@@ -8357,6 +8357,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ 	[SCR_PKT_MAIL] = &ui_pkt_mail_screen,
+ 	[SCR_PKT_MAIL_READ] = &ui_pkt_mail_read_screen,
+ 	[SCR_PKT_LINK] = &ui_pkt_link_screen,
++	[SCR_PKT_PICK] = &ui_pkt_pick_screen,
+ #endif
+ 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
+ 	[SCR_ABOUT] = &about_screen,
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 2a6f86d..74ba377 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -51,6 +51,7 @@ typedef enum {
+ 	SCR_PKT_TERM, SCR_PKT_MON,	// its Terminal (the radio's own AX.25 link) and Monitor (frames heard)
+ 	SCR_PKT_MAIL, SCR_PKT_MAIL_READ,	// its Mail: a BBS's messages for us, one message (arg: its number)
+ 	SCR_PKT_LINK,			// its Link settings: FRACK, RETRY, MAXFRAME, PACLEN
++	SCR_PKT_PICK,			// a station to connect to (arg 0) or for the Mail BBS (arg 1): typed, recent, heard
+ #endif
+ #if CONFIG_BACKLIGHT_TEST
+ 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index dba9449..75c0607 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -32,6 +32,8 @@ enum { PK_TERM, PK_MON, PK_MAIL, PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KI
+ #define PK_COUNT	PK_FRACK		// Packet's rows
+ #define PK_LINK_COUNT	(PK_ALL - PK_FRACK)	// Link settings' rows
+ static char bbs_edit[12];	// the Mail BBS being typed
++enum { PICK_CONNECT, PICK_BBS };	// SCR_PKT_PICK's arg: what the station is for
++static void pick_open(uint8_t what);
+ 
+ static const uint8_t modes[] = { PKT_MODE_C4FSK9600, PKT_MODE_GFSK4800, PKT_MODE_QPSK3600, PKT_MODE_AFSK1200_IL2P,
+ 				 PKT_MODE_AFSK1200 };
+@@ -148,8 +150,7 @@ static void row_select(uint16_t i, bool hold)
+ 	}
+ 	ui_svc_aprs_cfg(&c);
+ 	if (i == PK_BBS) {
+-		memcpy(bbs_edit, c.pkt_bbs, sizeof bbs_edit);
+-		ui_menus_packet_text(bbs_edit, sizeof bbs_edit - 1u, true, bbs_done);
++		pick_open(PICK_BBS);	// typed, or one connected to or heard
+ 		return;
+ 	}
+ 	switch (i) {
+@@ -397,7 +398,7 @@ static bool term_key(const input_event_t *ev)
+ 			pt_typed[0] = 0;
+ 			ui_menus_packet_text(pt_typed, sizeof pt_typed - 1u, false, term_typed);
+ 		} else if (l.state == AX25_DISCONNECTED) {
+-			ui_menus_packet_text(pt_target, sizeof pt_target - 1u, true, term_target);
++			pick_open(PICK_CONNECT);	// typed, or one connected to or heard
+ 		}
+ 		return true;
+ 	}
+@@ -413,6 +414,95 @@ const ui_scr_def_t ui_pkt_term_screen = {
+ 	.name = "packet-terminal", .flags = SF_FIELD, .key = term_key, .draw = term_draw, .enter = pt_enter,
+ };
+ 
++// --- A station: "Type a callsign..." (the editor), then those connected to last, then those heard, each once ---
++// For the Terminal's connect (PICK_CONNECT) or the Mail BBS setting (PICK_BBS). With none to offer, the editor at once
++
++static aprs_pkt_station_t picks[APRS_PKT_RECENT + APRS_PKT_HEARD];
++static uint8_t npicks, pick_for;
++
++static void pick_type(void)
++{
++	if (pick_for == PICK_BBS) {
++		aprs_cfg_t c;
++		ui_svc_aprs_cfg(&c);
++		memcpy(bbs_edit, c.pkt_bbs, sizeof bbs_edit);
++		ui_menus_packet_text(bbs_edit, sizeof bbs_edit - 1u, true, bbs_done);
++	} else {
++		ui_menus_packet_text(pt_target, sizeof pt_target - 1u, true, term_target);
++	}
++}
++
++static void pick_enter(void)
++{
++	pick_for = (uint8_t)ui_frame()->arg;
++	npicks = ui_svc_pkt_stations(picks, (uint8_t)(sizeof picks / sizeof picks[0]));
++}
++
++// The list, or with none to offer the editor at once (as before the list)
++static void pick_open(uint8_t what)
++{
++	npicks = ui_svc_pkt_stations(picks, (uint8_t)(sizeof picks / sizeof picks[0]));
++	pick_for = what;
++	if (npicks == 0)
++		pick_type();
++	else
++		ui_push(SCR_PKT_PICK, what);
++}
++
++static uint16_t pick_count(void) { return (uint16_t)(1u + npicks); }
++
++static void pick_item(uint16_t i, ui_item_t *it)
++{
++	item_num_set(it, (uint16_t)(i + 1u));
++	if (i == 0) {
++		str_copy(it->label, sizeof it->label, TR(PACKET_PICK_TYPE, "Type a callsign..."));
++		return;
++	}
++	if (i > npicks)
++		return;
++	const aprs_pkt_station_t *s = &picks[i - 1u];
++	str_copy(it->label, sizeof it->label, s->call);
++	sbuf_t b;
++	sb_init(&b, it->value, sizeof it->value);
++	if (s->heard_s != UINT32_MAX)
++		sb_age(&b, s->heard_s * 1000u);
++	else
++		sb_str(&b, TR(PACKET_VALUE_RECENT, "Recent"));	// connected to before, not heard since the restart
++}
++
++static void pick_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	ui_pop();
++	if (i == 0 || i > npicks) {
++		pick_type();
++		return;
++	}
++	const char *call = picks[i - 1u].call;
++	if (pick_for == PICK_BBS) {
++		memcpy(bbs_edit, call, sizeof picks[0].call);
++		bbs_edit[sizeof picks[0].call] = 0;
++		bbs_done();
++		return;
++	}
++	// The last target's path ("CALL V DIGI") kept when it is to the same station
++	size_t n = strlen(call);
++	if (!(strncmp(pt_target, call, n) == 0 && (pt_target[n] == 0 || pt_target[n] == ' ')))
++		str_copy(pt_target, sizeof pt_target, call);
++	term_target();
++}
++
++static const char *pick_title(void)
++{
++	return pick_for == PICK_BBS ? TR(PACKET_LABEL_MAIL_BBS, "Mail BBS") : TR(PACKET_TITLE_CONNECT, "Connect to");
++}
++
++const ui_scr_def_t ui_pkt_pick_screen = {
++	.name = "packet-station", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TR_NONE,
++	.hint = TRN(HINT_OK_CHOOSE_BACK, "OK choose  Back"), .count = pick_count, .item = pick_item,
++	.select = pick_select, .title = pick_title, .enter = pick_enter,
++};
++
+ // --- Monitor ---
+ 
+ static void mon_draw(void)
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index 9e9ec57..4ac6c2b 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -52,6 +52,11 @@ bool ui_svc_pkt_view(aprs_l2_view_t *v)
+ 	return true;
+ }
+ 
++uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max)
++{
++	return aprs_pkt_stations(out, max, hal_millis());
++}
++
+ bool ui_svc_pkt_connect(const char *target)
+ {
+ 	return aprs_l2_connect(target, hal_millis());
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index 8c4bae7..d3e078a 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -32,6 +32,7 @@ bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg);
+ // per frame heard) from *pos on, and the bytes ever written to each (a screen's "anything new?")
+ bool ui_svc_pkt_view(aprs_l2_view_t *v);
+ bool ui_svc_pkt_connect(const char *target);
++uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max);	// aprs_pkt_stations: recent, then heard
+ bool ui_svc_pkt_send(const char *line);
+ bool ui_svc_pkt_send_raw(const char *line);	// the same, not shown in the log (the mail client's commands)
+ void ui_svc_pkt_disconnect(void);
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index 0761b4b..d821f86 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -76,7 +76,7 @@ so with two pages a sector is erased once every 64 saves.
+ ### 2.1 Pages
+ 
+ `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
+-`SETTINGS_PAGES` is the number its size needs (2 now, 436 bytes); the page field allows 16 (3776 bytes). Each page is
++`SETTINGS_PAGES` is the number its size needs (2 now, 472 bytes: page 1 full); the page field allows 16 (3776 bytes). Each page is
+ a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
+ 
+ | Rule | Why |
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index d1b49cc..c9298d6 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -23,6 +23,9 @@
+ #include "fuzz.h"
+ #include "ui/ui_svc_aprs.h"
+ #include "ui/ui_svc.h"
++#if CONFIG_PKT
++#include "pkt/ax25_link.h"
++#endif
+ 
+ static int failures;
+ static int checks;
+@@ -1299,6 +1302,60 @@ static void test_packet_carrier_led(void)
+ 	run(200);
+ 	CHECK(!hw.green);
+ }
++
++// The stations offered for a connect (aprs_pkt_stations): heard on the PACKET channel (RAM), connected to (saved with
++// the settings, newest first), each once
++static void test_packet_stations(void)
++{
++	reset();
++	aprs_set_test_call("Q1TST");
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = 3;
++	radio_sm_init(&sm, now);
++	run(1000);
++	aprs_pkt_station_t s[APRS_PKT_RECENT + APRS_PKT_HEARD];
++	CHECK(aprs_pkt_stations(s, 13, now) == 0);
++	rx_line("Q1ABC-2>APZTST:hello");
++	run(5000);
++	rx_line("Q1DEF>ID:Q1DEF");
++	rx_line("Q1ABC-2>APZTST:again");	// heard again: first, once
++	run(2000);
++	uint8_t n = aprs_pkt_stations(s, 13, now);
++	CHECK(n == 2 && strcmp(s[0].call, "Q1ABC-2") == 0 && !s[0].recent && s[0].heard_s == 2 &&
++	      strcmp(s[1].call, "Q1DEF") == 0 && s[1].heard_s == 2);
++	// Q1ABC-2 connects to us: recent, saved
++	aprs_l2_view_t lv;
++	aprs_l2_view(&lv);
++	aprs_l2_accept(true);
++	char sabm[40];
++	snprintf(sabm, sizeof sabm, "Q1ABC-2>%s:", lv.me);
++	ax25_frame_t f;
++	uint8_t buf[AX25_FRAME_MAX];
++	CHECK(ax25_from_tnc2(sabm, strlen(sabm), &f));
++	f.dst.h = true;
++	f.control = 0x3F;	// SABM, P
++	size_t fl = ax25_encode(&f, buf, sizeof(buf)) - 1u;	// no PID on a U frame
++	aprs_rx_frame(buf, fl, now);
++	run(1000);
++	aprs_l2_view(&lv);
++	CHECK(lv.state == AX25_CONNECTED && strcmp(lv.peer, "Q1ABC-2") == 0);
++	settings_t st;
++	settings_read(&st);
++	CHECK(memcmp(st.pkt_recent[0], "Q1ABC\0\2", 7) == 0 && st.pkt_recent[1][0] == 0);
++	n = aprs_pkt_stations(s, 13, now);
++	CHECK(n == 2 && strcmp(s[0].call, "Q1ABC-2") == 0 && s[0].recent && s[0].heard_s == 1 &&
++	      strcmp(s[1].call, "Q1DEF") == 0 && !s[1].recent);
++	// A restart: the recent one kept (from the settings), not heard since; the heard ones gone
++	aprs_init(now);
++	n = aprs_pkt_stations(s, 13, now);
++	CHECK(n == 1 && strcmp(s[0].call, "Q1ABC-2") == 0 && s[0].recent && s[0].heard_s == UINT32_MAX);
++	// Off a PACKET channel nothing is noted as heard
++	chan.mode = RADIO_MODE_FM;
++	radio_sm_init(&sm, now);
++	run(1000);
++	rx_line("Q1GHI>APZTST:fm");
++	CHECK(aprs_pkt_stations(s, 13, now) == 1);
++}
+ #endif
+ 
+ // The output ring holds plain frames: the serial port gets them KISS-escaped a byte at a time, net.c whole; a frame
+@@ -2487,6 +2544,7 @@ int main(void)
+ 	// The packet build (aprsRadioTestPkt): its own tests only. The APRS ones above assume no packet session, and a
+ 	// KISS frame from the host opens one, which holds beacons and the digipeater
+ 	test_packet_carrier_led();
++	test_packet_stations();
+ 	printf("# aprsRadioTestPkt: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+ 	return failures != 0;
+ #endif
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index d6f66fb..03ebdc8 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
+ 	CHECK(settings_flush());
+ 	n_ev = 0;
+ 	CHECK(ui_svc_factory_reset());
+-	sim_flash_cut_after(476);	// the settings records (page 1: 216 + 4 bytes, page 0: 252 + 4) go in, the native erase fails
++	sim_flash_cut_after(512);	// the settings records (page 1: 252 + 4 bytes, page 0: 252 + 4) go in, the native erase fails
+ 	storage_job_poll();
+ 	sim_flash_power_on();
+ 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 0499ece..bbe38cf 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -977,8 +977,10 @@ static void test_settings_layout(void)
+ 		{ offsetof(settings_t, pkt_retry), 433 },
+ 		{ offsetof(settings_t, pkt_maxframe), 434 },
+ 		{ offsetof(settings_t, pkt_paclen), 435 },
++		{ offsetof(settings_t, pkt_recent), 436 },
++		{ offsetof(settings_t, pkt_spare), 471 },
+ 	};
+-	CHECK(sizeof(settings_t) == 436);
++	CHECK(sizeof(settings_t) == 472);
+ 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
+ 		if (offs[i].got != offs[i].want) {
+ 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 5aa68d9..203add8 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -576,6 +576,17 @@ static void pkt_sim_put(bool mon, const char *s)
+ 		*n += (uint32_t)k;
+ 	}
+ }
++// The stations to offer (pkt:stations): two connected to (one heard 2 min ago), two only heard
++static bool pkt_sim_stations;
++uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max)
++{
++	static const aprs_pkt_station_t st[] = { { "GB7PKT-1", true, 120 }, { "M0ABC", true, UINT32_MAX },
++						 { "G4XYZ-2", false, 30 }, { "2E0AAA-7", false, 3600 } };
++	uint8_t n = 0;
++	for (; pkt_sim_stations && n < max && n < sizeof st / sizeof st[0]; n++)
++		out[n] = st[n];
++	return n;
++}
+ bool ui_svc_pkt_view(aprs_l2_view_t *v)
+ {
+ 	memset(v, 0, sizeof *v);
+@@ -2965,6 +2976,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
+ 	aprs_sim_reset();
+ #if CONFIG_PKT
+ 	memset(&pkt_sim, 0, sizeof pkt_sim);
++	pkt_sim_stations = false;
+ #endif
+ #if CONFIG_DMR_TRUNK
+ 	t3_tagged = false;
+@@ -3938,13 +3950,16 @@ static bool run_token(char *t, char *err, size_t len)
+ 	}
+ #if CONFIG_PKT
+ 	if (strcmp(t, "pkt") == 0 && arg != NULL) {	// pkt:term (a session with a node), pkt:mon (frames heard),
+-							// pkt:bbs (the Mail BBS set: GB7PKT-1, a BBS)
++							// pkt:bbs (the Mail BBS set: GB7PKT-1, a BBS), pkt:stations
++							// (stations connected to and heard, for the Terminal's list)
+ 		if (strcmp(arg, "term") == 0)
+ 			pkt_sim_session();
+ 		if (strcmp(arg, "bbs") == 0)
+ 			strcpy(aprs_sim.cfg.pkt_bbs, "GB7PKT-1");
+ 		if (strcmp(arg, "mon") == 0)
+ 			pkt_sim_monitor();
++		if (strcmp(arg, "stations") == 0)
++			pkt_sim_stations = true;
+ 		advance(200);
+ 		return true;
+ 	}
