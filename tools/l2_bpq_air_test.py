@@ -59,7 +59,7 @@ PORT
  RESPTIME=1500
  RETRIES=8
  PACLEN=128
- TXDELAY=30
+ TXDELAY=300
  SLOTTIME=10
  PERSIST=63
 ENDPORT
@@ -83,11 +83,59 @@ def check(ok, what):
     print(("ok   " if ok else "FAIL ") + what, flush=True)
 
 
+def describe(f):
+    """A KISS data frame's AX.25 header in brief: SRC>DST control"""
+    if len(f) < 15:
+        return f.hex()
+    def call(o):
+        c = "".join(chr(b >> 1) for b in f[o:o + 6]).strip()
+        ssid = (f[o + 6] >> 1) & 15
+        return c + (f"-{ssid}" if ssid else "")
+    al = 14
+    while al < len(f) and not (f[al - 1] & 1):
+        al += 7
+    c = f[al] if al < len(f) else 0
+    cr = "C" if f[6] & 0x80 else "R"
+    pf = (c >> 4) & 1
+    if not c & 1:
+        t = f"I ns={(c >> 1) & 7} nr={c >> 5} p={pf} len={len(f) - al - 2}"
+    elif c & 3 == 1:
+        t = {0: "RR", 4: "RNR", 8: "REJ"}.get(c & 0x0C, "S?") + f" nr={c >> 5} pf={pf}"
+    else:
+        t = {0x2F: "SABM", 0x43: "DISC", 0x63: "UA", 0x0F: "DM", 0x03: "UI", 0x87: "FRMR"}.get(c & 0xEF, f"U{c:02x}") + f" pf={pf}"
+    return f"{call(7)}>{call(0)} {cr} {t}"
+
+
+class FrameLog:
+    """KISS frames passing through the bridge, decoded, with times (BRIDGE_LOG)"""
+
+    def __init__(self, path):
+        self.f = open(path, "w") if path else None
+        self.t0 = time.time()
+        self.buf = {"to_hat": bytearray(), "from_hat": bytearray()}
+
+    def feed(self, way, data):
+        if not self.f:
+            return
+        b = self.buf[way]
+        for x in data:
+            if x == 0xC0:
+                if len(b) > 1 and b[0] == 0x00:
+                    raw = bytes(b[1:]).replace(b"\xdb\xdc", b"\xc0").replace(b"\xdb\xdd", b"\xdb")
+                    who = "BPQ -> hat (to send)" if way == "to_hat" else "hat heard"
+                    self.f.write(f"{time.time() - self.t0:8.2f} {who:22} {describe(raw)}\n")
+                    self.f.flush()
+                b.clear()
+            else:
+                b.append(x)
+
+
 class Bridge(threading.Thread):
     """The hat's KISS serial port as a TCP server (one client: LinBPQ through the tunnel)"""
 
     def __init__(self, dev, port):
         super().__init__(daemon=True)
+        self.log = FrameLog(os.environ.get("BRIDGE_LOG"))
         self.ser = serial.Serial(dev, 57600, timeout=0.02)
         self.srv = socket.socket()
         self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -107,6 +155,7 @@ class Bridge(threading.Thread):
                     continue
             d = self.ser.read(4096)
             if d:
+                self.log.feed("from_hat", d)
                 try:
                     self.client.sendall(d)
                 except OSError:
@@ -117,6 +166,7 @@ class Bridge(threading.Thread):
                 if d == b"":
                     self.client = None
                 elif d:
+                    self.log.feed("to_hat", d)
                     self.ser.write(d)
             except socket.timeout:
                 pass
@@ -187,9 +237,23 @@ def main():
         kv = d.view(["aprs"])
         return kv.get("pkt.l2_state"), kv.get("pkt.l2_peer")
 
+    radio_log = open(os.environ["RADIO_LOG"], "w") if os.environ.get("RADIO_LOG") else None
+    t_start = bridge.log.t0
+
+    def mon_poll():
+        if radio_log:
+            for line in d.mon_read().splitlines():
+                if line.strip():
+                    radio_log.write(f"{time.time() - t_start:8.2f} radio heard {line}\n")
+            radio_log.flush()
+
+    if radio_log:
+        d.mon(True)
+
     def wait_state(want, t):
         end = time.time() + t
         while time.time() < end:
+            mon_poll()
             if l2()[0] == want:
                 return True
             time.sleep(0.3)
@@ -200,6 +264,7 @@ def main():
         end = time.time() + t
         while time.time() < end:
             out += d.l2_read()
+            mon_poll()
             time.sleep(0.3)
         return out.decode("latin-1")
 
@@ -208,6 +273,7 @@ def main():
         end = time.time() + t
         while time.time() < end and text not in out:
             out += d.l2_read().decode("latin-1")
+            mon_poll()
             time.sleep(0.3)
         return out
 
@@ -253,12 +319,16 @@ def main():
         d.l2_send("hello from the DM-32\r")
         check(tn.expect("hello from the DM-32", 30), "the radio's text reaches the node's console")
         for i in range(int(os.environ.get("BACK_REPEAT", "1"))):
+            time.sleep(float(os.environ.get("BACK_PAUSE", "0")))
             t0 = time.time()
             tn.send(f"and back from LinBPQ {i}")
             t = read_until(f"and back from LinBPQ {i}", 45)
-            v = d.view(["aprs"])
+            v = d.view()
+            keys = ("aprs.rx_frames", "aprs.rf_sent", "aprs.rf_busy", "pkt.rx_opens", "pkt.rx_fails", "pkt.rx_gap_last",
+                    "pkt.rx_gap_max", "pkt.dec_syncs", "pkt.dec_bad_headers", "pkt.dec_frames", "pkt.dec_bad_frames",
+                    "pkt.dec_fixed")
             print(f"  back {i}: {time.time() - t0:.1f} s, I in {v.get('pkt.l2_i_in')}, retries {v.get('pkt.l2_retries')}, "
-                  f"state {v.get('pkt.l2_state')}", flush=True)
+                  + " ".join(f"{k.split('.')[1]}={v.get(k)}" for k in keys), flush=True)
             check(f"and back from LinBPQ {i}" in t, f"the node's text reaches the radio ({t.strip()[:60]!r})")
         d.l2_disconnect()
         check(wait_state("disconnected", 30), "the radio disconnects")

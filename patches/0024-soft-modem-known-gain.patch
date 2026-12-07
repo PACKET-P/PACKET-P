@@ -1,0 +1,69 @@
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+index 2abe7e3..6e8efe6 100644
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -357,7 +357,11 @@ static void dmr_tx_end(void);
+ // burst_off() puts the FD6818 back on the RX frequency: the slots between our bursts hear a repeater's outbound
+ // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
+ static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
+-	.air_verified = true };
++	.air_verified = true,
++	// The copy's gain: a C4FSK capture off air (DM32-packet tests/caps/c4copy_frames.s8, a station at 2.5 kHz outer
++	// deviation) decodes through the soft modem with 3500-8000 (4/4) and none outside; unknown (0) decoded it too, but
++	// re-acquired slowly after each session opened, losing headers right after our own transmissions
++	.air_counts_per_khz = 5500 };
+ 
+ // Per-burst keying off (task level): waits for the RF task to finish the burst it is in and leave the RF receiving
+ static void dmr_disarm(void)
+diff --git a/drivers/modem/hrc7000/hrc7000_air.c b/drivers/modem/hrc7000/hrc7000_air.c
+index a2fab0c..07b916f 100644
+--- a/drivers/modem/hrc7000/hrc7000_air.c
++++ b/drivers/modem/hrc7000/hrc7000_air.c
+@@ -467,7 +467,7 @@ bool hrc7000_air_open(hrc7000_air_t *a, const air_profile_t *p, uint32_t fit, ai
+ 		return false;
+ 	}
+ 	if ((fit & AIR_FIT_RX) != 0
+-	    && !air_softmodem_rx_open(a->sm, p, HRC7000_AIR_RATE_HZ, 0, sm_out, a)) {
++	    && !air_softmodem_rx_open(a->sm, p, HRC7000_AIR_RATE_HZ, a->rx_counts_per_khz, sm_out, a)) {
+ 		return false;
+ 	}
+ 	lock(a);
+diff --git a/drivers/modem/hrc7000/hrc7000_air.h b/drivers/modem/hrc7000/hrc7000_air.h
+index e0f889f..1340f15 100644
+--- a/drivers/modem/hrc7000/hrc7000_air.h
++++ b/drivers/modem/hrc7000/hrc7000_air.h
+@@ -90,6 +90,7 @@ typedef struct hrc7000_air {
+ 	volatile bool copy;	// the chip is in the copy set-up and the interrupt takes halves
+ 	bool chip_saved;
+ 	uint32_t saved_mask, saved_bw, saved_coef;	// SYS_INTERP_MASK, FM_BANDWIDTH, FM_DEV_COEF before the copy set-up
++	uint16_t rx_counts_per_khz;	// the copy's gain (the board's; 0 = unknown), for the soft modem
+ 	volatile uint32_t head, tail;	// samples, free running: the interrupt moves head, the task tail
+ 	uint32_t t_half[2];	// the time of each ring half's first sample
+ 	bool gap;		// the next half taken does not follow the ring's last (lost or a new set-up)
+diff --git a/platform/hrc7000/dmr_glue.c b/platform/hrc7000/dmr_glue.c
+index 9a70cc1..e2c6cb4 100644
+--- a/platform/hrc7000/dmr_glue.c
++++ b/platform/hrc7000/dmr_glue.c
+@@ -594,6 +594,7 @@ HRC_FLASHFUNC static bool air_open(const air_profile_t *p, air_event_cb_t cb, vo
+ 	}
+ 	air_cb = cb;
+ 	air_ctx = ctx;
++	AIR->rx_counts_per_khz = brd != NULL ? brd->air_counts_per_khz : 0;
+ 	bool ok = hrc7000_air_open(AIR, p, f, air_event, NULL);
+ 	if (!ok) {
+ 		air_cb = NULL;
+diff --git a/platform/hrc7000/dmr_glue.h b/platform/hrc7000/dmr_glue.h
+index d4a7c89..719bf90 100644
+--- a/platform/hrc7000/dmr_glue.h
++++ b/platform/hrc7000/dmr_glue.h
+@@ -35,6 +35,10 @@ typedef struct {
+ 	// The air interface provider (hrc_air) has been checked on air on this board, receive and transmit: its fits lose
+ 	// AIR_FIT_UNTESTED
+ 	bool air_verified;
++	// The FM receive copy's gain in the DMR set-up: discriminator counts (16-bit samples) per kHz of deviation, for
++	// the soft modem (air_softmodem_rx_open) and the receive tap; 0 = unknown (the soft modem tracks the level, which
++	// re-acquires slowly after a session opens: C4FSK headers were lost on the DM-32 right after its own transmissions)
++	uint16_t air_counts_per_khz;
+ } hrc_dmr_board_t;
+ 
+ #if CONFIG_DMR

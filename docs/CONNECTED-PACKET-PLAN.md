@@ -189,11 +189,22 @@ Help. A connect goes to converse mode (TNC2's auto converse); Ctrl-C back to cmd
 back. Host test tests/test_term.c (20 checks). On air through the hat to LinBPQ (tools/l2_bpq_air_test.py part 4):
 Ctrl-C, DISPLAY, C, the node's CTEXT, INFO in converse, Ctrl-C, D, QUIT: 7/7.
 
-**Open issue (2026-12-07):** in connected exchanges about half of LinBPQ's first I frames (through the hat) are not
-received by the radio; LinBPQ's FRACK (5 s) then polls and resends, so text arrives in 6-9 s instead of 1 s (six
-tries: 1.0, 7.1, 1.0, 6.5, 8.9, 1.0 s). The link recovers (the radio's own retries didn't grow). Frames sent 2 s
-apart arrive 5/5 (tools/pkt_channel_test.py), so it is something in the connected traffic's timing; to capture
-(what the hat sends against what the radio decodes) before tuning.
+**Open issue: C4FSK frames with the P bit set are often lost live (2026-12-07).**
+- Connected mode with LinBPQ through the hat (tools/l2_bpq_air_test.py with BRIDGE_LOG / RADIO_LOG: both sides'
+  frames, decoded, timed): the radio hears every RR poll, UA, SABM, DISC; it misses many of LinBPQ's I frames
+  (P=1). LinBPQ polls and resends every FRACK, so text takes 6-45 s instead of 1-3 s; the link recovers.
+- Isolated (the hat sending one frame every 2.3 s, no link): I frames with P=0 10/10 and 10/10, UI 10/10, the same
+  text as an I frame with P=1 5/10 and 3/10, every loss a bad IL2P header.
+- **GFSK 4800 is clean** in the same connected test (tap + pkt_gfsk_rx): every exchange 2.3-2.7 s, 25/25.
+- Ruled out: the receiver reopening (pkt.rx_*: opens never fail, 25 ms after our transmissions); the soft modem's
+  unknown gain (patch 0024 gives it the DM-32 copy's gain, 5500 counts/kHz, measured from tests/caps/c4copy_frames.s8:
+  it decodes with 3500-8000; no change on air); the preamble (LinBPQ's TXDELAY is in ms: 30 and 300 both lose);
+  the bit pattern (tests/test_air.c's on-air frames decode 10/10 in simulation; the P=1 header has no long runs);
+  the decoder (the copy recorded off air while the hat sent six P=1 frames, tests/caps/c4copy_p1.s8, decodes 5/6
+  offline with the same soft modem and framer).
+- So live sessions lose what the same code decodes from a recording: next, the live session's own counters (copy
+  halves, ring overruns, the modem task's timing) and a capture taken inside the session.
+- Until then: GFSK 4800 for connected packet on the DM-32.
 
 Radio UI:
 - A Packet screen: connect (callsign entry with the existing text editor, optional digipeater path), a terminal view

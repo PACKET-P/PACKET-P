@@ -1,0 +1,192 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index cbe824f..5593daa 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -114,6 +114,8 @@ typedef struct {
+ 	bool accept;		// incoming connections taken
+ 	uint16_t unread;	// bytes waiting in the receive ring
+ 	uint32_t i_in, i_out, retries, lost;
++	uint32_t rx_opens, rx_fails, rx_gap_last, rx_gap_max;	// the baseband receiver's reopening (aprs_pkt_rx_note)
++	uint32_t dec[5];	// aprs_pkt_dec_note's: syncs, bad headers, frames, bad frames, fixed
+ } aprs_l2_view_t;
+ // "CALL[-n] [DIGI[-n] [DIGI[-n]]]": false when the link is in use or the address is bad
+ bool aprs_l2_connect(const char *target, uint32_t now_ms);
+@@ -135,6 +137,11 @@ uint16_t aprs_mon_read(uint8_t *out, uint16_t max);
+ // The PACKET channel's mode: a KISS SETHW-like override (until a restart or a channel change); false off a PACKET
+ // channel or for a mode not carried
+ bool aprs_pkt_mode_override(uint8_t mode);
++// The baseband receiver's reopening (radio_sm.c, for the debug view pkt.rx_*): an open tried (ok or refused), and the
++// time since the radio's last transmission ended
++void aprs_pkt_rx_note(bool ok, uint32_t since_tx_ms);
++// The C4FSK session receiver's decoder counters (pkt_air_rx_t), for the debug view pkt.dec_*
++void aprs_pkt_dec_note(uint32_t syncs, uint32_t bad_headers, uint32_t frames, uint32_t bad_frames, uint32_t fixed);
+ #endif
+ #endif
+ 
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index fb08299..31ce7d2 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1000,6 +1000,37 @@ static void mon_frame(const ax25_frame_t *f)
+ 	mon_put(line, n);
+ }
+ 
++void aprs_pkt_dec_note(uint32_t syncs, uint32_t bad_headers, uint32_t frames, uint32_t bad_frames, uint32_t fixed)
++{
++	uint32_t now[5] = { syncs, bad_headers, frames, bad_frames, fixed };
++	LOCK();
++	for (int i = 0; i < 5; i++) {
++		if (now[i] < aprs_s.dec_seen[i]) {
++			aprs_s.dec_seen[i] = 0;	// a new session's counters
++		}
++		aprs_s.dec[i] += now[i] - aprs_s.dec_seen[i];
++		aprs_s.dec_seen[i] = now[i];
++	}
++	UNLOCK();
++}
++
++void aprs_pkt_rx_note(bool ok, uint32_t since_tx_ms)
++{
++	LOCK();
++	if (ok) {
++		aprs_s.rxs_opens++;
++	} else {
++		aprs_s.rxs_fails++;
++	}
++	if (since_tx_ms < 10000u) {
++		aprs_s.rxs_gap_last = since_tx_ms;
++		if (since_tx_ms > aprs_s.rxs_gap_max) {
++			aprs_s.rxs_gap_max = since_tx_ms;
++		}
++	}
++	UNLOCK();
++}
++
+ bool aprs_pkt_mode_override(uint8_t mode)
+ {
+ 	LOCK();
+@@ -1030,6 +1061,11 @@ void aprs_l2_view(aprs_l2_view_t *v)
+ 	v->i_out = aprs_s.l2.i_out;
+ 	v->retries = aprs_s.l2.retries;
+ 	v->lost = aprs_s.l2_lost;
++	v->rx_opens = aprs_s.rxs_opens;
++	v->rx_fails = aprs_s.rxs_fails;
++	v->rx_gap_last = aprs_s.rxs_gap_last;
++	v->rx_gap_max = aprs_s.rxs_gap_max;
++	memcpy(v->dec, aprs_s.dec, sizeof v->dec);
+ 	UNLOCK();
+ }
+ #endif
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index 6fbfc2d..266f7bf 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -99,6 +99,9 @@ typedef struct {
+ 	uint32_t l2_lost;
+ 	// The serial terminal (phase 5): KISS held while it is open (RAM only), and its monitor of frames heard
+ 	bool kiss_held;
++	uint32_t rxs_opens, rxs_fails, rxs_gap_last, rxs_gap_max;
++	uint32_t dec[5];	// syncs, bad headers, frames, bad frames, symbols fixed (accumulated over sessions)
++	uint32_t dec_seen[5];	// the open session's counts already added
+ 	bool mon_on;
+ 	uint8_t mon_ring[1024];
+ 	uint16_t mon_head, mon_len;
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 622239a..9c90fda 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -94,6 +94,10 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+ 			l2.state < 5 ? l2s[l2.state] : "?", l2.me, l2.peer, l2.accept, l2.unread);
+ 		dl_text(t, "pkt.l2_i_in=%u\npkt.l2_i_out=%u\npkt.l2_retries=%u\npkt.l2_lost=%u\n", (unsigned)l2.i_in,
+ 			(unsigned)l2.i_out, (unsigned)l2.retries, (unsigned)l2.lost);
++		dl_text(t, "pkt.rx_opens=%u\npkt.rx_fails=%u\npkt.rx_gap_last=%u\npkt.rx_gap_max=%u\n", (unsigned)l2.rx_opens,
++			(unsigned)l2.rx_fails, (unsigned)l2.rx_gap_last, (unsigned)l2.rx_gap_max);
++		dl_text(t, "pkt.dec_syncs=%u\npkt.dec_bad_headers=%u\npkt.dec_frames=%u\npkt.dec_bad_frames=%u\npkt.dec_fixed=%u\n",
++			(unsigned)l2.dec[0], (unsigned)l2.dec[1], (unsigned)l2.dec[2], (unsigned)l2.dec[3], (unsigned)l2.dec[4]);
+ 	}
+ #endif
+ 	dl_text_kv_str(t, "aprs.last_info", v.last_info);
+@@ -326,6 +330,20 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 		out[2] = (uint8_t)(k >> 8);
+ 		return 3u + k;
+ 	}
++	case DL_APRS_OP_MON:
++		if (n != 1) {
++			st = DL_ST_BAD_ARG;
++			break;
++		}
++		aprs_mon(a[0] != 0);
++		break;
++	case DL_APRS_OP_MON_READ: {
++		uint16_t k = aprs_mon_read(out + 3, (uint16_t)(cap > 3u ? cap - 3u : 0u));
++		out[0] = DL_ST_OK;
++		out[1] = (uint8_t)k;
++		out[2] = (uint8_t)(k >> 8);
++		return 3u + k;
++	}
+ 	case DL_APRS_OP_L2_ACCEPT:
+ 		if (n != 1) {
+ 			st = DL_ST_BAD_ARG;
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 2fdc486..43c9ecc 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -228,6 +228,8 @@ enum {
+ 	DL_APRS_OP_L2_DISC,
+ 	DL_APRS_OP_L2_READ,		// -> n u16, n bytes received (and "*** " event lines)
+ 	DL_APRS_OP_L2_ACCEPT,		// u8: incoming links on / off (RAM only)
++	DL_APRS_OP_MON,			// u8: the frame monitor on / off (the serial terminal's MONITOR, RAM only)
++	DL_APRS_OP_MON_READ,		// -> n u16, n bytes of monitor lines
+ };
+ 
+ // DL_APRS_OP_SET fields
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 9078f5b..83a3a90 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6212,6 +6212,9 @@ static bool pkt_air_close(void)
+ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
+ {
+ 	pkt_now = now_ms;
++	if (air_session_is_open(&pkt_ses)) {
++		aprs_pkt_dec_note(pkt_rx.syncs, pkt_rx.bad_headers, pkt_rx.frames, pkt_rx.bad_frames, pkt_rx.fixed);
++	}
+ 	uint8_t modem = aprs_modem();
+ 	const pkt_mode_info_t *mi = pkt_mode_info(modem);
+ 	bool want = CONFIG_APRS_RX && mi != NULL && mi->path == PKT_PATH_BASEBAND && aprs_rx_freq() != 0 &&
+@@ -6227,6 +6230,7 @@ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
+ 	}
+ 	if (want && !pkt_air_held() && (!retry_wait || (int32_t)(now_ms - retry_ms) >= 0)) {
+ 		retry_wait = !(tap ? pkt_tap_open(sm, sm->view.ch.rx_hz) : pkt_air_open(sm, sm->view.ch.rx_hz, modem));
++		aprs_pkt_rx_note(!retry_wait, now_ms - sm->tx_end_ms);
+ 		if (retry_wait) {
+ 			retry_ms = now_ms + 1000u;	// refused: the channel as it was, and try again a second later
+ 			tune(sm, now_ms);
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index a073004..47afd90 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -100,7 +100,7 @@ SPLIT_OP_VARIANT, SPLIT_OP_VIEW = 1, 2
+ APRS = 0x11
+ APRS_OP_SEND_NOW, APRS_OP_STATUS, APRS_OP_MESSAGE, APRS_OP_TEST_CALL, APRS_OP_SET, APRS_OP_NMEA, APRS_OP_TAP, \
+     APRS_OP_TAP_READ, APRS_OP_L2_CONNECT, APRS_OP_L2_SEND, APRS_OP_L2_DISC, APRS_OP_L2_READ, \
+-    APRS_OP_L2_ACCEPT = range(1, 14)
++    APRS_OP_L2_ACCEPT, APRS_OP_MON, APRS_OP_MON_READ = range(1, 16)
+ CRASH = 0x1B                        # the crash log (CONFIG_CRASH_LOG; docs/spec/debuglink.md 3.19)
+ CRASH_OP_CLEAR, CRASH_OP_TEST = range(2)
+ HWOPT = 0x21                        # the board's hardware options (docs/spec/debuglink.md 3.25)
+@@ -1792,6 +1792,14 @@ class DebugLink:
+         n = struct.unpack_from("<H", r)[0]
+         return bytes(r[2:2 + n])
+ 
++    def mon(self, on):
++        self.request(APRS, bytes([APRS_OP_MON, 1 if on else 0]))
++
++    def mon_read(self):
++        r = self.request(APRS, bytes([APRS_OP_MON_READ]))[1]
++        n = struct.unpack_from("<H", r)[0]
++        return bytes(r[2:2 + n]).decode("latin-1")
++
+     def l2_accept(self, on):
+         self.request(APRS, bytes([APRS_OP_L2_ACCEPT, 1 if on else 0]))
+ 

@@ -276,8 +276,53 @@ static void preamble_alternates(const air_mode_t *m)
 	CHECK(alt, "%s: spacer alternates", m->name);
 }
 
+// Frames heard on air that the radio kept failing to decode (C4FSK, from LinBPQ through the hat, 2026-12-07): each
+// through the clean channel at several sample phases. An address field: 2E0SIP (command) <- 2E0SIP-11
+static size_t onair_frame(uint8_t *f, uint8_t control, const char *text)
+{
+	call(f, "2E0SIP", 0, false, true);
+	call(f + 7, "2E0SIP", 11, true, false);
+	size_t n = 14;
+	f[n++] = control;
+	f[n++] = 0xF0;
+	size_t l = strlen(text);
+	memcpy(f + n, text, l);
+	return n + l;
+}
+
+static void onair_frames(void)
+{
+	static const struct { uint8_t control; const char *text; const char *what; } cases[] = {
+		{ 0x32, "and back from LinBPQ 1\r", "I ns=1 nr=1 P=1 (failed 8 times on air)" },
+		{ 0x22, "and back from LinBPQ 1\r", "I ns=1 nr=1 P=0 (decoded on air)" },
+		{ 0x38, "and back from LinBPQ 4\r", "I ns=4 nr=1 P=1 (failed on air)" },
+		{ 0x34, "and back from LinBPQ 2\r", "I ns=2 nr=1 P=1 (decoded on air)" },
+	};
+	informational = false;
+	for (size_t c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+		uint8_t f[64];
+		size_t fl = onair_frame(f, cases[c].control, cases[c].text);
+		const uint8_t *fp[1] = {f};
+		size_t ns = pkt_air_tx_build(&pkt_air_c4fsk9600, fp, &fl, 1, 300, syms, sizeof(syms));
+		unsigned ok0 = 0, ok1 = 0, tries = 0;
+		for (uint32_t ph = 0; ph < 30; ph += 3) {
+			modulate(&pkt_air_c4fsk9600.profile, syms, (uint32_t)ns, 0, 1.0);
+			sample_tap(3000, 1000.0, 0, false, ph);
+			tries++;
+			run_rx(&pkt_air_c4fsk9600, 0);
+			ok0 += ngot == 1 && got_n[0] == fl && memcmp(got[0], f, fl) == 0;
+			run_rx(&pkt_air_c4fsk9600, 1000);
+			ok1 += ngot == 1 && got_n[0] == fl && memcmp(got[0], f, fl) == 0;
+		}
+		printf("  %s: unknown gain %u/%u, known %u/%u (bad headers %u)\n", cases[c].what, ok0, tries, ok1, tries,
+		       prx.bad_headers);
+		CHECK(ok0 == tries && ok1 == tries, "%s decodes in simulation", cases[c].what);
+	}
+}
+
 int main(void)
 {
+	onair_frames();
 	preamble_alternates(&pkt_air_c4fsk9600);
 	preamble_alternates(&pkt_air_gfsk4800);
 	sweep(&pkt_air_c4fsk9600, true);
