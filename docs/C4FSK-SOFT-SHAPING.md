@@ -157,6 +157,24 @@ Host test: aprsRadioTestPktGs (aprsRadioTest built with the switch on).
 The software capture was at about half the chip capture's signal level, so if anything the comparison flatters the
 chip's pulse. On the air (switch on): 4 of 4 connects to the hat first time.
 
+**Weak signals:** the same simulation as for 9600CI (data only, noise added in software, a hard slicer with one
+threshold), with about 2,200-4,200 data symbols per path:
+
+![4800GI symbol error rate against C/N](screens/gfsk4800_weak_signal.png)
+
+| C/N (12.5 kHz) | 8 dB | 10 dB | 12 dB |
+|---|---|---|---|
+| Software, ±1.2 kHz, receiver A / B | 6.9% / 0.23% | 3.0% / 0.02% | 0.87% / 0 |
+| Chip pulse, ±1.37 kHz, receiver A / B | 5.2% / 0.09% | 2.1% / 0.02% | 0.65% / 0 |
+| Software, deviation scaled to the chip's, receiver A / B | 4.6% / 0.06% | 1.7% / 0 | 0.37% / 0 |
+
+For 4800GI the chip's pulse comes out slightly ahead (about 0.5-1 dB), and that is its deviation, not its shape: it
+sends about 14% wide (±1.37 kHz against NinoTNC's ±1.2), worth about 1.1 dB to an FM receiver, at the cost of a 25%
+wider signal (6.5 kHz against 5.2). Scaled to the same deviation, the software pulse matches it with the narrow
+receiver and beats it with the wide one. With only two levels far apart, the chip's interference matters much less
+than for 9600CI's four. So for 4800GI the software path buys a clean, on-target, narrower signal, not weak-signal
+margin; that and the unchanged default are why it stays behind the switch.
+
 ## Bench tools (`CONFIG_PKT_BENCH`)
 
 None of these are in a normal image:
