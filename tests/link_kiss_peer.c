@@ -73,15 +73,15 @@ static void command(char *line)
 {
 	line[strcspn(line, "\r\n")] = 0;
 	if (strncmp(line, "connect ", 8) == 0) {
-		ax25_addr_t peer, digis[AX25_LINK_DIGIS];
+		ax25l_addr_t peer, digis[AX25_LINK_DIGIS];
 		uint8_t nd = 0;
 		char *tok = strtok(line + 8, " ");
-		if (tok == NULL || !ax25_addr_parse(tok, &peer)) {
+		if (tok == NULL || !ax25l_addr_parse(tok, &peer)) {
 			printf("ERR call\n");
 			return;
 		}
 		while ((tok = strtok(NULL, " ")) != NULL && nd < AX25_LINK_DIGIS)
-			if (ax25_addr_parse(tok, &digis[nd]))
+			if (ax25l_addr_parse(tok, &digis[nd]))
 				nd++;
 		if (!ax25_link_connect(&lk, peer.call, peer.ssid, digis, nd, ms()))
 			printf("ERR busy\n");
@@ -106,8 +106,8 @@ int main(int argc, char **argv)
 {
 	if (argc < 3)
 		return 2;
-	ax25_addr_t me;
-	if (!ax25_addr_parse(argv[2], &me))
+	ax25l_addr_t me;
+	if (!ax25l_addr_parse(argv[2], &me))
 		return 2;
 	ax25_link_init(&lk, &ops, NULL, me.call, me.ssid);
 	int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;

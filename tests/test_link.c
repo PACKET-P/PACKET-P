@@ -106,7 +106,7 @@ static void digipeat(pkt_t *p)
 				break;
 			continue;
 		}
-		ax25_addr_t me = { "DIGI", 1 }, here;
+		ax25l_addr_t me = { "DIGI", 1 }, here;
 		size_t m = 0;
 		for (int i = 0; i < 6; i++) {
 			char c = (char)(a[i] >> 1);
@@ -205,14 +205,14 @@ static void transfer(size_t na, size_t nb, uint32_t limit_ms, const char *what)
 
 static void test_addr(void)
 {
-	ax25_addr_t a;
+	ax25l_addr_t a;
 	char t[10];
-	CHECK(ax25_addr_parse("gb7pkt-12", &a) && strcmp(a.call, "GB7PKT") == 0 && a.ssid == 12, "parse with SSID");
-	ax25_addr_text(&a, t);
+	CHECK(ax25l_addr_parse("gb7pkt-12", &a) && strcmp(a.call, "GB7PKT") == 0 && a.ssid == 12, "parse with SSID");
+	ax25l_addr_text(&a, t);
 	CHECK(strcmp(t, "GB7PKT-12") == 0, "text %s", t);
-	CHECK(ax25_addr_parse("G0ABC", &a) && a.ssid == 0, "parse without SSID");
-	CHECK(!ax25_addr_parse("G0ABCDE", &a) && !ax25_addr_parse("G0ABC-16", &a) && !ax25_addr_parse("", &a) &&
-	      !ax25_addr_parse("G0-", &a), "bad ones refused");
+	CHECK(ax25l_addr_parse("G0ABC", &a) && a.ssid == 0, "parse without SSID");
+	CHECK(!ax25l_addr_parse("G0ABCDE", &a) && !ax25l_addr_parse("G0ABC-16", &a) && !ax25l_addr_parse("", &a) &&
+	      !ax25l_addr_parse("G0-", &a), "bad ones refused");
 }
 
 static void test_clean(void)
@@ -268,7 +268,7 @@ static void test_digi(void)
 {
 	setup();
 	digi_in_path = true;
-	ax25_addr_t d = { "DIGI", 1 };
+	ax25l_addr_t d = { "DIGI", 1 };
 	ax25_link_connect(&A.l, "GB7PKT", 0, &d, 1, now);
 	run(6000);
 	CHECK(ax25_link_up(&A.l) && ax25_link_up(&B.l), "connected through a digipeater");

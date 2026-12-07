@@ -1,0 +1,416 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index ff3a26a..5093c2c 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -105,6 +105,24 @@ bool aprs_set_modem(uint8_t mode, bool persist, uint32_t now_ms);
+ #define APRS_PKT_HOLD_DEFAULT	60u	// s
+ // The Packet settings' default packet mode
+ uint8_t aprs_pkt_mode_default(void);
++
++// Connected mode (DM32-packet CONNECTED-PACKET-PLAN.md phase 4): the radio's own AX.25 link, on the PACKET channel,
++// from our callsign with the Packet settings' SSID. Any task (they take the lock)
++typedef struct {
++	uint8_t state;		// ax25_state_t
++	char me[10], peer[10];	// "G0ABC-7"
++	bool accept;		// incoming connections taken
++	uint16_t unread;	// bytes waiting in the receive ring
++	uint32_t i_in, i_out, retries, lost;
++} aprs_l2_view_t;
++// "CALL[-n] [DIGI[-n] [DIGI[-n]]]": false when the link is in use or the address is bad
++bool aprs_l2_connect(const char *target, uint32_t now_ms);
++bool aprs_l2_send(const uint8_t *data, size_t n, uint32_t now_ms);
++void aprs_l2_disconnect(uint32_t now_ms);
++void aprs_l2_accept(bool on);
++// What came in (the peer's data, and "*** CONNECTED to ..." lines for events), up to max bytes
++uint16_t aprs_l2_read(uint8_t *out, uint16_t max);
++void aprs_l2_view(aprs_l2_view_t *v);
+ #endif
+ #endif
+ 
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 987c50f..c6d4ea0 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -37,7 +37,9 @@
+ #define MSG_DUP_MS	30000u
+ #define IDENT_CHECK_MS	5000u
+ 
+-enum { K_BEACON, K_STATUS, K_MSG, K_ACK, K_HOST, K_GATE, K_DIGI };
++enum { K_BEACON, K_STATUS, K_MSG, K_ACK, K_HOST, K_GATE, K_DIGI, K_L2 };
++// The frames that go out on a PACKET channel (the host's KISS frames, the radio's own link's); the rest are APRS's
++#define K_ON_CHANNEL(k)	((k) == K_HOST || (k) == K_L2)
+ 
+ static uint8_t rf_block(void);
+ 
+@@ -716,8 +718,169 @@ bool aprs_ax25_beacon(const position_fix_t *f, bool rf)
+ #if CONFIG_PKT
+ bool aprs_pkt_session(uint32_t now_ms)
+ {
++	if (aprs_s.l2.state != AX25_DISCONNECTED) {
++		return true;	// the radio's own link
++	}
+ 	return aprs_s.host_ms != 0 && now_ms - aprs_s.host_ms < (uint32_t)aprs_s.cfg.pkt_hold_s * 1000u;
+ }
++
++// --- Connected mode: the radio's own AX.25 link (lock held in every callback: they run inside ax25_link_*) ---
++
++static void l2_put(const uint8_t *d, size_t n)
++{
++	for (size_t i = 0; i < n; i++) {
++		if (aprs_s.l2_len >= sizeof(aprs_s.l2_ring)) {
++			aprs_s.l2_lost++;
++			continue;
++		}
++		aprs_s.l2_ring[(aprs_s.l2_head + aprs_s.l2_len) % sizeof(aprs_s.l2_ring)] = d[i];
++		aprs_s.l2_len++;
++	}
++}
++
++static void l2_send(const uint8_t *frame, size_t n, void *ctx)
++{
++	(void)ctx;
++	// Only on a PACKET channel: off one, the link times out (the frames have no channel to go on)
++	if (aprs_s.ch_pkt && aprs_s.me_ok) {
++		(void)queue_raw(K_L2, frame, n);
++	}
++}
++
++static void l2_deliver(const uint8_t *d, size_t n, void *ctx)
++{
++	(void)ctx;
++	l2_put(d, n);
++	aprs_changed();
++}
++
++static void l2_event(ax25_event_t ev, void *ctx)
++{
++	(void)ctx;
++	static const char *const what[] = { "CONNECTED to", "DISCONNECTED from", "FAILURE with", "BUSY from",
++					    "RESET by" };
++	char peer[10];
++	ax25l_addr_text(&aprs_s.l2.peer, peer);
++	l2_put((const uint8_t *)"\r*** ", 5);
++	l2_put((const uint8_t *)what[ev], strlen(what[ev]));
++	l2_put((const uint8_t *)" ", 1);
++	l2_put((const uint8_t *)peer, strlen(peer));
++	l2_put((const uint8_t *)"\r", 1);
++	aprs_changed();
++}
++
++static const ax25_link_ops_t l2_ops = { l2_send, l2_deliver, l2_event };
++
++// Our link address, from our callsign and the Packet settings' SSID, while the link is down
++static void l2_me(void)
++{
++	if (aprs_s.l2.ops == NULL) {
++		ax25_link_init(&aprs_s.l2, &l2_ops, NULL, "NOCALL", 0);
++	}
++	if (aprs_s.l2.state == AX25_DISCONNECTED && aprs_s.me_ok) {
++		ax25l_addr_t me;
++		if (ax25l_addr_parse(aprs_s.me.call, &me)) {
++			me.ssid = (uint8_t)(aprs_s.cfg.pkt_ssid & 15u);
++			aprs_s.l2.me = me;
++		}
++	}
++	// Incoming links when asked for, and not while a host's KISS is the TNC (it may answer to the same call)
++	aprs_s.l2.accept = aprs_s.l2_accept && !aprs_s.cfg.kiss;
++}
++
++// A frame for the radio's own link: one for its address while the link is up or incoming links are taken
++static bool l2_takes(const uint8_t *frame, size_t n)
++{
++	l2_me();
++	if (!ax25l_frame_for(frame, n, &aprs_s.l2.me)) {
++		return false;
++	}
++	return aprs_s.l2.state != AX25_DISCONNECTED || aprs_s.l2.accept;
++}
++
++bool aprs_l2_connect(const char *target, uint32_t now_ms)
++{
++	char buf[40];
++	size_t tl = strlen(target);
++	if (tl >= sizeof buf) {
++		return false;
++	}
++	memcpy(buf, target, tl + 1u);
++	ax25l_addr_t peer, digis[AX25_LINK_DIGIS];
++	uint8_t nd = 0;
++	char *save = NULL, *tok = strtok_r(buf, " ,", &save);
++	if (tok == NULL || !ax25l_addr_parse(tok, &peer)) {
++		return false;
++	}
++	while ((tok = strtok_r(NULL, " ,", &save)) != NULL) {
++		if (nd >= AX25_LINK_DIGIS || !ax25l_addr_parse(tok, &digis[nd])) {
++			return false;
++		}
++		nd++;
++	}
++	LOCK();
++	l2_me();
++	bool ok = aprs_s.ch_pkt && aprs_s.me_ok &&
++		  ax25_link_connect(&aprs_s.l2, peer.call, peer.ssid, digis, nd, now_ms);
++	UNLOCK();
++	return ok;
++}
++
++bool aprs_l2_send(const uint8_t *data, size_t n, uint32_t now_ms)
++{
++	LOCK();
++	bool ok = ax25_link_send(&aprs_s.l2, data, n, now_ms);
++	UNLOCK();
++	return ok;
++}
++
++void aprs_l2_disconnect(uint32_t now_ms)
++{
++	LOCK();
++	ax25_link_disconnect(&aprs_s.l2, now_ms);
++	UNLOCK();
++}
++
++void aprs_l2_accept(bool on)
++{
++	LOCK();
++	aprs_s.l2_accept = on;
++	l2_me();
++	aprs_changed();
++	UNLOCK();
++}
++
++uint16_t aprs_l2_read(uint8_t *out, uint16_t max)
++{
++	LOCK();
++	uint16_t n = 0;
++	while (n < max && aprs_s.l2_len > 0) {
++		out[n++] = aprs_s.l2_ring[aprs_s.l2_head];
++		aprs_s.l2_head = (uint16_t)((aprs_s.l2_head + 1u) % sizeof(aprs_s.l2_ring));
++		aprs_s.l2_len--;
++	}
++	UNLOCK();
++	return n;
++}
++
++void aprs_l2_view(aprs_l2_view_t *v)
++{
++	LOCK();
++	l2_me();
++	memset(v, 0, sizeof(*v));
++	v->state = (uint8_t)aprs_s.l2.state;
++	ax25l_addr_text(&aprs_s.l2.me, v->me);
++	if (aprs_s.l2.state != AX25_DISCONNECTED) {
++		ax25l_addr_text(&aprs_s.l2.peer, v->peer);
++	}
++	v->accept = aprs_s.l2.accept;
++	v->unread = aprs_s.l2_len;
++	v->i_in = aprs_s.l2.i_in;
++	v->i_out = aprs_s.l2.i_out;
++	v->retries = aprs_s.l2.retries;
++	v->lost = aprs_s.l2_lost;
++	UNLOCK();
++}
+ #endif
+ 
+ bool aprs_ax25_can_send(void)
+@@ -766,6 +929,10 @@ void aprs_ax25_poll(uint32_t now_ms)
+ 
+ void aprs_ax25_tick(uint32_t now_ms)
+ {
++#if CONFIG_PKT
++	l2_me();
++	ax25_link_tick(&aprs_s.l2, now_ms);
++#endif
+ 	while (aprs_s.host_tokens < HOST_BURST && now_ms - aprs_s.host_refill_ms >= HOST_REFILL_MS) {
+ 		aprs_s.host_tokens++;
+ 		aprs_s.host_refill_ms += HOST_REFILL_MS;
+@@ -1048,6 +1215,15 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+ 	bool ok = ax25_decode(frame, n, &f) && f.control == AX25_CONTROL_UI && f.pid == AX25_PID_NONE;
+ #if CONFIG_PKT
+ 	if (!ok && ax25_decode_any(frame, n, &f)) {
++		LOCK();
++		aprs_s.now = now_ms;
++		if (l2_takes(frame, n)) {
++			ax25_link_rx(&aprs_s.l2, frame, n, now_ms);	// the radio's own link's: not the host's
++			aprs_s.v.rx_frames++;
++			UNLOCK();
++			return;
++		}
++		UNLOCK();
+ 		// Not APRS (connected mode, other layer 3s): to the host's KISS only
+ 		LOCK();
+ 		aprs_s.now = now_ms;
+@@ -1340,7 +1516,7 @@ bool aprs_rx_listening(void)
+ static bool head_sendable(void)
+ {
+ #if CONFIG_PKT
+-	if (aprs_s.ch_pkt && aprs_s.qn > 0 && aprs_s.q[2] == K_HOST) {
++	if (aprs_s.ch_pkt && aprs_s.qn > 0 && K_ON_CHANNEL(aprs_s.q[2])) {
+ 		return aprs_s.me_ok;
+ 	}
+ #endif
+@@ -1419,11 +1595,11 @@ typedef struct {
+ 
+ static void route_head(route_t *r)
+ {
+-	r->ch = aprs_s.ch_pkt && aprs_s.q[2] == K_HOST;
++	r->ch = aprs_s.ch_pkt && K_ON_CHANNEL(aprs_s.q[2]);
+ 	r->limit = 0;
+ 	size_t at = 0;
+ 	for (uint8_t i = 0; i < aprs_s.qn; i++) {
+-		bool ch = aprs_s.ch_pkt && aprs_s.q[at + 2u] == K_HOST;
++		bool ch = aprs_s.ch_pkt && K_ON_CHANNEL(aprs_s.q[at + 2u]);
+ 		if (ch != r->ch) {
+ 			break;
+ 		}
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index ea774cb..ce29b86 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -12,14 +12,23 @@
+ #include "aprs/aprs_fmt.h"
+ #include "codeplug/codeplug.h"
+ #include "settings/settings.h"
+-#include "aprs/aprs_igate.h"	// the digipeater modes are a setting
++#include "aprs/aprs_igate.h"
++#if CONFIG_PKT
++#include "pkt/ax25_link.h"
++#endif	// the digipeater modes are a setting
+ #if CONFIG_APRS_AFSK
+ #include "aprs/afsk.h"
+ 
+-#define QUEUE_LEN	2		// frames waiting for the air
+ #define QUEUE_HDR	4u		// each frame in the pool: length (16 bits), kind, tries, then the frame
++#if CONFIG_PKT
++// A packet radio: a connected-mode window (4 I frames) or a KISS host's burst waits for the air
++#define QUEUE_LEN	10
++#define QUEUE_POOL	(4u * (QUEUE_HDR + AX25_FRAME_MAX))
++#else
++#define QUEUE_LEN	2		// frames waiting for the air
+ #define QUEUE_POOL	(2u * QUEUE_HDR + AX25_FRAME_MAX + 144u)	// the longest frame, then one of ours: a message
+ 					// with a 3-hop path is 121 B
++#endif
+ #if CONFIG_PKT
+ #define TONES_BYTES	1536		// one transmission: preamble, frames, tail; the packet modes' bursts (air symbols,
+ 					// four a byte: GFSK's 8 a data byte take a 300 ms preamble and the longest frame)
+@@ -81,6 +90,13 @@ typedef struct {
+ 	bool ch_narrow;
+ 	uint16_t ch_id;
+ 	uint32_t host_ms;	// the last KISS data frame from the host (0: none yet): a KISS session holds beacons
++	// Connected mode (DM32-packet phase 4): the radio's own AX.25 link, and what it received (and its events, as
++	// "*** " lines) for the terminal, the serial TNC and the debug link to read
++	ax25_link_t l2;
++	bool l2_accept;
++	uint8_t l2_ring[2048];
++	uint16_t l2_head, l2_len;
++	uint32_t l2_lost;
+ #endif
+ 	uint32_t host_refill_ms;
+ 	uint32_t ident_ms;
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index faa9bba..622239a 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -86,6 +86,15 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+ #if CONFIG_PKT
+ 	dl_text(t, "aprs.beacon_held=%u\naprs.pkt_ch=%u\naprs.pkt_mode=%u\naprs.pkt_override=%u\n", v.beacon_held,
+ 		v.pkt_ch, v.pkt_mode, v.pkt_override);
++	{
++		static const char *const l2s[] = { "disconnected", "connecting", "connected", "recovery", "releasing" };
++		aprs_l2_view_t l2;
++		aprs_l2_view(&l2);
++		dl_text(t, "pkt.l2_state=%s\npkt.l2_me=%s\npkt.l2_peer=%s\npkt.l2_accept=%u\npkt.l2_unread=%u\n",
++			l2.state < 5 ? l2s[l2.state] : "?", l2.me, l2.peer, l2.accept, l2.unread);
++		dl_text(t, "pkt.l2_i_in=%u\npkt.l2_i_out=%u\npkt.l2_retries=%u\npkt.l2_lost=%u\n", (unsigned)l2.i_in,
++			(unsigned)l2.i_out, (unsigned)l2.retries, (unsigned)l2.lost);
++	}
+ #endif
+ 	dl_text_kv_str(t, "aprs.last_info", v.last_info);
+ 	dl_text(t, "aprs.rf_sent=%u\naprs.rf_failed=%u\naprs.rf_fail=%s\naprs.rf_busy=%u\naprs.dmr_sent=%u\n"
+@@ -300,6 +309,30 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 		out[5] = (uint8_t)k; out[6] = (uint8_t)(k >> 8);
+ 		return 7u + k;
+ 	}
++	case DL_APRS_OP_L2_CONNECT:
++		text_arg(text, a, n);
++		st = aprs_l2_connect(text, hal_millis()) ? DL_ST_OK : DL_ST_REFUSED;
++		break;
++	case DL_APRS_OP_L2_SEND:
++		st = aprs_l2_send(a, n, hal_millis()) ? DL_ST_OK : DL_ST_BUSY;
++		break;
++	case DL_APRS_OP_L2_DISC:
++		aprs_l2_disconnect(hal_millis());
++		break;
++	case DL_APRS_OP_L2_READ: {
++		uint16_t k = aprs_l2_read(out + 3, (uint16_t)(cap > 3u ? cap - 3u : 0u));
++		out[0] = DL_ST_OK;
++		out[1] = (uint8_t)k;
++		out[2] = (uint8_t)(k >> 8);
++		return 3u + k;
++	}
++	case DL_APRS_OP_L2_ACCEPT:
++		if (n != 1) {
++			st = DL_ST_BAD_ARG;
++			break;
++		}
++		aprs_l2_accept(a[0] != 0);
++		break;
+ #endif
+ 	default:
+ 		st = DL_ST_BAD_ARG;
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 4708518..2fdc486 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -222,6 +222,12 @@ enum {
+ 	DL_APRS_OP_TAP,			// CONFIG_PKT bench tap on the samples the receive demodulators get: shift u8 (start: each
+ 					// sample >> shift, clipped to 8 bits) or 0xFF (stop) -> rate u32
+ 	DL_APRS_OP_TAP_READ,		// -> lost u32 (samples dropped for a full ring), n u16, n int8 samples
++	// CONFIG_PKT, connected mode (DM32-packet): the radio's own AX.25 link (view keys pkt.l2_*)
++	DL_APRS_OP_L2_CONNECT,		// text "CALL[-n] [DIGI ...]" (-> REFUSED: in use, bad address, not a PACKET channel)
++	DL_APRS_OP_L2_SEND,		// bytes for the peer (-> BUSY: no room, or the link is down)
++	DL_APRS_OP_L2_DISC,
++	DL_APRS_OP_L2_READ,		// -> n u16, n bytes received (and "*** " event lines)
++	DL_APRS_OP_L2_ACCEPT,		// u8: incoming links on / off (RAM only)
+ };
+ 
+ // DL_APRS_OP_SET fields
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 1bad681..a073004 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -99,7 +99,8 @@ SPLIT = 0x15                        # split duplex (CONFIG_HOTSPOT_SPLIT builds
+ SPLIT_OP_VARIANT, SPLIT_OP_VIEW = 1, 2
+ APRS = 0x11
+ APRS_OP_SEND_NOW, APRS_OP_STATUS, APRS_OP_MESSAGE, APRS_OP_TEST_CALL, APRS_OP_SET, APRS_OP_NMEA, APRS_OP_TAP, \
+-    APRS_OP_TAP_READ = range(1, 9)
++    APRS_OP_TAP_READ, APRS_OP_L2_CONNECT, APRS_OP_L2_SEND, APRS_OP_L2_DISC, APRS_OP_L2_READ, \
++    APRS_OP_L2_ACCEPT = range(1, 14)
+ CRASH = 0x1B                        # the crash log (CONFIG_CRASH_LOG; docs/spec/debuglink.md 3.19)
+ CRASH_OP_CLEAR, CRASH_OP_TEST = range(2)
+ HWOPT = 0x21                        # the board's hardware options (docs/spec/debuglink.md 3.25)
+@@ -1775,6 +1776,25 @@ class DebugLink:
+         lost, n = struct.unpack_from("<IH", r)
+         return lost, list(struct.unpack_from(f"<{n}b", r, 6))
+ 
++    # Connected mode (DM32-packet): the radio's own AX.25 link; state in the pkt.l2_* view keys
++    def l2_connect(self, target):
++        """target "CALL[-n] [DIGI ...]"; DebugLinkError (refused) when in use, a bad address or not a PACKET channel"""
++        self.request(APRS, bytes([APRS_OP_L2_CONNECT]) + target.encode())
++
++    def l2_send(self, data):
++        self.request(APRS, bytes([APRS_OP_L2_SEND]) + (data.encode() if isinstance(data, str) else bytes(data)))
++
++    def l2_disconnect(self):
++        self.request(APRS, bytes([APRS_OP_L2_DISC]))
++
++    def l2_read(self):
++        r = self.request(APRS, bytes([APRS_OP_L2_READ]))[1]
++        n = struct.unpack_from("<H", r)[0]
++        return bytes(r[2:2 + n])
++
++    def l2_accept(self, on):
++        self.request(APRS, bytes([APRS_OP_L2_ACCEPT, 1 if on else 0]))
++
+     def aprs_set(self, field, value):
+         """One APRS setting (saved): a name from APRS_FIELDS; lat / lon in degrees (float) or 1e-7 degree ints."""
+         if field in ("lat", "lon") and isinstance(value, float):

@@ -19,7 +19,7 @@
 
 // ---- addresses ----
 
-bool ax25_addr_parse(const char *s, ax25_addr_t *a)
+bool ax25l_addr_parse(const char *s, ax25l_addr_t *a)
 {
 	memset(a, 0, sizeof(*a));
 	size_t n = 0;
@@ -48,7 +48,7 @@ bool ax25_addr_parse(const char *s, ax25_addr_t *a)
 	return true;
 }
 
-void ax25_addr_text(const ax25_addr_t *a, char out[10])
+void ax25l_addr_text(const ax25l_addr_t *a, char out[10])
 {
 	size_t n = strlen(a->call);
 	memcpy(out, a->call, n);
@@ -61,14 +61,14 @@ void ax25_addr_text(const ax25_addr_t *a, char out[10])
 	out[n] = '\0';
 }
 
-static void put_addr(uint8_t *p, const ax25_addr_t *a, bool bit7, bool last)
+static void put_addr(uint8_t *p, const ax25l_addr_t *a, bool bit7, bool last)
 {
 	for (size_t i = 0; i < 6; i++)
 		p[i] = (uint8_t)(((i < strlen(a->call)) ? (uint8_t)a->call[i] : (uint8_t)' ') << 1);
 	p[6] = (uint8_t)(0x60u | ((a->ssid & 15u) << 1) | (bit7 ? 0x80u : 0u) | (last ? 1u : 0u));
 }
 
-static void get_addr(const uint8_t *p, ax25_addr_t *a)
+static void get_addr(const uint8_t *p, ax25l_addr_t *a)
 {
 	size_t n = 0;
 	for (size_t i = 0; i < 6; i++) {
@@ -80,7 +80,7 @@ static void get_addr(const uint8_t *p, ax25_addr_t *a)
 	a->ssid = (uint8_t)((p[6] >> 1) & 15u);
 }
 
-static bool same(const ax25_addr_t *a, const ax25_addr_t *b)
+static bool same(const ax25l_addr_t *a, const ax25l_addr_t *b)
 {
 	return a->ssid == b->ssid && strcmp(a->call, b->call) == 0;
 }
@@ -97,12 +97,12 @@ static size_t addr_len(const uint8_t *f, size_t n)
 	return 0;
 }
 
-bool ax25_frame_for(const uint8_t *frame, size_t n, const ax25_addr_t *a)
+bool ax25l_frame_for(const uint8_t *frame, size_t n, const ax25l_addr_t *a)
 {
 	size_t al = addr_len(frame, n);
 	if (al == 0 || al + 1u > n)
 		return false;
-	ax25_addr_t d;
+	ax25l_addr_t d;
 	get_addr(frame, &d);
 	if (!same(&d, a))
 		return false;
@@ -271,7 +271,7 @@ void ax25_link_init(ax25_link_t *l, const ax25_link_ops_t *ops, void *ctx, const
 	memset(l, 0, sizeof(*l));
 	l->ops = ops;
 	l->ctx = ctx;
-	(void)ax25_addr_parse(call, &l->me);
+	(void)ax25l_addr_parse(call, &l->me);
 	l->me.ssid = (uint8_t)(ssid & 15u);
 	l->k = 4;
 	l->n2 = 10;
@@ -282,10 +282,10 @@ void ax25_link_init(ax25_link_t *l, const ax25_link_ops_t *ops, void *ctx, const
 	l->state = AX25_DISCONNECTED;
 }
 
-bool ax25_link_connect(ax25_link_t *l, const char *call, uint8_t ssid, const ax25_addr_t *digis, uint8_t ndigis,
+bool ax25_link_connect(ax25_link_t *l, const char *call, uint8_t ssid, const ax25l_addr_t *digis, uint8_t ndigis,
 		       uint32_t now_ms)
 {
-	if (l->state != AX25_DISCONNECTED || ndigis > AX25_LINK_DIGIS || !ax25_addr_parse(call, &l->peer))
+	if (l->state != AX25_DISCONNECTED || ndigis > AX25_LINK_DIGIS || !ax25l_addr_parse(call, &l->peer))
 		return false;
 	if (ssid)
 		l->peer.ssid = (uint8_t)(ssid & 15u);
@@ -339,10 +339,10 @@ bool ax25_link_idle(const ax25_link_t *l)
 
 bool ax25_link_rx(ax25_link_t *l, const uint8_t *f, size_t n, uint32_t now)
 {
-	if (!ax25_frame_for(f, n, &l->me))
+	if (!ax25l_frame_for(f, n, &l->me))
 		return false;
 	size_t al = addr_len(f, n);
-	ax25_addr_t src;
+	ax25l_addr_t src;
 	get_addr(f + 7, &src);
 	bool command = (f[6] & 0x80u) != 0 && (f[13] & 0x80u) == 0;
 	uint8_t c = f[al];

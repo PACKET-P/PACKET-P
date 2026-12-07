@@ -31,7 +31,7 @@ extern "C" {
 typedef struct {
 	char call[7];		// up to 6 characters, NUL terminated, upper case
 	uint8_t ssid;		// 0-15
-} ax25_addr_t;
+} ax25l_addr_t;
 
 typedef enum {
 	AX25_DISCONNECTED,
@@ -60,8 +60,8 @@ typedef struct {
 typedef struct {
 	const ax25_link_ops_t *ops;
 	void *ctx;
-	ax25_addr_t me, peer;
-	ax25_addr_t digis[AX25_LINK_DIGIS];	// the path to the peer, in order
+	ax25l_addr_t me, peer;
+	ax25l_addr_t digis[AX25_LINK_DIGIS];	// the path to the peer, in order
 	uint8_t ndigis;
 	bool accept;		// take incoming connections
 	// Parameters (set after init; the defaults are AX.25's usual ones)
@@ -90,7 +90,7 @@ typedef struct {
 } ax25_link_t;
 
 void ax25_link_init(ax25_link_t *l, const ax25_link_ops_t *ops, void *ctx, const char *call, uint8_t ssid);
-bool ax25_link_connect(ax25_link_t *l, const char *call, uint8_t ssid, const ax25_addr_t *digis, uint8_t ndigis,
+bool ax25_link_connect(ax25_link_t *l, const char *call, uint8_t ssid, const ax25l_addr_t *digis, uint8_t ndigis,
 		       uint32_t now_ms);
 void ax25_link_disconnect(ax25_link_t *l, uint32_t now_ms);
 // Bytes queued (all or none): false when they don't fit or the link isn't up
@@ -107,10 +107,10 @@ static inline bool ax25_link_up(const ax25_link_t *l)
 bool ax25_link_idle(const ax25_link_t *l);
 
 // "G0ABC-3" or "G0ABC" into a; false if it isn't a callsign
-bool ax25_addr_parse(const char *s, ax25_addr_t *a);
-void ax25_addr_text(const ax25_addr_t *a, char out[10]);
+bool ax25l_addr_parse(const char *s, ax25l_addr_t *a);
+void ax25l_addr_text(const ax25l_addr_t *a, char out[10]);
 // The frame's destination is a (call and SSID) and every digipeater in its path has repeated it
-bool ax25_frame_for(const uint8_t *frame, size_t n, const ax25_addr_t *a);
+bool ax25l_frame_for(const uint8_t *frame, size_t n, const ax25l_addr_t *a);
 
 #ifdef __cplusplus
 }

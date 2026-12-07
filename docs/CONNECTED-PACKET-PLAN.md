@@ -154,6 +154,22 @@ joins it in phase 4; a Home chip for "held" comes with phase 2's UI work.
   on the VM (RP2350-node's interop harness is a model), DM32EMU two-radio runs on the VM, then on air against the
   RP2350 node through the MMDVM_HS hat.
 
+**Done 2026-12-07 (src/pkt/ax25_link, patch 0020 connected-mode):**
+- The link layer: AX.25 2.0 modulo 8, written from the spec, portable (host tests: tests/test_link.c, 36 checks
+  including 10/15/25 % loss and a digipeater path). Against LinBPQ over KISS TCP on the VM: 15/15
+  (tests/link_bpq.py, `make -C tests interop-bpq`).
+- In the radio: one link (state in a link record, ready for more), from our callsign with the Packet SSID, on the
+  PACKET channel (its frames are K_L2 in the transmit queue, routed with the host's). Frames for its address go to
+  it, not to KISS, while it is up or taking incoming links; incoming links only while KISS is off. Received data and
+  "*** CONNECTED to ..." event lines go to a 2 KB ring for the terminal, the serial TNC and the debug link. An open
+  link holds beacons (phase 3's connected-link condition).
+- The transmit queue grew for it: 10 frames in a pool of four longest frames (was 2 frames). RAM 190,648 B (90.2 %).
+- Debug link: APRS ops L2_CONNECT / L2_SEND / L2_DISC / L2_READ / L2_ACCEPT; view keys pkt.l2_*.
+- On air (tools/l2_bpq_air_test.py): LinBPQ on the VM, the MMDVM_HS hat as its KISS TNC through an SSH tunnel
+  (the hat's serial port bridged to TCP here; LinBPQ's node CALL-10). The DM-32 connects, gets the CTEXT, INFO, ?,
+  BYE; the node connects to the DM-32, text each way, the DM-32 disconnects: 14/14, twice. A few T1 retries per run
+  (tune with the phase 5 link settings).
+
 ### Phase 5: TNC behaviour, UI and serial
 
 Serial:
