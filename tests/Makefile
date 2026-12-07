@@ -15,7 +15,8 @@ PKT_H = $(wildcard ../src/pkt/*.h)
 T = $(B)/tree
 
 .PHONY: test clean
-test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio
+test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link
+	$(RUN) $(B)/test_link
 	$(RUN) $(B)/test_mode
 	$(RUN) $(B)/test_il2p
 	$(RUN) $(B)/test_air
@@ -55,6 +56,11 @@ $(B)/decode_raw: decode_raw.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 		$(T)/core/pkt/pkt_afsk_il2p.c $(APRS_SRC) \
 		$(T)/core/pkt/pkt_qpsk.c $(T)/core/pkt/pkt_il2p_rx.c $(T)/core/pkt/pkt_air.c $(T)/core/pkt/il2p.c \
 		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c
+
+# AX.25 connected mode (src/pkt/ax25_link.c): portable, no RadioFoundry
+$(B)/test_link: test_link.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_link.c ../src/pkt/ax25_link.c
 
 $(B)/test_mode: test_mode.c ../src/pkt/pkt_mode.c ../src/pkt/pkt_mode.h
 	mkdir -p $(B)
