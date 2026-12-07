@@ -40,6 +40,8 @@ typedef struct {
 
 // The mode's facts; name "-" and PKT_PATH_NONE for a NinoTNC mode this radio can't carry, NULL past the table
 const pkt_mode_info_t *pkt_mode_info(uint8_t mode);
+// A carried mode's short name for a narrow place (a quick tile): "C4FSK", "GFSK", "QPSK", "AFSK", "AFSK IL2P"; "-"
+const char *pkt_mode_short(uint8_t mode);
 static inline bool pkt_mode_ok(uint8_t mode)
 {
 	const pkt_mode_info_t *m = pkt_mode_info(mode);

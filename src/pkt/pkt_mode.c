@@ -28,6 +28,18 @@ const pkt_mode_info_t *pkt_mode_info(uint8_t mode)
 {
 	return mode < PKT_MODE_COUNT ? &modes[mode] : NULL;
 }
+
+const char *pkt_mode_short(uint8_t mode)
+{
+	switch (mode) {
+	case PKT_MODE_C4FSK9600: return "C4FSK";
+	case PKT_MODE_GFSK4800: return "GFSK";
+	case PKT_MODE_QPSK3600: return "QPSK";
+	case PKT_MODE_AFSK1200: return "AFSK";
+	case PKT_MODE_AFSK1200_IL2P: return "AFSK IL2P";
+	default: return "-";
+	}
+}
 #endif
 
 pkt_sethw_kind_t pkt_sethw_parse(const uint8_t *p, size_t n, pkt_sethw_t *out)

@@ -73,6 +73,26 @@ C4FSK and GFSK still pass 5/5 both ways against the hat. Network services stay u
 - KISS SETHW keeps working: it changes the mode in use until restart (today's `modem_tmp`), on top of the channel's.
 - The CPS web editor (site/) and CSV import/export get the new field, as DM32-dstar did (its patch 0012).
 
+**Done 2026-12-07 (patch 0017 packet-channels):**
+- `RADIO_MODE_PACKET`: a channel's mode byte 6 in the record, its packet mode in the color code nibble; the VFO's
+  in its color code field. The board runs it as FM (or DMR while a baseband mode's session holds it). Speaker silent
+  except while monitoring; PTT refused (TXDENY_MODE); battery save stays off; bandwidth and tones apply.
+- Packet follows the selected PACKET channel or VFO: receive on its frequency in its mode, the host's KISS frames
+  out on its transmit frequency (`route_head()` keeps a burst to frames of one route); APRS's own frames keep the
+  APRS frequency and modem (retune, send, return, as RadioFoundry's APRS already does).
+- KISS on a PACKET channel passes any AX.25 frame both ways (connected mode: `ax25_decode_any()` for S and U frames
+  without a PID; no UI-only rule, no token limit; our callsign as the source; the channel's frequency must be one we
+  may use). Off a PACKET channel KISS behaves as before.
+- KISS SETHW on a PACKET channel overrides its mode until a restart or a channel change; a change of the channel's
+  own mode (tile, editor) clears it. Debug view: `aprs.pkt_ch`, `pkt_mode`, `pkt_override`.
+- UI: Mode word PACKET (Home strip, channel editor, list); the channel editor's Mode steps FM -> DMR -> PACKET with
+  a Packet mode row; the VFO's Mode tile cycles to PACKET; PACKET quick tiles with a Packet tile (short names).
+  Screens: docs/screens/p1_*.png (uiSimPkt, the simulator with CONFIG_PKT; `chpkt:n,mode[,hz[,name]]`).
+- On air (tools/pkt_channel_test.py, the radio's channel on the hat's frequency, the APRS frequency moved away):
+  C4FSK 5/5 each way, a SABM each way through KISS; SETHW to GFSK 4800 then 5/5 each way and a SABM each way.
+- Not yet: the web CPS editor and CSV (site/) for PACKET channels; a beacon sent from a PACKET channel on another
+  frequency not exercised on air (it would transmit a real beacon on the APRS frequency).
+
 ### Phase 2: a Packet settings section
 
 - New settings group "Packet": the default mode (for channels without one), TXDELAY, persistence and slot time,
@@ -178,6 +198,12 @@ Phase 0 (measure, cheap switches) -> 1 -> 3 (KISS hold first) -> 2 -> 4 -> 5 -> 
 - **KISS SETHW** can override the channel's packet mode temporarily (until restart or a channel change, as
   NinoTNC's 16-30 numbers do today through `modem_tmp`).
 - The plan as written is agreed ("all sounds perfect").
+- **DMR is being removed** (user, 2026-12-06): no need to keep DMR interoperability or protect DMR settings (the
+  VFO's color code field can carry its packet mode). The packet paths still run on the DMR glue, so phase 0's DMR
+  split (the glue separated from the call stack, then `CONFIG_DMR=n`) is now planned, after phase 1.
+- **Monitor on a PACKET channel** opens the speaker (to hear a station's signal quality); otherwise PACKET channels
+  are silent.
+- **Screenshots** of new and changed screens go in docs/screens/ as the work goes (uiSim, 240x320).
 - **SETHW override** lasts until a restart or a channel change (confirmed).
 - **Connected-mode links (phase 4):** one at a time for now, but built so more can be added later (link state in an
   array of link records, not globals; buffers sized per link).
