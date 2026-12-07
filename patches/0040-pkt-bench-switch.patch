@@ -1,0 +1,300 @@
+diff --git a/config/features.mk b/config/features.mk
+index 6199170..68c3513 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -344,6 +344,9 @@ CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400)),y,n)
+ # diagnostics: debug link commands that open an air interface session and move raw symbols, for bench tests (needs an
+ # air-framed mode such as P25 or NXDN, and DEBUGLINK; docs/spec/debuglink.md)
+ CONFIG_AIR_RAW ?= n
++# DM32-packet bench: debug link commands for the transmit waveform experiments (DL_CHIP_SOC_WAVE, DL_CHIP_SOFT_C4,
++# the modulator registers in the register window) and the software modulator's extra figures. Off in images. Needs PKT
++CONFIG_PKT_BENCH ?= n
+ # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
+ # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
+ # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
+@@ -359,7 +362,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW MBE2400
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH MBE2400
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+@@ -429,6 +432,7 @@ $(if $(and $(call feature_on,P25_TRUNK),$(if $(call feature_on,P25),,x)),$(error
+ $(if $(and $(call feature_on,P25),$(if $(call feature_on,DMR),,x)),$(error CONFIG_P25=y needs CONFIG_DMR=y (its talk groups are the codeplug's contacts)))
+ $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,DMR),,x)),$(error CONFIG_NXDN=y needs CONFIG_DMR=y (its voice is the DMR vocoder's)))
+ $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,DEBUGLINK),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_DEBUGLINK=y))
++$(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
+ ifneq ($(call feature_on,DEBUGLINK),)
+   ifeq ($(call feature_on,HOSTLINK),)
+     $(error CONFIG_DEBUGLINK=y needs CONFIG_HOSTLINK=y)
+diff --git a/core/config.h b/core/config.h
+index bf5b92d..74af0b4 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -342,6 +342,10 @@
+ #ifndef CONFIG_PKT
+ #define CONFIG_PKT			0
+ #endif
++// DM32-packet bench commands (transmit waveform experiments) and the software modulator's extra figures
++#ifndef CONFIG_PKT_BENCH
++#define CONFIG_PKT_BENCH		0
++#endif
+ // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
+ // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
+ // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
+index d7072d2..8a85146 100644
+--- a/core/debuglink/debuglink_chipreg.c
++++ b/core/debuglink/debuglink_chipreg.c
+@@ -8,10 +8,7 @@
+ #include "config.h"
+ #include "hal_time.h"
+ #include "debuglink/debuglink.h"
+-#if CONFIG_PKT
+-#include "pkt/pkt_air.h"
+-#endif
+-#if CONFIG_PKT
++#if CONFIG_PKT_BENCH
+ #include "pkt/pkt_air.h"
+ #endif
+ #include "debuglink/debuglink_proto.h"
+@@ -61,12 +58,6 @@ static size_t soc_reg(const uint8_t *req, uint16_t len, uint8_t *out)
+ }
+ 
+ #if CONFIG_PKT
+-// chip DL_CHIP_SOC_WAVE (DM32-packet: the transmit waveform bench): address u32, kind u8 (0 a step, 1 sine, 2 square),
+-// hz u16, ms u16 (1-3000), then two byte lanes, each shift u8 (bit 0, 8, 16 or 24) and amplitude i8 (steps; 0 = lane
+-// unused) -> writes u32, elapsed ms u32, base u32. The register is read as the base, then written back to back with
+-// each lane's byte = its base byte + amplitude x the waveform at that microsecond (clamped 0-255), and restored. Meant
+-// for a keyed transmitter (the HR_C7000's two-point modulator bias): it works while transmitting, unlike a plain
+-// write. Blocks the debug link task meanwhile and takes the CPU from lower priority tasks
+ static void put32(uint8_t *p, uint32_t v)
+ {
+ 	p[0] = (uint8_t)v;
+@@ -74,7 +65,15 @@ static void put32(uint8_t *p, uint32_t v)
+ 	p[2] = (uint8_t)(v >> 16);
+ 	p[3] = (uint8_t)(v >> 24);
+ }
++#endif
+ 
++#if CONFIG_PKT_BENCH
++// chip DL_CHIP_SOC_WAVE (DM32-packet: the transmit waveform bench): address u32, kind u8 (0 a step, 1 sine, 2 square),
++// hz u16, ms u16 (1-3000), then two byte lanes, each shift u8 (bit 0, 8, 16 or 24) and amplitude i8 (steps; 0 = lane
++// unused) -> writes u32, elapsed ms u32, base u32. The register is read as the base, then written back to back with
++// each lane's byte = its base byte + amplitude x the waveform at that microsecond (clamped 0-255), and restored. Meant
++// for a keyed transmitter (the HR_C7000's two-point modulator bias): it works while transmitting, unlike a plain
++// write. Blocks the debug link task meanwhile and takes the CPU from lower priority tasks
+ // sin over a quarter cycle, 65 points (Q15): the library's sinf took 250 us a write here
+ static const int16_t quarter_sin[65] = { 0, 804, 1608, 2410, 3212, 4011, 4808, 5602, 6393, 7179, 7962, 8739, 9512, 10278, 11039, 11793, 12539, 13279, 14010, 14732, 15446, 16151, 16846, 17530, 18204, 18868, 19519, 20159, 20787, 21403, 22005, 22594, 23170, 23731, 24279, 24811, 25329, 25832, 26319, 26790, 27245, 27683, 28105, 28510, 28898, 29268, 29621, 29956, 30273, 30571, 30852, 31113, 31356, 31580, 31785, 31971, 32137, 32285, 32412, 32521, 32609, 32678, 32728, 32757, 32767 };
+ 
+@@ -253,7 +252,9 @@ static size_t soft_c4(const uint8_t *req, uint16_t len, uint8_t *out)
+ 	(void)t0;
+ 	return 13;
+ }
++#endif
+ 
++#if CONFIG_PKT
+ // chip DL_CHIP_AIR_SOFT: set u8 (0 off, 1 on, else read) -> on u8, ticks u32, isr avg u32, isr max u32, clock Hz u32,
+ // busy per mille u32, underruns u32, symbols u32: the software pulse shaping of 9600 C4FSK (hal_system_t.air_soft) and
+ // its last transmission's figures
+@@ -299,16 +300,19 @@ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, si
+ 	if (len >= 1u && req[0] == DL_CHIP_SOC) {
+ 		return soc_reg(req, len, out);
+ 	}
+-#if CONFIG_PKT
++#if CONFIG_PKT_BENCH
+ 	if (len >= 1u && req[0] == DL_CHIP_SOC_WAVE) {
+ 		return cap >= 25u ? soc_wave(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
+ 	}
+-	if (len >= 1u && req[0] == DL_CHIP_AIR_SOFT) {
+-		return cap >= 56u ? air_soft(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
+-	}
+ 	if (len >= 1u && req[0] == DL_CHIP_SOFT_C4) {
+ 		return cap >= 13u ? soft_c4(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
+ 	}
++#endif
++#if CONFIG_PKT
++	// The software pulse shaping's switch (on at every start) and figures: kept in every packet image
++	if (len >= 1u && req[0] == DL_CHIP_AIR_SOFT) {
++		return cap >= 56u ? air_soft(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
++	}
+ #endif
+ 	if (board.chip_reg == NULL) {
+ 		return answer(out, DL_ST_UNAVAILABLE, 0);
+diff --git a/hal/hal_system.h b/hal/hal_system.h
+index 360cb62..48ef728 100644
+--- a/hal/hal_system.h
++++ b/hal/hal_system.h
+@@ -22,13 +22,13 @@ typedef struct {
+ 	uint32_t busy_permille;		// interrupt time over the transmission's time
+ 	uint32_t underruns;		// samples with no symbol queued after the first
+ 	uint32_t symbols;		// symbols drawn
+-	// Diagnostics: the chunks the physical layer gave (count, fewest and most symbols, how many held one symbol only,
++	// Diagnostics (0 unless built with CONFIG_PKT_BENCH, apart from chunks): the chunks the physical layer gave (count, fewest and most symbols, how many held one symbol only,
+ 	// the first such one's place and first byte), the longest run of one symbol drawn and that symbol's level
+ 	uint16_t chunks, chunk_min, chunk_max, uni_chunks, uni_at;
+ 	uint8_t uni_byte;
+ 	uint16_t run_max;
+ 	int8_t run_level;
+-	// The interrupt: its longest gap (isr_clk_hz units) and, at the end, the time since its last tick, the timer's
++	// The interrupt: its longest gap (isr_clk_hz units) and (the bench only), at the end, the time since its last tick, the timer's
+ 	// control register, its interrupt masked, its handler still ours
+ 	uint32_t gap_max, end_age;
+ 	uint8_t end_ctrl;
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index 48ec556..df7685c 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -82,12 +82,14 @@ static HRC_RAMFUNC void tick(void)
+ 			s.win[4] = s.ring[t % RING];
+ 			s.tail = (uint16_t)(t + 1u);
+ 			s.symbols++;
++#if CONFIG_PKT_BENCH
+ 			s.run = s.win[4] == s.last ? (uint16_t)(s.run + 1u) : 1u;
+ 			s.last = s.win[4];
+ 			if (s.run > s.run_max) {
+ 				s.run_max = s.run;
+ 				s.run_level = s.last;
+ 			}
++#endif
+ 		} else {
+ 			s.win[4] = 0;
+ 			if (s.fed) {
+@@ -157,6 +159,7 @@ static HRC_RAMFUNC void chunk(void *ctx, const uint8_t *syms, uint16_t nsyms)
+ 	}
+ 	s.ticks_at_chunk = s.ticks;
+ 	s.chunks++;
++#if CONFIG_PKT_BENCH
+ 	s.chunk_min = nsyms < s.chunk_min ? nsyms : s.chunk_min;
+ 	s.chunk_max = nsyms > s.chunk_max ? nsyms : s.chunk_max;
+ 	bool uni = nsyms >= 8u;
+@@ -172,6 +175,7 @@ static HRC_RAMFUNC void chunk(void *ctx, const uint8_t *syms, uint16_t nsyms)
+ 		}
+ 		s.uni_chunks++;
+ 	}
++#endif
+ 	uint16_t h = s.head;
+ 	for (uint16_t i = 0; i < nsyms && (uint16_t)(h - s.tail) < RING; i++) {
+ 		s.ring[h % RING] = lv[(syms[i >> 2] >> (6u - 2u * (i & 3u))) & 3u];
+@@ -187,10 +191,12 @@ static HRC_RAMFUNC void end(void *ctx)
+ 	if (!s.running) {
+ 		return;
+ 	}
++#if CONFIG_PKT_BENCH
+ 	s.end_age = hrc_cycles() - s.c_last;
+ 	s.end_ctrl = (uint8_t)TMR_CTRL(TIMER_AFSK);
+ 	s.end_masked = (PIC_MASK & (1u << IRQ_TIMER4)) != 0;
+ 	s.end_ours = hrc_irq_table[IRQ_TIMER4] == tick;
++#endif
+ 	hrc_timer_stop(TIMER_AFSK);
+ 	hrc_irq_enable(IRQ_TIMER4, false);
+ 	REG32(SIG_CENTER) = s.base;
+@@ -227,6 +233,7 @@ bool hrc_air_soft(uint8_t set, hal_air_soft_stats_t *st)
+ 		st->underruns = s.underruns;
+ 		st->symbols = s.symbols;
+ 		st->chunks = s.chunks;
++#if CONFIG_PKT_BENCH
+ 		st->chunk_min = s.chunks != 0 ? s.chunk_min : 0;
+ 		st->chunk_max = s.chunk_max;
+ 		st->uni_chunks = s.uni_chunks;
+@@ -234,11 +241,12 @@ bool hrc_air_soft(uint8_t set, hal_air_soft_stats_t *st)
+ 		st->uni_byte = s.uni_byte;
+ 		st->run_max = s.run_max;
+ 		st->run_level = s.run_level;
+-		st->gap_max = s.gap_max;
+ 		st->end_age = s.end_age;
+ 		st->end_ctrl = s.end_ctrl;
+ 		st->end_masked = s.end_masked;
+ 		st->end_handler_ours = s.end_ours;
++#endif
++		st->gap_max = s.gap_max;
+ 		st->kicks = s.kicks;
+ 	}
+ 	return true;
+diff --git a/platform/hrc7000/mem_window.h b/platform/hrc7000/mem_window.h
+index 10d00be..606aa82 100644
+--- a/platform/hrc7000/mem_window.h
++++ b/platform/hrc7000/mem_window.h
+@@ -10,6 +10,7 @@
+ #define HRC_MEM_WINDOW_H
+ 
+ #include <stdbool.h>
++#include "config.h"
+ #include <stdint.h>
+ #include "hal_system.h"
+ 
+@@ -61,10 +62,12 @@ static inline bool hrc_reg_allowed(uint32_t addr)
+ 		{ 0x1700003Cu, 0x1700003Fu },
+ 		{ 0x17000044u, 0x1700004Bu },
+ 		{ 0x17000060u, 0x1700008Fu },
++#if CONFIG_PKT_BENCH
+ 		// DM32-packet: plain read-write modem registers: the work and RF modes, the two-point modulator's
+ 		// bias (SIG_CENTER) and amplitudes (RF_MOD_BIAS), for the transmit waveform bench (DL_CHIP_SOC_WAVE); not the rest of the block
+ 		{ 0x11000100u, 0x1100010Bu },	// WORK_MODE, RF_MODE (read to see the modulator's state), SIG_CENTER
+ 		{ 0x11000114u, 0x11000117u },
++#endif
+ 	};
+ 	if ((addr & 3u) != 0u) {
+ 		return false;
+diff --git a/platform/hrc7000/system.c b/platform/hrc7000/system.c
+index 862ecf0..fb4b48a 100644
+--- a/platform/hrc7000/system.c
++++ b/platform/hrc7000/system.c
+@@ -78,8 +78,10 @@ static bool mem_window(unsigned i, hal_mem_window_t *w)
+ 
+ // CHIP_REG's SoC registers (mem_window.h): the write and its read back together, so no handler changes the register
+ // between them
++#if CONFIG_PKT_BENCH
+ static uint32_t irq_off(void) { return hrc_irq_save(); }
+ static void irq_on(uint32_t psr) { hrc_irq_restore(psr); }
++#endif
+ 
+ static bool reg(uint32_t addr, uint32_t *val, bool write)
+ {
+@@ -218,8 +220,10 @@ const hal_system_t hrc_system = {
+ 	.irq_unhandled = hrc_irq_unhandled,
+ 	.irq_stack_free = hrc_irq_stack_free,
+ 	.reg = reg,
++#if CONFIG_PKT_BENCH
+ 	.irq_save = irq_off,
+ 	.irq_restore = irq_on,
++#endif
+ #if CONFIG_AIR && CONFIG_PKT
+ 	.air_soft = hrc_air_soft,
+ #endif
+diff --git a/tests/host/debuglinkTest.c b/tests/host/debuglinkTest.c
+index a001cdd..08bc768 100644
+--- a/tests/host/debuglinkTest.c
++++ b/tests/host/debuglinkTest.c
+@@ -468,9 +468,13 @@ static void test_chip(void)
+ 	CHECK(!hrc_reg_allowed(0x17000009u) && !hrc_reg_allowed(0x17000034u) && !hrc_reg_allowed(0x14010000u) &&
+ 	      !hrc_reg_allowed(0x00010000u) && !hrc_reg_allowed(0x16000980u) && !hrc_reg_allowed(0x11000060u),
+ 	      "reg: unaligned, PIC gaps, watchdog, RAM, modem refused");
++#if CONFIG_PKT_BENCH
+ 	CHECK(hrc_reg_allowed(0x11000100u) && hrc_reg_allowed(0x11000104u) && hrc_reg_allowed(0x11000108u) &&
+ 	      hrc_reg_allowed(0x11000114u) && !hrc_reg_allowed(0x1100010Cu) && !hrc_reg_allowed(0x11000110u),
+-	      "reg: only WORK_MODE, RF_MODE, SIG_CENTER and RF_MOD_BIAS of the modem");
++	      "reg: only WORK_MODE, RF_MODE, SIG_CENTER and RF_MOD_BIAS of the modem (the packet bench)");
++#else
++	CHECK(!hrc_reg_allowed(0x11000108u) && !hrc_reg_allowed(0x11000114u), "reg: no modem registers without the bench");
++#endif
+ 	CHECK(!dl_mem_allowed(0xFFFFFFFCu, 8, hrc1m) && !dl_mem_allowed(0x00010000u, 0xFFFFFFF0u, hrc1m),
+ 	      "wrap-around refused");
+ 
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 961b549..e2712b7 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -156,8 +156,8 @@ KIND_DMR_TRUNK = SYSTYPE_DMR_TRUNK = 1
+ T3_TAG_NO_FALLBACK = 0x10                   # a trunked channel's tag: never fall back
+ T3_SYS_STUN = 0x0400                        # a Tier III system's option: accept a stun
+ CHIP_SOC = 0xFF                     # CHIP_REG's chip number for the SoC's own registers
+-CHIP_SOC_WAVE = 0xFE                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
+-CHIP_SOFT_C4 = 0xFD                 # CHIP_REG: a C4FSK burst by the modulator bias, transmitter keyed (DM32-packet)
++CHIP_SOC_WAVE = 0xFE                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet; CONFIG_PKT_BENCH=y images)
++CHIP_SOFT_C4 = 0xFD                 # CHIP_REG: a C4FSK burst by the modulator bias, transmitter keyed (DM32-packet; CONFIG_PKT_BENCH=y)
+ CHIP_AIR_SOFT = 0xFC                # CHIP_REG: 9600 C4FSK's software pulse shaping switch and figures (DM32-packet)
+ REG_SETTLE_MS = 300                 # a detour's reg step after a radio step: the radio core's change applied first
+ SNMP = 0x19                         # the SNMP agent (CONFIG_SNMP; docs/spec/debuglink.md 3.17, docs/spec/snmp.md)
