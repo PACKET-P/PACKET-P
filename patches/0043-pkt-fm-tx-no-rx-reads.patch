@@ -1,0 +1,23 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 64d9b61..0a22dc6 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -10477,6 +10477,18 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+ 	if (sm->view.bcast && own_rx)
+ 		bcast_status(sm, &st);
+ 	else
++#endif
++#if CONFIG_PKT
++	if (pkt_fm_tx) {
++		// A 9600 C4FSK burst drawn by the software modulator: no reading of the receiver while it goes out. On the
++		// DM-32 each register read is a bus frame with interrupts off (about 150-190 us, two a poll), long enough
++		// to stall the modulator's 25 us tick for most of a symbol every 25 ms; nothing reads the receiver while
++		// transmitting anyway. The last readings stand meanwhile
++		memset(&st, 0, sizeof(st));
++		st.rssi_dbm = sm->view.rssi_dbm;
++		st.noise = sm->view.noise;
++		st.tone_ok = true;
++	} else
+ #endif
+ 	board.radio->status(&st);
+ #if CONFIG_AM_RX
