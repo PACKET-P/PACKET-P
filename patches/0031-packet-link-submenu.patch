@@ -1,0 +1,1306 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index fa22d04..b92b5fa 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1027,7 +1027,7 @@ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+ msgstr "Oídas"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "Atrás"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+ msgstr "Paquetes"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
+ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK elegir  Atrás"
+@@ -4622,6 +4622,21 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Codeplug anterior"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminal"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MONITOR"
++msgid "Monitor"
++msgstr "Monitor"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL"
++msgid "Mail"
++msgstr "Correo"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+@@ -4642,6 +4657,116 @@ msgctxt "PACKET_LABEL_SESSION_HOLD"
+ msgid "Session holds beacons"
+ msgstr "Sesión retiene balizas"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL_BBS"
++msgid "Mail BBS"
++msgstr "BBS de correo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_LINK_SETTINGS"
++msgid "Link settings"
++msgstr "Ajustes de enlace"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NOT_SET"
++msgid "Not set"
++msgstr "Sin definir"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_BAD_CALL"
++msgid "A callsign: letters, digits and -"
++msgstr "Un indicativo: letras, dígitos y -"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_NOT_SENT"
++msgid "Not sent: the link is busy or down"
++msgstr "No enviado: enlace ocupado o caído"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_CANT_CONNECT"
++msgid "Can't connect: needs a PACKET channel and a callsign"
++msgstr "No se puede conectar: requiere un canal PACKET y un indicativo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_DISCONNECTED"
++msgid "Disconnected"
++msgstr "Desconectado"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CONNECT"
++msgid "OK connect  Back"
++msgstr "OK conectar  Atrás"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CANCEL"
++msgid "# cancel  Back"
++msgstr "# cancelar  Atrás"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_CLOSING"
++msgid "Disconnecting"
++msgstr "Desconectando"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_TYPE"
++msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
++msgstr "{OK escribir  # desconectar  Atrás|OK escr  # fin  Atrás}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TERM_EMPTY"
++msgid "OK connects to a station on this PACKET channel"
++msgstr "OK conecta con una estación en este canal PACKET"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MON_EMPTY"
++msgid "Nothing heard yet"
++msgstr "Nada recibido todavía"
++
++#: core/ui/ui_packet.c core/ui/ui_screens.c
++msgctxt "PAGE_HINT_MORE"
++msgid "Up/Dn more  Back"
++msgstr "Arr/Ab más  Atrás"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_SET_BBS"
++msgid "Set the Mail BBS in Tools > Packet"
++msgstr "Defina la BBS de correo en Herramientas > Packet"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_LINK_BUSY"
++msgid "The link is in use: end it in Terminal"
++msgstr "El enlace está en uso: termínelo en Terminal"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_NEW"
++msgid "New message"
++msgstr "Mensaje nuevo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_CHECK"
++msgid "Check for mail"
++msgstr "Comprobar correo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_NOT_READY"
++msgid "Not ready: the BBS is busy or not connected"
++msgstr "No disponible: la BBS está ocupada o sin conexión"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_WAIT"
++msgid "Wait: the BBS is answering"
++msgstr "Espere: la BBS está respondiendo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_MAIL_READ"
++msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
++msgstr "{OK responder  # borrar  Atrás|OK resp  # borr  Atrás}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_DELETE_AGAIN"
++msgid "# again deletes it"
++msgstr "# otra vez lo borra"
++
+ #: core/ui/ui_position.c
+ msgctxt "POS_LABEL_LATITUDE"
+ msgid "Latitude"
+@@ -5552,11 +5677,6 @@ msgctxt "BANNER_HINT_HIDE"
+ msgid "Back hide"
+ msgstr "Atrás"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "PAGE_HINT_MORE"
+-msgid "Up/Dn more  Back"
+-msgstr "Arr/Ab más  Atrás"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "EMERG_STATE_EMERGENCY"
+ msgid "EMERGENCY"
+@@ -5836,118 +5956,3 @@ msgstr "Zona no legible por esta radio"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "La oferta ya no existe"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "Terminal"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MONITOR"
+-msgid "Monitor"
+-msgstr "Monitor"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_NOT_SENT"
+-msgid "Not sent: the link is busy or down"
+-msgstr "No enviado: enlace ocupado o caído"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_CANT_CONNECT"
+-msgid "Can't connect: needs a PACKET channel and a callsign"
+-msgstr "No se puede conectar: requiere un canal PACKET y un indicativo"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_STATE_DISCONNECTED"
+-msgid "Disconnected"
+-msgstr "Desconectado"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CONNECT"
+-msgid "OK connect  Back"
+-msgstr "OK conectar  Atrás"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CANCEL"
+-msgid "# cancel  Back"
+-msgstr "# cancelar  Atrás"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_STATE_CLOSING"
+-msgid "Disconnecting"
+-msgstr "Desconectando"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_TYPE"
+-msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
+-msgstr "{OK escribir  # desconectar  Atrás|OK escr  # fin  Atrás}"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TERM_EMPTY"
+-msgid "OK connects to a station on this PACKET channel"
+-msgstr "OK conecta con una estación en este canal PACKET"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MON_EMPTY"
+-msgid "Nothing heard yet"
+-msgstr "Nada recibido todavía"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MAIL"
+-msgid "Mail"
+-msgstr "Correo"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MAIL_BBS"
+-msgid "Mail BBS"
+-msgstr "BBS de correo"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_VALUE_NOT_SET"
+-msgid "Not set"
+-msgstr "Sin definir"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_BAD_CALL"
+-msgid "A callsign: letters, digits and -"
+-msgstr "Un indicativo: letras, dígitos y -"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Tools > Packet"
+-msgstr "Defina la BBS de correo en Herramientas > Packet"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_LINK_BUSY"
+-msgid "The link is in use: end it in Terminal"
+-msgstr "El enlace está en uso: termínelo en Terminal"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MAIL_NEW"
+-msgid "New message"
+-msgstr "Mensaje nuevo"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MAIL_CHECK"
+-msgid "Check for mail"
+-msgstr "Comprobar correo"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_MAIL_NOT_READY"
+-msgid "Not ready: the BBS is busy or not connected"
+-msgstr "No disponible: la BBS está ocupada o sin conexión"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_MAIL_WAIT"
+-msgid "Wait: the BBS is answering"
+-msgstr "Espere: la BBS está respondiendo"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_MAIL_READ"
+-msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
+-msgstr "{OK responder  # borrar  Atrás|OK resp  # borr  Atrás}"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_DELETE_AGAIN"
+-msgid "# again deletes it"
+-msgstr "# otra vez lo borra"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index e176e92..728af89 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1027,7 +1027,7 @@ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+ msgstr "Entendu"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "Retour"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+ msgstr "Paquets"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
+ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK choisir  Retour"
+@@ -4622,6 +4622,21 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Ancien codeplug"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminal"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MONITOR"
++msgid "Monitor"
++msgstr "Moniteur"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL"
++msgid "Mail"
++msgstr "Courrier"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+@@ -4642,6 +4657,116 @@ msgctxt "PACKET_LABEL_SESSION_HOLD"
+ msgid "Session holds beacons"
+ msgstr "Session retient balises"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL_BBS"
++msgid "Mail BBS"
++msgstr "BBS courrier"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_LINK_SETTINGS"
++msgid "Link settings"
++msgstr "Réglages liaison"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NOT_SET"
++msgid "Not set"
++msgstr "Non défini"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_BAD_CALL"
++msgid "A callsign: letters, digits and -"
++msgstr "Un indicatif : lettres, chiffres et -"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_NOT_SENT"
++msgid "Not sent: the link is busy or down"
++msgstr "Non envoyé : liaison occupée ou coupée"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_CANT_CONNECT"
++msgid "Can't connect: needs a PACKET channel and a callsign"
++msgstr "Connexion impossible : canal PACKET et indicatif requis"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_DISCONNECTED"
++msgid "Disconnected"
++msgstr "Déconnecté"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CONNECT"
++msgid "OK connect  Back"
++msgstr "OK connecter  Retour"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CANCEL"
++msgid "# cancel  Back"
++msgstr "# annuler  Retour"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_CLOSING"
++msgid "Disconnecting"
++msgstr "Déconnexion"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_TYPE"
++msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
++msgstr "{OK saisir  # déconnecter  Retour|OK saisir  # fin  Ret}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TERM_EMPTY"
++msgid "OK connects to a station on this PACKET channel"
++msgstr "OK se connecte à une station sur ce canal PACKET"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MON_EMPTY"
++msgid "Nothing heard yet"
++msgstr "Rien entendu pour l'instant"
++
++#: core/ui/ui_packet.c core/ui/ui_screens.c
++msgctxt "PAGE_HINT_MORE"
++msgid "Up/Dn more  Back"
++msgstr "Ht/Bas plus Ret."
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_SET_BBS"
++msgid "Set the Mail BBS in Tools > Packet"
++msgstr "Définir la BBS courrier dans Outils > Packet"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_LINK_BUSY"
++msgid "The link is in use: end it in Terminal"
++msgstr "Liaison occupée : terminez-la dans Terminal"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_NEW"
++msgid "New message"
++msgstr "Nouveau message"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_CHECK"
++msgid "Check for mail"
++msgstr "Relever le courrier"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_NOT_READY"
++msgid "Not ready: the BBS is busy or not connected"
++msgstr "Pas prêt : BBS occupée ou non connectée"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_WAIT"
++msgid "Wait: the BBS is answering"
++msgstr "Patientez : la BBS répond"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_MAIL_READ"
++msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
++msgstr "{OK répondre  # suppr.  Retour|OK rép  # suppr  Ret}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_DELETE_AGAIN"
++msgid "# again deletes it"
++msgstr "# encore pour supprimer"
++
+ #: core/ui/ui_position.c
+ msgctxt "POS_LABEL_LATITUDE"
+ msgid "Latitude"
+@@ -5552,11 +5677,6 @@ msgctxt "BANNER_HINT_HIDE"
+ msgid "Back hide"
+ msgstr "Retour masquer"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "PAGE_HINT_MORE"
+-msgid "Up/Dn more  Back"
+-msgstr "Ht/Bas plus Ret."
+-
+ #: core/ui/ui_screens.c
+ msgctxt "EMERG_STATE_EMERGENCY"
+ msgid "EMERGENCY"
+@@ -5836,118 +5956,3 @@ msgstr "Zone non lue radio"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offre a expiré"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "Terminal"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MONITOR"
+-msgid "Monitor"
+-msgstr "Moniteur"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_NOT_SENT"
+-msgid "Not sent: the link is busy or down"
+-msgstr "Non envoyé : liaison occupée ou coupée"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_CANT_CONNECT"
+-msgid "Can't connect: needs a PACKET channel and a callsign"
+-msgstr "Connexion impossible : canal PACKET et indicatif requis"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_STATE_DISCONNECTED"
+-msgid "Disconnected"
+-msgstr "Déconnecté"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CONNECT"
+-msgid "OK connect  Back"
+-msgstr "OK connecter  Retour"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CANCEL"
+-msgid "# cancel  Back"
+-msgstr "# annuler  Retour"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_STATE_CLOSING"
+-msgid "Disconnecting"
+-msgstr "Déconnexion"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_TYPE"
+-msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
+-msgstr "{OK saisir  # déconnecter  Retour|OK saisir  # fin  Ret}"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TERM_EMPTY"
+-msgid "OK connects to a station on this PACKET channel"
+-msgstr "OK se connecte à une station sur ce canal PACKET"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MON_EMPTY"
+-msgid "Nothing heard yet"
+-msgstr "Rien entendu pour l'instant"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MAIL"
+-msgid "Mail"
+-msgstr "Courrier"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MAIL_BBS"
+-msgid "Mail BBS"
+-msgstr "BBS courrier"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_VALUE_NOT_SET"
+-msgid "Not set"
+-msgstr "Non défini"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_BAD_CALL"
+-msgid "A callsign: letters, digits and -"
+-msgstr "Un indicatif : lettres, chiffres et -"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Tools > Packet"
+-msgstr "Définir la BBS courrier dans Outils > Packet"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_LINK_BUSY"
+-msgid "The link is in use: end it in Terminal"
+-msgstr "Liaison occupée : terminez-la dans Terminal"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MAIL_NEW"
+-msgid "New message"
+-msgstr "Nouveau message"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MAIL_CHECK"
+-msgid "Check for mail"
+-msgstr "Relever le courrier"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_MAIL_NOT_READY"
+-msgid "Not ready: the BBS is busy or not connected"
+-msgstr "Pas prêt : BBS occupée ou non connectée"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_MAIL_WAIT"
+-msgid "Wait: the BBS is answering"
+-msgstr "Patientez : la BBS répond"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_MAIL_READ"
+-msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
+-msgstr "{OK répondre  # suppr.  Retour|OK rép  # suppr  Ret}"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_DELETE_AGAIN"
+-msgid "# again deletes it"
+-msgstr "# encore pour supprimer"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index ce0f6c2..9100eb7 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1027,7 +1027,7 @@ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+ msgstr "Sentite"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "Indietro"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+ msgstr "Pacchetti"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
+ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK scegli  Indietro"
+@@ -4622,6 +4622,21 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Codeplug precedente"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminale"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MONITOR"
++msgid "Monitor"
++msgstr "Monitor"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL"
++msgid "Mail"
++msgstr "Posta"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+@@ -4642,6 +4657,116 @@ msgctxt "PACKET_LABEL_SESSION_HOLD"
+ msgid "Session holds beacons"
+ msgstr "Sessione trattiene beacon"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL_BBS"
++msgid "Mail BBS"
++msgstr "BBS posta"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_LINK_SETTINGS"
++msgid "Link settings"
++msgstr "Impostazioni link"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NOT_SET"
++msgid "Not set"
++msgstr "Non impostato"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_BAD_CALL"
++msgid "A callsign: letters, digits and -"
++msgstr "Un nominativo: lettere, cifre e -"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_NOT_SENT"
++msgid "Not sent: the link is busy or down"
++msgstr "Non inviato: collegamento occupato o assente"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_CANT_CONNECT"
++msgid "Can't connect: needs a PACKET channel and a callsign"
++msgstr "Impossibile connettersi: servono un canale PACKET e un nominativo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_DISCONNECTED"
++msgid "Disconnected"
++msgstr "Disconnesso"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CONNECT"
++msgid "OK connect  Back"
++msgstr "OK connetti  Indietro"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CANCEL"
++msgid "# cancel  Back"
++msgstr "# annulla  Indietro"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_CLOSING"
++msgid "Disconnecting"
++msgstr "Disconnessione"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_TYPE"
++msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
++msgstr "{OK scrivi  # disconnetti  Indietro|OK scrivi  # fine  Indietro}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TERM_EMPTY"
++msgid "OK connects to a station on this PACKET channel"
++msgstr "OK si connette a una stazione su questo canale PACKET"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MON_EMPTY"
++msgid "Nothing heard yet"
++msgstr "Ancora nulla ricevuto"
++
++#: core/ui/ui_packet.c core/ui/ui_screens.c
++msgctxt "PAGE_HINT_MORE"
++msgid "Up/Dn more  Back"
++msgstr "Su/Giù altro  Indietro"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_SET_BBS"
++msgid "Set the Mail BBS in Tools > Packet"
++msgstr "Imposta la BBS posta in Strumenti > Packet"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_LINK_BUSY"
++msgid "The link is in use: end it in Terminal"
++msgstr "Collegamento in uso: chiudilo in Terminale"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_NEW"
++msgid "New message"
++msgstr "Nuovo messaggio"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_CHECK"
++msgid "Check for mail"
++msgstr "Controlla posta"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_NOT_READY"
++msgid "Not ready: the BBS is busy or not connected"
++msgstr "Non pronto: BBS occupata o non connessa"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_WAIT"
++msgid "Wait: the BBS is answering"
++msgstr "Attendi: la BBS sta rispondendo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_MAIL_READ"
++msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
++msgstr "{OK rispondi  # elimina  Indietro|OK risp  # elim  Indietro}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_DELETE_AGAIN"
++msgid "# again deletes it"
++msgstr "# di nuovo per eliminarlo"
++
+ #: core/ui/ui_position.c
+ msgctxt "POS_LABEL_LATITUDE"
+ msgid "Latitude"
+@@ -5552,11 +5677,6 @@ msgctxt "BANNER_HINT_HIDE"
+ msgid "Back hide"
+ msgstr "Indietro nascondi"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "PAGE_HINT_MORE"
+-msgid "Up/Dn more  Back"
+-msgstr "Su/Giù altro  Indietro"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "EMERG_STATE_EMERGENCY"
+ msgid "EMERGENCY"
+@@ -5836,118 +5956,3 @@ msgstr "Zona non leggibile qui"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offerta non c'è più"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "Terminale"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MONITOR"
+-msgid "Monitor"
+-msgstr "Monitor"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_NOT_SENT"
+-msgid "Not sent: the link is busy or down"
+-msgstr "Non inviato: collegamento occupato o assente"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_CANT_CONNECT"
+-msgid "Can't connect: needs a PACKET channel and a callsign"
+-msgstr "Impossibile connettersi: servono un canale PACKET e un nominativo"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_STATE_DISCONNECTED"
+-msgid "Disconnected"
+-msgstr "Disconnesso"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CONNECT"
+-msgid "OK connect  Back"
+-msgstr "OK connetti  Indietro"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CANCEL"
+-msgid "# cancel  Back"
+-msgstr "# annulla  Indietro"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_STATE_CLOSING"
+-msgid "Disconnecting"
+-msgstr "Disconnessione"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_TYPE"
+-msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
+-msgstr "{OK scrivi  # disconnetti  Indietro|OK scrivi  # fine  Indietro}"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TERM_EMPTY"
+-msgid "OK connects to a station on this PACKET channel"
+-msgstr "OK si connette a una stazione su questo canale PACKET"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MON_EMPTY"
+-msgid "Nothing heard yet"
+-msgstr "Ancora nulla ricevuto"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MAIL"
+-msgid "Mail"
+-msgstr "Posta"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MAIL_BBS"
+-msgid "Mail BBS"
+-msgstr "BBS posta"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_VALUE_NOT_SET"
+-msgid "Not set"
+-msgstr "Non impostato"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_BAD_CALL"
+-msgid "A callsign: letters, digits and -"
+-msgstr "Un nominativo: lettere, cifre e -"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Tools > Packet"
+-msgstr "Imposta la BBS posta in Strumenti > Packet"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_LINK_BUSY"
+-msgid "The link is in use: end it in Terminal"
+-msgstr "Collegamento in uso: chiudilo in Terminale"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MAIL_NEW"
+-msgid "New message"
+-msgstr "Nuovo messaggio"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MAIL_CHECK"
+-msgid "Check for mail"
+-msgstr "Controlla posta"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_MAIL_NOT_READY"
+-msgid "Not ready: the BBS is busy or not connected"
+-msgstr "Non pronto: BBS occupata o non connessa"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_MAIL_WAIT"
+-msgid "Wait: the BBS is answering"
+-msgstr "Attendi: la BBS sta rispondendo"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_MAIL_READ"
+-msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
+-msgstr "{OK rispondi  # elimina  Indietro|OK risp  # elim  Indietro}"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_DELETE_AGAIN"
+-msgid "# again deletes it"
+-msgstr "# di nuovo per eliminarlo"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index f33e390..dde536f 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1029,7 +1029,7 @@ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+ msgstr "收到"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "返回"
+@@ -1089,7 +1089,7 @@ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+ msgstr "数据包"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
+ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK 选  返回"
+@@ -4624,6 +4624,21 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "旧电台频率"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "终端"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MONITOR"
++msgid "Monitor"
++msgstr "监听"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL"
++msgid "Mail"
++msgstr "邮件"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+@@ -4644,6 +4659,116 @@ msgctxt "PACKET_LABEL_SESSION_HOLD"
+ msgid "Session holds beacons"
+ msgstr "会话暂停信标"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL_BBS"
++msgid "Mail BBS"
++msgstr "邮件 BBS"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_LINK_SETTINGS"
++msgid "Link settings"
++msgstr "链路设置"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NOT_SET"
++msgid "Not set"
++msgstr "未设置"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_BAD_CALL"
++msgid "A callsign: letters, digits and -"
++msgstr "呼号：字母、数字和 -"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_NOT_SENT"
++msgid "Not sent: the link is busy or down"
++msgstr "未发送：链路忙或已断开"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_CANT_CONNECT"
++msgid "Can't connect: needs a PACKET channel and a callsign"
++msgstr "无法连接：需要PACKET信道和呼号"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_DISCONNECTED"
++msgid "Disconnected"
++msgstr "未连接"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CONNECT"
++msgid "OK connect  Back"
++msgstr "OK 连接  返回"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_CANCEL"
++msgid "# cancel  Back"
++msgstr "# 取消  返回"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_STATE_CLOSING"
++msgid "Disconnecting"
++msgstr "正在断开"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_TYPE"
++msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
++msgstr "{OK 输入  # 断开  返回|OK 输入  # 断开  返回}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TERM_EMPTY"
++msgid "OK connects to a station on this PACKET channel"
++msgstr "按 OK 连接此 PACKET 信道上的电台"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MON_EMPTY"
++msgid "Nothing heard yet"
++msgstr "尚未收到任何帧"
++
++#: core/ui/ui_packet.c core/ui/ui_screens.c
++msgctxt "PAGE_HINT_MORE"
++msgid "Up/Dn more  Back"
++msgstr "上下 更多  返回"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_SET_BBS"
++msgid "Set the Mail BBS in Tools > Packet"
++msgstr "请在 工具 > Packet 中设置邮件 BBS"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_LINK_BUSY"
++msgid "The link is in use: end it in Terminal"
++msgstr "链路正在使用：请在终端中断开"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_NEW"
++msgid "New message"
++msgstr "新邮件"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_CHECK"
++msgid "Check for mail"
++msgstr "检查邮件"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_NOT_READY"
++msgid "Not ready: the BBS is busy or not connected"
++msgstr "未就绪：BBS 忙或未连接"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_WAIT"
++msgid "Wait: the BBS is answering"
++msgstr "请稍候：BBS 正在应答"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_MAIL_READ"
++msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
++msgstr "{OK 回复  # 删除  返回|OK 回复  # 删除  返回}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_DELETE_AGAIN"
++msgid "# again deletes it"
++msgstr "再按 # 删除"
++
+ #: core/ui/ui_position.c
+ msgctxt "POS_LABEL_LATITUDE"
+ msgid "Latitude"
+@@ -5554,11 +5679,6 @@ msgctxt "BANNER_HINT_HIDE"
+ msgid "Back hide"
+ msgstr "返回 隐藏"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "PAGE_HINT_MORE"
+-msgid "Up/Dn more  Back"
+-msgstr "上下 更多  返回"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "EMERG_STATE_EMERGENCY"
+ msgid "EMERGENCY"
+@@ -5838,118 +5958,3 @@ msgstr "本机无法识别该区域"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "该邀请已失效"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "终端"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MONITOR"
+-msgid "Monitor"
+-msgstr "监听"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_NOT_SENT"
+-msgid "Not sent: the link is busy or down"
+-msgstr "未发送：链路忙或已断开"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_CANT_CONNECT"
+-msgid "Can't connect: needs a PACKET channel and a callsign"
+-msgstr "无法连接：需要PACKET信道和呼号"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_STATE_DISCONNECTED"
+-msgid "Disconnected"
+-msgstr "未连接"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CONNECT"
+-msgid "OK connect  Back"
+-msgstr "OK 连接  返回"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CANCEL"
+-msgid "# cancel  Back"
+-msgstr "# 取消  返回"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_STATE_CLOSING"
+-msgid "Disconnecting"
+-msgstr "正在断开"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_TYPE"
+-msgid "{OK type  # disconnect  Back|OK type  # end  Back}"
+-msgstr "{OK 输入  # 断开  返回|OK 输入  # 断开  返回}"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TERM_EMPTY"
+-msgid "OK connects to a station on this PACKET channel"
+-msgstr "按 OK 连接此 PACKET 信道上的电台"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MON_EMPTY"
+-msgid "Nothing heard yet"
+-msgstr "尚未收到任何帧"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MAIL"
+-msgid "Mail"
+-msgstr "邮件"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_MAIL_BBS"
+-msgid "Mail BBS"
+-msgstr "邮件 BBS"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_VALUE_NOT_SET"
+-msgid "Not set"
+-msgstr "未设置"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_BAD_CALL"
+-msgid "A callsign: letters, digits and -"
+-msgstr "呼号：字母、数字和 -"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Tools > Packet"
+-msgstr "请在 工具 > Packet 中设置邮件 BBS"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_LINK_BUSY"
+-msgid "The link is in use: end it in Terminal"
+-msgstr "链路正在使用：请在终端中断开"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MAIL_NEW"
+-msgid "New message"
+-msgstr "新邮件"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_MAIL_CHECK"
+-msgid "Check for mail"
+-msgstr "检查邮件"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_MAIL_NOT_READY"
+-msgid "Not ready: the BBS is busy or not connected"
+-msgstr "未就绪：BBS 忙或未连接"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_MAIL_WAIT"
+-msgid "Wait: the BBS is answering"
+-msgstr "请稍候：BBS 正在应答"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_MAIL_READ"
+-msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
+-msgstr "{OK 回复  # 删除  返回|OK 回复  # 删除  返回}"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TOAST_DELETE_AGAIN"
+-msgid "# again deletes it"
+-msgstr "再按 # 删除"
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 2f4f1ce..62b5bf7 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -63,7 +63,7 @@ extern const ui_scr_def_t ui_find_screen;
+ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_screen;	// ui_aprs.c
+ #if CONFIG_PKT
+ extern const ui_scr_def_t ui_packet_screen, ui_pkt_term_screen, ui_pkt_mon_screen;	// ui_packet.c (DM32-packet)
+-extern const ui_scr_def_t ui_pkt_mail_screen, ui_pkt_mail_read_screen;
++extern const ui_scr_def_t ui_pkt_mail_screen, ui_pkt_mail_read_screen, ui_pkt_link_screen;
+ #endif
+ #if CONFIG_POSITION
+ extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
+@@ -8349,6 +8349,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ 	[SCR_PKT_MON] = &ui_pkt_mon_screen,
+ 	[SCR_PKT_MAIL] = &ui_pkt_mail_screen,
+ 	[SCR_PKT_MAIL_READ] = &ui_pkt_mail_read_screen,
++	[SCR_PKT_LINK] = &ui_pkt_link_screen,
+ #endif
+ 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
+ 	[SCR_ABOUT] = &about_screen,
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index c64186b..2a6f86d 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -50,6 +50,7 @@ typedef enum {
+ 	SCR_PACKET,			// Tools > Packet: the packet radio's settings (DM32-packet, ui_packet.c)
+ 	SCR_PKT_TERM, SCR_PKT_MON,	// its Terminal (the radio's own AX.25 link) and Monitor (frames heard)
+ 	SCR_PKT_MAIL, SCR_PKT_MAIL_READ,	// its Mail: a BBS's messages for us, one message (arg: its number)
++	SCR_PKT_LINK,			// its Link settings: FRACK, RETRY, MAXFRAME, PACLEN
+ #endif
+ #if CONFIG_BACKLIGHT_TEST
+ 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 5b93274..72ca8da 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -23,8 +23,13 @@
+ 
+ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)(void));	// ui_menus.c
+ 
+-enum { PK_TERM, PK_MON, PK_MAIL, PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KISS, PK_HOLD, PK_SSID, PK_FRACK, PK_RETRY,
+-       PK_MAXFRAME, PK_PACLEN, PK_BBS, PK_COUNT };
++void item_num_set(ui_item_t *it, uint16_t n);	// ui_menus.c: 1-9, 0 for the 10th, the rest none
++
++// Every row on the two screens: Packet (PK_TERM..PK_LINK) and its Link settings (PK_FRACK..PK_PACLEN)
++enum { PK_TERM, PK_MON, PK_MAIL, PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KISS, PK_HOLD, PK_SSID, PK_BBS, PK_LINK,
++       PK_FRACK, PK_RETRY, PK_MAXFRAME, PK_PACLEN, PK_ALL };
++#define PK_COUNT	PK_FRACK		// Packet's rows
++#define PK_LINK_COUNT	(PK_ALL - PK_FRACK)	// Link settings' rows
+ static char bbs_edit[12];	// the Mail BBS being typed
+ 
+ static const uint8_t modes[] = { PKT_MODE_C4FSK9600, PKT_MODE_GFSK4800, PKT_MODE_QPSK3600, PKT_MODE_AFSK1200_IL2P,
+@@ -59,19 +64,20 @@ static void sb_ms(sbuf_t *b, uint32_t ms)
+ 	sb_str(b, " ms");
+ }
+ 
+-static void packet_item(uint16_t i, ui_item_t *it)
++// Row i of either screen (i counts from PK_TERM or PK_FRACK); n = its place on its screen, from 1
++static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ {
+-	static const tr_id_t names[PK_COUNT] = { TRN(PACKET_LABEL_TERMINAL, "Terminal"), TRN(PACKET_LABEL_MONITOR,
++	static const tr_id_t names[PK_ALL] = { TRN(PACKET_LABEL_TERMINAL, "Terminal"), TRN(PACKET_LABEL_MONITOR,
+ 		"Monitor"), TRN(PACKET_LABEL_MAIL, "Mail"), TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"), TRX(PACKET_LABEL_TXDELAY,
+ 		"TXDELAY"), TRN(PACKET_LABEL_PERSISTENCE, "Persistence"), TRN(PACKET_LABEL_SLOT_TIME, "Slot time"),
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(PACKET_LABEL_SESSION_HOLD, "Session holds beacons"),
+-		TRX(APRS_LABEL_SSID, "SSID"), TRX(PACKET_LABEL_FRACK, "FRACK"), TRX(PACKET_LABEL_RETRY, "RETRY"),
+-		TRX(PACKET_LABEL_MAXFRAME, "MAXFRAME"), TRX(PACKET_LABEL_PACLEN, "PACLEN"), TRN(PACKET_LABEL_MAIL_BBS,
+-		"Mail BBS") };
++		TRX(APRS_LABEL_SSID, "SSID"), TRN(PACKET_LABEL_MAIL_BBS, "Mail BBS"), TRN(PACKET_LABEL_LINK_SETTINGS,
++		"Link settings"), TRX(PACKET_LABEL_FRACK, "FRACK"), TRX(PACKET_LABEL_RETRY, "RETRY"),
++		TRX(PACKET_LABEL_MAXFRAME, "MAXFRAME"), TRX(PACKET_LABEL_PACLEN, "PACLEN") };
+ 	aprs_cfg_t c;
+ 	ui_svc_aprs_cfg(&c);
+-	it->num = i < 9 ? (char)('1' + i) : ' ';
+-	if (i >= PK_COUNT)
++	item_num_set(it, n);
++	if (i >= PK_ALL)
+ 		return;
+ 	str_copy(it->label, sizeof it->label, tr(names[i]));
+ 	sbuf_t b;
+@@ -110,6 +116,8 @@ static void packet_item(uint16_t i, ui_item_t *it)
+ 	}
+ }
+ 
++static void packet_item(uint16_t i, ui_item_t *it) { row_item(i, (uint16_t)(i + 1u), it); }
++
+ static void bbs_done(void)
+ {
+ 	aprs_cfg_t c;
+@@ -130,9 +138,13 @@ static void bbs_done(void)
+ 	ui_dirty();
+ }
+ 
+-static void packet_select(uint16_t i, bool hold)
++static void row_select(uint16_t i, bool hold)
+ {
+ 	aprs_cfg_t c;
++	if (i == PK_LINK) {
++		ui_push(SCR_PKT_LINK, 0);
++		return;
++	}
+ 	if (i == PK_TERM || i == PK_MON || i == PK_MAIL) {
+ 		ui_push(i == PK_TERM ? SCR_PKT_TERM : i == PK_MON ? SCR_PKT_MON : SCR_PKT_MAIL, 0);
+ 		return;
+@@ -161,11 +173,32 @@ static void packet_select(uint16_t i, bool hold)
+ 	ui_dirty();
+ }
+ 
++static void packet_select(uint16_t i, bool hold)
++{
++	if (i < PK_COUNT)
++		row_select(i, hold);
++}
++
+ const ui_scr_def_t ui_packet_screen = {
+ 	.name = "packet", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(TITLE_PACKET, "Packet"),
+ 	.count = packet_count, .item = packet_item, .select = packet_select,
+ };
+ 
++// Packet > Link settings: the connected-mode link's timers and sizes (the serial terminal's FRACK, RETRY, MAXFRAME,
++// PACLEN set the same ones)
++static uint16_t link_count(void) { return PK_LINK_COUNT; }
++static void link_item(uint16_t i, ui_item_t *it) { row_item((uint16_t)(PK_FRACK + i), (uint16_t)(i + 1u), it); }
++static void link_select(uint16_t i, bool hold)
++{
++	if (i < PK_LINK_COUNT)
++		row_select((uint16_t)(PK_FRACK + i), hold);
++}
++
++const ui_scr_def_t ui_pkt_link_screen = {
++	.name = "packet-link", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(PACKET_LABEL_LINK_SETTINGS, "Link settings"),
++	.count = link_count, .item = link_item, .select = link_select,
++};
++
+ // ======================= Terminal and Monitor: a log, the newest line at the bottom =======================
+ // The log's newest bytes, read again on each draw (the logs live in the APRS engine, aprs_l2_log / aprs_mon_log),
+ // wrapped a character at a time (nodes lay their text out in columns). Up / Down and the knob scroll; the view
