@@ -1,0 +1,447 @@
+diff --git a/core/air/air_framer.c b/core/air/air_framer.c
+index f053a98..6c8645b 100644
+--- a/core/air/air_framer.c
++++ b/core/air/air_framer.c
+@@ -503,9 +503,27 @@ void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
+ 	}
+ 	fr->soft_in = fr->soft_out = c->soft != NULL;
+ 	fr->rssi_dbm = c->rssi_dbm;
++	uint32_t word = 0x01010101u * fr->mode->profile.idle;
+ 	for (uint16_t i = 0; i < c->nsyms; i++) {
+ 		fr->t_sym = c->t_us + syms_us(fr, i);
+-		rx_sym(fr, air_sym_get(c->hard, i), c->soft ? c->soft[i] : 0, true);
++		uint8_t d = air_sym_get(c->hard, i);
++		rx_sym(fr, d, c->soft ? c->soft[i] : 0, true);
++		// The preamble at its four symbol alignments, and inverted (each dibit's sign bit, 0xAA)
++		fr->pre_sh = (fr->pre_sh << 2) | (d & 3u);
++		for (int k = 0; k < 8; k++) {
++			uint32_t w = (k & 4) ? word ^ 0xAAAAAAAAu : word;
++			int r = 2 * (k & 3);
++			uint32_t x = fr->pre_sh ^ (r ? ((w << r) | (w >> (32 - r))) : w);
++			int n = 0;
++			while (x && n <= 2) {
++				x &= x - 1u;
++				n++;
++			}
++			if (n <= 2) {
++				fr->pre_hits++;
++				break;
++			}
++		}
+ 	}
+ }
+ 
+diff --git a/core/air/air_framer.h b/core/air/air_framer.h
+index ef47630..1d69ab1 100644
+--- a/core/air/air_framer.h
++++ b/core/air/air_framer.h
+@@ -63,6 +63,8 @@ typedef struct {
+ 
+ typedef struct {
+ 	const air_mode_t *mode;
++	uint32_t pre_sh;		// the last 16 symbols, for the mode's preamble (profile.idle)
++	uint32_t pre_hits;		// preambles recognised: someone keyed up (a TNC's DCD, with air_framer_locked)
+ 	void *ctx;
+ 	uint8_t *hard;			// the mode's frame buffer: buf_syms dibits
+ 	int8_t *soft;			// buf_syms soft values, or NULL
+@@ -109,6 +111,9 @@ void air_framer_rx_reset(air_framer_t *fr);
+ void air_framer_rx(air_framer_t *fr, const air_chunk_t *c);
+ // True while frames are being cut (a sync was found and the signal is not lost)
+ bool air_framer_locked(const air_framer_t *fr);
++// Preambles recognised so far: the mode's idle byte (its preamble) over 16 symbols, either sense, two bits wrong
++// allowed. With air_framer_locked, the channel busy as a packet TNC judges it (traffic, not a carrier)
++static inline uint32_t air_framer_preamble_hits(const air_framer_t *fr) { return fr->pre_hits; }
+ 
+ // Transmit. The mode sends everything on air as symbols, its preamble and end marker included; the framer packs
+ // them into the provider's chunks. air_framer_tx_start before the first symbol (fit: the provider's answer for the
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index 2aea1ee..b369759 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -124,6 +124,7 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
+ 	c->pkt_retry = aprs_pkt_retry_ok(s->pkt_retry) ? s->pkt_retry : APRS_PKT_RETRY_DEFAULT;
+ 	c->pkt_maxframe = aprs_pkt_maxframe_ok(s->pkt_maxframe) ? s->pkt_maxframe : APRS_PKT_MAXFRAME_DEFAULT;
+ 	c->pkt_paclen = aprs_pkt_paclen_ok(s->pkt_paclen) ? s->pkt_paclen : APRS_PKT_PACLEN_DEFAULT;
++	c->pkt_busy_carrier = (s->pkt_flags & SETTINGS_PKT_BUSY_CARRIER) != 0;
+ 	// The Mail BBS: a callsign's letters, digits and '-' up to its NUL, else none
+ 	c->pkt_bbs[0] = 0;
+ 	for (size_t i = 0; i < sizeof(c->pkt_bbs); i++) {
+@@ -181,6 +182,7 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
+ 	s->pkt_retry = c->pkt_retry;
+ 	s->pkt_maxframe = c->pkt_maxframe;
+ 	s->pkt_paclen = c->pkt_paclen;
++	s->pkt_flags = (uint8_t)((s->pkt_flags & ~SETTINGS_PKT_BUSY_CARRIER) | (c->pkt_busy_carrier ? SETTINGS_PKT_BUSY_CARRIER : 0u));
+ #endif
+ 	s->aprs_stored = 1;
+ }
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 30b12ff..692618c 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -92,6 +92,7 @@ typedef struct {
+ 	uint8_t pkt_retry;	// 1-20
+ 	uint8_t pkt_maxframe;	// 1-7
+ 	uint8_t pkt_paclen;	// 1-128
++	bool pkt_busy_carrier;	// a baseband mode's CSMA also waits for a carrier (else the decoder only)
+ #endif
+ } aprs_cfg_t;	// where our position comes from and its ambiguity: the position service's settings (position.h)
+ 
+@@ -306,6 +307,7 @@ typedef struct {
+ 	uint16_t nsyms;		// air interface symbols at tones (a 4FSK mode), not tones
+ 	uint8_t persist;	// CSMA for this job (a PACKET channel's, the Packet settings): p-persistence; 0 = APRS's
+ 	uint16_t slot_ms;	// ... and its slot; 0 = APRS's
++	bool busy_carrier;	// a baseband job's CSMA: the carrier too (else the decoder only: a frame or a preamble)
+ } aprs_rf_job_t;
+ #if CONFIG_PKT
+ // A PCM job's audio (8 kHz), amp = the counts the board gives the job's level (interrupt context): 0 when done
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 1f1eebd..6a8f283 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -2084,6 +2084,9 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
+ 	job->nbits = (uint16_t)e.nbits;
+ 	job->persist = persist;
+ 	job->slot_ms = slot_ms;
++#if CONFIG_PKT
++	job->busy_carrier = aprs_s.cfg.pkt_busy_carrier;
++#endif
+ 	aprs_s.v.rf_active = true;
+ 	aprs_changed();
+ 	UNLOCK();
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 3a57152..c94c7fb 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -48,6 +48,7 @@ static void view_settings(dl_text_t *t)
+ 	dl_text(t, "set.pkt_bbs=%s\n", c.pkt_bbs);
+ 	dl_text(t, "set.pkt_frack_s=%u\nset.pkt_retry=%u\nset.pkt_maxframe=%u\nset.pkt_paclen=%u\n", c.pkt_frack_s,
+ 		c.pkt_retry, c.pkt_maxframe, c.pkt_paclen);
++	dl_text(t, "set.pkt_busy_carrier=%u\n", c.pkt_busy_carrier ? 1u : 0u);
+ #endif
+ }
+ 
+@@ -267,6 +268,12 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+ 		}
+ 		c.pkt_paclen = (uint8_t)val;
+ 		break;
++	case DL_APRS_F_PKT_BUSY:
++		if (val > 1u) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_busy_carrier = val != 0;
++		break;
+ #endif
+ 	case DL_APRS_F_POWER:
+ 		if (val > board.power_count) {
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 84380ab..8bae687 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -282,6 +282,7 @@ enum {
+ 	DL_APRS_F_PKT_RETRY,
+ 	DL_APRS_F_PKT_MAXFRAME,
+ 	DL_APRS_F_PKT_PACLEN,
++	DL_APRS_F_PKT_BUSY,		// the baseband modes' CSMA: 0 the decoder only, 1 the carrier too (saved)
+ };
+ 
+ // DL_CMD_SNMP operations (first payload byte; docs/spec/debuglink.md 3.17)
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 29a5684..61d4b6e 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6107,6 +6107,8 @@ static const uint8_t *pkt_tx_syms;
+ static uint16_t pkt_tx_n, pkt_tx_at;
+ static volatile uint32_t pkt_now;	// the radio task's clock, for frames the provider's task delivers
+ static bool pkt_tap_on;			// GFSK receive: the tap is open
++static uint32_t pkt_dcd_ms;		// the packet receivers' last sign of traffic: a frame or a preamble (CSMA)
++static uint32_t pkt_pre_seen;
+ static pkt_gfsk_rx_t pkt_grx;
+ 
+ static const air_mode_t *pkt_air_mode(uint8_t modem)
+@@ -6194,6 +6196,26 @@ static void pkt_tap_poll(uint32_t now_ms)
+ 	}
+ }
+ 
++// The packet receivers' DCD, as a TNC's: the decoder in a frame or a new preamble seen (radio_sm_tick)
++static void pkt_dcd_poll(uint32_t now_ms)
++{
++	uint32_t hits;
++	bool frame;
++	if (air_session_is_open(&pkt_ses)) {
++		frame = air_framer_locked(&pkt_ses.fr);
++		hits = air_framer_preamble_hits(&pkt_ses.fr);
++	} else if (pkt_tap_on) {
++		frame = pkt_gfsk_rx_in_frame(&pkt_grx);
++		hits = pkt_grx.pre_hits;
++	} else {
++		return;
++	}
++	if (frame || hits != pkt_pre_seen) {
++		pkt_dcd_ms = now_ms != 0 ? now_ms : 1u;
++	}
++	pkt_pre_seen = hits;
++}
++
+ static bool pkt_air_held(void)
+ {
+ 	return air_session_is_open(&pkt_ses) || pkt_tap_on;
+@@ -6350,8 +6372,18 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 			return;
+ 		}
+ 		sm->aprs_ms = now_ms - APRS_SETTLE_MS;	// the next check a slot later
+-		if (st->noise < radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT)) {
+-			return;		// a carrier: wait
++		bool busy = st->noise < radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);	// a carrier
++#if CONFIG_PKT
++		if (sm->aprs_job.nsyms != 0) {
++			// A baseband mode (C4FSK, GFSK): busy by the decoder, as packet TNCs judge it (NinoTNC, MMDVM-TNC): a
++			// frame or a preamble within the last slot, so a whole slot clear before each draw; the FM receiver's
++			// carrier only when the Packet settings ask (it reacts to anything on the channel)
++			bool dcd = pkt_dcd_ms != 0 && now_ms - pkt_dcd_ms < slot;
++			busy = dcd || (sm->aprs_job.busy_carrier && busy);
++		}
++#endif
++		if (busy) {
++			return;		// wait
+ 		}
+ 		sm->aprs_rand = sm->aprs_rand * 1103515245u + 12345u;
+ 		if ((sm->aprs_rand >> 24) > persist) {
+@@ -10630,6 +10662,7 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
+ 	sm->led_now = now_ms;
+ #if CONFIG_PKT
+ 	pkt_tap_poll(now_ms);
++	pkt_dcd_poll(now_ms);
+ #endif
+ 	if (codeplug_kv_serial() != kv_seen) {
+ #if CONFIG_DMR_AES
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index f33117b..cbd27a5 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -269,7 +269,7 @@ typedef struct {
+ 	uint8_t pkt_slot;		// the CSMA slot, 10 ms units, 0 = 100 ms
+ 	uint8_t pkt_hold_s;		// a packet session holds beacons this long after its last traffic, 0 = 60 s
+ 	uint8_t pkt_ssid;		// the packet SSID 0-15 (connected mode's own address)
+-	uint8_t pkt_flags;		// 0
++	uint8_t pkt_flags;		// SETTINGS_PKT_*
+ 	uint8_t reserved12;		// 0
+ 	char pkt_bbs[12];		// the Mail BBS ("GB7PKT-1", phase 6), NUL-terminated; "" (an older record) none set
+ 	// The radio's connected-mode link (aprs_cfg_t.pkt_frack_s ...; appended: an older record reads 0, each one's default)
+@@ -293,6 +293,7 @@ typedef struct {
+ #define SETTINGS_PAGE_SHIFT	12	// a record's layout field: the page in bits 12-15, the layout in bits 0-11
+ // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
+ // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
++#define SETTINGS_PKT_BUSY_CARRIER	0x01u	// pkt_flags: a baseband mode's CSMA also waits for a carrier
+ #define SETTINGS_CP_ACCEPTED		0x01u
+ #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
+ #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 5f75656..b5a385b 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -4667,6 +4667,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+ msgid "Link settings"
+ msgstr "Ajustes de enlace"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_BUSY_DETECT"
++msgid "Busy detect"
++msgstr "Canal ocupado"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_BUSY_BOTH"
++msgid "Decoder + carrier"
++msgstr "Decodif. + portadora"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_BUSY_DECODER"
++msgid "Decoder"
++msgstr "Decodificador"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_NOT_SET"
+ msgid "Not set"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 991cbf3..a61fc25 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -4667,6 +4667,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+ msgid "Link settings"
+ msgstr "Réglages liaison"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_BUSY_DETECT"
++msgid "Busy detect"
++msgstr "Détection occupé"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_BUSY_BOTH"
++msgid "Decoder + carrier"
++msgstr "Décodeur + porteuse"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_BUSY_DECODER"
++msgid "Decoder"
++msgstr "Décodeur"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_NOT_SET"
+ msgid "Not set"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 78951cb..9f94982 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -4667,6 +4667,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+ msgid "Link settings"
+ msgstr "Impostazioni link"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_BUSY_DETECT"
++msgid "Busy detect"
++msgstr "Canale occupato"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_BUSY_BOTH"
++msgid "Decoder + carrier"
++msgstr "Decoder + portante"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_BUSY_DECODER"
++msgid "Decoder"
++msgstr "Decoder"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_NOT_SET"
+ msgid "Not set"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 5e1e814..862c842 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -4669,6 +4669,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+ msgid "Link settings"
+ msgstr "链路设置"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_BUSY_DETECT"
++msgid "Busy detect"
++msgstr "忙检测"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_BUSY_BOTH"
++msgid "Decoder + carrier"
++msgstr "解码器 + 载波"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_BUSY_DECODER"
++msgid "Decoder"
++msgstr "解码器"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_NOT_SET"
+ msgid "Not set"
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 75c0607..bf1a45a 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -28,7 +28,7 @@ void item_num_set(ui_item_t *it, uint16_t n);	// ui_menus.c: 1-9, 0 for the 10th
+ 
+ // Every row on the two screens: Packet (PK_TERM..PK_LINK) and its Link settings (PK_FRACK..PK_PACLEN)
+ enum { PK_TERM, PK_MON, PK_MAIL, PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KISS, PK_HOLD, PK_SSID, PK_BBS, PK_LINK,
+-       PK_FRACK, PK_RETRY, PK_MAXFRAME, PK_PACLEN, PK_ALL };
++       PK_FRACK, PK_RETRY, PK_MAXFRAME, PK_PACLEN, PK_BUSY, PK_ALL };
+ #define PK_COUNT	PK_FRACK		// Packet's rows
+ #define PK_LINK_COUNT	(PK_ALL - PK_FRACK)	// Link settings' rows
+ static char bbs_edit[12];	// the Mail BBS being typed
+@@ -76,7 +76,8 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(PACKET_LABEL_SESSION_HOLD, "Session holds beacons"),
+ 		TRX(APRS_LABEL_SSID, "SSID"), TRN(PACKET_LABEL_MAIL_BBS, "Mail BBS"), TRN(PACKET_LABEL_LINK_SETTINGS,
+ 		"Link settings"), TRX(PACKET_LABEL_FRACK, "FRACK"), TRX(PACKET_LABEL_RETRY, "RETRY"),
+-		TRX(PACKET_LABEL_MAXFRAME, "MAXFRAME"), TRX(PACKET_LABEL_PACLEN, "PACLEN") };
++		TRX(PACKET_LABEL_MAXFRAME, "MAXFRAME"), TRX(PACKET_LABEL_PACLEN, "PACLEN"), TRN(PACKET_LABEL_BUSY_DETECT,
++		"Busy detect") };
+ 	aprs_cfg_t c;
+ 	ui_svc_aprs_cfg(&c);
+ 	item_num_set(it, n);
+@@ -109,6 +110,10 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 	case PK_RETRY: sb_u32(&b, c.pkt_retry, 1); break;
+ 	case PK_MAXFRAME: sb_u32(&b, c.pkt_maxframe, 1); break;
+ 	case PK_PACLEN: sb_u32(&b, c.pkt_paclen, 1); break;
++	case PK_BUSY:	// the baseband modes' CSMA: packet traffic only (a TNC's DCD), or a carrier as well
++		sb_str(&b, c.pkt_busy_carrier ? TR(PACKET_VALUE_BUSY_BOTH, "Decoder + carrier") :
++			   TR(PACKET_VALUE_BUSY_DECODER, "Decoder"));
++		break;
+ 	case PK_MAIL:
+ 	case PK_BBS: sb_str(&b, c.pkt_bbs[0] ? c.pkt_bbs : TR(PACKET_VALUE_NOT_SET, "Not set")); break;
+ 	default: break;
+@@ -165,6 +170,7 @@ static void row_select(uint16_t i, bool hold)
+ 	case PK_RETRY: c.pkt_retry = step(retries, sizeof retries, c.pkt_retry, hold); break;
+ 	case PK_MAXFRAME: c.pkt_maxframe = step(maxframes, sizeof maxframes, c.pkt_maxframe, hold); break;
+ 	case PK_PACLEN: c.pkt_paclen = step(paclens, sizeof paclens, c.pkt_paclen, hold); break;
++	case PK_BUSY: c.pkt_busy_carrier = !c.pkt_busy_carrier; break;
+ 	default: return;
+ 	}
+ 	ui_svc_aprs_set_cfg(&c);
+@@ -183,7 +189,7 @@ const ui_scr_def_t ui_packet_screen = {
+ };
+ 
+ // Packet > Link settings: the connected-mode link's timers and sizes (the serial terminal's FRACK, RETRY, MAXFRAME,
+-// PACLEN set the same ones)
++// PACLEN set the same ones), and how C4FSK and GFSK judge the channel busy before sending
+ static uint16_t link_count(void) { return PK_LINK_COUNT; }
+ static void link_item(uint16_t i, ui_item_t *it) { row_item((uint16_t)(PK_FRACK + i), (uint16_t)(i + 1u), it); }
+ static void link_select(uint16_t i, bool hold)
+diff --git a/tests/host/airFramerTest.c b/tests/host/airFramerTest.c
+index b5b9dd9..1f65474 100644
+--- a/tests/host/airFramerTest.c
++++ b/tests/host/airFramerTest.c
+@@ -657,8 +657,37 @@ static void testTx(void)
+ 		}
+ }
+ 
++// The preamble count (a TNC's DCD, DM32-packet): the mode's idle byte over 16 symbols, either sense, any alignment
++static void testPreamble(void)
++{
++	static const chan_t hard = { 100, 0, 0, false, 0 };
++	for (int inv = 0; inv < 2; inv++) {
++		mode_p25ish();
++		mode.profile.idle = 0x77;		// C4FSK's +3 -3 ...
++		begin(1024, false);
++		st_n = 0;
++		st_random(7);				// an odd start: the preamble at any alignment
++		for (int i = 0; i < 64; i++) {
++			uint8_t d = (uint8_t)((i & 1) ? 3 : 1);	// +3 -3 (dibits 01 11)
++			st_sym[st_n++] = inv ? (uint8_t)(d ^ 2u) : d;
++		}
++		feed(0, 7, 7, &hard);
++		uint32_t before = air_framer_preamble_hits(&fr);
++		feed(7, 7 + 16, 16, &hard);
++		CHECK(air_framer_preamble_hits(&fr) > before, "16 symbols of preamble%s counted", inv ? " (inverted)" : "");
++	}
++	mode_p25ish();
++	mode.profile.idle = 0x77;
++	begin(1024, false);
++	st_n = 0;
++	st_random(STREAM_MAX < 60000 ? STREAM_MAX : 60000);
++	feed(0, st_n, 0, &hard);
++	CHECK(air_framer_preamble_hits(&fr) < 10, "random symbols: %u preambles in %u", air_framer_preamble_hits(&fr), st_n);
++}
++
+ int main(void)
+ {
++	testPreamble();
+ 	testFixedFrames();
+ 	testLevels();
+ 	testLowLevel();
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 4224a4c..961b549 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -173,7 +173,7 @@ APRS_FIELDS = {name: i for i, name in enumerate(
+      "dmr_gps", "to_is", "power", "ambiguity", "mute", "modem", "modem_tmp",
+      # the Packet settings (DM32-packet)
+      "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid",
+-     "pkt_frack", "pkt_retry", "pkt_maxframe", "pkt_paclen"])}
++     "pkt_frack", "pkt_retry", "pkt_maxframe", "pkt_paclen", "pkt_busy"])}
+ # The packet modems (CONFIG_PKT; NinoTNC's mode numbers): names for "aprs set modem|modem_tmp NAME"
+ APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3}
+ APRS_REGIONS = {"na": 0, "eu": 1, "au": 2, "nz": 3, "jp": 4, "cn": 5, "custom": 6}

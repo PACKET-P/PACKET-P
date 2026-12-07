@@ -40,10 +40,14 @@ typedef struct {
 	int32_t pll;
 	bool prev;		// the last 48 kHz slice
 	uint32_t bits;
+	uint32_t pre_sh;	// the last 32 bits, for the preamble (0x55 / 0xAA)
+	uint32_t pre_hits;	// preambles recognised (channel busy: someone keyed up)
 	pkt_il2p_rx_t il2p;
 } pkt_gfsk_rx_t;
 
 void pkt_gfsk_rx_init(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx);
 void pkt_gfsk_rx(pkt_gfsk_rx_t *r, const int16_t *s, size_t n);
+// Channel busy by the decoder (a TNC's DCD): in a frame, or a preamble seen (pre_hits moved)
+static inline bool pkt_gfsk_rx_in_frame(const pkt_gfsk_rx_t *r) { return pkt_il2p_rx_busy(&r->il2p); }
 
 #endif

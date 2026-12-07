@@ -76,6 +76,14 @@ static void point(pkt_gfsk_rx_t *r, int32_t v)
 	if (before > 0 && r->pll < 0) {	// the middle of a symbol
 		r->bits++;
 		pkt_il2p_rx_bit(&r->il2p, b ? 1u : 0u);
+		// The alternating preamble, either sense, two bits wrong allowed in 32 (on noise about one in 2^27 bits)
+		r->pre_sh = (r->pre_sh << 1) | (b ? 1u : 0u);
+		uint32_t x0 = r->pre_sh ^ 0x55555555u, x1 = r->pre_sh ^ 0xAAAAAAAAu;
+		int n0 = 0, n1 = 0;
+		while (x0 && n0 <= 2) { x0 &= x0 - 1u; n0++; }
+		while (x1 && n1 <= 2) { x1 &= x1 - 1u; n1++; }
+		if (n0 <= 2 || n1 <= 2)
+			r->pre_hits++;
 	}
 	if (b != r->prev) {
 		int32_t in = pkt_il2p_rx_busy(&r->il2p) ? INERTIA_LOCK : INERTIA_HUNT;
