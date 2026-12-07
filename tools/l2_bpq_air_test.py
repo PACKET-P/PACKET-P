@@ -252,15 +252,52 @@ def main():
         check(tn.expect(f"Connected to {own}", 30), "the node says it is connected")
         d.l2_send("hello from the DM-32\r")
         check(tn.expect("hello from the DM-32", 30), "the radio's text reaches the node's console")
-        tn.send("and back from LinBPQ")
-        t = read_until("and back from LinBPQ", 30)
-        check("and back from LinBPQ" in t, f"the node's text reaches the radio ({t.strip()[:60]!r})")
+        for i in range(int(os.environ.get("BACK_REPEAT", "1"))):
+            t0 = time.time()
+            tn.send(f"and back from LinBPQ {i}")
+            t = read_until(f"and back from LinBPQ {i}", 45)
+            v = d.view(["aprs"])
+            print(f"  back {i}: {time.time() - t0:.1f} s, I in {v.get('pkt.l2_i_in')}, retries {v.get('pkt.l2_retries')}, "
+                  f"state {v.get('pkt.l2_state')}", flush=True)
+            check(f"and back from LinBPQ {i}" in t, f"the node's text reaches the radio ({t.strip()[:60]!r})")
         d.l2_disconnect()
         check(wait_state("disconnected", 30), "the radio disconnects")
         check(tn.expect(r"(?i)disconnected|returned to node", 30), "the node sees it")
         v = d.view(["aprs"])
         print(f"  radio link counters: I in {v.get('pkt.l2_i_in')}, I out {v.get('pkt.l2_i_out')}, "
               f"retries {v.get('pkt.l2_retries')}")
+        # 4: the serial terminal (TNC2-like) on the radio's own serial port, as a user at a terminal
+        d.l2_accept(False)
+        time.sleep(1)
+        ser = d.s
+
+        def term(text, wait_for, t=20):
+            ser.write(text.encode("latin-1"))
+            ser.flush()
+            got = ""
+            end = time.time() + t
+            while time.time() < end:
+                got += ser.read(4096).decode("latin-1", "replace")
+                if wait_for in got:
+                    return got
+            return got
+
+        out = term("\x03", "cmd:", 5)
+        check("cmd:" in out, "terminal: Ctrl-C gives the prompt")
+        out = term("display\r", "Link:", 5)
+        check("MYCALL" in out and "Link: disconnected" in out, "terminal: DISPLAY")
+        out = term(f"c {node}\r", "Welcome to the", 40)
+        check(f"*** CONNECTED to {node}" in out and f"Welcome to the {node} test node" in out,
+              "terminal: C connects, the node's CTEXT shown")
+        out = term("INFO\r", "}", 25)
+        check("}" in out, "terminal: converse mode, INFO answered")
+        out = term("\x03", "cmd:", 5)
+        check("cmd:" in out, "terminal: Ctrl-C back to the prompt while connected")
+        out = term("d\r", "DISCONNECTED", 30)
+        check("DISCONNECTED" in out, "terminal: D disconnects")
+        out = term("quit\r", "Bye", 5)
+        check("Bye" in out, "terminal: QUIT")
+        time.sleep(1)
     finally:
         try:
             d.l2_accept(False)

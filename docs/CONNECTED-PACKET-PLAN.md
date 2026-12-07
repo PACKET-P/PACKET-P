@@ -179,6 +179,22 @@ Serial:
 - The host link picks the protocol by what arrives (patch 0010 already separates KISS and the debug link in one
   stream); plain text lines ending in CR would select the TNC. To design with the hotspot and PPP detection in mind.
 
+**Serial TNC done 2026-12-07 (src/pkt/pkt_term, patch 0022 serial-terminal):** Ctrl-C on the host port opens a
+TNC2-like terminal whatever the KISS setting (the TNC protocol claims 0x03; KISS output is held while it is open, in
+RAM; the host link's TNC idle timeout leaves an open terminal alone through a new `holds` hook; 10 minutes without
+typing closes it). Commands: Connect CALL [Via DIGI [DIGI]], Disconnect, Converse/K, MONitor ON|OFF (heard frames,
+TNC2-style lines, at the prompt), MYcall [SSID], MODE (the PACKET channel's, a SETHW-like override), PACLEN,
+MAXframe, FRACK, RETRY (the link's, RAM), TXDELAY (the Packet setting), DISPlay, KISS ON (leaves, KISS on), QUIT,
+Help. A connect goes to converse mode (TNC2's auto converse); Ctrl-C back to cmd:; a disconnect brings the prompt
+back. Host test tests/test_term.c (20 checks). On air through the hat to LinBPQ (tools/l2_bpq_air_test.py part 4):
+Ctrl-C, DISPLAY, C, the node's CTEXT, INFO in converse, Ctrl-C, D, QUIT: 7/7.
+
+**Open issue (2026-12-07):** in connected exchanges about half of LinBPQ's first I frames (through the hat) are not
+received by the radio; LinBPQ's FRACK (5 s) then polls and resends, so text arrives in 6-9 s instead of 1 s (six
+tries: 1.0, 7.1, 1.0, 6.5, 8.9, 1.0 s). The link recovers (the radio's own retries didn't grow). Frames sent 2 s
+apart arrive 5/5 (tools/pkt_channel_test.py), so it is something in the connected traffic's timing; to capture
+(what the hat sends against what the radio decodes) before tuning.
+
 Radio UI:
 - A Packet screen: connect (callsign entry with the existing text editor, optional digipeater path), a terminal view
   (scrollback ring of a few KB, the received text, a line of input typed on the keypad), disconnect.

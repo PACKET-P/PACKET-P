@@ -1,0 +1,118 @@
+// The TNC2-like terminal (src/pkt/pkt_term.c) against a fake link and parameter store
+#include <stdio.h>
+#include <string.h>
+
+#include "pkt_term.h"
+
+static int checks, fails;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static char outbuf[8192];
+static size_t outn;
+static char target[64], sent[256], setname[16], setval[32];
+static size_t sentn;
+static bool up, left, left_kiss, disc;
+
+static void w(const char *s, size_t n, void *c)
+{
+	(void)c;
+	if (outn + n < sizeof outbuf) {
+		memcpy(outbuf + outn, s, n);
+		outn += n;
+		outbuf[outn] = 0;
+	}
+}
+static bool con(const char *tg, void *c) { (void)c; snprintf(target, sizeof target, "%s", tg); return true; }
+static void dis(void *c) { (void)c; disc = true; }
+static bool snd(const uint8_t *d, size_t n, void *c)
+{
+	(void)c;
+	if (sentn + n < sizeof sent) {
+		memcpy(sent + sentn, d, n);
+		sentn += n;
+		sent[sentn] = 0;
+	}
+	return true;
+}
+static bool isup(void *c) { (void)c; return up; }
+static bool get(const char *name, char *o, size_t max, void *c)
+{
+	(void)c;
+	snprintf(o, max, "%s", strcmp(name, "MYCALL") == 0 ? "G0ABC-7" : strcmp(name, setname) == 0 ? setval : "1");
+	return true;
+}
+static bool set(const char *name, const char *v, void *c)
+{
+	(void)c;
+	if (strcmp(name, "PACLEN") == 0 && strcmp(v, "999") == 0)
+		return false;
+	snprintf(setname, sizeof setname, "%s", name);
+	snprintf(setval, sizeof setval, "%s", v);
+	return true;
+}
+static void lv(bool kiss, void *c) { (void)c; left = true; left_kiss = kiss; }
+static const pkt_term_ops_t ops = { w, con, dis, snd, isup, get, set, lv };
+
+static void type(pkt_term_t *t, const char *s)
+{
+	pkt_term_input(t, (const uint8_t *)s, strlen(s));
+}
+
+int main(void)
+{
+	pkt_term_t t;
+	pkt_term_init(&t, &ops, NULL);
+	type(&t, "help\r");
+	CHECK(outn == 0, "closed: typing does nothing");
+	type(&t, "\x03");
+	CHECK(t.open && strstr(outbuf, "cmd:") != NULL, "Ctrl-C opens it at the prompt");
+	outn = 0;
+	type(&t, "help\r");
+	CHECK(strstr(outbuf, "Connect CALL") != NULL, "HELP");
+	type(&t, "c gb7pkt v digi-1\r");
+	CHECK(strcmp(target, "GB7PKT DIGI-1") == 0, "connect target '%s'", target);
+	up = true;
+	pkt_term_poll(&t);
+	CHECK(t.converse, "connected: converse mode");
+	type(&t, "hello node\r");
+	CHECK(strcmp(sent, "hello node\r") == 0, "a converse line goes to the link ('%s')", sent);
+	outn = 0;
+	pkt_term_link_data(&t, (const uint8_t *)"line one\rline two", 17);
+	CHECK(strstr(outbuf, "line one\r\nline two") != NULL, "link data, CR as CR LF");
+	type(&t, "\x03");
+	CHECK(!t.converse && strstr(outbuf, "cmd:") != NULL, "Ctrl-C: back to the prompt");
+	type(&t, "k\r");
+	CHECK(t.converse, "K: converse again");
+	type(&t, "\x03" "d\r");
+	CHECK(disc, "D disconnects");
+	up = false;
+	outn = 0;
+	pkt_term_poll(&t);
+	CHECK(!t.converse && strstr(outbuf, "cmd:") != NULL, "disconnected: the prompt");
+	outn = 0;
+	type(&t, "txdelay 20\r");
+	CHECK(strcmp(setname, "TXDELAY") == 0 && strcmp(setval, "20") == 0 && strstr(outbuf, "TXDELAY 20"), "TXDELAY set");
+	outn = 0;
+	type(&t, "mon on\r");
+	CHECK(strcmp(setname, "MONITOR") == 0 && strcmp(setval, "ON") == 0, "MON ON (%s %s)", setname, setval);
+	type(&t, "mode gfsk\r");
+	CHECK(strcmp(setname, "MODE") == 0 && strcmp(setval, "GFSK") == 0, "MODE");
+	outn = 0;
+	type(&t, "paclen 999\r");
+	CHECK(strstr(outbuf, "?Bad value") != NULL, "a refused value");
+	outn = 0;
+	type(&t, "my\r");
+	CHECK(strstr(outbuf, "MYCALL G0ABC-7") != NULL, "MYCALL shows ('%s')", outbuf);
+	outn = 0;
+	type(&t, "frobnicate\r");
+	CHECK(strstr(outbuf, "?EH") != NULL, "unknown command");
+	outn = 0;
+	type(&t, "dsp\b\bisp\r");
+	CHECK(strstr(outbuf, "Link: disconnected") != NULL, "backspace edits the line (DISPLAY)");
+	type(&t, "c\r");
+	CHECK(strstr(outbuf, "?Connect to whom") != NULL, "connect without a callsign");
+	type(&t, "kiss on\r");
+	CHECK(left && left_kiss && !t.open, "KISS ON leaves");
+	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
+	return fails != 0;
+}

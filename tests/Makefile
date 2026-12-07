@@ -15,8 +15,9 @@ PKT_H = $(wildcard ../src/pkt/*.h)
 T = $(B)/tree
 
 .PHONY: test clean
-test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link
+test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term
 	$(RUN) $(B)/test_link
+	$(RUN) $(B)/test_term
 	$(RUN) $(B)/test_mode
 	$(RUN) $(B)/test_il2p
 	$(RUN) $(B)/test_air
@@ -61,6 +62,11 @@ $(B)/decode_raw: decode_raw.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 $(B)/test_link: test_link.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_link.c ../src/pkt/ax25_link.c
+
+# The TNC2-like terminal (src/pkt/pkt_term.c): portable
+$(B)/test_term: test_term.c ../src/pkt/pkt_term.c ../src/pkt/pkt_term.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_term.c ../src/pkt/pkt_term.c
 
 # The link layer behind a KISS TCP server, for the LinBPQ interop (tests/link_bpq.py)
 $(B)/link_kiss_peer: link_kiss_peer.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h

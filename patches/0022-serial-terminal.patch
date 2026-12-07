@@ -1,0 +1,525 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 5093c2c..cbe824f 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -123,6 +123,18 @@ void aprs_l2_accept(bool on);
+ // What came in (the peer's data, and "*** CONNECTED to ..." lines for events), up to max bytes
+ uint16_t aprs_l2_read(uint8_t *out, uint16_t max);
+ void aprs_l2_view(aprs_l2_view_t *v);
++// The link's parameters (RAM): "PACLEN" 1-128, "MAXFRAME" 1-7, "FRACK" s 1-30, "RETRY" 1-20
++bool aprs_l2_param_get(const char *name, uint32_t *v);
++bool aprs_l2_param_set(const char *name, uint32_t v);
++// The serial terminal (DM32-packet phase 5): KISS held while it is open (RAM only: the setting stays)
++void aprs_kiss_hold(bool on);
++// Its monitor: frames heard on the PACKET channel, a TNC2-style line each ("SRC>DST,DIGI*: text" or "<I R1 S2>")
++void aprs_mon(bool on);
++bool aprs_mon_on(void);
++uint16_t aprs_mon_read(uint8_t *out, uint16_t max);
++// The PACKET channel's mode: a KISS SETHW-like override (until a restart or a channel change); false off a PACKET
++// channel or for a mode not carried
++bool aprs_pkt_mode_override(uint8_t mode);
+ #endif
+ #endif
+ 
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index c6d4ea0..fb08299 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -493,6 +493,11 @@ static void ring_skip(size_t n)
+ // done on the way out, so a frame takes its own size here, not up to twice that
+ static void host_emit(uint8_t type, const uint8_t *data, size_t n)
+ {
++#if CONFIG_PKT
++	if (aprs_s.kiss_held) {
++		return;		// the serial terminal has the port
++	}
++#endif
+ 	if (!aprs_s.cfg.kiss) {
+ 		return;
+ 	}
+@@ -785,7 +790,7 @@ static void l2_me(void)
+ 		}
+ 	}
+ 	// Incoming links when asked for, and not while a host's KISS is the TNC (it may answer to the same call)
+-	aprs_s.l2.accept = aprs_s.l2_accept && !aprs_s.cfg.kiss;
++	aprs_s.l2.accept = aprs_s.l2_accept && (!aprs_s.cfg.kiss || aprs_s.kiss_held);
+ }
+ 
+ // A frame for the radio's own link: one for its address while the link is up or incoming links are taken
+@@ -863,6 +868,152 @@ uint16_t aprs_l2_read(uint8_t *out, uint16_t max)
+ 	return n;
+ }
+ 
++bool aprs_l2_param_get(const char *name, uint32_t *v)
++{
++	LOCK();
++	l2_me();
++	bool ok = true;
++	if (strcmp(name, "PACLEN") == 0) {
++		*v = aprs_s.l2.paclen;
++	} else if (strcmp(name, "MAXFRAME") == 0) {
++		*v = aprs_s.l2.k;
++	} else if (strcmp(name, "FRACK") == 0) {
++		*v = aprs_s.l2.t1_ms / 1000u;
++	} else if (strcmp(name, "RETRY") == 0) {
++		*v = aprs_s.l2.n2;
++	} else {
++		ok = false;
++	}
++	UNLOCK();
++	return ok;
++}
++
++bool aprs_l2_param_set(const char *name, uint32_t v)
++{
++	LOCK();
++	l2_me();
++	bool ok = true;
++	if (strcmp(name, "PACLEN") == 0 && v >= 1 && v <= AX25_LINK_PACLEN_MAX) {
++		aprs_s.l2.paclen = (uint8_t)v;
++	} else if (strcmp(name, "MAXFRAME") == 0 && v >= 1 && v <= 7) {
++		aprs_s.l2.k = (uint8_t)v;
++	} else if (strcmp(name, "FRACK") == 0 && v >= 1 && v <= 30) {
++		aprs_s.l2.t1_ms = v * 1000u;
++	} else if (strcmp(name, "RETRY") == 0 && v >= 1 && v <= 20) {
++		aprs_s.l2.n2 = (uint8_t)v;
++	} else {
++		ok = false;
++	}
++	UNLOCK();
++	return ok;
++}
++
++void aprs_kiss_hold(bool on)
++{
++	LOCK();
++	aprs_s.kiss_held = on;
++	l2_me();
++	UNLOCK();
++}
++
++void aprs_mon(bool on)
++{
++	LOCK();
++	aprs_s.mon_on = on;
++	aprs_s.mon_len = 0;
++	UNLOCK();
++}
++
++bool aprs_mon_on(void)
++{
++	return aprs_s.mon_on;
++}
++
++uint16_t aprs_mon_read(uint8_t *out, uint16_t max)
++{
++	LOCK();
++	uint16_t n = 0;
++	while (n < max && aprs_s.mon_len > 0) {
++		out[n++] = aprs_s.mon_ring[aprs_s.mon_head];
++		aprs_s.mon_head = (uint16_t)((aprs_s.mon_head + 1u) % sizeof(aprs_s.mon_ring));
++		aprs_s.mon_len--;
++	}
++	UNLOCK();
++	return n;
++}
++
++static void mon_put(const char *s, size_t n)
++{
++	if (aprs_s.mon_len + n > sizeof(aprs_s.mon_ring)) {
++		return;		// a whole line or none
++	}
++	for (size_t i = 0; i < n; i++) {
++		aprs_s.mon_ring[(aprs_s.mon_head + aprs_s.mon_len) % sizeof(aprs_s.mon_ring)] = (uint8_t)s[i];
++		aprs_s.mon_len++;
++	}
++}
++
++// A heard frame as a monitor line (lock held): "SRC>DST,DIGI*:" then a UI frame's text, or the frame type
++static void mon_frame(const ax25_frame_t *f)
++{
++	char line[AX25_TNC2_MAX + 24], tmp[12];
++	size_t n = 0;
++#define MPUT(s, len) do { size_t l_ = (len); if (n + l_ < sizeof line) { memcpy(line + n, (s), l_); n += l_; } } while (0)
++	size_t k = ax25_addr_format(&f->src, false, tmp);
++	MPUT(tmp, k);
++	MPUT(">", 1);
++	k = ax25_addr_format(&f->dst, false, tmp);
++	MPUT(tmp, k);
++	for (int i = 0; i < f->ndigi; i++) {
++		MPUT(",", 1);
++		k = ax25_addr_format(&f->digi[i], f->digi[i].h, tmp);
++		MPUT(tmp, k);
++	}
++	uint8_t c = f->control;
++	if ((c & 0xEFu) == AX25_CONTROL_UI) {
++		MPUT(": ", 2);
++		for (uint16_t i = 0; i < f->info_len; i++) {
++			char ch = (char)f->info[i];
++			MPUT(ch >= 32 && ch < 127 ? &ch : ".", 1);
++		}
++	} else {
++		static const char hex[] = "0123456789ABCDEF";
++		const char *type = (c & 1u) == 0 ? "I" : (c & 3u) == 1u ? ((c & 0x0Cu) == 0 ? "RR" : (c & 0x0Cu) == 4 ? "RNR" : "REJ")
++			: (c & 0xEFu) == 0x2Fu ? "SABM" : (c & 0xEFu) == 0x43u ? "DISC" : (c & 0xEFu) == 0x63u ? "UA"
++			: (c & 0xEFu) == 0x0Fu ? "DM" : "U";
++		MPUT(" <", 2);
++		MPUT(type, strlen(type));
++		MPUT(" ", 1);
++		MPUT(&hex[c >> 4], 1);
++		MPUT(&hex[c & 15u], 1);
++		MPUT(">", 1);
++		if ((c & 1u) == 0) {
++			MPUT(": ", 2);
++			for (uint16_t i = 0; i < f->info_len; i++) {
++				char ch = (char)f->info[i];
++				MPUT(ch == '\r' ? " " : ch >= 32 && ch < 127 ? &ch : ".", 1);
++			}
++		}
++	}
++	MPUT("\r\n", 2);
++#undef MPUT
++	mon_put(line, n);
++}
++
++bool aprs_pkt_mode_override(uint8_t mode)
++{
++	LOCK();
++	bool ok = aprs_s.ch_pkt && pkt_mode_ok(mode);
++	if (ok) {
++		aprs_s.ch_override = mode == aprs_s.ch_mode ? 0u : mode;
++		aprs_s.v.pkt_mode = modem_channel();
++		aprs_s.v.pkt_override = aprs_s.ch_override != 0;
++		aprs_changed();
++	}
++	UNLOCK();
++	return ok;
++}
++
+ void aprs_l2_view(aprs_l2_view_t *v)
+ {
+ 	LOCK();
+@@ -1214,6 +1365,11 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+ 	aprs_parsed_t p;
+ 	bool ok = ax25_decode(frame, n, &f) && f.control == AX25_CONTROL_UI && f.pid == AX25_PID_NONE;
+ #if CONFIG_PKT
++	if (aprs_s.mon_on && (ok || ax25_decode_any(frame, n, &f))) {
++		LOCK();
++		mon_frame(&f);
++		UNLOCK();
++	}
+ 	if (!ok && ax25_decode_any(frame, n, &f)) {
+ 		LOCK();
+ 		aprs_s.now = now_ms;
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 9f69fab..50473c1 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -29,8 +29,197 @@ static char nmea[NMEA_LINE_MAX + 1];
+ static uint8_t nmea_len;
+ static bool nmea_on;		// collecting a '$' line
+ 
++#if CONFIG_PKT && CONFIG_APRS_AFSK
++// The serial terminal (DM32-packet phase 5, src/pkt/pkt_term.c): Ctrl-C opens it, whatever the KISS setting. Its
++// text goes out ahead of the KISS output; while it is open KISS is held (aprs_kiss_hold)
++#include "pkt/pkt_term.h"
++#include "pkt/pkt_mode.h"
++#include "hal_time.h"
++#define TERM_IDLE_MS	600000u		// an open terminal nobody types into for 10 minutes closes
++static pkt_term_t term;
++static uint8_t term_out[1024];
++static uint16_t term_head, term_len;
++static uint32_t term_ms;
++
++static void t_write(const char *s, size_t n, void *ctx)
++{
++	(void)ctx;
++	for (size_t i = 0; i < n && term_len < sizeof term_out; i++) {
++		term_out[(term_head + term_len) % sizeof term_out] = (uint8_t)s[i];
++		term_len++;
++	}
++}
++
++static bool t_connect(const char *target, void *ctx) { (void)ctx; return aprs_l2_connect(target, term_ms); }
++static void t_disconnect(void *ctx) { (void)ctx; aprs_l2_disconnect(term_ms); }
++static bool t_send(const uint8_t *d, size_t n, void *ctx) { (void)ctx; return aprs_l2_send(d, n, term_ms); }
++
++static bool t_connected(void *ctx)
++{
++	(void)ctx;
++	aprs_l2_view_t v;
++	aprs_l2_view(&v);
++	return v.state == 2 || v.state == 3;	// AX25_CONNECTED, AX25_TIMER_RECOVERY
++}
++
++static void put_u(char *out, size_t max, uint32_t v)
++{
++	char t[11];
++	size_t k = 0;
++	do {
++		t[k++] = (char)('0' + v % 10u);
++		v /= 10u;
++	} while (v && k < sizeof t);
++	size_t n = 0;
++	while (k && n + 1u < max)
++		out[n++] = t[--k];
++	out[n] = '\0';
++}
++
++static uint32_t to_u(const char *s, bool *ok)
++{
++	uint32_t v = 0;
++	*ok = *s != '\0';
++	for (; *s; s++) {
++		if (*s < '0' || *s > '9') {
++			*ok = false;
++			return 0;
++		}
++		v = v * 10u + (uint32_t)(*s - '0');
++	}
++	return v;
++}
++
++static bool t_get(const char *name, char *out, size_t max, void *ctx)
++{
++	(void)ctx;
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	uint32_t v;
++	if (strcmp(name, "MYCALL") == 0) {
++		aprs_l2_view_t l;
++		aprs_l2_view(&l);
++		strncpy(out, l.me, max - 1u);
++		out[max - 1u] = '\0';
++	} else if (strcmp(name, "MODE") == 0) {
++		aprs_view_t av;
++		aprs_get_view(&av);
++		const pkt_mode_info_t *m = pkt_mode_info(av.pkt_ch ? av.pkt_mode : c.pkt_mode);
++		strncpy(out, m != NULL ? m->name : "-", max - 1u);
++		out[max - 1u] = '\0';
++		if (!av.pkt_ch && strlen(out) + 22u < max)
++			strcat(out, " (not a PACKET channel)");
++	} else if (strcmp(name, "TXDELAY") == 0) {
++		put_u(out, max, c.pkt_txdelay);
++	} else if (strcmp(name, "MONITOR") == 0) {
++		strncpy(out, aprs_mon_on() ? "ON" : "OFF", max);
++	} else if (aprs_l2_param_get(name, &v)) {
++		put_u(out, max, v);
++	} else {
++		return false;
++	}
++	return true;
++}
++
++static bool t_set(const char *name, const char *value, void *ctx)
++{
++	(void)ctx;
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	bool ok;
++	uint32_t v = to_u(value, &ok);
++	if (strcmp(name, "MYCALL") == 0) {
++		const char *dash = strchr(value, '-');	// a SSID, or CALL-SSID (the call is the radio's)
++		v = to_u(dash != NULL ? dash + 1 : value, &ok);
++		if (!ok || v > 15)
++			return false;
++		c.pkt_ssid = (uint8_t)v;
++		aprs_set_cfg(&c, term_ms);
++		return true;
++	}
++	if (strcmp(name, "MODE") == 0) {
++		static const struct { const char *name; uint8_t mode; } names[] = { { "C4FSK", PKT_MODE_C4FSK9600 },
++			{ "GFSK", PKT_MODE_GFSK4800 }, { "QPSK", PKT_MODE_QPSK3600 }, { "AFSK", PKT_MODE_AFSK1200 },
++			{ "IL2P", PKT_MODE_AFSK1200_IL2P } };
++		for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
++			if (strcmp(value, names[i].name) == 0) {
++				v = names[i].mode;
++				ok = true;
++			}
++		return ok && v <= 0xFFu && aprs_pkt_mode_override((uint8_t)v);
++	}
++	if (strcmp(name, "TXDELAY") == 0) {
++		if (!ok || v < 1 || v > 100)
++			return false;
++		c.pkt_txdelay = (uint8_t)v;
++		aprs_set_cfg(&c, term_ms);
++		return true;
++	}
++	if (strcmp(name, "MONITOR") == 0) {
++		if (strcmp(value, "ON") != 0 && strcmp(value, "OFF") != 0)
++			return false;
++		aprs_mon(value[1] == 'N');
++		return true;
++	}
++	return ok && aprs_l2_param_set(name, v);
++}
++
++static void t_leave(bool to_kiss, void *ctx)
++{
++	(void)ctx;
++	aprs_mon(false);
++	aprs_kiss_hold(false);
++	if (to_kiss) {
++		aprs_cfg_t c;
++		aprs_get_cfg(&c);
++		if (!c.kiss) {
++			c.kiss = true;
++			aprs_set_cfg(&c, term_ms);
++		}
++	}
++}
++
++static const pkt_term_ops_t term_ops = { t_write, t_connect, t_disconnect, t_send, t_connected, t_get, t_set,
++					 t_leave };
++
++static bool term_holds(void)
++{
++	return term.open;
++}
++
++// The terminal's turn on each pass of the host link task: the link's data and the monitor into its output, state
++// changes, and the idle close
++static void term_poll(void)
++{
++	if (term.ops == NULL || !term.open) {
++		return;
++	}
++	term_ms = hal_millis();
++	uint8_t buf[128];
++	uint16_t k;
++	while ((k = aprs_l2_read(buf, sizeof buf)) != 0 && term_len + 2u * k < sizeof term_out) {
++		pkt_term_link_data(&term, buf, k);
++	}
++	if (!term.converse) {	// the monitor at the prompt only, as a TNC2 (MCON off)
++		while (term_len + sizeof buf < sizeof term_out && (k = aprs_mon_read(buf, sizeof buf)) != 0) {
++			t_write((const char *)buf, k, NULL);
++		}
++	}
++	pkt_term_poll(&term);
++	if (term_ms - term.idle_ms > TERM_IDLE_MS) {
++		term.open = false;
++		t_leave(false, NULL);
++	}
++}
++#endif
++
+ bool aprs_host_claims(uint8_t b)
+ {
++#if CONFIG_PKT && CONFIG_APRS_AFSK
++	if (b == 0x03) {
++		return true;	// Ctrl-C: the serial terminal
++	}
++#endif
+ #if CONFIG_APRS_AFSK
+ 	return aprs_host_enabled() && (b == KISS_FEND || b == '$');
+ #else
+@@ -58,6 +247,11 @@ static void serial_track(uint8_t b)
+ 
+ bool aprs_host_in_frame(void)
+ {
++#if CONFIG_PKT && CONFIG_APRS_AFSK
++	if (term.open) {
++		return pkt_term_mid_line(&term);
++	}
++#endif
+ #if CONFIG_APRS_AFSK
+ 	return nmea_on || serial_mid_frame();
+ #else
+@@ -139,6 +333,20 @@ uint32_t aprs_host_kiss_contended(void)
+ 
+ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
+ {
++#if CONFIG_PKT && CONFIG_APRS_AFSK
++	term_ms = now_ms;
++	if (term.ops == NULL) {
++		pkt_term_init(&term, &term_ops, NULL);
++	}
++	if (term.open || (len > 0 && buf[0] == 0x03 && !serial_mid_frame())) {
++		if (!term.open) {
++			aprs_kiss_hold(true);
++		}
++		term.idle_ms = now_ms;
++		pkt_term_input(&term, buf, len);
++		return;
++	}
++#endif
+ 	for (size_t i = 0; i < len; i++) {
+ 		uint8_t b = buf[i];
+ #if CONFIG_APRS_AFSK
+@@ -168,11 +376,34 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
+ }
+ 
+ #if CONFIG_HOSTLINK
++#if CONFIG_PKT && CONFIG_APRS_AFSK
++// The terminal's text first, then the KISS output (held while the terminal is open)
++static size_t host_output(uint8_t *out, size_t max)
++{
++	term_poll();
++	size_t n = 0;
++	while (n < max && term_len > 0) {
++		out[n++] = term_out[term_head];
++		term_head = (uint16_t)((term_head + 1u) % sizeof term_out);
++		term_len--;
++	}
++	if (n > 0) {
++		return n;
++	}
++	return aprs_host_output(out, max);
++}
++#else
++#define host_output aprs_host_output
++#endif
++
+ static const hostlink_tnc_t tnc = {
+ 	.claims = aprs_host_claims,
+ 	.feed = aprs_host_feed,
+ 	.in_frame = aprs_host_in_frame,
+-	.output = aprs_host_output,
++	.output = host_output,
++#if CONFIG_PKT && CONFIG_APRS_AFSK
++	.holds = term_holds,
++#endif
+ };
+ 
+ void aprs_host_start(void)
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index ce29b86..6fbfc2d 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -97,6 +97,11 @@ typedef struct {
+ 	uint8_t l2_ring[2048];
+ 	uint16_t l2_head, l2_len;
+ 	uint32_t l2_lost;
++	// The serial terminal (phase 5): KISS held while it is open (RAM only), and its monitor of frames heard
++	bool kiss_held;
++	bool mon_on;
++	uint8_t mon_ring[1024];
++	uint16_t mon_head, mon_len;
+ #endif
+ 	uint32_t host_refill_ms;
+ 	uint32_t ident_ms;
+diff --git a/core/hostlink/hostlink.c b/core/hostlink/hostlink.c
+index 63d1548..1e6db04 100644
+--- a/core/hostlink/hostlink.c
++++ b/core/hostlink/hostlink.c
+@@ -625,7 +625,7 @@ static void hostlink_task(void *arg)
+ 			}
+ 			break;
+ 		case HOSTLINK_TNC:
+-			if ((now - last_main_ms) > HOSTLINK_TNC_IDLE_MS) {
++			if ((now - last_main_ms) > HOSTLINK_TNC_IDLE_MS && !(tnc->holds != NULL && tnc->holds())) {
+ 				mode = HOSTLINK_IDLE;
+ 			}
+ 			break;
+diff --git a/core/hostlink/hostlink.h b/core/hostlink/hostlink.h
+index ca6cd18..90a3133 100644
+--- a/core/hostlink/hostlink.h
++++ b/core/hostlink/hostlink.h
+@@ -99,6 +99,7 @@ typedef struct {
+ 	void (*feed)(const uint8_t *buf, size_t len, uint32_t now_ms);
+ 	bool (*in_frame)(void);
+ 	size_t (*output)(uint8_t *buf, size_t max);
++	bool (*holds)(void);	// optional: keep TNC mode past HOSTLINK_TNC_IDLE_MS (a terminal session is open)
+ } hostlink_tnc_t;
+ void hostlink_set_tnc(const hostlink_tnc_t *tnc);
+ // Bytes to the host; only from the host link task (the CPS handler, the hotspot, the side protocol)
