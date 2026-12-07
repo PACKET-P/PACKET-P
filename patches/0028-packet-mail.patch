@@ -1,0 +1,1027 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index 59d2081..3b4e433 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -51,6 +51,7 @@ void aprs_cfg_default(aprs_cfg_t *c)
+ 	c->pkt_slot = APRS_PKT_SLOT_DEFAULT;
+ 	c->pkt_hold_s = APRS_PKT_HOLD_DEFAULT;
+ 	c->pkt_ssid = 0;
++	c->pkt_bbs[0] = 0;
+ #endif
+ }
+ 
+@@ -114,6 +115,18 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
+ 	c->pkt_slot = s->pkt_slot != 0 && s->pkt_slot <= 50 ? s->pkt_slot : APRS_PKT_SLOT_DEFAULT;
+ 	c->pkt_hold_s = s->pkt_hold_s >= 5 ? s->pkt_hold_s : APRS_PKT_HOLD_DEFAULT;
+ 	c->pkt_ssid = s->pkt_ssid <= 15 ? s->pkt_ssid : 0;
++	// The Mail BBS: a callsign's letters, digits and '-' up to its NUL, else none
++	c->pkt_bbs[0] = 0;
++	for (size_t i = 0; i < sizeof(c->pkt_bbs); i++) {
++		char ch = s->pkt_bbs[i];
++		if (ch == 0) {
++			memcpy(c->pkt_bbs, s->pkt_bbs, i + 1u);
++			break;
++		}
++		if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-')) {
++			break;
++		}
++	}
+ #endif
+ }
+ 
+@@ -153,6 +166,8 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
+ 	s->pkt_slot = c->pkt_slot;
+ 	s->pkt_hold_s = c->pkt_hold_s;
+ 	s->pkt_ssid = c->pkt_ssid;
++	memcpy(s->pkt_bbs, c->pkt_bbs, sizeof(s->pkt_bbs));
++	s->pkt_bbs[sizeof(s->pkt_bbs) - 1u] = 0;
+ #endif
+ 	s->aprs_stored = 1;
+ }
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 9166373..8996c50 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -86,6 +86,7 @@ typedef struct {
+ 	uint8_t pkt_slot;	// 10 ms units, 1-50
+ 	uint8_t pkt_hold_s;	// 5-255 s
+ 	uint8_t pkt_ssid;	// 0-15
++	char pkt_bbs[12];	// the Mail BBS ("CALL-n"), "" none
+ #endif
+ } aprs_cfg_t;	// where our position comes from and its ambiguity: the position service's settings (position.h)
+ 
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 933b4c4..9c56f1d 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -45,6 +45,7 @@ static void view_settings(dl_text_t *t)
+ 	dl_text(t, "set.aprs_modem=%u\n", c.modem);
+ 	dl_text(t, "set.pkt_mode=%u\nset.pkt_txdelay=%u\nset.pkt_persist=%u\nset.pkt_slot=%u\nset.pkt_hold_s=%u\n"
+ 		"set.pkt_ssid=%u\n", c.pkt_mode, c.pkt_txdelay, c.pkt_persist, c.pkt_slot, c.pkt_hold_s, c.pkt_ssid);
++	dl_text(t, "set.pkt_bbs=%s\n", c.pkt_bbs);
+ #endif
+ }
+ 
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+index 83ba453..c6e8750 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -29,7 +29,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
+ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
+ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
+ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+-_Static_assert(sizeof(settings_t) == 420, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(sizeof(settings_t) == 432, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+ 
+ static settings_t live;			// under the quick lock
+ static settings_t saved;		// what the newest record holds (or the defaults)
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index b5f0fe2..633e3ea 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -271,6 +271,7 @@ typedef struct {
+ 	uint8_t pkt_ssid;		// the packet SSID 0-15 (connected mode's own address)
+ 	uint8_t pkt_flags;		// 0
+ 	uint8_t reserved12;		// 0
++	char pkt_bbs[12];		// the Mail BBS ("GB7PKT-1", phase 6), NUL-terminated; "" (an older record) none set
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index da21fcc..fa22d04 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -5891,3 +5891,63 @@ msgstr "OK conecta con una estación en este canal PACKET"
+ msgctxt "PACKET_MON_EMPTY"
+ msgid "Nothing heard yet"
+ msgstr "Nada recibido todavía"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL"
++msgid "Mail"
++msgstr "Correo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL_BBS"
++msgid "Mail BBS"
++msgstr "BBS de correo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NOT_SET"
++msgid "Not set"
++msgstr "Sin definir"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_BAD_CALL"
++msgid "A callsign: letters, digits and -"
++msgstr "Un indicativo: letras, dígitos y -"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_SET_BBS"
++msgid "Set the Mail BBS in Tools > Packet"
++msgstr "Defina la BBS de correo en Herramientas > Packet"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_LINK_BUSY"
++msgid "The link is in use: end it in Terminal"
++msgstr "El enlace está en uso: termínelo en Terminal"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_NEW"
++msgid "New message"
++msgstr "Mensaje nuevo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_CHECK"
++msgid "Check for mail"
++msgstr "Comprobar correo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_NOT_READY"
++msgid "Not ready: the BBS is busy or not connected"
++msgstr "No disponible: la BBS está ocupada o sin conexión"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_WAIT"
++msgid "Wait: the BBS is answering"
++msgstr "Espere: la BBS está respondiendo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_MAIL_READ"
++msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
++msgstr "{OK responder  # borrar  Atrás|OK resp  # borr  Atrás}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_DELETE_AGAIN"
++msgid "# again deletes it"
++msgstr "# otra vez lo borra"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 620a130..e176e92 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -5891,3 +5891,63 @@ msgstr "OK se connecte à une station sur ce canal PACKET"
+ msgctxt "PACKET_MON_EMPTY"
+ msgid "Nothing heard yet"
+ msgstr "Rien entendu pour l'instant"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL"
++msgid "Mail"
++msgstr "Courrier"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL_BBS"
++msgid "Mail BBS"
++msgstr "BBS courrier"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NOT_SET"
++msgid "Not set"
++msgstr "Non défini"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_BAD_CALL"
++msgid "A callsign: letters, digits and -"
++msgstr "Un indicatif : lettres, chiffres et -"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_SET_BBS"
++msgid "Set the Mail BBS in Tools > Packet"
++msgstr "Définir la BBS courrier dans Outils > Packet"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_LINK_BUSY"
++msgid "The link is in use: end it in Terminal"
++msgstr "Liaison occupée : terminez-la dans Terminal"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_NEW"
++msgid "New message"
++msgstr "Nouveau message"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_CHECK"
++msgid "Check for mail"
++msgstr "Relever le courrier"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_NOT_READY"
++msgid "Not ready: the BBS is busy or not connected"
++msgstr "Pas prêt : BBS occupée ou non connectée"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_WAIT"
++msgid "Wait: the BBS is answering"
++msgstr "Patientez : la BBS répond"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_MAIL_READ"
++msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
++msgstr "{OK répondre  # suppr.  Retour|OK rép  # suppr  Ret}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_DELETE_AGAIN"
++msgid "# again deletes it"
++msgstr "# encore pour supprimer"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 363a077..ce0f6c2 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -5891,3 +5891,63 @@ msgstr "OK si connette a una stazione su questo canale PACKET"
+ msgctxt "PACKET_MON_EMPTY"
+ msgid "Nothing heard yet"
+ msgstr "Ancora nulla ricevuto"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL"
++msgid "Mail"
++msgstr "Posta"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL_BBS"
++msgid "Mail BBS"
++msgstr "BBS posta"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NOT_SET"
++msgid "Not set"
++msgstr "Non impostato"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_BAD_CALL"
++msgid "A callsign: letters, digits and -"
++msgstr "Un nominativo: lettere, cifre e -"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_SET_BBS"
++msgid "Set the Mail BBS in Tools > Packet"
++msgstr "Imposta la BBS posta in Strumenti > Packet"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_LINK_BUSY"
++msgid "The link is in use: end it in Terminal"
++msgstr "Collegamento in uso: chiudilo in Terminale"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_NEW"
++msgid "New message"
++msgstr "Nuovo messaggio"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_CHECK"
++msgid "Check for mail"
++msgstr "Controlla posta"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_NOT_READY"
++msgid "Not ready: the BBS is busy or not connected"
++msgstr "Non pronto: BBS occupata o non connessa"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_WAIT"
++msgid "Wait: the BBS is answering"
++msgstr "Attendi: la BBS sta rispondendo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_MAIL_READ"
++msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
++msgstr "{OK rispondi  # elimina  Indietro|OK risp  # elim  Indietro}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_DELETE_AGAIN"
++msgid "# again deletes it"
++msgstr "# di nuovo per eliminarlo"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 19e470a..f33e390 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -5893,3 +5893,63 @@ msgstr "按 OK 连接此 PACKET 信道上的电台"
+ msgctxt "PACKET_MON_EMPTY"
+ msgid "Nothing heard yet"
+ msgstr "尚未收到任何帧"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL"
++msgid "Mail"
++msgstr "邮件"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_MAIL_BBS"
++msgid "Mail BBS"
++msgstr "邮件 BBS"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NOT_SET"
++msgid "Not set"
++msgstr "未设置"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_BAD_CALL"
++msgid "A callsign: letters, digits and -"
++msgstr "呼号：字母、数字和 -"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_SET_BBS"
++msgid "Set the Mail BBS in Tools > Packet"
++msgstr "请在 工具 > Packet 中设置邮件 BBS"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_LINK_BUSY"
++msgid "The link is in use: end it in Terminal"
++msgstr "链路正在使用：请在终端中断开"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_NEW"
++msgid "New message"
++msgstr "新邮件"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_CHECK"
++msgid "Check for mail"
++msgstr "检查邮件"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_NOT_READY"
++msgid "Not ready: the BBS is busy or not connected"
++msgstr "未就绪：BBS 忙或未连接"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_MAIL_WAIT"
++msgid "Wait: the BBS is answering"
++msgstr "请稍候：BBS 正在应答"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_HINT_MAIL_READ"
++msgid "{OK reply  # delete  Back|OK reply  # del  Back}"
++msgstr "{OK 回复  # 删除  返回|OK 回复  # 删除  返回}"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_TOAST_DELETE_AGAIN"
++msgid "# again deletes it"
++msgstr "再按 # 删除"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 525c81c..493a9b5 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -45,6 +45,7 @@ WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg)
+ WEAK bool ui_svc_pkt_view(aprs_l2_view_t *v) { memset(v, 0, sizeof(*v)); return false; }
+ WEAK bool ui_svc_pkt_connect(const char *target) { (void)target; return false; }
+ WEAK bool ui_svc_pkt_send(const char *line) { (void)line; return false; }
++WEAK bool ui_svc_pkt_send_raw(const char *line) { (void)line; return false; }
+ WEAK void ui_svc_pkt_disconnect(void) {}
+ WEAK uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max)
+ {
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index d648673..2f4f1ce 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -63,6 +63,7 @@ extern const ui_scr_def_t ui_find_screen;
+ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_screen;	// ui_aprs.c
+ #if CONFIG_PKT
+ extern const ui_scr_def_t ui_packet_screen, ui_pkt_term_screen, ui_pkt_mon_screen;	// ui_packet.c (DM32-packet)
++extern const ui_scr_def_t ui_pkt_mail_screen, ui_pkt_mail_read_screen;
+ #endif
+ #if CONFIG_POSITION
+ extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
+@@ -8346,6 +8347,8 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ 	[SCR_PACKET] = &ui_packet_screen,
+ 	[SCR_PKT_TERM] = &ui_pkt_term_screen,
+ 	[SCR_PKT_MON] = &ui_pkt_mon_screen,
++	[SCR_PKT_MAIL] = &ui_pkt_mail_screen,
++	[SCR_PKT_MAIL_READ] = &ui_pkt_mail_read_screen,
+ #endif
+ 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
+ 	[SCR_ABOUT] = &about_screen,
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 18b6d88..c64186b 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -49,6 +49,7 @@ typedef enum {
+ #if CONFIG_PKT
+ 	SCR_PACKET,			// Tools > Packet: the packet radio's settings (DM32-packet, ui_packet.c)
+ 	SCR_PKT_TERM, SCR_PKT_MON,	// its Terminal (the radio's own AX.25 link) and Monitor (frames heard)
++	SCR_PKT_MAIL, SCR_PKT_MAIL_READ,	// its Mail: a BBS's messages for us, one message (arg: its number)
+ #endif
+ #if CONFIG_BACKLIGHT_TEST
+ 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 01cf961..96a4e56 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -6,7 +6,8 @@
+ // as APRS's row), how long a packet session holds beacons, and the packet SSID (connected mode's own address). Each row
+ // steps through its values on OK; hold OK steps back.
+ // Above them (phase 5): Terminal, the radio's own AX.25 link on the PACKET channel (connect, what came in, a line typed
+-// and sent, disconnect), and Monitor, the frames heard, a line each.
++// and sent, disconnect), and Monitor, the frames heard, a line each. Mail (phase 6): a BPQ-style BBS's messages for
++// us (src/pkt/pkt_mail.c on the same link): list, read, reply, write, delete; the BBS is the Mail BBS setting.
+ #include <string.h>
+ #include "ui_nav.h"
+ #include "ui_svc_aprs.h"
+@@ -18,10 +19,12 @@
+ #if CONFIG_PKT
+ #include "pkt/pkt_mode.h"
+ #include "pkt/ax25_link.h"
++#include "pkt/pkt_mail.h"
+ 
+ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)(void));	// ui_menus.c
+ 
+-enum { PK_TERM, PK_MON, PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KISS, PK_HOLD, PK_SSID, PK_COUNT };
++enum { PK_TERM, PK_MON, PK_MAIL, PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KISS, PK_HOLD, PK_SSID, PK_BBS, PK_COUNT };
++static char bbs_edit[12];	// the Mail BBS being typed
+ 
+ static const uint8_t modes[] = { PKT_MODE_C4FSK9600, PKT_MODE_GFSK4800, PKT_MODE_QPSK3600, PKT_MODE_AFSK1200_IL2P,
+ 				 PKT_MODE_AFSK1200 };
+@@ -53,13 +56,13 @@ static void sb_ms(sbuf_t *b, uint32_t ms)
+ static void packet_item(uint16_t i, ui_item_t *it)
+ {
+ 	static const tr_id_t names[PK_COUNT] = { TRN(PACKET_LABEL_TERMINAL, "Terminal"), TRN(PACKET_LABEL_MONITOR,
+-		"Monitor"), TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"), TRX(PACKET_LABEL_TXDELAY,
++		"Monitor"), TRN(PACKET_LABEL_MAIL, "Mail"), TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"), TRX(PACKET_LABEL_TXDELAY,
+ 		"TXDELAY"), TRN(PACKET_LABEL_PERSISTENCE, "Persistence"), TRN(PACKET_LABEL_SLOT_TIME, "Slot time"),
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(PACKET_LABEL_SESSION_HOLD, "Session holds beacons"),
+-		TRX(APRS_LABEL_SSID, "SSID") };
++		TRX(APRS_LABEL_SSID, "SSID"), TRN(PACKET_LABEL_MAIL_BBS, "Mail BBS") };
+ 	aprs_cfg_t c;
+ 	ui_svc_aprs_cfg(&c);
+-	it->num = (char)('1' + i);
++	it->num = i < 9 ? (char)('1' + i) : ' ';
+ 	if (i >= PK_COUNT)
+ 		return;
+ 	str_copy(it->label, sizeof it->label, tr(names[i]));
+@@ -86,18 +89,45 @@ static void packet_item(uint16_t i, ui_item_t *it)
+ 		sb_str(&b, " s");
+ 		break;
+ 	case PK_SSID: sb_u32(&b, c.pkt_ssid, 1); break;
++	case PK_MAIL:
++	case PK_BBS: sb_str(&b, c.pkt_bbs[0] ? c.pkt_bbs : TR(PACKET_VALUE_NOT_SET, "Not set")); break;
+ 	default: break;
+ 	}
+ }
+ 
++static void bbs_done(void)
++{
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	size_t n = strlen(bbs_edit);
++	for (size_t i = 0; i < n; i++) {
++		char ch = bbs_edit[i];
++		if (ch >= 'a' && ch <= 'z')
++			bbs_edit[i] = (char)(ch - 'a' + 'A');
++		else if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-')) {
++			ui_toast(TR(PACKET_TOAST_BAD_CALL, "A callsign: letters, digits and -"));
++			return;
++		}
++	}
++	memcpy(c.pkt_bbs, bbs_edit, sizeof c.pkt_bbs);
++	c.pkt_bbs[sizeof c.pkt_bbs - 1u] = 0;
++	ui_svc_aprs_set_cfg(&c);
++	ui_dirty();
++}
++
+ static void packet_select(uint16_t i, bool hold)
+ {
+ 	aprs_cfg_t c;
+-	if (i == PK_TERM || i == PK_MON) {
+-		ui_push(i == PK_TERM ? SCR_PKT_TERM : SCR_PKT_MON, 0);
++	if (i == PK_TERM || i == PK_MON || i == PK_MAIL) {
++		ui_push(i == PK_TERM ? SCR_PKT_TERM : i == PK_MON ? SCR_PKT_MON : SCR_PKT_MAIL, 0);
+ 		return;
+ 	}
+ 	ui_svc_aprs_cfg(&c);
++	if (i == PK_BBS) {
++		memcpy(bbs_edit, c.pkt_bbs, sizeof bbs_edit);
++		ui_menus_packet_text(bbs_edit, sizeof bbs_edit - 1u, true, bbs_done);
++		return;
++	}
+ 	switch (i) {
+ 	case PK_MODE: c.pkt_mode = step(modes, sizeof modes, c.pkt_mode, hold); break;
+ 	case PK_TXDELAY: c.pkt_txdelay = step(txdelays, sizeof txdelays, c.pkt_txdelay, hold); break;
+@@ -183,7 +213,8 @@ static void pt_wrap(const font_t *f, int w)
+ 	}
+ }
+ 
+-static void pt_draw(bool mon, const char *title, const char *state, const char *empty, const char *hint)
++// pt_text drawn (the log just loaded, or a message): dim_sent: our "> " lines dim
++static void pt_render(bool dim_sent, const char *title, const char *state, const char *empty, const char *hint)
+ {
+ 	const ui_layout_t *L = &ui_layout;
+ 	const font_t *f = L->tiny;
+@@ -194,7 +225,6 @@ static void pt_draw(bool mon, const char *title, const char *state, const char *
+ 	int rows = (y_end - y) / f->h;
+ 	if (rows < 1)
+ 		rows = 1;
+-	pt_load(mon);
+ 	pt_wrap(f, w - 4);
+ 	pt_max = (uint16_t)(pt_lines > rows ? pt_lines - rows : 0);
+ 	if (pt_follow || pt_first > pt_max)
+@@ -210,7 +240,7 @@ static void pt_draw(bool mon, const char *title, const char *state, const char *
+ 			line[n++] = pt_text[at++];
+ 		line[n] = 0;
+ 		// what we sent ("> text") dim, the station's text and the link's events as they are
+-		gfx_text(f, 0, y + r * f->h, line, line[0] == '>' && !mon ? ui_col.dim : ui_col.fg);
++		gfx_text(f, 0, y + r * f->h, line, line[0] == '>' && dim_sent ? ui_col.dim : ui_col.fg);
+ 	}
+ 	if (pt_first > 0)
+ 		gfx_fill(w - 3, y, 3, 2, ui_col.dim);
+@@ -220,6 +250,12 @@ static void pt_draw(bool mon, const char *title, const char *state, const char *
+ 	ui_draw_bottom(&ui_st, hint);
+ }
+ 
++static void pt_draw(bool mon, const char *title, const char *state, const char *empty, const char *hint)
++{
++	pt_load(mon);
++	pt_render(!mon, title, state, empty, hint);
++}
++
+ static bool pt_scroll(const input_event_t *ev)
+ {
+ 	int dir = ev->action == ACT_NAV_UP ? -1 : ev->action == ACT_NAV_DOWN ? 1 :
+@@ -336,9 +372,260 @@ const ui_scr_def_t ui_pkt_mon_screen = {
+ 	.name = "packet-monitor", .flags = SF_FIELD, .key = mon_key, .draw = mon_draw, .enter = pt_enter,
+ };
+ 
+-// The UI's tick: a log screen redraws when its log grew or the link changed
++// ======================= Mail: a BBS's messages for us (src/pkt/pkt_mail.c) =======================
++// The client runs in the UI's task: it reads the link's log at its own position and sends through the link service.
++// Its session stays while Mail, a message or the text editor it opened is on screen, and ends ("B") 2 s after.
++
++static bool mail_connect(const char *target, void *ctx) { (void)ctx; return ui_svc_pkt_connect(target); }
++static void mail_disconnect(void *ctx) { (void)ctx; ui_svc_pkt_disconnect(); }
++static bool mail_send(const char *line, void *ctx) { (void)ctx; return ui_svc_pkt_send_raw(line); }
++static const pkt_mail_ops_t mail_ops = { mail_connect, mail_disconnect, mail_send };
++static pkt_mail_t mail;
++static bool mail_inited;
++static uint32_t mail_pos;		// where the client is in the link's log
++static uint32_t mail_seen;		// its changes at the last draw
++static uint32_t mail_away_ms;		// when Mail went off screen (0: on screen)
++static char m_to[PKT_MAIL_CALL], m_subject[PKT_MAIL_SUBJECT], m_body[PKT_MAIL_BODY];
++static uint16_t mail_reading;		// the message on the read screen
++static uint32_t mail_kill_armed;	// # once on a message: when (a second # within 3 s deletes it)
++
++static void mail_init(void)
++{
++	if (!mail_inited) {
++		pkt_mail_init(&mail, &mail_ops, NULL);
++		mail_inited = true;
++	}
++}
++
++static bool mail_link_up(void)
++{
++	aprs_l2_view_t l;
++	(void)ui_svc_pkt_view(&l);
++	return l.state == AX25_CONNECTED || l.state == AX25_TIMER_RECOVERY;
++}
++
++static void mail_open(void)
++{
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	if (c.pkt_bbs[0] == 0) {
++		ui_toast(TR(PACKET_TOAST_SET_BBS, "Set the Mail BBS in Tools > Packet"));
++		return;
++	}
++	aprs_l2_view_t l;
++	(void)ui_svc_pkt_view(&l);
++	if (l.state != AX25_DISCONNECTED) {
++		ui_toast(TR(PACKET_TOAST_LINK_BUSY, "The link is in use: end it in Terminal"));
++		return;
++	}
++	// The name a BBS asks a new user for: our callsign
++	aprs_view_t v;
++	char name[PKT_MAIL_CALL];
++	(void)ui_svc_aprs_view(&v);
++	size_t n = strcspn(v.call, "-");
++	if (n >= sizeof name)
++		n = sizeof name - 1u;
++	memcpy(name, v.call, n);
++	name[n] = 0;
++	uint32_t l2, mn;
++	ui_svc_pkt_totals(&l2, &mn);
++	mail_pos = l2;			// what the link says from now on
++	(void)pkt_mail_open(&mail, c.pkt_bbs, name, ui_st.now_ms);
++}
++
++static void mail_enter(void)
++{
++	mail_init();
++	mail_away_ms = 0;
++	if (!pkt_mail_open_now(&mail))
++		mail_open();
++}
++
++static uint16_t mail_count(void) { return (uint16_t)(2u + mail.nlist); }
++
++static void mail_item(uint16_t i, ui_item_t *it)
++{
++	if (i == 0) {
++		str_copy(it->label, sizeof it->label, TR(PACKET_MAIL_NEW, "New message"));
++		return;
++	}
++	if (i == 1) {
++		str_copy(it->label, sizeof it->label, TR(PACKET_MAIL_CHECK, "Check for mail"));
++		return;
++	}
++	const pkt_mail_entry_t *e = &mail.list[i - 2u];
++	sbuf_t b;
++	sb_init(&b, it->label, sizeof it->label);
++	if (e->type[1] == 'N')
++		sb_str(&b, "*");	// not read yet
++	sb_str(&b, e->subject[0] ? e->subject : "-");
++	str_copy(it->value, sizeof it->value, e->from);
++}
++
++static const char *mail_title(void)
++{
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	static char t[12];
++	str_copy(t, sizeof t, c.pkt_bbs);
++	return t;
++}
++
++static const char *mail_body(void)
++{
++	return mail.status;
++}
++
++static void compose_body_done(void)
++{
++	if (!pkt_mail_send(&mail, m_to, m_subject, m_body, ui_st.now_ms))
++		ui_toast(TR(PACKET_TOAST_MAIL_NOT_READY, "Not ready: the BBS is busy or not connected"));
++}
++
++static void compose_subject_done(void)
++{
++	m_body[0] = 0;
++	ui_menus_packet_text(m_body, sizeof m_body - 1u, false, compose_body_done);
++}
++
++static void compose_to_done(void)
++{
++	if (m_to[0] == 0)
++		return;
++	ui_menus_packet_text(m_subject, sizeof m_subject - 1u, false, compose_subject_done);
++}
++
++static void compose(const char *to, const char *subject)
++{
++	str_copy(m_to, sizeof m_to, to);
++	str_copy(m_subject, sizeof m_subject, subject);
++	ui_menus_packet_text(m_to, sizeof m_to - 1u, true, compose_to_done);
++}
++
++static void mail_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	if (!pkt_mail_open_now(&mail)) {
++		mail_open();		// failed or closed: try again
++		return;
++	}
++	if (mail.state != PKT_MAIL_READY) {
++		ui_toast(TR(PACKET_TOAST_MAIL_WAIT, "Wait: the BBS is answering"));
++		return;
++	}
++	if (i == 0) {
++		compose("", "");
++	} else if (i == 1) {
++		(void)pkt_mail_list(&mail, ui_st.now_ms);
++	} else if (i - 2u < mail.nlist) {
++		mail_reading = mail.list[i - 2u].num;
++		mail_kill_armed = 0;
++		(void)pkt_mail_read(&mail, mail_reading, ui_st.now_ms);
++		ui_push(SCR_PKT_MAIL_READ, mail_reading);
++	}
++	ui_dirty();
++}
++
++const ui_scr_def_t ui_pkt_mail_screen = {
++	.name = "packet-mail", .flags = SF_LIST | SF_FIELD, .prefix = TRN(PACKET_LABEL_MAIL, "Mail"),
++	.hint = TRN(HINT_OK_CHOOSE_BACK, "OK choose  Back"), .count = mail_count, .item = mail_item,
++	.select = mail_select, .title = mail_title, .body = mail_body, .enter = mail_enter,
++};
++
++static const pkt_mail_entry_t *mail_entry(uint16_t num)
++{
++	for (uint8_t i = 0; i < mail.nlist; i++)
++		if (mail.list[i].num == num)
++			return &mail.list[i];
++	return NULL;
++}
++
++static void mail_read_draw(void)
++{
++	char title[8];
++	sbuf_t b;
++	sb_init(&b, title, sizeof title);
++	sb_chr(&b, '#');
++	sb_u32(&b, mail_reading, 1);
++	const char *text = mail.read_done && mail.msg_num == mail_reading ? mail.msg : mail.status;
++	size_t n = strlen(text);
++	if (n > PT_BUF)
++		n = PT_BUF;
++	memcpy(pt_text, text, n);
++	pt_text[n] = 0;
++	pt_len = (uint16_t)n;
++	pt_follow = false;
++	pt_render(false, TR(PACKET_LABEL_MAIL, "Mail"), title, "", TR(PACKET_HINT_MAIL_READ,
++		TEXT_ALT_OPEN "OK reply  # delete  Back" TEXT_ALT_NEXT "OK reply  # del  Back" TEXT_ALT_CLOSE));
++}
++
++static bool mail_read_key(const input_event_t *ev)
++{
++	if (pt_scroll(ev))
++		return true;
++	if (ev->gesture != GESTURE_PRESS)
++		return false;
++	const pkt_mail_entry_t *e = mail_entry(mail_reading);
++	if (ev->action == ACT_SELECT && e != NULL) {
++		char re[PKT_MAIL_SUBJECT];
++		sbuf_t b;
++		sb_init(&b, re, sizeof re);
++		if (strncmp(e->subject, "Re:", 3) != 0)
++			sb_str(&b, "Re: ");
++		sb_str(&b, e->subject);
++		compose(e->from, re);
++		return true;
++	}
++	if (ev->action == ACT_CONTEXT) {
++		if (mail_kill_armed != 0 && ui_st.now_ms - mail_kill_armed < 3000u) {
++			if (pkt_mail_kill(&mail, mail_reading, ui_st.now_ms))
++				ui_pop();
++			else
++				ui_toast(TR(PACKET_TOAST_MAIL_WAIT, "Wait: the BBS is answering"));
++			mail_kill_armed = 0;
++		} else {
++			mail_kill_armed = ui_st.now_ms != 0 ? ui_st.now_ms : 1u;
++			ui_toast(TR(PACKET_TOAST_DELETE_AGAIN, "# again deletes it"));
++		}
++		return true;
++	}
++	return false;
++}
++
++const ui_scr_def_t ui_pkt_mail_read_screen = {
++	.name = "packet-mail-read", .flags = SF_FIELD, .key = mail_read_key, .draw = mail_read_draw, .enter = pt_enter,
++};
++
++// The client's work from the UI's tick: what the link said, its time outs, the session ended once Mail is left
++static bool mail_tick(uint8_t scr)
++{
++	if (!mail_inited || !pkt_mail_open_now(&mail))
++		return false;
++	uint8_t buf[128];
++	uint16_t n;
++	while ((n = ui_svc_pkt_log(false, &mail_pos, buf, sizeof buf)) != 0)
++		pkt_mail_rx(&mail, buf, n, ui_st.now_ms);
++	pkt_mail_poll(&mail, mail_link_up(), ui_st.now_ms);
++	bool here = scr == SCR_PKT_MAIL || scr == SCR_PKT_MAIL_READ || scr == SCR_APRS_TO || scr == SCR_MESSAGE_TEXT;
++	if (here) {
++		mail_away_ms = 0;
++	} else if (mail_away_ms == 0) {
++		mail_away_ms = ui_st.now_ms != 0 ? ui_st.now_ms : 1u;
++	} else if (ui_st.now_ms - mail_away_ms >= 2000u) {
++		pkt_mail_close(&mail, ui_st.now_ms);
++	}
++	if (mail.changes != mail_seen) {
++		mail_seen = mail.changes;
++		return here;
++	}
++	return false;
++}
++
++// The UI's tick: a log screen redraws when its log grew or the link changed; Mail when its client moved on
+ bool ui_packet_changed(uint8_t scr)
+ {
++	if (mail_tick(scr))
++		return true;
+ 	if (scr != SCR_PKT_TERM && scr != SCR_PKT_MON)
+ 		return false;
+ 	uint32_t l2, mn;
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index 9a48e19..9e9ec57 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -69,6 +69,18 @@ bool ui_svc_pkt_send(const char *line)
+ 	return aprs_l2_send_echo(buf, n, hal_millis());
+ }
+ 
++bool ui_svc_pkt_send_raw(const char *line)
++{
++	uint8_t buf[130];
++	size_t n = strlen(line);
++	if (n > sizeof buf - 1u) {
++		n = sizeof buf - 1u;
++	}
++	memcpy(buf, line, n);
++	buf[n++] = '\r';
++	return aprs_l2_send(buf, n, hal_millis());
++}
++
+ void ui_svc_pkt_disconnect(void)
+ {
+ 	aprs_l2_disconnect(hal_millis());
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index d873276..8c4bae7 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -33,6 +33,7 @@ bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg);
+ bool ui_svc_pkt_view(aprs_l2_view_t *v);
+ bool ui_svc_pkt_connect(const char *target);
+ bool ui_svc_pkt_send(const char *line);
++bool ui_svc_pkt_send_raw(const char *line);	// the same, not shown in the log (the mail client's commands)
+ void ui_svc_pkt_disconnect(void);
+ uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max);
+ void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon);
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index 1df85d4..91d1453 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -76,7 +76,7 @@ so with two pages a sector is erased once every 64 saves.
+ ### 2.1 Pages
+ 
+ `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
+-`SETTINGS_PAGES` is the number its size needs (2 now, 420 bytes); the page field allows 16 (3776 bytes). Each page is
++`SETTINGS_PAGES` is the number its size needs (2 now, 432 bytes); the page field allows 16 (3776 bytes). Each page is
+ a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
+ 
+ | Rule | Why |
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 4f1b346..57fbca4 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -782,9 +782,9 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
+ 
+ # DM32-packet: the simulator with the packet modes (PACKET channels and VFO, their quick tiles and editor rows) for the
+ # screenshots in DM32-packet docs/screens
+-uiSimPkt: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c $(CORE)/ui/ui_packet.c
++uiSimPkt: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c
+ 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_PKT=1 -o $@ uiSim.c $(UIAPP) $(CJK) \
+-		$(CORE)/pkt/pkt_mode.c $(CORE)/ui/ui_packet.c -lz
++		$(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c -lz
+ 
+ # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
+ # commit's beeps for a before and after comparison. We copy that beep.h into out/beep/radio/ and put out/beep first on
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 18e9aa5..4f0c80a 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
+ 	CHECK(settings_flush());
+ 	n_ev = 0;
+ 	CHECK(ui_svc_factory_reset());
+-	sim_flash_cut_after(460);	// the settings records (page 1: 200 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
++	sim_flash_cut_after(472);	// the settings records (page 1: 212 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
+ 	storage_job_poll();
+ 	sim_flash_power_on();
+ 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 9812175..1666041 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -972,7 +972,7 @@ static void test_settings_layout(void)
+ 		{ offsetof(settings_t, pkt_flags), 418 },
+ 		{ offsetof(settings_t, reserved12), 419 },
+ 	};
+-	CHECK(sizeof(settings_t) == 420);
++	CHECK(sizeof(settings_t) == 432);
+ 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
+ 		if (offs[i].got != offs[i].want) {
+ 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 0e92be6..8c002dd 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -72,6 +72,7 @@
+ //                          centered=<text>: a text that contains it is centered on the screen, to a character cell
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <strings.h>
+ #include <string.h>
+ #include "ui_sim.h"
+ #if CONFIG_PKT
+@@ -553,15 +554,20 @@ static void aprs_sim_reset(void)
+ static struct {
+ 	uint8_t state;
+ 	char peer[32];
+-	char l2[1024], mon[1024];
++	char l2[4096], mon[1024];
+ 	uint32_t l2_n, mon_n;
++	// A BPQ BBS at a call ending "-1" (Mail): its messages, and where a message being sent is
++	bool bbs;
++	uint8_t send_step;	// 0 none, 1 title asked, 2 text asked
++	bool killed[3];
++	bool sent;
+ } pkt_sim;
+ static void pkt_sim_put(bool mon, const char *s)
+ {
+ 	char *log = mon ? pkt_sim.mon : pkt_sim.l2;
+ 	uint32_t *n = mon ? &pkt_sim.mon_n : &pkt_sim.l2_n;
+ 	size_t k = strlen(s);
+-	if (*n + k < sizeof pkt_sim.l2) {
++	if (*n + k < (mon ? sizeof pkt_sim.mon : sizeof pkt_sim.l2)) {
+ 		memcpy(log + *n, s, k);
+ 		*n += (uint32_t)k;
+ 	}
+@@ -586,6 +592,86 @@ bool ui_svc_pkt_connect(const char *target)
+ 	pkt_sim_put(false, "\r*** CONNECTED to ");
+ 	pkt_sim_put(false, pkt_sim.peer);
+ 	pkt_sim_put(false, "\r");
++	size_t pl = strlen(pkt_sim.peer);
++	pkt_sim.bbs = pl > 2 && strcmp(pkt_sim.peer + pl - 2, "-1") == 0;
++	pkt_sim.send_step = 0;
++	if (pkt_sim.bbs)
++		pkt_sim_put(false, "[BPQ-6.0.24.1-B1FWIHJM$]\rHello Q0SIM. Latest Message is 1207, Last listed is 1203\r"
++			"de GB7PKT>\r");
++	return true;
++}
++
++// The BBS's answer to a line (the mail client's commands)
++static const struct {
++	uint16_t num;
++	const char *list, *text;
++} pkt_sim_msgs[3] = {
++	{ 1207, "1207   07-Dec PN      212 Q0SIM          G4XYZ  Club net tonight",
++	  "From: G4XYZ\rTo: Q0SIM\rType/Status: PN\rDate/Time: 07-Dec 18:02Z\rBid: 1207_GB7PKT\r"
++	  "Title: Club net tonight\r\rHi, the club net is on 438.800 at 8pm tonight, packet\rafterwards on GB7PKT. "
++	  "Bring your DM-32!\r\r73 Dave\r\r[End of Message #1207 from G4XYZ]\r" },
++	{ 1205, "1205   06-Dec PY       96 Q0SIM          M0ABC  Re: IL2P settings",
++	  "From: M0ABC\rTo: Q0SIM\rType/Status: PY\rDate/Time: 06-Dec 11:40Z\rBid: 1205_GB7PKT\r"
++	  "Title: Re: IL2P settings\r\rC4FSK 9600 works well here.\r\r[End of Message #1205 from M0ABC]\r" },
++	{ 1198, "1198   02-Dec PY      340 Q0SIM          G4XYZ  Node outage Saturday",
++	  "From: G4XYZ\rTo: Q0SIM\rType/Status: PY\rDate/Time: 02-Dec 09:15Z\rBid: 1198_GB7PKT\r"
++	  "Title: Node outage Saturday\r\rGB7PKT will be off air on Saturday morning.\r\r"
++	  "[End of Message #1198 from G4XYZ]\r" },
++};
++static void pkt_sim_bbs(const char *line)
++{
++	if (pkt_sim.send_step == 1) {
++		pkt_sim_put(false, "Enter Message Text (end with /ex or ctrl/z)\r");
++		pkt_sim.send_step = 2;
++		return;
++	}
++	if (pkt_sim.send_step == 2) {
++		if (strcasecmp(line, "/EX") == 0) {
++			pkt_sim_put(false, "Message: 1208 Bid:  1208_GB7PKT Size: 24\rde GB7PKT>\r");
++			pkt_sim.send_step = 0;
++			pkt_sim.sent = true;
++		}
++		return;
++	}
++	if (strcasecmp(line, "LM") == 0) {
++		for (int i = 0; i < 3; i++) {
++			if (!pkt_sim.killed[i]) {
++				pkt_sim_put(false, pkt_sim_msgs[i].list);
++				pkt_sim_put(false, "\r");
++			}
++		}
++		pkt_sim_put(false, "\rde GB7PKT>\r");
++	} else if ((line[0] == 'R' || line[0] == 'K') && line[1] == ' ') {
++		int num = atoi(line + 2), at = -1;
++		for (int i = 0; i < 3; i++)
++			if (pkt_sim_msgs[i].num == num && !pkt_sim.killed[i])
++				at = i;
++		if (at < 0) {
++			pkt_sim_put(false, "Message not found\rde GB7PKT>\r");
++		} else if (line[0] == 'R') {
++			pkt_sim_put(false, pkt_sim_msgs[at].text);
++			pkt_sim_put(false, "de GB7PKT>\r");
++		} else {
++			char t[48];
++			snprintf(t, sizeof t, "Message #%d Killed\r\rde GB7PKT>\r", num);
++			pkt_sim_put(false, t);
++			pkt_sim.killed[at] = true;
++		}
++	} else if (strncasecmp(line, "SP ", 3) == 0) {
++		pkt_sim_put(false, "Enter Title (only):\r");
++		pkt_sim.send_step = 1;
++	} else if (strcasecmp(line, "B") == 0) {
++		ui_svc_pkt_disconnect();
++	} else {
++		pkt_sim_put(false, "Invalid Command\rde GB7PKT>\r");
++	}
++}
++bool ui_svc_pkt_send_raw(const char *line)
++{
++	if (pkt_sim.state != 2)
++		return false;
++	if (pkt_sim.bbs)
++		pkt_sim_bbs(line);
+ 	return true;
+ }
+ bool ui_svc_pkt_send(const char *line)
+@@ -3847,9 +3933,12 @@ static bool run_token(char *t, char *err, size_t len)
+ 		return true;
+ 	}
+ #if CONFIG_PKT
+-	if (strcmp(t, "pkt") == 0 && arg != NULL) {	// pkt:term (a session with a node), pkt:mon (frames heard)
++	if (strcmp(t, "pkt") == 0 && arg != NULL) {	// pkt:term (a session with a node), pkt:mon (frames heard),
++							// pkt:bbs (the Mail BBS set: GB7PKT-1, a BBS)
+ 		if (strcmp(arg, "term") == 0)
+ 			pkt_sim_session();
++		if (strcmp(arg, "bbs") == 0)
++			strcpy(aprs_sim.cfg.pkt_bbs, "GB7PKT-1");
+ 		if (strcmp(arg, "mon") == 0)
+ 			pkt_sim_monitor();
+ 		advance(200);

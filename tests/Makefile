@@ -15,9 +15,10 @@ PKT_H = $(wildcard ../src/pkt/*.h)
 T = $(B)/tree
 
 .PHONY: test clean
-test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term
+test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail
 	$(RUN) $(B)/test_link
 	$(RUN) $(B)/test_term
+	$(RUN) $(B)/test_mail
 	$(RUN) $(B)/test_mode
 	$(RUN) $(B)/test_il2p
 	$(RUN) $(B)/test_air
@@ -73,6 +74,11 @@ $(B)/test_term: test_term.c ../src/pkt/pkt_term.c ../src/pkt/pkt_term.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_term.c ../src/pkt/pkt_term.c
 
+# The BPQ-style mail client (src/pkt/pkt_mail.c): portable
+$(B)/test_mail: test_mail.c ../src/pkt/pkt_mail.c ../src/pkt/pkt_mail.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_mail.c ../src/pkt/pkt_mail.c
+
 # The link layer behind a KISS TCP server, for the LinBPQ interop (tests/link_bpq.py)
 $(B)/link_kiss_peer: link_kiss_peer.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
 	mkdir -p $(B)
@@ -93,9 +99,17 @@ caps: $(B)/decode_air_s8
 		if [ "$$got" -ge "$$want" ]; then echo "PASS caps/$$f: $$got frames"; \
 		else echo "FAIL caps/$$f: $$got frames, want $$want"; fail=1; fi; done; exit $$fail
 
-.PHONY: interop-bpq
+.PHONY: interop-bpq interop-mail
 interop-bpq: $(B)/link_kiss_peer
 	python3 link_bpq.py $(B)/link_kiss_peer
+
+# The mail client against LinBPQ's BBS (tests/mail_bpq.py)
+$(B)/mail_bpq: mail_bpq.c ../src/pkt/ax25_link.c ../src/pkt/pkt_mail.c ../src/pkt/ax25_link.h ../src/pkt/pkt_mail.h
+	mkdir -p $(B)
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I../src/pkt -o $@ mail_bpq.c ../src/pkt/ax25_link.c ../src/pkt/pkt_mail.c
+
+interop-mail: $(B)/mail_bpq
+	python3 mail_bpq.py $(B)/mail_bpq
 
 $(B)/test_mode: test_mode.c ../src/pkt/pkt_mode.c ../src/pkt/pkt_mode.h
 	mkdir -p $(B)

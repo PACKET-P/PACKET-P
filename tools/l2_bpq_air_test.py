@@ -42,9 +42,11 @@ LOCATOR=NONE
 IDINTERVAL=0
 BTINTERVAL=0
 NODESINTERVAL=0
+LINMAIL
 CTEXT:
 Welcome to the {call}-10 test node
 ***
+APPLICATION 1,BBS,,{call}-1,TSTBBS,255
 
 PORT
  PORTNUM=1
@@ -231,8 +233,12 @@ def main():
                                           "-L", "8010:127.0.0.1:8010", SSH[-1]])
     time.sleep(2)
     cfg = BPQ_CFG.format(call=a.call.upper())
-    subprocess.run(SSH + [f"pkill -x linbpq; rm -rf /tmp/bpqair && mkdir /tmp/bpqair && cat > /tmp/bpqair/bpq32.cfg && "
-                          f"cd /tmp/bpqair && (nohup {LINBPQ} >/dev/null 2>&1 &)"], input=cfg, text=True, check=True)
+    # Its BBS (part 6): tests/bpq/mail's settings, with our call (a new user's messages not held for the sysop)
+    mail_cfg = (ROOT / "tests/bpq/mail/linmail.cfg").read_text().replace("M0BPQ", a.call.upper())
+    subprocess.run(SSH + ["pkill -x linbpq; rm -rf /tmp/bpqair && mkdir /tmp/bpqair && cat > /tmp/bpqair/linmail.cfg"],
+                   input=mail_cfg, text=True, check=True)
+    subprocess.run(SSH + [f"cat > /tmp/bpqair/bpq32.cfg && cd /tmp/bpqair && (nohup {LINBPQ} mail >/dev/null 2>&1 &)"],
+                   input=cfg, text=True, check=True)
 
     def l2():
         kv = d.view(["aprs", "pkt"])
@@ -432,6 +438,60 @@ def main():
         time.sleep(1)
         shot("p5_radio_monitor")
         keys(*["back"] * 4)
+        # 6: Mail (the radio's BPQ-style client, by its keys) with the node's BBS {call}-1: the Mail BBS set, Mail
+        # opened (logged in, listed), a message written to ourselves, Check for mail, read it, # # deletes it, leave
+        bbs = f"{a.call.upper()}-1"
+        keys(*["back"] * 4)
+        d.dmr_fields(mode="packet", cc=a.mode)
+        time.sleep(2)
+        keys("ok", "6", "9", "up", "ok")	# Packet's last row: Mail BBS
+        check(screen() == "aprs-to", f"mail: Mail BBS asks for the call ({screen()})")
+        keys(*["left"] * 14, pause=0.05)
+        type_text(bbs)
+        keys("ok")
+        check(d.view(["aprs_set"]).get("set.pkt_bbs") == bbs, f"mail: Mail BBS set ({bbs})")
+        d.l2_read()
+        keys("3")
+        check(screen() == "packet-mail", f"mail: Mail ({screen()})")
+        t = read_until("de ", 60)
+        t += read_until(">", 20)
+        t += read_until(f"de {a.call.upper()}>", 40)	# the list's prompt
+        check(wait_state("connected", 1) and "BPQ" in t, f"mail: connected to {bbs}, logged in ({t.strip()[:60]!r})")
+        time.sleep(1)
+        shot("p6_radio_mail")
+        keys("ok")				# New message
+        check(screen() == "aprs-to", f"mail: To ({screen()})")
+        type_text(a.call)
+        keys("ok")
+        check(screen() == "message-text", f"mail: the subject ({screen()})")
+        type_text("HI")
+        keys("ok")
+        type_text("TEST")
+        keys("ok")
+        t = read_until("Message: ", 60)
+        t += read_until(">", 20)
+        check(re.search(r"Message: \d+", t) is not None, f"mail: sent ({t.strip()[-60:]!r})")
+        keys("down", "ok")			# Check for mail
+        t = read_until(f"de {a.call.upper()}>", 60)
+        m = re.search(r"(\d+)\s+\d\d-\w{3} P\w\s+\d+ " + a.call.upper() + r".* HI", t)
+        check(m is not None, f"mail: listed ({t.strip()[:70]!r})")
+        time.sleep(1)
+        shot("p6_radio_mail_listed")
+        keys("down", "ok")			# the newest: ours
+        check(screen() == "packet-mail-read", f"mail: read ({screen()})")
+        t = read_until("[End of Message", 60)
+        t += read_until(">", 20)
+        check("Title: HI" in t and "TEST" in t, f"mail: its text ({t.strip()[:60]!r})")
+        time.sleep(1)
+        shot("p6_radio_mail_read")
+        keys("hash", "hash")
+        t = read_until("Killed", 40)
+        check("Killed" in t, f"mail: # # deletes it ({t.strip()[:40]!r})")
+        check(screen() == "packet-mail", "mail: back to the list")
+        time.sleep(2)
+        shot("p6_radio_mail_deleted")
+        keys(*["back"] * 3)
+        check(wait_state("disconnected", 30), "mail: left: B, the link closed")
     finally:
         try:
             d.l2_accept(False)

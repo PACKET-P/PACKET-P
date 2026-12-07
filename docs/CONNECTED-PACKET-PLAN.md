@@ -226,15 +226,36 @@ Radio UI (done 2026-12-07, patch 0027): Tools > Packet has Terminal and Monitor 
   itself during that test.
 - Still to do: canned lines and a "repeat last" (keypad typing is slow); long sessions are a serial-port job.
 
-### Phase 6: packet mail
+### Phase 6: packet mail (done 2026-12-07, patch 0028)
 
-- A mail client over a connected-mode link to a BBS: the RP2350 node's mailbox (commands L, LM, R, S, K) and LinBPQ's
-  BBS, which share the BPQ-style command set.
-- UI: Mail -> pick the BBS (a callsign, stored in Packet settings) -> list my messages (LM) -> read one (R n) ->
-  reply or compose (S call, subject, text, `/EX`) -> delete (K n).
-- Fetch on demand, no local message store at first (flash wear, RAM); maybe a small cache in core/storage later.
-- Scripted from the client side: send the command, wait for the BBS prompt, parse the list. Needs a tolerant
-  parser; the RP2350 node's output is the first target since we control it.
+A BPQ-style mail client over the radio's connected-mode link: Tools > Packet > Mail, the BBS from the new Mail BBS
+setting (Packet's last row; settings_t.pkt_bbs, 12 bytes appended: 420 -> 432).
+- src/pkt/pkt_mail.c (portable, host-tested): connect; log in (a new user's name, our callsign, when asked; through a
+  node: "BBS" at its prompt, or after 4 s of quiet following its CTEXT); LM (BPQ's list lines parsed, the @BBS run on
+  or apart); R n (the header lines and text, the end line dropped); SP call, title, text a line at a time, /EX (the
+  BBS's number for it); K n; B. A reply ends at the BBS prompt ("de CALL>"); a long list's paging prompt is answered;
+  the link layer's "*** DISCONNECTED/FAILURE/BUSY" lines and the link going down end the session; time outs on each
+  wait (90 s for a reply).
+- It runs in the UI task: it reads the link's log at its own position (the reader phase 5 added) and sends with
+  ui_svc_pkt_send_raw (not echoed into the log). The session lasts while Mail, a message or its text editor is on
+  screen and ends ("B") 2 s after.
+- Mail: the BBS's answer above the rows (Connecting, Logging in, "3 messages", "Sent: message 12", "Message #12
+  Killed"), New message, Check for mail, then my messages (newest first, "*" not read, the sender on the right). A
+  message: its header and text, scrolled; OK replies (To and "Re: subject" filled in); # twice deletes it. New
+  message: To (callsign keys), the subject, the text (one paragraph, up to 199 characters), sent.
+- Fetch on demand, no local store (flash wear, RAM): 12 list entries and a 1 KB message, 2.8 KB of RAM (93.2% used).
+- Tests: tests/test_mail.c (39 checks, fed LinBPQ's real replies); tests/mail_bpq.py (`make -C tests interop-mail`,
+  the client on the link layer over KISS TCP against LinBPQ 6.0.26.1's BBS: login as a new user, list, send, list,
+  read, kill, leave, and the same through the node: 17/17). LinBPQ holds a new user's messages for the sysop by
+  default (DontHoldNewUsers = 0): the test BBS (tests/bpq/mail/linmail.cfg) turns that off; a real BBS's new user
+  sees their messages once the sysop lets them through.
+- On air (tools/l2_bpq_air_test.py part 6, the radio's keys over the debug link, C4FSK through the hat to LinBPQ's
+  BBS 2E0SIP-1): Mail BBS typed, Mail (connected, logged in, listed), a message to ourselves typed and sent, Check
+  for mail lists it, read it, # # deletes it, leaving closes the link: 13/13 (the whole test 43/43).
+- Screens: docs/screens/p6_*.png (the simulator: `pkt:bbs` sets the Mail BBS, a BPQ BBS stand-in answers at a call
+  ending -1) and p6_radio_*.png from the radio during that test.
+- Not yet: the client's status words are English (the BBS's own text is); bulletins (L, LB) and a message longer than
+  1 KB (cut); a reply quoting the original; a choice of BBS beyond the one setting.
 
 ### Future: nearby nodes by GPS distance (user note, 2026-12-06; not scheduled)
 
