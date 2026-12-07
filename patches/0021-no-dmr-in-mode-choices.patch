@@ -1,0 +1,43 @@
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index e55dc4f..7d22758 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1511,8 +1511,9 @@ static void quick_activate(int tile)
+ 		uint32_t feat = ui_svc_features();
+ 		static const uint8_t order[] = { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN,
+ 						 RADIO_MODE_PACKET };
+-		bool runs[] = { true, CONFIG_VFO_DMR != 0, (feat & UI_FEAT_P25) != 0, (feat & UI_FEAT_NXDN) != 0,
+-				CONFIG_PKT != 0 };
++		// DMR isn't offered on a packet radio (DM32-packet: DMR is on its way out of this build)
++		bool runs[] = { true, CONFIG_VFO_DMR != 0 && !CONFIG_PKT, (feat & UI_FEAT_P25) != 0,
++				(feat & UI_FEAT_NXDN) != 0, CONFIG_PKT != 0 };
+ 		uint8_t at = 0;
+ 		for (uint8_t k = 0; k < sizeof order; k++)
+ 			if (order[k] == view->ch.mode)
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 27fd3f7..0c7d4d8 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -2741,7 +2741,8 @@ static bool ced_step_ok(uint8_t s, bool listen)
+ 	case CED_FM:
+ 		return true;
+ 	case CED_DMR:
+-		return CONFIG_DMR && !listen;
++		// A packet radio (DM32-packet) offers DMR only to a channel that already is one
++		return CONFIG_DMR && !listen && (!CONFIG_PKT || orig);
+ 	case CED_P25:
+ 		return !listen && (orig || (!into && (feats() & UI_FEAT_P25) != 0));
+ 	case CED_NXDN:
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 3fbca6d..7d93295 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -2027,7 +2027,7 @@ bool ui_svc_mode(uint8_t mode)
+ 	view.ch.mode = mode;
+ 	view.dmr.active = mode == RADIO_MODE_DMR;
+ #if CONFIG_PKT
+-	if (mode == RADIO_MODE_PACKET && !pkt_mode_ok(view.ch.color_code)) {
++	if (mode == RADIO_MODE_PACKET && !pkt_mode_ok(view.ch.color_code)) {	// (as radio_sm.c)
+ 		view.ch.color_code = aprs_pkt_mode_default();	// as the radio core: the default packet mode
+ 		if (view.vfo)
+ 			vfo_cc = view.ch.color_code;
