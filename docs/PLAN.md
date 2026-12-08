@@ -10,9 +10,9 @@ RadioFoundry like DM32-dstar and DM32-pocsag: a patch series plus our own source
   the baseband provider run on the HR_C7000's DMR set-up). No D-STAR in this image.
 - Modes reached through the APRS stack, messaging first; also the KISS host port.
 - SETHW: accept NinoTNC numbers (0-14 persistent, +16 temporary) and MMDVM-TNC's (1 = AFSK 1200, 2 = C4FSK 9600,
-  and its 3-byte level form), NinoTNC's the default. They only overlap on 1 and 2, which are NinoTNC modes this
-  radio can't carry (C4FSK 19200, GFSK 9600 IL2P), so a one-byte 1 or 2 takes MMDVM-TNC's meaning; 17 and 18
-  (NinoTNC temporary 1, 2) are refused.
+  and its 3-byte level form), NinoTNC's the default. They only overlap on 1 and 2 (NinoTNC's 19.2K C4FSK IL2Pc and
+  9600 GFSK IL2Pc), so a one-byte 1 or 2 takes MMDVM-TNC's meaning; 17 is refused, and 18 (temporary 9600 GFSK IL2Pc)
+  is how a host reaches mode 2 since patch 0052, as on the MMDVM_HS hat.
 - Paths: the DMR baseband (HR_C7000 4FSK) for C4FSK; the FM audio path (8 kHz PCM both ways) for everything else.
 - Scope: "everything M0LTE's pdn-soundmodem has that the DM-32 can carry" (table below).
 - No test partner hardware: verification is simulation against independent decoders (pymodem = Nino's reference
@@ -31,7 +31,9 @@ RadioFoundry like DM32-dstar and DM32-pocsag: a patch series plus our own source
 | 7 / 23 | AFSK 1200 IL2P+CRC | FM audio | to do |
 | - | AFSK 1200 FX.25 (pdn afsk1200-fx25) | FM audio | later |
 | 8-14 | BPSK 300/1200, QPSK 600/2400, AFSK 300 (HF modes) | FM audio | later, low value on FM |
-| 0, 1, 2 | GFSK 9600 / C4FSK 19200 / GFSK 9600 IL2P | none: 25 kHz, > 4800 sym/s | refused |
+| 2 / 18 | 9600 GFSK IL2Pc (pdn fsk9600-il2p) | the receive copy at 24 kHz, the FM-keyed modulator (patch 0052) | done |
+| 0 / 16 | 9600 GFSK AX.25 (G3RUH; pdn fsk9600) | as mode 2, with HDLC, NRZI and the x¹⁷+x¹²+1 scrambler | to do (TODO 10) |
+| 1 / 17 | 19.2K C4FSK IL2Pc | none yet: 9600 sym/s; the transmit response above 4.8 kHz is the open question | refused |
 | - | FreeDV DATAC, MS110D, ARDOP, OFDM-FM | none: too heavy for a CK803 without FPU, or > 4 kHz audio | not planned |
 
 ## Wire facts (sources: pdn-soundmodem docs/dev/mode-modulation-reference.md and Modems/*.cs, pymodem configs,

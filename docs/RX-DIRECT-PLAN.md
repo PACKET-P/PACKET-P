@@ -168,7 +168,8 @@ capture, patch 0050).
   0x43 reads 0x3068 in the session, and the node's frames decode 10/10 at hat power 4, where 0x4048 got 0/10.
   4800GI stays narrow (its +-1.2 kHz doesn't reach the clip). Host tests: `aprsRadioTestPkt` (wide) and
   `aprsRadioTestPktNarrow` (switch off).
-- **Patch 0052, GFSK 9600 IL2P (NinoTNC mode 2, "9600GI")**, framed as mode 4:
+- **Patch 0052, 9600 GFSK IL2Pc (NinoTNC mode 2; pdn-soundmodem's fsk9600-il2p; "9600GI" on the radio)**, framed as
+  mode 4. Not G3RUH: that is mode 0, 9600 GFSK AX.25 (TODO 10):
   - Receive: the tap at 24 kHz (`hal_baseband_t.rx_start_at`; the HR_C7000 driver sets CLK_MGR's 32 kHz numerator to
     0x200 for the tap and puts it back at the stop), on the wide receive, into `pkt_gfsk` at 9600 baud (x4 to 96 kHz,
     10 points a symbol, the 4800 receiver's design). 24 kHz rather than 32: the ring (two 256-sample halves) then holds
