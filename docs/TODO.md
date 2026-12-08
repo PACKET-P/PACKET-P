@@ -63,21 +63,17 @@ host tests only, not yet checked on the radio. Add items below.
     On air vs the hat: 30/30 connected-mode replies, no link retries, the hat at 5.0, 4.3 and 3.3 kHz outer (5 kHz
     clips the copy a little but decodes). Open: a stock NinoTNC hearing our 3.3 kHz (pdn: about 3.5 dB worse; the
     hat needs `RXDEV19 3300`).
-13. *(done on the radio, patch 0056, 2026-12-08)* **OFDM-FM (pdn-soundmodem's ofdm-fm-6k-fast, "OFDM6K", mode 15).**
-    src/pkt/pkt_ofdm (docs/OFDM-FM-PORT.md): interop 60/60 both ways with pdn in simulation. On the radio: receive on
-    the 24 kHz tap, a worker task below the radio task decodes; transmit rendered into int8 samples played on the bias;
-    state (43 KB) in the parked codec's window (hal_system_t.scratch, given back to the RAM-monitor entry). Carrier
-    sense by the discriminator's quieting (the lead-in is silence). Radio to radio (one on a dummy load): one way
-    11/11 each direction; connected mode 10/10 round trips with 40- and 200-byte messages, about one link retry per
-    round trip: mostly T1 polls (FRACK 4 s against slow acknowledgements; only about 2 of 40 I frames were sent
-    again), link timing rather than the modem. Not tested against pdn on air (needs the SDR back).
+13. *(removed from the firmware, 2026-12-08)* **OFDM-FM (pdn-soundmodem's ofdm-fm-6k-fast).** Built and proven
+    radio to radio (patch 0056: one way 11/11 each direction, connected mode 10/10 round trips, listening about 10 %
+    CPU), then taken out at the user's request (reverts of be90cb8 and 292cd85; the code stays in git history). The
+    adaptive M0LTE.OfdmFm LDPC experiment is on branch `ofdm-experiment` (docs/ADAPTIVE-OFDM-LDPC.md there): only QPSK
+    could decode in real time on this CPU.
 14. **The FSK tap receivers' CPU.** By the idle loop's rate against a monitor-on baseline (2026-12-08, p57, after
     patch 0057's clock fix; the earlier 68-75 % for 9600CI was the stuck 24 kHz divider feeding the soft modem three
-    times the samples): listening costs about 43 % in 19200CI, 37 % in 9600GI, 28 % in 9600CI (the soft modem at 8 kHz),
-    15 % in 4800GI and 10 % in OFDM6K. pkt_gfsk at 24 kHz takes about 2100 cycles an input sample even from SRAM at
-    -O2 with contiguous taps (the CPU manages about one instruction in 4-5 cycles here: even OFDM's copy and carrier
-    sense cost about 80 cycles a sample). Cheap FSK receive needs fewer operations a sample: timing recovery at the
-    symbol instants only (interpolate there, a Gardner-style detector) instead of 4 filtered points a sample.
+    times the samples): listening costs about 43 % in 19200CI, 37 % in 9600GI, 28 % in 9600CI (the soft modem at 8 kHz)
+    and 15 % in 4800GI. pkt_gfsk at 24 kHz takes about 2100 cycles an input sample even from SRAM at -O2 with
+    contiguous taps (the CPU manages about one instruction in 4-5 cycles here). Cheap FSK receive needs fewer
+    operations a sample: timing recovery at the symbol instants only (interpolate there, a Gardner-style detector) instead of 4 filtered points a sample.
 
 Patch 0039 notes. Main menu: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
 (gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the
