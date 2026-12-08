@@ -1,8 +1,8 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 6a7a673..c076272 100644
+index b0ca9b8..9051470 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
-@@ -317,7 +317,7 @@ typedef struct {
+@@ -322,7 +322,7 @@ typedef struct {
  	// The selected channel or VFO when it is a PACKET one (RADIO_MODE_PACKET): packets work on it, in its mode,
  	// at its frequencies (DM32-packet CONNECTED-PACKET-PLAN.md phase 1). APRS's own frames keep the APRS frequency
  	bool pkt_ch;
@@ -12,7 +12,7 @@ index 6a7a673..c076272 100644
  	bool ch_narrow;
  	uint16_t ch_id;			// which one (0xFFFF: the VFO): a change ends a KISS SETHW override
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index a5cc721..6e50e4b 100644
+index d666483..195724c 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
 @@ -19,6 +19,7 @@
@@ -23,7 +23,7 @@ index a5cc721..6e50e4b 100644
  #include "pkt/pkt_qpsk.h"
  #include "pkt/pkt_afsk_il2p.h"
  #endif
-@@ -2112,7 +2113,7 @@ size_t aprs_rf_pcm(int16_t *out, size_t max, int16_t amp)
+@@ -2129,7 +2130,7 @@ size_t aprs_rf_pcm(int16_t *out, size_t max, int16_t amp)
  	return pkt_qpsk_tx_pcm(&pcm_tx, out, max);
  }
  
@@ -32,7 +32,7 @@ index a5cc721..6e50e4b 100644
  // when not even the first fits. *units: tone bits (AFSK), bytes (QPSK) or symbols (C4FSK, GFSK)
  static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint8_t limit, uint32_t *units)
  {
-@@ -2147,6 +2148,9 @@ static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint8_t limit, uint32_t
+@@ -2164,6 +2165,9 @@ static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint8_t limit, uint32_t
  		case PKT_MODE_C4FSK19200:
  			r = pkt_air_tx_build(&pkt_air_c4fsk19200, fp, fl, n, pre_ms, aprs_s.tones, sizeof(aprs_s.tones));
  			break;
@@ -42,7 +42,7 @@ index a5cc721..6e50e4b 100644
  		default:
  			break;
  		}
-@@ -2215,7 +2219,7 @@ static bool take_pkt(aprs_rf_job_t *job, const route_t *rt)
+@@ -2232,7 +2236,7 @@ static bool take_pkt(aprs_rf_job_t *job, const route_t *rt)
  	if (modem == PKT_MODE_AFSK1200_IL2P) {
  		job->nbits = (uint16_t)units;
  	} else if (modem == PKT_MODE_C4FSK9600 || modem == PKT_MODE_GFSK4800 || modem == PKT_MODE_GFSK9600 ||
@@ -65,10 +65,10 @@ index 769bb88..5976a1a 100644
  
  // Tone sequence bits: bit i of the buffer is byte i / 8, bit i % 8 (LSB first)
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index 5058fba..9a7e4ed 100644
+index e704782..623ae7a 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
-@@ -219,22 +219,24 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+@@ -220,22 +220,24 @@ static uint8_t set_field(uint8_t field, uint32_t val)
  		break;
  #if CONFIG_PKT
  	case DL_APRS_F_MODEM:
@@ -100,7 +100,7 @@ index 5058fba..9a7e4ed 100644
  	case DL_APRS_F_PKT_TXDELAY:
  		if (val < 1 || val > 100) {
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index d867705..f7d7533 100644
+index e83c3a8..29a3c0d 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
 @@ -15,6 +15,7 @@
@@ -111,7 +111,7 @@ index d867705..f7d7533 100644
  #include "pkt/pkt_mode.h"
  #include "hal_baseband.h"
  #endif
-@@ -6215,18 +6216,19 @@ static bool pkt_listen_held;		// the job waits for a clear channel with the base
+@@ -6272,18 +6273,19 @@ static bool pkt_listen_held;		// the job waits for a clear channel with the base
  
  // 9600 C4FSK keyed in plain FM by the board's software modulator (the default where the board has it), rather than
  // through an air interface session (the chip's pulse, or the software one inside the physical layer); 4800 GFSK too
@@ -135,7 +135,7 @@ index d867705..f7d7533 100644
  static pkt_gfsk_rx_t pkt_grx;
  // The tap receivers' cost, for the bench (read by symbol): microseconds spent in them and samples handed over
  static volatile uint32_t pkt_tap_busy_us, pkt_tap_samples, pkt_tap_poll_max_us, pkt_tap_read_us;
-@@ -6234,7 +6236,7 @@ static volatile uint32_t pkt_tap_busy_us, pkt_tap_samples, pkt_tap_poll_max_us,
+@@ -6291,7 +6293,7 @@ static volatile uint32_t pkt_tap_busy_us, pkt_tap_samples, pkt_tap_poll_max_us,
  static const air_mode_t *pkt_air_mode(uint8_t modem)
  {
  	return modem == PKT_MODE_GFSK4800	? &pkt_air_gfsk4800
@@ -144,7 +144,7 @@ index d867705..f7d7533 100644
  	       : modem == PKT_MODE_C4FSK19200	? &pkt_air_c4fsk19200
  					: &pkt_air_c4fsk9600;
  }
-@@ -6242,7 +6244,8 @@ static const air_mode_t *pkt_air_mode(uint8_t modem)
+@@ -6299,7 +6301,8 @@ static const air_mode_t *pkt_air_mode(uint8_t modem)
  // The modes received on the tap rather than through a session
  static bool pkt_tap_mode(uint8_t modem)
  {
@@ -154,7 +154,7 @@ index d867705..f7d7533 100644
  }
  
  static void pkt_frame(const uint8_t *ax25, size_t n, void *ctx)
-@@ -6297,7 +6300,7 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+@@ -6354,7 +6357,7 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
  }
  
  // Receive on the tap: GFSK 4800 at 8 kHz on the narrow receive (its +-1.2 kHz doesn't reach the narrow mode's clip);
@@ -163,7 +163,7 @@ index d867705..f7d7533 100644
  static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
  {
  	const hal_baseband_t *bb = board.baseband;
-@@ -6305,7 +6308,7 @@ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+@@ -6362,7 +6365,7 @@ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
  		return true;
  	}
  	uint32_t rate = modem == PKT_MODE_GFSK9600 ? PKT_GFSK9600_RATE : modem == PKT_MODE_C4FSK19200 ? PKT_C4FSK19200_RATE
@@ -172,7 +172,7 @@ index d867705..f7d7533 100644
  	bool fast = rate != PKT_GFSK_RATE;
  	if (air_session_is_open(&pkt_ses) || bb == NULL || bb->rx_start == NULL || bb->rx_read == NULL ||
  	    bb->rx_rate_hz != PKT_GFSK_RATE || (fast && (bb->rx_start_at == NULL || bb->rx_rate_max_hz < rate))) {
-@@ -6313,6 +6316,8 @@ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+@@ -6370,6 +6373,8 @@ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
  	}
  	if (modem == PKT_MODE_C4FSK19200) {
  		pkt_gfsk_rx_init_c4(&pkt_grx, pkt_frame, NULL);
@@ -181,7 +181,7 @@ index d867705..f7d7533 100644
  	} else {
  		pkt_gfsk_rx_init_baud(&pkt_grx, fast ? PKT_GFSK9600_BAUD : PKT_GFSK_BAUD, pkt_frame, NULL);
  	}
-@@ -6433,7 +6438,11 @@ static bool pkt_air_close(void)
+@@ -6490,7 +6495,11 @@ static bool pkt_air_close(void)
  static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
  {
  	pkt_now = now_ms;
@@ -195,10 +195,10 @@ index d867705..f7d7533 100644
  		aprs_pkt_dec_note(ir->syncs, ir->bad_headers, ir->frames, ir->bad_frames, ir->fixed);
  	}
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index b1b841c..0ecc3a0 100644
+index 4ff2d59..a658e51 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -1639,8 +1639,8 @@ static void quick_activate(int tile)
+@@ -1670,8 +1670,8 @@ static void quick_activate(int tile)
  		if (ui_svc_aprs_view(&av) && av.pkt_ch && av.pkt_mode != 0)
  			m = av.pkt_mode;
  		uint8_t to = m;
@@ -210,10 +210,10 @@ index b1b841c..0ecc3a0 100644
  				to = c;
  				break;
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index aee9b1e..d1e53b6 100644
+index 18b6dca..eb9cbd4 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
-@@ -475,10 +475,11 @@ static void aprs_select(uint16_t i, bool hold)
+@@ -476,10 +476,11 @@ static void aprs_select(uint16_t i, bool hold)
  	case AP_VIA: c.via = (uint8_t)((c.via + 1u) % APRS_VIA_COUNT); break;
  #if CONFIG_PKT
  	case AP_MODEM: {
@@ -256,32 +256,31 @@ index 105ed66..59f3fee 100644
  static const uint8_t txdelays[] = { 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 100 };	// 10 ms units
  static const uint8_t persists[] = { 31, 63, 95, 127, 191, 255 };
 diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
-index 4bc7d91..36f0998 100644
+index 4d3a381..79d8af7 100644
 --- a/docs/spec/debuglink.md
 +++ b/docs/spec/debuglink.md
 @@ -695,7 +695,7 @@ The state is in the `aprs` and `aprs_set` view sections.
  | 2 STATUS | text | a status packet (`>text`); `DL_ST_REFUSED` as above |
  | 3 MESSAGE | `CALL text` (addressee, one space, the text) | an APRS message with acks and retries; `DL_ST_BUSY` while one is still waiting |
  | 4 TEST_CALL | callsign, 0-9 characters | a RAM-only callsign override for bench tests; empty = back to the radio name. Not saved |
--| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc; 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30 (28 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0/1, `aprs.md` 9.2: 0 turns the digipeater off too, and 20 digi set on turns the mode on). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
-+| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc, 1 19200 C4FSK IL2Pc, 0 9600 GFSK AX.25 (G3RUH; the radio holds and shows it as 15, and takes 15 too, here and in 29 pkt_mode); 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30 (28 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0/1, `aprs.md` 9.2: 0 turns the digipeater off too, and 20 digi set on turns the mode on). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
+-| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc; 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30 (28 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0 off, 1 Hold, 2 Scan, `aprs.md` 9.2, 9.3: 0 and 2 turn the digipeater off, 20 digi set on turns the mode to Hold, and 2 with 13 kiss on reads back 1). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
++| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc, 1 19200 C4FSK IL2Pc, 0 9600 GFSK AX.25 (G3RUH; the radio holds and shows it as 15, and takes 15 too, here and in 29 pkt_mode); 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30 (28 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0 off, 1 Hold, 2 Scan, `aprs.md` 9.2, 9.3: 0 and 2 turn the digipeater off, 20 digi set on turns the mode to Hold, and 2 with 13 kiss on reads back 1). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
  | 6 NMEA | an NMEA sentence | taken as a host position (`$GPRMC` / `$GPGGA` with a valid checksum). Answered by the position service; unavailable in a build without its host half |
  | 18 CHAT_SEND | text | `CONFIG_APRS_CHAT` ([aprs.md](aprs.md) 14): a line to the Chat group, once, no message number; `DL_ST_REFUSED` without a callsign or frequency, for bad text (empty, over 67 characters, not printable ASCII) or a full transmit queue |
  | 19 CHAT_READ | first u8 | the Chat ring from record `first` (0 the oldest): reply count u8 (records in the ring), first u8, n u8, then n records, each ours u8 (1: sent by us), age_s u32 LE, the sender NUL-terminated, the text NUL-terminated; as many as fit the reply (read on from first + n) |
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index e8a90d2..3bb411c 100644
+index d3fea08..5e8e77b 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -26,6 +26,8 @@
+@@ -26,6 +26,7 @@
  #include "ui/ui_svc.h"
  #if CONFIG_PKT
  #include "pkt/ax25_link.h"
 +#include "pkt/pkt_g3ruh.h"
-+#include "pkt/pkt_mode.h"
+ #include "pkt/pkt_mode.h"
  #endif
  
- static int failures;
-@@ -196,10 +198,11 @@ static struct {
+@@ -197,10 +198,11 @@ static struct {
  	uint16_t nsyms, dev, rate;
  	uint8_t bt;
  	bool keyed, fm;		// the transmitter keyed, the board in FM, at the start
@@ -294,7 +293,7 @@ index e8a90d2..3bb411c 100644
  	c4f.rate = rate;
  	if (c4f.mode != HAL_AIR_SOFT_FM || hw.afsk_busy) {
  		return false;
-@@ -245,10 +248,19 @@ static struct {
+@@ -246,10 +248,19 @@ static struct {
  	bool on, running;
  	uint32_t rate;
  	int starts;
@@ -315,7 +314,7 @@ index e8a90d2..3bb411c 100644
  static void b_stop(void) { fbb.running = false; }
  static const hal_baseband_t fake_bb = { .rx_rate_hz = 8000, .rx_channels = 1, .rx_start = b_start, .rx_read = b_read,
  	.rx_stop = b_stop, .rx_rate_max_hz = 32000, .rx_start_at = b_start_at };
-@@ -1606,6 +1618,122 @@ static void test_packet_c4fsk19200(void)
+@@ -1607,6 +1618,122 @@ static void test_packet_c4fsk19200(void)
  	fake_tap.caps = 0;
  }
  
@@ -438,7 +437,7 @@ index e8a90d2..3bb411c 100644
  static void test_packet_stations(void)
  {
  	reset();
-@@ -3251,6 +3379,7 @@ int main(void)
+@@ -3602,6 +3729,7 @@ int main(void)
  	test_packet_fm_gfsk();
  	test_packet_gfsk9600();
  	test_packet_c4fsk19200();
@@ -475,12 +474,12 @@ index 38173bf..97c5278 100644
  
  // --- AFSK ---
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index 35d4170..3e4c456 100644
+index c1c2073..48abbc2 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -180,7 +180,8 @@ APRS_FIELDS = {name: i for i, name in enumerate(
-      # APRS mode (aprs.md 9.2): 0 turns the digipeater off too
+@@ -181,7 +181,8 @@ APRS_FIELDS = {name: i for i, name in enumerate(
       "mode"])}
+ APRS_MODES = {"off": 0, "hold": 1, "scan": 2}
  # The packet modems (CONFIG_PKT; NinoTNC's mode numbers): names for "aprs set modem|modem_tmp NAME"
 -APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3, "gfsk9600": 2, "c4fsk19200": 1}
 +APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3, "gfsk9600": 2, "c4fsk19200": 1,
