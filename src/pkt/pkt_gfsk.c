@@ -162,20 +162,27 @@ static PKT_HOT void point(pkt_gfsk_rx_t *r, int32_t v)
 #endif
 			pkt_il2p_rx_bit(&r->il2p, d >= 2u ? 1u : 0u);	// the sign: 0 above the middle (01, 00), 1 below (10, 11)
 			pkt_il2p_rx_bit(&r->il2p, d == 0u || d == 3u ? 1u : 0u);	// outer: 01 +3, 11 -3; inner 00 +1, 10 -1
+		} else if (r->sink != NULL) {
+			unsigned f = r->sink(r->sink_mem, b ? 1u : 0u);	// G3RUH: its flags are the preamble
+			r->sink_busy = (f & PKT_GFSK_SINK_BUSY) != 0;
+			r->pre_hits += (f & PKT_GFSK_SINK_PREAMBLE) != 0;
 		} else {
 			pkt_il2p_rx_bit(&r->il2p, b ? 1u : 0u);
 		}
-		// The alternating preamble, either sense, two bits wrong allowed in 32 (on noise about one in 2^27 bits)
+		// The alternating preamble, either sense, two bits wrong allowed in 32 (on noise about one in 2^27 bits); not
+		// G3RUH's, whose scrambled flags look like data
 		r->pre_sh = (r->pre_sh << 1) | (b ? 1u : 0u);
-		uint32_t x0 = r->pre_sh ^ 0x55555555u, x1 = r->pre_sh ^ 0xAAAAAAAAu;
-		int n0 = 0, n1 = 0;
-		while (x0 && n0 <= 2) { x0 &= x0 - 1u; n0++; }
-		while (x1 && n1 <= 2) { x1 &= x1 - 1u; n1++; }
-		if (n0 <= 2 || n1 <= 2)
-			r->pre_hits++;
+		if (r->sink == NULL) {
+			uint32_t x0 = r->pre_sh ^ 0x55555555u, x1 = r->pre_sh ^ 0xAAAAAAAAu;
+			int n0 = 0, n1 = 0;
+			while (x0 && n0 <= 2) { x0 &= x0 - 1u; n0++; }
+			while (x1 && n1 <= 2) { x1 &= x1 - 1u; n1++; }
+			if (n0 <= 2 || n1 <= 2)
+				r->pre_hits++;
+		}
 	}
 	if (b != r->prev) {
-		int32_t in = pkt_il2p_rx_busy(&r->il2p) ? INERTIA_LOCK : INERTIA_HUNT;
+		int32_t in = pkt_gfsk_rx_in_frame(r) ? INERTIA_LOCK : INERTIA_HUNT;
 		r->pll = (int32_t)(((int64_t)r->pll * in) >> 16);
 	}
 	r->prev = b;

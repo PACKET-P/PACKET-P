@@ -8,7 +8,8 @@
 // pulse table has 320 points a symbol and every sample lands on one). Receive interpolates x6 to 48 kHz through the
 // low-pass that shapes it (10 points a symbol, an integer grid: the fractional ratio is what costs a modem timing
 // resolution, pdn-soundmodem's finding), slices against a tracked envelope midpoint, recovers the clock with a
-// Dire Wolf style DPLL and hands bits to the IL2P hunter (either polarity).
+// Dire Wolf style DPLL and hands bits to the IL2P hunter (either polarity), or at 9600 to G3RUH's descrambler and
+// HDLC (pkt_g3ruh.h: NinoTNC mode 0, the same modulation as mode 2).
 #ifndef PKT_GFSK_H
 #define PKT_GFSK_H
 
@@ -54,8 +55,18 @@ typedef struct {
 	uint32_t bits;
 	uint32_t pre_sh;	// the last 32 bits, for the preamble (0x55 / 0xAA)
 	uint32_t pre_hits;	// preambles recognised (channel busy: someone keyed up)
-	pkt_il2p_rx_t il2p;
+	// Another framing's bit sink in place of the IL2P hunter (G3RUH's HDLC, pkt_g3ruh.h), NULL for IL2P: each 2-level
+	// bit as sliced (1 above the middle) in, PKT_GFSK_SINK_* flags out. Its state lives in sink_mem, over IL2P's
+	unsigned (*sink)(void *state, unsigned bit);
+	bool sink_busy;		// the sink's last PKT_GFSK_SINK_BUSY
+	union {
+		pkt_il2p_rx_t il2p;
+		uint32_t sink_mem[(sizeof(pkt_il2p_rx_t) + 3u) / 4u];
+	};
 } pkt_gfsk_rx_t;
+
+#define PKT_GFSK_SINK_BUSY	1u	// in a frame (the clock held steady; DCD)
+#define PKT_GFSK_SINK_PREAMBLE	2u	// a preamble seen (pre_hits counts it)
 
 // GFSK 4800 from 8 kHz
 void pkt_gfsk_rx_init(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx);
@@ -66,6 +77,9 @@ bool pkt_gfsk_rx_init_baud(pkt_gfsk_rx_t *r, uint32_t baud, pkt_frame_cb frame, 
 void pkt_gfsk_rx_init_c4(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx);
 void pkt_gfsk_rx(pkt_gfsk_rx_t *r, const int16_t *s, size_t n);
 // Channel busy by the decoder (a TNC's DCD): in a frame, or a preamble seen (pre_hits moved)
-static inline bool pkt_gfsk_rx_in_frame(const pkt_gfsk_rx_t *r) { return pkt_il2p_rx_busy(&r->il2p); }
+static inline bool pkt_gfsk_rx_in_frame(const pkt_gfsk_rx_t *r)
+{
+	return r->sink != NULL ? r->sink_busy : pkt_il2p_rx_busy(&r->il2p);
+}
 
 #endif

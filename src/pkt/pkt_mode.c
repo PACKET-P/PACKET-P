@@ -6,7 +6,7 @@
 // A radio with other paths (the MMDVM_HS hat) builds with PKT_MODE_TABLE_EXTERNAL and gives its own pkt_mode_info()
 #ifndef PKT_MODE_TABLE_EXTERNAL
 static const pkt_mode_info_t modes[PKT_MODE_COUNT] = {
-	[0] = {"GFSK 9600", PKT_PATH_NONE, false},	// 25 kHz, 9600 Bd: more than the audio paths carry
+	[0] = {"-", PKT_PATH_NONE, false},	// NinoTNC's mode 0 (GFSK 9600 AX.25) is held at PKT_MODE_G3RUH (pkt_mode.h)
 	[PKT_MODE_C4FSK19200] = {"C4FSK 19200", PKT_PATH_BASEBAND, true},	// 9600 symbols/s: the 32 kHz copy, the FM-keyed modulator
 	[2] = {"GFSK 9600 IL2P", PKT_PATH_BASEBAND, true},	// framed as 4: the receive copy at 32 kHz, the FM-keyed modulator
 	[PKT_MODE_C4FSK9600] = {"C4FSK 9600", PKT_PATH_BASEBAND, true},
@@ -22,6 +22,8 @@ static const pkt_mode_info_t modes[PKT_MODE_COUNT] = {
 	[12] = {"AFSK 300", PKT_PATH_NONE, false},
 	[13] = {"AFSK 300 IL2P", PKT_PATH_NONE, true},
 	[14] = {"AFSK 300 IL2Pc", PKT_PATH_NONE, true},
+	// G3RUH: mode 2's modulation (the 24 kHz copy, the FM-keyed modulator) with HDLC, NRZI and the scrambler
+	[PKT_MODE_G3RUH] = {"GFSK 9600", PKT_PATH_BASEBAND, false},
 };
 
 const pkt_mode_info_t *pkt_mode_info(uint8_t mode)
@@ -33,7 +35,7 @@ const pkt_mode_info_t *pkt_mode_info(uint8_t mode)
 // name modes only in full ("9600 GFSK IL2Pc")
 static const struct { const char *name, *old; uint8_t mode; } names[] = {
 	{ "19200CI", "C4FSK19200", PKT_MODE_C4FSK19200 }, { "9600CI", "C4FSK", PKT_MODE_C4FSK9600 }, { "4800GI", "GFSK", PKT_MODE_GFSK4800 }, { "9600GI", "GFSK9600", PKT_MODE_GFSK9600 },
-	{ "3600QI", "QPSK", PKT_MODE_QPSK3600 }, { "1200AI", "IL2P", PKT_MODE_AFSK1200_IL2P },
+	{ "9600G", "G3RUH", PKT_MODE_G3RUH }, { "3600QI", "QPSK", PKT_MODE_QPSK3600 }, { "1200AI", "IL2P", PKT_MODE_AFSK1200_IL2P },
 	{ "1200A", "AFSK", PKT_MODE_AFSK1200 },
 };
 
@@ -76,8 +78,8 @@ pkt_sethw_kind_t pkt_sethw_parse(const uint8_t *p, size_t n, pkt_sethw_t *out)
 		return PKT_SETHW_MODE;
 	}
 	out->persist = v < 16u;
-	out->mode = (uint8_t)(v & 0x0Fu);
-	if (v >= 32u || out->mode >= PKT_MODE_COUNT || !pkt_mode_ok(out->mode)) {
+	out->mode = pkt_mode_from_nino((uint8_t)(v & 0x0Fu));
+	if (v >= 32u || (v & 0x0Fu) == 15u || out->mode >= PKT_MODE_COUNT || !pkt_mode_ok(out->mode)) {
 		return PKT_SETHW_REFUSED;
 	}
 	return PKT_SETHW_MODE;

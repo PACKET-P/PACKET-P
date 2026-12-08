@@ -4,6 +4,11 @@
 // and 2 are MMDVM-TNC's modes (1 AFSK 1200, 2 C4FSK 9600), as on the MMDVM_HS hat: NinoTNC's 2 (GFSK 9600 IL2P) is
 // reached as 18 and its 1 (C4FSK 19200 IL2P) as 17, until restart, or saved from the channel's mode. Three bytes: MMDVM-TNC's levels (receive, mode 1 transmit, mode 2 transmit,
 // 0-255). RadioFoundry's own SETHW frames ('G' APRS-IS line, 'N' NMEA) are not ours.
+//
+// NinoTNC's mode 0 (GFSK 9600 AX.25, G3RUH) is PKT_MODE_G3RUH here, 15 on the radio: its records use 0 for "none"
+// (the APRS modem's and the Packet settings' saved bytes, a temporary SETHW mode, a channel override) and a DMR channel's
+// color code 0 must not read as a packet mode. SETHW 0 and 16 reach it; NinoTNC's 15 and 31 are refused as before.
+// A board with its own table (PKT_MODE_TABLE_EXTERNAL: the MMDVM_HS hat) keeps it at 0.
 #ifndef PKT_MODE_H
 #define PKT_MODE_H
 
@@ -23,7 +28,12 @@ enum {
 	PKT_MODE_QPSK3600 = 5,
 	PKT_MODE_AFSK1200 = 6,		// RadioFoundry's APRS AFSK (AX.25 HDLC): the default
 	PKT_MODE_AFSK1200_IL2P = 7,
-	PKT_MODE_COUNT = 15,
+#ifdef PKT_MODE_TABLE_EXTERNAL
+	PKT_MODE_G3RUH = 0,
+#else
+	PKT_MODE_G3RUH = 15,		// NinoTNC's GFSK 9600 AX.25 (mode 0; SETHW 0 and 16): see above
+#endif
+	PKT_MODE_COUNT = 16,
 	PKT_MODE_NONE = 0xFF,
 };
 
@@ -41,13 +51,24 @@ typedef struct {
 	bool il2p;		// IL2P+CRC (else AX.25 HDLC)
 } pkt_mode_info_t;
 
+// NinoTNC's number to this radio's (0 is PKT_MODE_G3RUH) and back
+static inline uint8_t pkt_mode_from_nino(uint8_t n)
+{
+	return n == 0u ? (uint8_t)PKT_MODE_G3RUH : n;
+}
+static inline uint8_t pkt_mode_nino(uint8_t m)
+{
+	return m == (uint8_t)PKT_MODE_G3RUH ? 0u : m;
+}
+
 // The mode's facts; name "-" and PKT_PATH_NONE for a NinoTNC mode this radio can't carry, NULL past the table
 const pkt_mode_info_t *pkt_mode_info(uint8_t mode);
 // A carried mode's short name, baud + modulation + I for IL2P, for the radio's screens: "19200CI" (C4FSK 19200 IL2P), "9600CI" (C4FSK 9600 IL2P),
-// "4800GI" (GFSK), "3600QI" (QPSK), "1200AI" (AFSK IL2P), "1200A" (AFSK AX.25); "-" for any other
+// "9600GI" (GFSK 9600 IL2P), "9600G" (GFSK 9600 AX.25, G3RUH), "4800GI" (GFSK), "3600QI" (QPSK), "1200AI" (AFSK
+// IL2P), "1200A" (AFSK AX.25); "-" for any other
 const char *pkt_mode_short(uint8_t mode);
-// A carried mode from its short name or the serial terminal's older word (C4FSK, GFSK, QPSK, AFSK, IL2P), upper
-// case; PKT_MODE_NONE for neither
+// A carried mode from its short name or the serial terminal's older word (C4FSK, GFSK, QPSK, AFSK, IL2P, G3RUH),
+// upper case; PKT_MODE_NONE for neither
 uint8_t pkt_mode_by_name(const char *s);
 static inline bool pkt_mode_ok(uint8_t mode)
 {
