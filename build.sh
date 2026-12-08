@@ -8,6 +8,7 @@ FREERTOS=3a22924e0a9ddbbc8b0758881c33b3422a5cc20d
 IMAGE=ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b
 VM=../research/vm
 HOST=$(sed -n 's/^HOST=//p' $VM/state.env)
+FW=${FWDIR:-/root/pkt-fw}	# the VM directory: another one lets two builds share the VM
 SSH="ssh -i $VM/key -o UserKnownHostsFile=$VM/kh -o BatchMode=yes root@$HOST"
 # The image: packet modes on; P25, NXDN and Spanish out for flash and RAM (the DM-32's RAM is nearly full);
 # dual watch out (one receiver: packet listening wants the APRS channel). Room for connected packet
@@ -17,13 +18,13 @@ CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_E
 CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n"
 
 tools/prepare.sh >/dev/null
-tar cz --exclude=.git -C build/rf . | $SSH 'rm -rf /root/pkt-fw && mkdir /root/pkt-fw && tar xz -C /root/pkt-fw'
+tar cz --exclude=.git -C build/rf . | $SSH 'rm -rf $FW && mkdir $FW && tar xz -C $FW'
 $SSH "set -e
 git -C /root/freertos checkout -q $FREERTOS
-mkdir -p /root/pkt-fw/third_party && rm -rf /root/pkt-fw/third_party/FreeRTOS-Kernel
-cp -r /root/freertos /root/pkt-fw/third_party/FreeRTOS-Kernel
-docker run --rm -v /root/pkt-fw:/src -w /src $IMAGE make -s -j\$(nproc) BOARD=dm32 $CONFIG $* all size"
+mkdir -p $FW/third_party && rm -rf $FW/third_party/FreeRTOS-Kernel
+cp -r /root/freertos $FW/third_party/FreeRTOS-Kernel
+docker run --rm -v $FW:/src -w /src $IMAGE make -s -j\$(nproc) BOARD=dm32 $CONFIG $* all size"
 for f in rfoundry_dm32.bin rfoundry_dm32.elf rfoundry_dm32.map; do
-	scp -q -i $VM/key -o UserKnownHostsFile=$VM/kh root@$HOST:/root/pkt-fw/build/dm32/$f build/${f%.*}_packet.${f##*.} || true
+	scp -q -i $VM/key -o UserKnownHostsFile=$VM/kh root@$HOST:$FW/build/dm32/$f build/${f%.*}_packet.${f##*.} || true
 done
 ls -l build/rfoundry_dm32_packet.*
