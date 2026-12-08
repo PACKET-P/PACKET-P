@@ -10,5 +10,9 @@ source, so it can be rewritten if the image is ever distributed under RadioFound
 |---|---|---|---|
 | (none yet) | | | |
 
+Ideas taken from pdn-soundmodem without its code (docs/QPSK-RECEIVER.md): QPSK 3600's decision-quality DCD with a
+deframer reset when it falls, and its timing diversity (measured, not built). pdn-soundmodem's decoder is also run
+on the QPSK bench's audio (`tools/qpsk_pdn.sh`).
+
 Used as test data only, not code: pdn-soundmodem's recorded samples (`ref/pdn-soundmodem/samples`, through
 `tools/corpus_check.py`).
