@@ -60,16 +60,15 @@ CPU cost while transmitting: about 10%. The handler takes 2.6 µs on average and
 
 ## The signal
 
-![Eye diagrams, level histograms and spectra from an RTL-SDR](screens/c4fsk_eye_compare.png)
+![9600CI as transmitted: eye diagram, FM levels and RF spectrum from an RTL-SDR](screens/eye_9600CI.png)
 
-From an RTL-SDR, with the radio on 438.800 MHz into a dummy load. Each row is the data part of one transmission,
-without its preamble:
-- **Top:** software shaping keyed in FM (the default).
-- **Second:** software shaping inside the physical layer (patch 0037's version).
-- **Third:** the chip's own DMR pulse (before patch 0037).
-- **Bottom:** the hat, for reference, at a much stronger level.
+The default path (software shaping keyed in FM) as transmitted by build p71 at 500 mW, from an RTL-SDR recording
+(how it was made: [EYE-DIAGRAMS.md](EYE-DIAGRAMS.md)). Over the frames of 4 bursts: outer levels at ±2.65 kHz,
+inner levels at 0.34 of the outer, and a 99% bandwidth of 8.8 kHz.
 
-At the symbol centre:
+Earlier captures compared the transmit paths, with the radio on 438.800 MHz into a dummy load, data part only:
+software shaping keyed in FM (the default), software shaping inside the physical layer (patch 0037's version), the
+chip's own DMR pulse (before patch 0037) and the hat. At the symbol centre:
 
 | Signal | Level spread (std dev) | Worst-case opening | Opening, 1st to 99th percentile | 99% bandwidth |
 |---|---|---|---|---|
@@ -146,7 +145,10 @@ FM by the software modulator, with NinoTNC's GFSK 4800 pulse: Gaussian BT 0.5 (N
 unchanged. `hal_afsk_t.c4_start` takes the pulse's BT, so the job passes its profile's (60 for C4FSK, 50 for GFSK).
 Host test: aprsRadioTestPktGs (aprsRadioTest built with the switch on).
 
-![4800GI eye diagrams: software Gaussian, the chip's pulse, the hat](screens/gfsk4800_eye_compare.png)
+![4800GI as transmitted: eye diagram, FM levels and RF spectrum from an RTL-SDR](screens/eye_4800GI.png)
+
+The software Gaussian as transmitted by build p71 (where it is the default), from the same RTL-SDR recording:
+±1.2 kHz at the symbol instants and a 99% bandwidth of 5.2 kHz over the frames. The earlier comparison captures:
 
 | Signal | Level spread (std dev) | Worst-case opening | Opening, 1st to 99th percentile | Levels | 99% bandwidth |
 |---|---|---|---|---|---|
