@@ -56,6 +56,19 @@ host tests only, not yet checked on the radio. Add items below.
     3600 QPSK, 1200 AFSK) plus a framing (AX.25 HDLC, IL2P, IL2P+CRC) per channel, with the NinoTNC numbers and SETHW
     mapping onto the pairs they define. To plan: which pairs make sense (C4FSK's sync word assumes IL2P; G3RUH's
     scrambler goes with HDLC), the names, the settings layout and SETHW.
+12. **19.2K C4FSK IL2Pc (NinoTNC mode 1) on the DM-32.** Hat side done (HS-packet firmware 0.2.3, 2026-12-08: its
+    transmission decodes 13/13 in pdn-soundmodem; `CDEV19` / `CRXDEV19` set its transmit and receive deviation). The
+    radio's facts (docs/RX-DIRECT-PLAN.md): transmit flat to 9.6 kHz but the bias DAC stops at about +-3.3 kHz outer
+    (NinoTNC: 5 kHz; about 3.5 dB at the far end: pdn decodes it, the hat needs `RXDEV19 3300`); receive about
+    -3.5 dB at 6.5 kHz on the 32 kHz copy (use 32, not 24; the ring then holds 16 ms against 10 ms task reads); the
+    C4FSK soft modem at 9600 sym/s and its CPU to measure; a full +-5 kHz signal may touch the wide mode's clip
+    (about 4.8 kHz). Test partners: the hat, the second DM-32.
+13. **Plan only: OFDM-FM (pdn-soundmodem / M0LTE.OfdmFm).** The radio's transmission of `ofdm-fm-6k-fast` (QAM-64
+    2/3, about 22 kbit/s) decodes 5/5 in pdn-soundmodem with no measurable loss (bench playback, patch 0054). Not
+    known: the radio receiving it (needs a second transmitter: the second DM-32 with the same bench playback), the CPU
+    (no FPU: a fixed-point port) and RAM (about 12 KB free; whole-burst interleaving wants about 23 KB at 1900 bytes).
+    The 6 kHz presets fit the receive chain; the 8 kHz ones lose about 6 dB on their top carriers. AGPL code
+    (docs/BORROWED.md).
 
 Patch 0039 notes. Main menu: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
 (gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the

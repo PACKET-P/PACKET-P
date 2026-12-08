@@ -33,7 +33,7 @@ RadioFoundry like DM32-dstar and DM32-pocsag: a patch series plus our own source
 | 8-14 | BPSK 300/1200, QPSK 600/2400, AFSK 300 (HF modes) | FM audio | later, low value on FM |
 | 2 / 18 | 9600 GFSK IL2Pc (pdn fsk9600-il2p) | the receive copy at 24 kHz, the FM-keyed modulator (patch 0052) | done |
 | 0 / 16 | 9600 GFSK AX.25 (G3RUH; pdn fsk9600) | as mode 2, with HDLC, NRZI and the x¹⁷+x¹²+1 scrambler | to do (TODO 10) |
-| 1 / 17 | 19.2K C4FSK IL2Pc | none yet: 9600 sym/s; the transmit response above 4.8 kHz is the open question | refused |
+| 1 / 17 | 19.2K C4FSK IL2Pc | to do on the DM-32 (TODO 12): receive on the 32 kHz copy, transmit by the FM-keyed modulator at about +-3.3 kHz outer (its ceiling; NinoTNC uses 5 kHz). The MMDVM_HS hat carries it (firmware 0.2.3) | refused |
 | - | FreeDV DATAC, MS110D, ARDOP, OFDM-FM | none: too heavy for a CK803 without FPU, or > 4 kHz audio | not planned |
 
 ## Wire facts (sources: pdn-soundmodem docs/dev/mode-modulation-reference.md and Modems/*.cs, pymodem configs,
