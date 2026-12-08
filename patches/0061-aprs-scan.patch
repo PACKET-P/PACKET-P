@@ -1163,10 +1163,10 @@ index 7acf38f..8daaf26 100644
  			dirty = true;
  		if (ui_app_take_wake())
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index b1b841c..7ec041e 100644
+index b1b841c..4ff2d59 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -99,6 +99,30 @@ static char emerg_name[CODEPLUG_NAME_LEN + 1];
+@@ -99,6 +99,37 @@ static char emerg_name[CODEPLUG_NAME_LEN + 1];
  // --- small helpers ---
  
  const radio_view_t *ui_view(void) { return view; }
@@ -1174,16 +1174,23 @@ index b1b841c..7ec041e 100644
 +void ui_app_view_fix(radio_view_t *v)
 +{
 +	static channel_t fm_ch;		// the selected channel as the FM leg had it
++	static uint32_t fm_step_hz;	// and the VFO step (auto follows the width, and the APRS leg's may differ)
++	static bool fm_step_auto;
 +	static uint16_t fm_zone, fm_pos, fm_number;
 +	static uint8_t fm_vfo, fm_vfo_index;
 +	static bool fm_ok;
 +	bool same = fm_ok && fm_vfo == v->vfo && fm_vfo_index == v->vfo_index && fm_zone == v->zone_index &&
 +		    fm_pos == v->zone_pos && fm_number == v->channel_number;
 +	if (v->aprs_scan == RADIO_ASCAN_APRS) {
-+		if (same)
-+			v->ch = fm_ch;	// the hop's tuning stays out of sight: the APRS line and the pill show the leg
++		if (same) {
++			v->ch = fm_ch;	// the hop's tuning stays out of sight
++			v->vfo_step_hz = fm_step_hz;
++			v->vfo_step_auto = fm_step_auto;
++		}
 +	} else if (v->aprs_scan == RADIO_ASCAN_FM || v->aprs_scan == RADIO_ASCAN_PAUSED) {
 +		fm_ch = v->ch;
++		fm_step_hz = v->vfo_step_hz;
++		fm_step_auto = v->vfo_step_auto;
 +		fm_vfo = v->vfo;
 +		fm_vfo_index = v->vfo_index;
 +		fm_zone = v->zone_index;
@@ -1197,7 +1204,7 @@ index b1b841c..7ec041e 100644
  ui_frame_t *ui_frame(void) { return &stack[sp]; }
  uint8_t ui_depth(void) { return sp; }
  void ui_dirty(void) { dirty = true; }
-@@ -2579,7 +2603,8 @@ void ui_app_key(const input_event_t *ev)
+@@ -2579,7 +2610,8 @@ void ui_app_key(const input_event_t *ev)
  // banner a minute before, then the housekeeping task switches off (ui_app_power_off_due)
  static void use_tick(const radio_view_t *v)
  {
@@ -1207,7 +1214,7 @@ index b1b841c..7ec041e 100644
  		last_use_ms = now;
  		off_warned = false;
  	}
-@@ -2885,7 +2910,8 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+@@ -2885,7 +2917,8 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
  		}
  	}
  #endif
@@ -1359,7 +1366,7 @@ index 5d019fa..1943ab4 100644
  		d->back_to = UI_DUAL_NONE;
  		state_save();
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index 0f2e38d..5d6831a 100644
+index 0f2e38d..ebe50bb 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
 @@ -426,8 +426,10 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
@@ -1392,7 +1399,7 @@ index 0f2e38d..5d6831a 100644
  		if (filled) {
  			// On the filled strip the pill is the strip's full height (a one-cell pill leaves a line of the
  			// strip's color under it) against the bezel, its corners rounded by two pixels. Left of its middle the
-@@ -2443,6 +2445,111 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+@@ -2443,6 +2445,110 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
  	}
  }
  
@@ -1446,10 +1453,9 @@ index 0f2e38d..5d6831a 100644
 +	sb_u32(&b1, av.chat_unread, 1);
 +	unread = (uint16_t)(unread + av.chat_unread);
 +#endif
-+	// On the APRS leg both in the receive color (one line: the counts' color is the line's)
-+	bool on_aprs = v->aprs_scan == RADIO_ASCAN_APRS;
-+	t->head_col = on_aprs ? ui_col.rx : ui_col.fg;
-+	t->counts_col = on_aprs ? ui_col.rx : unread != 0 ? ui_col.warn : ui_col.fg;
++	// The same on both legs: a line that changed color on every hop flickers (the pill shows RX APRS on a signal)
++	t->head_col = ui_col.fg;
++	t->counts_col = unread != 0 ? ui_col.warn : ui_col.fg;
 +	return true;
 +}
 +
@@ -1504,7 +1510,7 @@ index 0f2e38d..5d6831a 100644
  static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
  {
  	if (v->state == RS_TX_DENIED)
-@@ -2571,7 +2678,22 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+@@ -2571,7 +2677,22 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
  		draw_chips(v, s);
  		if (ui_layout.sep_y >= 0)
  			gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
@@ -1528,7 +1534,7 @@ index 0f2e38d..5d6831a 100644
  	ui_draw_banner(s);
  	ui_draw_bottom(s, home_hint(v, s));
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index 704c791..8e0d638 100644
+index 704c791..d527c84 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
 @@ -406,13 +406,14 @@ in the radio's own APRS-IS client (`CONFIG_NET_APRSIS`, `tcp-services.md` 7), wh
@@ -1675,7 +1681,7 @@ index 704c791..8e0d638 100644
  heard (RX builds: the list, most recent first, dimmed when heard through a digipeater; a station with a position shows
  its distance and compass point from ours, `position_now` as DMR GPS Info uses it, "14.5 km NE" by `sb_range`,
  left out first when the row is too narrow, and nothing without a position on either side; that row's age is the
-@@ -583,7 +655,25 @@ tile, a zone and the VFO from the menu, PTT, long Back and its Back and OK, the
+@@ -583,7 +655,26 @@ tile, a zone and the VFO from the menu, PTT, long Back and its Back and OK, the
  the "Not listening" line on Compose, Messages and the APRS page, and not in APRS mode or while listening; on 160 px
  (`flows_k`) the log with and without the digipeater, a zone key, the knob and SK2.
  
@@ -1684,9 +1690,10 @@ index 704c791..8e0d638 100644
 +refused. The bottom of Home's activity area (`ascan_text`, `ascan_draw`, from `ui_draw_home`; the activity takes the
 +rows above) shows Scan: on an area of four or more rows two lines, "APRS scan 144.390" and "Msg N  Chat N" (unread
 +APRS messages and Chat); else one line, "APRS scan 144.390 Msg N Chat N", or the longest of "APRS 144.390 Msg N Chat
-+N" and "APRS Msg N Chat N" that fits; on a one-row area the line takes the row while the radio is idle. Both lines are
-+in the RX color while the receiver is on the APRS leg; otherwise the frequency in fg and the counts in the warning
-+color when anything is unread (one line: the counts' color). Paused, one line "APRS scan paused" in the warning color. The pill reads `SCAN` (`TOP_CHIP_SCAN`) instead of `IDLE`
++N" and "APRS Msg N Chat N" that fits; on a one-row area the line takes the row while the radio is idle. The lines look
++the same on both legs (a color change on every hop flickers): the frequency in fg and the counts in the warning color
++when anything is unread (one line: the counts' color). On the APRS leg the screens keep the selected channel's
++settings and VFO step from the last FM-leg view (`ui_app_view_fix`), so nothing on Home moves with the hops. Paused, one line "APRS scan paused" in the warning color. The pill reads `SCAN` (`TOP_CHIP_SCAN`) instead of `IDLE`
 +while Scan runs, on the merged strip too, `RX APRS` while a signal holds the APRS leg, `RX` on the FM leg; paused, as
 +without Scan. The SCAN chip and the scan hint don't show (`ui_st.scanning` leaves out `scan` 4), and Scan doesn't hold
 +off the auto power off. Long Back on Home goes Home as on any channel: it doesn't stop Scan (the row does, or Chat's
@@ -1702,7 +1709,7 @@ index 704c791..8e0d638 100644
  on the APRS frequency (`aprs_view_t.listening`), a callsign is set and the board can send APRS: the body of the APRS
  Compose screen and the Messages list, and a line of the APRS page's body (after a block reason, which wins). Chat
  doesn't need it: opening Chat turns the mode on.
-@@ -731,12 +821,13 @@ drew, `aprs_chat_seen`), `chat_serial` (bumped on every record, ours too) are in
+@@ -731,12 +822,13 @@ drew, `aprs_chat_seen`), `chat_serial` (bumped on every record, ours too) are in
  `chat_unread`, `chat_serial`). Any task reads it with `aprs_chat_count` / `aprs_chat_get(i)` (0 the
  oldest; a locked copy, `aprs_chat_t`).
  
@@ -1778,7 +1785,7 @@ index 9359045..ac7ea92 100644
  
  All of these are still layout 1: they were appended before any firmware with the settings store shipped. Page 0
 diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
-index 3545a69..0477d13 100644
+index 3545a69..443333b 100644
 --- a/docs/user/13-aprs.md
 +++ b/docs/user/13-aprs.md
 @@ -31,7 +31,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
@@ -1854,8 +1861,8 @@ index 3545a69..0477d13 100644
 +- On a channel the scan can't watch (PACKET, DMR, P25 and other digital channels), the scan pauses: the radio stays
 +  on your channel and Home says "APRS scan paused". It goes on by itself when you pick an FM channel again.
 +- Home is your channel's screen, with "APRS scan 144.390" and "Msg 0  Chat 0" at the bottom (one line on small
-+  screens): the APRS frequency, and the messages and Chat messages you haven't read (orange when there are any). It
-+  turns green while the radio listens to the APRS frequency.
++  screens): the APRS frequency, and the messages and Chat messages you haven't read (orange when there are any). The
++  screen stays on your channel while the radio checks the APRS frequency: nothing on it changes with each hop.
 +- The status bar's state box says **SCAN** (**RX APRS** while a packet comes in).
 +- Holding **Back** on Home doesn't stop it. To stop it, set **APRS mode** to Off on the APRS page, or hold **Back** in
 +  Chat and press **OK** at "Stop APRS mode?".
