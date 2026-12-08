@@ -1,0 +1,533 @@
+diff --git a/core/debuglink/debuglink_view.c b/core/debuglink/debuglink_view.c
+index ed63d70..606712a 100644
+--- a/core/debuglink/debuglink_view.c
++++ b/core/debuglink/debuglink_view.c
+@@ -761,6 +761,12 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
+ 		break;
+ 	case DL_VIEW_PKT:
+ 		debuglink_view_aprs(2, t);
++#if CONFIG_APRS_AFSK
++		// An APRS RF job's dead carrier, the transmitter's end to tx_off (aprs.md 6): last and longest, 0 = none
++		// measured. Here, not in the aprs section: that one is full
++		dl_text(t, "aprs.tx_tail_us=%u\naprs.tx_tail_max_us=%u\n", (unsigned)v->aprs_tail_us,
++			(unsigned)v->aprs_tail_max_us);
++#endif
+ 		break;
+ 	case DL_VIEW_NXDN:
+ 		debuglink_view_nxdn(v, t);
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+index 28e2877..87e29b6 100644
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -515,6 +515,11 @@ typedef struct {
+ 	uint8_t digi_refused;	// requests refused for the APRS hold, a counter that wraps (the UI's toast)
+ 	uint8_t aprs_scan;	// RADIO_ASCAN_*: APRS mode's Scan, the leg the receiver is on (scan is then SCAN_APRS)
+ 	uint32_t last_tx_ms;	// hal_millis() when the last transmission began, 0 = none yet
++#if CONFIG_APRS_AFSK
++	// An APRS RF job's dead carrier: microseconds from the board's end of transmission (hal_afsk_t.tx_done_cb) to the
++	// transmitter off, the last one measured and the longest since boot (0 = none: the board has no tx_done_cb)
++	uint32_t aprs_tail_us, aprs_tail_max_us;
++#endif
+ 	uint16_t tot_s;		// TX time-out, 0 = none
+ 	uint32_t last_rx_ms;	// hal_millis() at the end of the last reception, 0 = none yet
+ 	uint32_t vfo_step_hz;	// the VFO's step in use: as set, or with vfo_step_auto the width's (12.5 or 25 kHz); in
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 29a3c0d..4c001e1 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6537,6 +6537,34 @@ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
+ }
+ #endif
+ 
++// The board's end of transmission (hal_afsk_t.tx_done_cb, interrupt context): stamped for the dead carrier figure
++// (view.aprs_tail_us) and the radio task woken, so its tick ends the job at once rather than the next poll up to
++// RADIO_POLL_MS later (radio_sm_set_tx_wake)
++static void (*tx_wake)(void);
++static uint32_t (*tx_clock_us)(void);
++static volatile uint32_t tx_done_us;
++static volatile bool tx_done_seen;
++
++static void aprs_tx_done_isr(void)
++{
++	if (tx_clock_us != NULL) {
++		tx_done_us = tx_clock_us();
++		tx_done_seen = true;
++	}
++	if (tx_wake != NULL) {
++		tx_wake();
++	}
++}
++
++void radio_sm_set_tx_wake(void (*wake_isr)(void), uint32_t (*clock_us)(void))
++{
++	tx_wake = wake_isr;
++	tx_clock_us = clock_us;
++	if (board.afsk != NULL && board.afsk->tx_done_cb != NULL) {
++		board.afsk->tx_done_cb(aprs_tx_done_isr);
++	}
++}
++
+ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
+ {
+ 	uint8_t phase = sm->aprs_phase;
+@@ -6554,6 +6582,15 @@ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
+ 		board.afsk->tx_stop();
+ 	}
+ 	if (phase >= APRS_RF_KEYUP) {
++		if (tx_done_seen && tx_clock_us != NULL) {
++			// Up to the core's call: the board's own ramp down inside tx_off isn't dead carrier
++			uint32_t tail = tx_clock_us() - tx_done_us;
++			sm->view.aprs_tail_us = tail;
++			if (tail > sm->view.aprs_tail_max_us) {
++				sm->view.aprs_tail_max_us = tail;
++			}
++		}
++		tx_done_seen = false;
+ 		board.radio->tx_off();
+ 		sm->tx_end_ms = now_ms;
+ 	}
+@@ -6639,6 +6676,30 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
+ 	changed(sm);
+ }
+ 
++// APRS_RF_SEND: the job ended when the transmitter has finished (the software modulator's or the tones' and PCM's
++// tx_busy false, an air session's AIR_TX_DONE) or ran over APRS_SEND_MAX_MS. True when it ended. Every poll, and every
++// tick: the board's end wakes the tick (hal_afsk_t.tx_done_cb), so the transmitter goes off without waiting for a poll
++static bool aprs_rf_send_check(radio_sm_t *sm, uint32_t now_ms)
++{
++	bool done;
++#if CONFIG_PKT
++	if (!pkt_fm_tx && sm->aprs_job.nsyms != 0) {
++		done = air_session_tx_state(&pkt_ses) == AIR_TX_DONE;
++	} else
++#endif
++	{
++		done = !board.afsk->tx_busy();
++	}
++	if (done) {
++		aprs_rf_end(sm, APRS_RF_SENT, now_ms);
++	} else if (now_ms - sm->aprs_ms > APRS_SEND_MAX_MS) {
++		aprs_rf_end(sm, APRS_RF_TIMEOUT, now_ms);
++	} else {
++		return false;
++	}
++	return true;
++}
++
+ // Every poll while on the APRS frequency
+ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
+ {
+@@ -6678,6 +6739,7 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 		}
+ 		sm->aprs_phase = APRS_RF_KEYUP;		// before tx(): aprs_rf_end unkeys from here on
+ 		sm->aprs_ms = now_ms;
++		tx_done_seen = false;			// before any start: only this job's end is stamped
+ 		sm->view.state = RS_TX;			// speaker off, red LED on, before keying
+ 		sm->view.tx_auto = true;
+ 		sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
+@@ -6766,29 +6828,7 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 		sm->aprs_ms = now_ms;
+ 		break;
+ 	case APRS_RF_SEND:
+-#if CONFIG_PKT
+-		if (pkt_fm_tx) {
+-			if (!board.afsk->tx_busy()) {
+-				aprs_rf_end(sm, APRS_RF_SENT, now_ms);
+-			} else if (now_ms - sm->aprs_ms > APRS_SEND_MAX_MS) {
+-				aprs_rf_end(sm, APRS_RF_TIMEOUT, now_ms);
+-			}
+-			break;
+-		}
+-		if (sm->aprs_job.nsyms != 0) {
+-			if (air_session_tx_state(&pkt_ses) == AIR_TX_DONE) {
+-				aprs_rf_end(sm, APRS_RF_SENT, now_ms);
+-			} else if (now_ms - sm->aprs_ms > APRS_SEND_MAX_MS) {
+-				aprs_rf_end(sm, APRS_RF_TIMEOUT, now_ms);
+-			}
+-			break;
+-		}
+-#endif
+-		if (!board.afsk->tx_busy()) {
+-			aprs_rf_end(sm, APRS_RF_SENT, now_ms);
+-		} else if (now_ms - sm->aprs_ms > APRS_SEND_MAX_MS) {
+-			aprs_rf_end(sm, APRS_RF_TIMEOUT, now_ms);
+-		}
++		aprs_rf_send_check(sm, now_ms);
+ 		break;
+ 	default:
+ 		break;
+@@ -11250,6 +11290,11 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
+ 	t3_tick(sm, now_ms);
+ #endif
+ #endif
++#if CONFIG_APRS_AFSK
++	if (sm->aprs_phase == APRS_RF_SEND && aprs_rf_send_check(sm, now_ms)) {
++		outputs(sm);	// as the poll does after aprs_rf_service
++	}
++#endif
+ #if CONFIG_AIR_MODES
+ 	if (air_running()) {
+ 		air_tick(sm, now_ms);
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+index d015c5c..516b4a9 100644
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -669,9 +669,18 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+ // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
+ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms);
+ 
+-// Every RADIO_TICK_MS: the DMR call stack (poll, PTT keying, TX done, the DMR view). Nothing without CONFIG_DMR
++// Every RADIO_TICK_MS and on every RREQ_WAKE: the DMR call stack (poll, PTT keying, TX done, the DMR view), the end of
++// an APRS RF job's transmission
+ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms);
+ 
++#if CONFIG_APRS_AFSK
++// The APRS block's end of transmission (hal_afsk_t.tx_done_cb, registered here when the board has it): wake_isr is
++// called from the board's interrupt when a transmission has gone out, and must make the radio task call radio_sm_tick
++// at once (radio_task.c posts RREQ_WAKE from the interrupt); clock_us (interrupt safe) times the dead carrier
++// (view.aprs_tail_us). Either may be NULL. Without the board's hook the poll ends the job, as before
++void radio_sm_set_tx_wake(void (*wake_isr)(void), uint32_t (*clock_us)(void));
++#endif
++
+ // Hotspot frequencies the board can use: RX in a band, TX in a band that allows transmit (the amateur band plan does
+ // not apply, docs/spec/gotchas.md 8.7)
+ bool radio_sm_hotspot_freq_ok(uint32_t rx_hz, uint32_t tx_hz);
+diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
+index 4823d00..b205084 100644
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -131,6 +131,27 @@ static void wake(void)
+ }
+ #endif
+ 
++#if CONFIG_APRS_AFSK
++// The APRS transmitter's end (radio_sm_set_tx_wake, hal_afsk_t.tx_done_cb), from the board's interrupt: the job's
++// transmitter goes off on the tick this wakes, not at the next poll up to RADIO_POLL_MS later. One in the queue at a
++// time; its own flag, as the DMR wake's is set from a task
++static volatile bool isr_wake_posted;
++
++static void wake_from_isr(void)
++{
++	if (requests == NULL || isr_wake_posted) {
++		return;
++	}
++	isr_wake_posted = true;
++	radio_req_t req = { .type = RREQ_WAKE };
++	BaseType_t woken = pdFALSE;
++	if (xQueueSendFromISR(requests, &req, &woken) != pdTRUE) {
++		isr_wake_posted = false;	// the queue was full: the tick comes anyway
++	}
++	portYIELD_FROM_ISR(woken);
++}
++#endif
++
+ #if CONFIG_HOTSPOT
+ // radio_hotspot.c's way into the queue: from the host link task, never waiting except for a request that must not be
+ // lost (the leave: the channel comes back with it)
+@@ -284,6 +305,9 @@ static void radio_task(void *arg)
+ 				if (req.type == RREQ_WAKE) {
+ #if CONFIG_DMR
+ 					wake_posted = false;
++#endif
++#if CONFIG_APRS_AFSK
++					isr_wake_posted = false;
+ #endif
+ 					woken = true;
+ #if CONFIG_P25
+@@ -399,6 +423,9 @@ void radio_core_start(void)
+ #if CONFIG_DMR
+ 	dmr_call_set_wake(wake);
+ #endif
++#if CONFIG_APRS_AFSK
++	radio_sm_set_tx_wake(wake_from_isr, hal_micros);
++#endif
+ #if CONFIG_DMR_TRUNK
+ 	radio_sm_t3_brief(&sm);
+ 	shared_t3 = radio_t3v;
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 777021d..fd2cebf 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -176,6 +176,10 @@ on RF for the iGate rules (section 9.1).
+ `board.afsk` is NULL on boards without a tone path. A board that can only receive sets the `rx_*` members and leaves
+ `tx_start` NULL. Without a transmit path the reason is "no AFSK" and only DMR positions go out.
+ 
++Optional `tx_done_cb(cb)`: the core registers `cb` once (`radio_sm_set_tx_wake`), and the board calls it from
++interrupt context when a transmission from `tx_start`, `pcm_start` or `c4_start` has put its last sample out, as
++`tx_busy` goes false; never after `tx_stop`. A board without it (NULL) is polled as before (section 6).
++
+ ### 5.2 Transmit
+ 
+ The radio core keys the transmitter in FM, then the board switches the tone at each symbol boundary (a timer at the
+@@ -279,6 +283,14 @@ flag between them, a TX delay of flags before, 3 after), and:
+ 3. SEND: `board.afsk->tx_start`; at most 6 s.
+ 4. Back: transmitter off, the user's channel retuned exactly as it was.
+ 
++The end of SEND is checked on every poll (`RADIO_POLL_MS`, 25 ms) and every tick (`RADIO_TICK_MS`, 10 ms), with the
++same conditions (`aprs_rf_send_check`): the board's `tx_busy` false, or for a job through an air session its
++`AIR_TX_DONE`. A board with `hal_afsk_t.tx_done_cb` wakes the radio task from its interrupt at the end (`RREQ_WAKE`), so
++the transmitter goes off within a task switch rather than after up to a poll of dead carrier. The debug link's `pkt`
++section has the dead carrier the radio core adds, in microseconds from the board's callback to the core's
++`tx_off()` call (the board's own ramp down not included): `aprs.tx_tail_us` (the last job) and `aprs.tx_tail_max_us`
++(the longest since boot); both 0 without the callback.
++
+ While keyed, Home keeps the selected channel on screen. Its status pill says "TX APRS" and its activity says
+ "SENDING", without elapsed or remaining TX time. The ordinary status and activity return when the APRS job ends or is
+ aborted.
+diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
+index bb2e1ef..e062b8d 100644
+--- a/hal/hal_afsk.h
++++ b/hal/hal_afsk.h
+@@ -53,6 +53,11 @@ typedef struct {
+ 	// deviation, bt_x100 the Gaussian pulse's BT (60 for C4FSK, 50 for GFSK). False when the board's switch (hal_system_t.air_soft) isn't HAL_AIR_SOFT_FM, the
+ 	// pulse isn't one it has, or it can't. syms stays valid until tx_busy() is false; tx_busy and tx_stop as for tones
+ 	bool (*c4_start)(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100);
++	// Optional (NULL: none, the core polls tx_busy): register cb (NULL: none), which the board calls from interrupt
++	// context when a transmission started by tx_start, pcm_start or c4_start has put its last sample out, at the moment
++	// tx_busy goes false; not after a tx_stop. The core wakes its task with it, so the transmitter goes off at once
++	// rather than at the next poll. Registered once; cb stays valid
++	void (*tx_done_cb)(void (*cb)(void));
+ 	// Optional receive path (NULL / 0 when there is none). Set the rate with HAL_AFSK_RX_RATE()
+ 	uint32_t rx_rate_hz;
+ 	bool (*rx_start)(void);
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index 16a8d37..5633b8b 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -75,6 +75,7 @@ static struct {
+ } s = { .pulse = gauss, .mode = HAL_AIR_SOFT_FM };
+ 
+ static HRC_RAMFUNC void fm_end(void);
++static void (*fm_done)(void);	// hrc_air_soft_fm_done: called from the tick at an FM transmission's own end
+ 
+ #if CONFIG_PKT_BENCH
+ // Bench: what holds the tick off in an FM transmission. Every other handler wrapped for the transmission (its count,
+@@ -203,6 +204,9 @@ static HRC_RAMFUNC void tick(void)
+ 	}
+ 	if (s.fm && s.idx >= (uint32_t)s.n + 3u) {
+ 		fm_end();	// the last symbol's pulse has played out (it sits two symbols back in the window)
++		if (fm_done != NULL) {
++			fm_done();	// the caller's wake: the transmitter off now, not at its next poll of busy
++		}
+ 	}
+ }
+ 
+@@ -376,6 +380,11 @@ bool hrc_air_soft_fm_busy(void)
+ 	return busy;
+ }
+ 
++void hrc_air_soft_fm_done(void (*cb)(void))
++{
++	fm_done = cb;
++}
++
+ void hrc_air_soft_fm_stop(void)
+ {
+ 	uint32_t ps = hrc_irq_save();
+diff --git a/platform/hrc7000/air_softtx.h b/platform/hrc7000/air_softtx.h
+index db9204a..6acf110 100644
+--- a/platform/hrc7000/air_softtx.h
++++ b/platform/hrc7000/air_softtx.h
+@@ -20,6 +20,9 @@ bool hrc_air_soft(uint8_t set, hal_air_soft_stats_t *st);
+ bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100,
+ 			   uint8_t shift, uint16_t hz_x10);
+ bool hrc_air_soft_fm_busy(void);
++// cb (NULL: none) called from the timer interrupt when an FM transmission ends by itself, as busy goes false (not after
++// hrc_air_soft_fm_stop): hal_afsk_t.tx_done_cb through hrc_afsk.c
++void hrc_air_soft_fm_done(void (*cb)(void));
+ void hrc_air_soft_fm_stop(void);
+ 
+ #endif
+diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
+index 6340ab1..7792a85 100644
+--- a/platform/hrc7000/hrc_afsk.c
++++ b/platform/hrc7000/hrc_afsk.c
+@@ -40,6 +40,7 @@ static size_t (*gen)(int16_t *out, size_t max, int16_t amp);	// a PCM job's sour
+ static bool flat;
+ static uint32_t saved_bw;	// FM_BANDWIDTH before a flat job
+ static bool c4;			// a c4_start job: the software modulator draws it (air_softtx.c), not the FIFO
++static void (*done_cb)(void);	// hal_afsk_t.tx_done_cb: called from tick at a tone or PCM job's end
+ 
+ // Generate and push chunks while the FIFO has room (interrupt context, or task level before the timer starts). A chunk
+ // the full FIFO refused waits in chunk[] for the next tick: the modulator's phase has moved past it
+@@ -81,6 +82,9 @@ static void tick(void)
+ 	if (done && !pending && ++drain >= DRAIN_TICKS) {
+ 		hrc_timer_stop(TIMER_AFSK);
+ 		busy = false;
++		if (done_cb != NULL) {
++			done_cb();	// the core's wake: the transmitter off now, not at its next poll
++		}
+ 	}
+ }
+ 
+@@ -185,6 +189,15 @@ static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uin
+ }
+ #endif
+ 
++// hal_afsk_t.tx_done_cb: the tones' and PCM's end here (tick), the software modulator's in air_softtx.c
++static void tx_done_cb(void (*cb)(void))
++{
++	done_cb = cb;
++#if CONFIG_PKT && CONFIG_AIR
++	hrc_air_soft_fm_done(cb);
++#endif
++}
++
+ static bool tx_busy(void)
+ {
+ #if CONFIG_PKT && CONFIG_AIR
+@@ -264,6 +277,7 @@ const hal_afsk_t hrc_afsk = {
+ #if CONFIG_PKT && CONFIG_AIR
+ 	.c4_start = c4_start,
+ #endif
++	.tx_done_cb = tx_done_cb,
+ #if CONFIG_APRS_RX && CONFIG_DMR
+ 	.rx_rate_hz = HAL_AFSK_RX_RATE(HRC7000_FM_RX_RATE),
+ 	.rx_start = rx_start,
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 5e8e77b..d1d94a7 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -268,7 +268,22 @@ static const hal_air_t fake_air = { .fit = f_fit, .open = f_open, .close = f_clo
+ 	.tx_begin = f_false, .tx_queue = f_queue, .tx_space = f_space, .tx_end = f_void, .tx_abort = f_void,
+ 	.now_us = f_now_us };
+ #endif
++// hal_afsk_t.tx_done_cb: the core's callback, which the board calls from its interrupt at a transmission's end
++static void (*afsk_done_cb)(void);
++static bool afsk_no_cb;		// the board calls it (false), or acts as a board without the hook (true)
++static void a_tx_done_cb(void (*cb)(void)) { afsk_done_cb = cb; }
++// The board's timer interrupt: the last sample out at afsk_end_ms, tx_busy false and the callback
++static void afsk_isr(void)
++{
++	if (hw.afsk_busy && !hw.afsk_stuck && (int32_t)(now - hw.afsk_end_ms) >= 0) {
++		hw.afsk_busy = false;
++		if (afsk_done_cb != NULL && !afsk_no_cb) {
++			afsk_done_cb();
++		}
++	}
++}
+ static hal_afsk_t fake_afsk = { .tx_start = a_tx_start, .tx_busy = a_tx_busy, .tx_stop = a_tx_stop,	// a test swaps it
++	.tx_done_cb = a_tx_done_cb,
+ #if CONFIG_PKT
+ 	.c4_start = a_c4_start,
+ #endif
+@@ -491,6 +506,40 @@ static void run(uint32_t ms)
+ 	}
+ }
+ 
++// The radio task's side of radio_sm_set_tx_wake: the wake (RREQ_WAKE from the interrupt) counted, and a microsecond
++// clock: the test's milliseconds plus tail_us, the time the task took to run after the wake
++static int tx_wakes;
++static uint32_t tail_us;
++static void t_wake(void) { tx_wakes++; }
++static uint32_t t_clock_us(void) { return now * 1000u + tail_us; }
++
++// A transmission running: time in 1 ms steps, the radio task's tick every RADIO_TICK_MS and, as radio_task.c does, at
++// once on a wake (with `us` microseconds passed meanwhile), never a poll. The milliseconds from the transmitter's end
++// to the transmitter off, or -1 when it isn't off in 1 s past the end
++static int32_t end_on_ticks(uint32_t us)
++{
++	uint32_t end = hw.afsk_end_ms;
++	tail_us = 0;
++	for (int i = 0; i < 20000; i++) {
++		now++;
++		int w = tx_wakes;
++		afsk_isr();
++		if (tx_wakes != w) {
++			tail_us = us;
++			radio_sm_tick(&sm, now);
++		} else if (now % RADIO_TICK_MS == 0) {
++			radio_sm_tick(&sm, now);
++		}
++		if (!hw.keyed) {
++			return (int32_t)(now - end);
++		}
++		if ((int32_t)(now - end) > 1000) {
++			break;
++		}
++	}
++	return -1;
++}
++
+ // Run until the AFSK transmitter has started n times in all (CSMA waits a random number of slots)
+ static bool wait_start(int n, uint32_t max_ms)
+ {
+@@ -659,6 +708,49 @@ static void test_beacon_on_air(void)
+ 	CHECK(wait_start(2, 8000));
+ }
+ 
++// The end of a transmission (aprs.md 6): the board's callback wakes the radio task, whose tick ends the job at once
++// (not the next poll, up to RADIO_POLL_MS later), and the dead carrier from the callback to tx_off is measured
++// (view.aprs_tail_us, _max_us: the debug link's aprs.tx_tail_us). A board without the callback: the next tick
++static void test_tx_end_on_tick(void)
++{
++	reset();
++	radio_sm_set_tx_wake(t_wake, t_clock_us);
++	CHECK(afsk_done_cb != NULL);
++	afsk_no_cb = false;
++	aprs_set_test_call("q1tst");
++	configure(60, false);
++	run(59u * 1000u);
++	CHECK(wait_start(1, 5000) && hw.keyed && sm.view.state == RS_TX);
++	CHECK(sm.view.aprs_tail_us == 0 && sm.view.aprs_tail_max_us == 0);
++	int w0 = tx_wakes;
++	int32_t late = end_on_ticks(250);
++	printf("# tones: off %d ms after the end, tail %u us\n", (int)late, (unsigned)sm.view.aprs_tail_us);
++	CHECK(late == 0 && tx_wakes == w0 + 1);		// the same millisecond: the wake's tick, no poll
++	CHECK(hw.tx_off_calls == 1 && hw.stops == 1 && sm.aprs_phase == 0 && sm.view.state == RS_IDLE &&
++	      hw.rx_hz == CH_HZ);
++	CHECK(sm.view.aprs_tail_us == 250 && sm.view.aprs_tail_max_us == 250);
++	aprs_view_t v;
++	aprs_get_view(&v);
++	CHECK(v.rf_sent == 1 && v.rf_failed == 0);
++	// The next: a shorter tail, the longest kept
++	run(55u * 1000u);
++	CHECK(wait_start(2, 8000));
++	CHECK(end_on_ticks(100) == 0);
++	CHECK(sm.view.aprs_tail_us == 100 && sm.view.aprs_tail_max_us == 250);
++	// A board without the callback: the tick after tx_busy went false, within RADIO_TICK_MS; nothing measured
++	afsk_no_cb = true;
++	run(55u * 1000u);
++	CHECK(wait_start(3, 8000));
++	w0 = tx_wakes;
++	late = end_on_ticks(0);
++	CHECK(late >= 0 && late < (int32_t)RADIO_TICK_MS && tx_wakes == w0);
++	CHECK(hw.tx_off_calls == 3 && sm.aprs_phase == 0);
++	CHECK(sm.view.aprs_tail_us == 100 && sm.view.aprs_tail_max_us == 250);
++	aprs_get_view(&v);
++	CHECK(v.rf_sent == 3 && v.rf_failed == 0);
++	afsk_no_cb = false;
++}
++
+ // The test TX limit refuses a beacon whose frequency isn't on its list at key-up (APRS_RF_NO_KEY): nothing keyed, the
+ // radio back on the channel. With the APRS frequency on it, the beacon goes
+ static void test_tx_limit(void)
+@@ -1461,6 +1553,20 @@ static void test_packet_fm_c4(void)
+ 	CHECK(hw.keyed && hw.tone_hz == 0 && sm.view.state == RS_TX);
+ 	run((uint32_t)c4f.nsyms * 1000u / 4800u + 200u);
+ 	CHECK(!hw.keyed && hw.stops == stops0 + 1 && sm.view.state != RS_TX);
++	// The software modulator's end wakes the radio task (hal_afsk_t.tx_done_cb): off on that tick, the tail measured
++	radio_sm_set_tx_wake(t_wake, t_clock_us);
++	afsk_no_cb = false;
++	aprs_l2_view(&lv);
++	aprs_rx_frame(buf, fl, now);	// the SABM again: another UA
++	i = 0;
++	while (c4f.starts == 1 && i++ < 3000)
++		run(1);
++	CHECK(c4f.starts == 2 && hw.keyed && sm.view.state == RS_TX);
++	int w0 = tx_wakes;
++	int32_t late = end_on_ticks(180);
++	printf("# 9600CI: off %d ms after the end, tail %u us\n", (int)late, (unsigned)sm.view.aprs_tail_us);
++	CHECK(late == 0 && tx_wakes == w0 + 1 && hw.stops == stops0 + 2 && sm.view.state != RS_TX);
++	CHECK(sm.view.aprs_tail_us == 180 && sm.view.aprs_tail_max_us >= 180);
+ 	// The chip's pulse: an air interface session (none here), never c4_start
+ 	aprs_l2_disconnect(now);
+ 	c4f.mode = HAL_AIR_SOFT_CHIP;
+@@ -3744,6 +3850,7 @@ int main(void)
+ #endif
+ 	test_defaults();
+ 	test_beacon_on_air();
++	test_tx_end_on_tick();
+ 	test_tx_limit();
+ 	test_min_interval();
+ 	test_busy_channel();
