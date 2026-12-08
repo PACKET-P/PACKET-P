@@ -1,0 +1,311 @@
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+index c028775..635f153 100644
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -498,8 +498,13 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am,
+ 	if (back) {
+ 		// receiving already
+ 	} else if (mode == RADIO_MODE_DMR) {
++		// A wide data receive (hal_radio_t.rx, DM32-packet's 9600CI): the FD6818's wide-band filter, whose output is
++		// half the narrow one's, so the HR_C7000's AF gain doubled (measured: 0x3068 at the default gain gave no
++		// syncs). Every other DMR-set-up receive puts both back
++		bool wide = bw == RADIO_BW_25K && fd.variant->bw_data_wide != 0;
+ 		fd6818_set_freq(&fd, synth_hz(hz));
+-		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
++		fd6818_set_bandwidth(&fd, wide ? fd.variant->bw_data_wide : fd.variant->bw_dmr);
++		hrc7000_set_af_gain(&modem, wide ? (uint8_t)(2u * HRC7000_AF_GAIN_DEFAULT) : (uint8_t)HRC7000_AF_GAIN_DEFAULT);
+ 		fd6818_set_state(&fd, FD6818_STATE_RX);
+ 	} else {
+ 		fd6818_set_freq(&fd, synth_hz(hz));
+@@ -511,6 +516,7 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am,
+ #endif
+ 		fd6818_set_state(&fd, FD6818_STATE_RX);
+ 		hrc_dac_b_power(false);
++		hrc7000_set_af_gain(&modem, HRC7000_AF_GAIN_DEFAULT);	// after a wide data receive (the FM receive copy)
+ 		hrc7000_fm_rx(&modem, bw == RADIO_BW_25K);
+ 		hrc7000_audio_bits(&modem, 0, C7_AUDIO_FM_PLAY);	// FM plays on the analog path (speaker_source)
+ 		// The FD6818 detects the tone on its own demodulated audio: the C7000's detector gets no audio while the
+diff --git a/config/features.mk b/config/features.mk
+index 2408602..f6a1952 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -350,6 +350,10 @@ CONFIG_PKT_BENCH ?= n
+ # DM32-packet: 4800GI (GFSK 4800) sent by the software modulator keyed in FM, as 9600CI is, instead of the chip's
+ # physical layer (outer two levels through its DMR pulse). Off: not built, 4800GI stays on the chip. Needs PKT
+ CONFIG_PKT_GFSK_SOFT ?= n
++# DM32-packet: the baseband packet receivers (9600CI) ask the board's wide data receive (hal_radio_t.rx: RADIO_BW_25K in
++# an air mode): on the DM-32 the FD6818's wide-band filter, whose narrow mode clips 9600CI's outer symbols, and the
++# AF gain doubled to match (docs/RX-DIRECT-PLAN.md). Off: the DMR set-up's narrow receive as before. Acts only with PKT
++CONFIG_PKT_RX_WIDE ?= y
+ # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
+ # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
+ # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
+@@ -365,7 +369,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_GFSK_SOFT MBE2400
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_GFSK_SOFT PKT_RX_WIDE MBE2400
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+diff --git a/core/config.h b/core/config.h
+index 3685204..ceeb9ca 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -350,6 +350,10 @@
+ #ifndef CONFIG_PKT_GFSK_SOFT
+ #define CONFIG_PKT_GFSK_SOFT		0
+ #endif
++// DM32-packet: the baseband packet receivers on the board's wide data receive (RADIO_BW_25K in an air mode); on by default
++#ifndef CONFIG_PKT_RX_WIDE
++#define CONFIG_PKT_RX_WIDE		1
++#endif
+ // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
+ // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
+ // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index ea12dc6..0ee71fd 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6157,7 +6157,8 @@ static void pkt_tx_fill(void *ctx)
+ }
+ 
+ // The board to its DMR set-up on hz, the DMR stack stopped, the FM receive copy let go
+-static void pkt_board_dmr(radio_sm_t *sm, uint32_t hz)
++// wide: the board's wide data receive (CONFIG_PKT_RX_WIDE; 9600CI), else the air mode's own
++static void pkt_board_dmr(radio_sm_t *sm, uint32_t hz, bool wide)
+ {
+ 	static const subtone_t none = { TONE_NONE, 0 };
+ #if CONFIG_APRS_RX
+@@ -6168,7 +6169,7 @@ static void pkt_board_dmr(radio_sm_t *sm, uint32_t hz)
+ 	}
+ 	sm->board_mode = RADIO_MODE_DMR;
+ 	board.radio->set_mode(RADIO_MODE_DMR);
+-	board.radio->rx(hz, RADIO_BW_12K5, &none);
++	board.radio->rx(hz, wide ? RADIO_BW_25K : RADIO_BW_12K5, &none);
+ }
+ 
+ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+@@ -6181,7 +6182,7 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+ 	if (pkt_tap_on || board.air == NULL || (air_session_fit(board.air, m) & AIR_FIT_TX) == 0) {
+ 		return false;
+ 	}
+-	pkt_board_dmr(sm, hz);
++	pkt_board_dmr(sm, hz, CONFIG_PKT_RX_WIDE != 0);
+ 	pkt_air_rx_init(&pkt_rx, pkt_frame, NULL);
+ 	return air_session_open(&pkt_ses, board.air, m, &pkt_rx, pkt_buf, NULL, (uint16_t)PKT_C4FSK_BUF_SYMS, &ops, sm);
+ }
+@@ -6196,7 +6197,7 @@ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz)
+ 	    bb->rx_rate_hz != 8000u) {
+ 		return false;
+ 	}
+-	pkt_board_dmr(sm, hz);
++	pkt_board_dmr(sm, hz, false);	// 4800GI's +-1.2 kHz doesn't reach the narrow mode's clip
+ 	pkt_gfsk_rx_init(&pkt_grx, pkt_frame, NULL);
+ 	pkt_tap_on = bb->rx_start();
+ 	return pkt_tap_on;
+diff --git a/drivers/modem/hrc7000/hrc7000.c b/drivers/modem/hrc7000/hrc7000.c
+index 1da0eee..32042c6 100644
+--- a/drivers/modem/hrc7000/hrc7000.c
++++ b/drivers/modem/hrc7000/hrc7000.c
+@@ -67,6 +67,15 @@ void hrc7000_set_dac_gain(hrc7000_t *d, uint8_t code)
+ 	hrc7000_codec_wr(d, C7_CODEC_GCR_DACL, (uint8_t)(0x80u | d->dac_gain));
+ }
+ 
++void hrc7000_set_af_gain(hrc7000_t *d, uint8_t gain)
++{
++	uint32_t m = hrc7000_rd(d, C7_RF_MODE);
++	uint32_t want = (m & ~0x00FF0000u) | ((uint32_t)gain << 16);
++	if (want != m) {
++		hrc7000_wr(d, C7_RF_MODE, want);
++	}
++}
++
+ uint8_t hrc7000_dac_code(int db)
+ {
+ 	if (db <= 0) {
+diff --git a/drivers/modem/hrc7000/hrc7000.h b/drivers/modem/hrc7000/hrc7000.h
+index aa509c8..d44cff8 100644
+--- a/drivers/modem/hrc7000/hrc7000.h
++++ b/drivers/modem/hrc7000/hrc7000.h
+@@ -232,6 +232,10 @@ static inline uint8_t hrc7000_mic_db(uint8_t base_db, int8_t offset_db)
+ // Speaker line out gain, GCR_DACL bits 5:0: 0..31 = 0..-31 dB, 32..63 = +32..+1 dB (hardware-dm32.md 9.1; the
+ // direction checked at bring-up: code 0 and code 48 both louder than code 7). Kept in dac_gain
+ void hrc7000_set_dac_gain(hrc7000_t *d, uint8_t code);
++// RF_MODE b23:16, the AF receive gain in 1/16 steps (HRC7000_AF_GAIN_DEFAULT at power-on): the AF input's level into
++// the receivers and the FM receive copy (a board whose RF chip changes its audio level matches it here)
++#define HRC7000_AF_GAIN_DEFAULT	0x26u
++void hrc7000_set_af_gain(hrc7000_t *d, uint8_t gain);
+ // The GCR_DACL code for a gain in dB, clamped to the register's -31..+32 dB
+ #define HRC7000_DAC_MIN_DB	(-31)
+ #define HRC7000_DAC_MAX_DB	32
+diff --git a/drivers/rf/fd6818/fd6818.c b/drivers/rf/fd6818/fd6818.c
+index 72749e3..33ca423 100644
+--- a/drivers/rf/fd6818/fd6818.c
++++ b/drivers/rf/fd6818/fd6818.c
+@@ -84,6 +84,7 @@ const fd6818_variant_t fd6818_variant_default = {
+ 	.tx = tx_default, .tx_n = TBL_N(tx_default),
+ 	.fm_tx_prepare = fm_tx_prepare_default, .fm_tx_prepare_n = TBL_N(fm_tx_prepare_default),
+ 	.bw_fm_25k = FD6818_BW_FM_25K, .bw_fm_12k5 = FD6818_BW_FM_12K5, .bw_dmr = FD6818_BW_DMR,
++	.bw_data_wide = FD6818_BW_DATA_WIDE,
+ 	.band_words = fd6818_band_words,
+ 	.park_10hz = 14400000u,
+ 	.r40_tx = 0x3400u,
+diff --git a/drivers/rf/fd6818/fd6818.h b/drivers/rf/fd6818/fd6818.h
+index 1b407b8..4d09034 100644
+--- a/drivers/rf/fd6818/fd6818.h
++++ b/drivers/rf/fd6818/fd6818.h
+@@ -42,6 +42,9 @@ typedef struct {
+ 	const fd6818_regval_t *burst_tx;
+ 	uint16_t burst_tx_n;
+ 	uint16_t bw_fm_25k, bw_fm_12k5, bw_dmr;	// 0x43 values
++	// 0x43 for a wide data receive in the DMR set-up (the wide-band bit, 5: the narrow mode's demodulator output clips
++	// from about 2.4 kHz deviation; the wide one has half the level), 0 = none (bw_dmr)
++	uint16_t bw_data_wide;
+ 	uint32_t park_10hz;			// where post_init leaves the synthesizer, 0 if it doesn't tune
+ 	// fd6818_rx_sleep's 0x37 words: asleep in FM, asleep in DMR, awake. 0 = the default's (0x1D11, 0x1D00, then
+ 	// 0x1F1F and 0x1F0F)
+@@ -116,6 +119,7 @@ typedef struct {
+ #define FD6818_BW_FM_25K	0x3028u
+ #define FD6818_BW_FM_12K5	0x4008u
+ #define FD6818_BW_DMR		0x4048u
++#define FD6818_BW_DATA_WIDE	0x3068u	// bw_data_wide: the narrowest wide step that passes 9600CI unclipped (DM-32)
+ // AM: the narrowest receive filter (firlpf_bw 14:12 = 0, about 1.7 kHz; weak-signal bandwidth 0; narrow, bit 5 = 0)
+ #define FD6818_BW_AM		0x0048u
+ 
+diff --git a/hal/hal_radio.h b/hal/hal_radio.h
+index 599aacf..877281e 100644
+--- a/hal/hal_radio.h
++++ b/hal/hal_radio.h
+@@ -37,7 +37,9 @@ typedef struct {
+ typedef struct {
+ 	void (*init)(void);
+ 	void (*set_mode)(radio_mode_t mode);
+-	// Tune and receive. Out-of-band frequencies are refused (false)
++	// Tune and receive. Out-of-band frequencies are refused (false). In an air mode (set_mode DMR) bw is RADIO_BW_12K5
++	// for the mode's own receive; RADIO_BW_25K asks a wide data receive where the board has one (a wideband data
++	// mode on the air receive path, as DM32-packet's 9600CI), the normal one where it hasn't
+ 	bool (*rx)(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone);
+ 	// Transmit FM (or key up for DMR) on hz at a board power level index. False: not allowed here
+ 	bool (*tx)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index a50c8ff..0aaf138 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -475,6 +475,10 @@ aprsRadioTestPkt: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $
+ TESTS   += aprsRadioTestPktGs
+ aprsRadioTestPktGs: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
+ 	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PKT=1 -DCONFIG_PKT_GFSK_SOFT=1 -Wno-address -Wno-unused-function -o $@ $(APRSRT) $(PKTSRC) -lm
++# ... and with the baseband receivers on the air mode's own narrow receive (CONFIG_PKT_RX_WIDE off)
++TESTS   += aprsRadioTestPktNarrow
++aprsRadioTestPktNarrow: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
++	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PKT=1 -DCONFIG_PKT_RX_WIDE=0 -Wno-address -Wno-unused-function -o $@ $(APRSRT) $(PKTSRC) -lm
+ 
+ # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
+ TESTS   += radioListenBandsTest
+@@ -533,7 +537,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
+ 
+ run: run-core
+-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt aprsRadioTestPktGs quadratureTest serialmicTest miclevelTest resampleTest \
++run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt aprsRadioTestPktGs aprsRadioTestPktNarrow quadratureTest serialmicTest miclevelTest resampleTest \
+           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
+ 	./aprsRadioTest
+ 	./aprsRadioTestPkt
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 00960b6..db9f98b 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -38,6 +38,7 @@ static int checks;
+ // ---- fake board ----
+ static struct {
+ 	uint32_t rx_hz;
++	radio_bw_t rx_bw;	// the last rx()'s bandwidth
+ 	int tx_calls;
+ 	uint32_t tx_hz;
+ 	uint8_t tx_power;
+@@ -77,8 +78,8 @@ static void r_set_mode(radio_mode_t m) { board_mode_now = m; }
+ static int retune_while_aprs;
+ static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
+ {
+-	(void)bw;
+ 	(void)t;
++	hw.rx_bw = bw;
+ #if CONFIG_APRS_RX
+ 	if (hz != APRS_HZ && aprs_rx_listening()) {
+ 		retune_while_aprs++;
+@@ -223,6 +224,23 @@ static bool y_air_soft(uint8_t set, hal_air_soft_stats_t *st)
+ 	return true;
+ }
+ static const hal_system_t fake_system = { .air_soft = y_air_soft };
++
++// An air interface for the baseband receive session, off (fits nothing, as no air interface) unless a test turns it on
++static struct {
++	bool on;
++	int opens, closes;
++} fair;
++static uint32_t f_fit(const air_profile_t *p) { (void)p; return fair.on ? (AIR_FIT_RX | AIR_FIT_TX) : 0; }
++static bool f_open(const air_profile_t *p, air_event_cb_t cb, void *ctx) { (void)p; (void)cb; (void)ctx; fair.opens++; return fair.on; }
++static void f_close(void) { fair.closes++; }
++static void f_void(void) {}
++static bool f_false(void) { return false; }
++static bool f_queue(const air_tx_chunk_t *c) { (void)c; return false; }
++static uint8_t f_space(void) { return 0; }
++static uint32_t f_now_us(void) { return now * 1000u; }
++static const hal_air_t fake_air = { .fit = f_fit, .open = f_open, .close = f_close, .rx_restart = f_void,
++	.tx_begin = f_false, .tx_queue = f_queue, .tx_space = f_space, .tx_end = f_void, .tx_abort = f_void,
++	.now_us = f_now_us };
+ #endif
+ static hal_afsk_t fake_afsk = { .tx_start = a_tx_start, .tx_busy = a_tx_busy, .tx_stop = a_tx_stop,	// a test swaps it
+ #if CONFIG_PKT
+@@ -321,6 +339,7 @@ const board_t board = {
+ 	.afsk = &fake_afsk,
+ #if CONFIG_PKT
+ 	.system = &fake_system,
++	.air = &fake_air,
+ #endif
+ 	.audio = &fake_audio,
+ 	.audio_tap = &fake_tap,
+@@ -1349,6 +1368,33 @@ static void test_packet_carrier_led(void)
+ 	CHECK(!hw.green);
+ }
+ 
++// 9600CI's receive session on the board's wide data receive (CONFIG_PKT_RX_WIDE: RADIO_BW_25K in the DMR set-up), the
++// air mode's own with the switch off; a channel off packet goes back to the narrow set-up
++static void test_packet_rx_wide(void)
++{
++	reset();
++	strcpy(cp_name, "Q1TST");	// a callsign: a PACKET channel listens
++	aprs_set_test_call("Q1TST");
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	aprs_set_cfg(&c, now);
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = 3;	// C4FSK 9600
++	fake_tap.caps = AUDIO_TAP_FM_RX;	// the board can receive (aprs_can_receive)
++	fair.on = true;
++	fair.opens = fair.closes = 0;
++	radio_sm_init(&sm, now);
++	run(1000);
++	CHECK(fair.opens == 1 && board_mode_now == RADIO_MODE_DMR && hw.rx_hz == CH_HZ);
++	CHECK(hw.rx_bw == (CONFIG_PKT_RX_WIDE ? RADIO_BW_25K : RADIO_BW_12K5));
++	fair.on = false;
++	chan.mode = RADIO_MODE_FM;	// an FM channel: the session closes, the channel's own receive
++	radio_sm_init(&sm, now);
++	run(500);
++	CHECK(board_mode_now == RADIO_MODE_FM && hw.rx_bw == RADIO_BW_25K);
++	fake_tap.caps = 0;
++}
++
+ // The stations offered for a connect (aprs_pkt_stations): heard on the PACKET channel (RAM), connected to (saved with
+ // the settings, newest first), each once
+ // 9600CI keyed in plain FM by the software modulator (the switch's default): the job keys in FM with no sub-tone, hands
+@@ -2674,6 +2720,7 @@ int main(void)
+ 	// The packet build (aprsRadioTestPkt): its own tests only. The APRS ones above assume no packet session, and a
+ 	// KISS frame from the host opens one, which holds beacons and the digipeater
+ 	test_packet_carrier_led();
++	test_packet_rx_wide();
+ 	test_packet_fm_c4();
+ 	test_packet_fm_gfsk();
+ 	test_packet_stations();

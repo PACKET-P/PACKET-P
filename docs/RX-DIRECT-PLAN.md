@@ -120,8 +120,54 @@ know the rate. E4 (the status block) and E5 (the MCU ADC) no longer matter.
    the packet receive session.
 2. Measure the soft modem's and the GFSK demodulator's CPU at the higher rates (they expect 8 kHz today and would
    need their rate set).
-3. Look into the even-harmonic distortion (AF gain against deviation).
+3. ~~Look into the even-harmonic distortion~~: the FD6818's narrow-band mode, see the 2026-12-08 results.
 4. Then the receiver design below, and a 9600-baud GFSK receiver (NinoTNC modes 0 and 2) as the new capability.
+
+## Results (2026-12-08): the distortion and the 0x43 filter
+
+Signal: the hat's C4FSK test pattern (mode 3: +3 +3 -3 -3 through its pulse filter, close to a 1,200 Hz sine; harmonics
+-58 dB or lower on the SDR), the radio copy at 24 kHz, one setting changed at a time (bench image with the raw
+capture, patch 0050).
+
+- **The even-harmonic distortion is the FD6818's narrow-band mode.** In the packet receive set-up (0x43 = 0x4048, the
+  DMR word, whatever the channel's bandwidth) the copy runs flat into about +-16,600 counts at gain 0x26 from about
+  2.4 kHz real deviation: H2 -26 dB, H3 -17 dB at the hat's default CDEV4 2500 (about +-3 kHz), against -56/-49 dB at
+  CDEV4 1000. So today 9600CI's outer symbols are squashed (the framer's level tracking hides it).
+  - Not it: the HR_C7000 AF gain (RF_MODE b23:16, 0x08-0x40 scales the copy 3,500-28,000 counts, distortion
+    unchanged), the HR_C7000 receive bias (SIG_CENTER b15:0), the guide's demodulator gain (0x44 [12:11]) and DAC
+    level (0x23 [3:0]) (no effect on the DM-32), the filter step without the wide bit (0x7048).
+  - **It: the wide-band bit, 0x43 bit 5.** 0x4068 or 0x3068: H2/H3 -60/-54 to -60 dB. The bit halves the
+    demodulator's output (10,700 to 5,767 counts at CDEV4 1000). 0x3068 is the narrowest clean step (0x2068 starts to
+    cut, H3 -43 dB; 0x1068 H3 -25 dB).
+  - **Wide needs the AF gain doubled.** 0x3068 at gain 0x26 decodes nothing (0/20 at -72 dBm, not even a sync): the
+    soft modem's sync search expects the level. With 0x40 or 0x4C it decodes as before.
+- **Weak signals: wide wins.** Frames decoded (the node's NODES broadcasts through the hat, 9600CI, radio receive
+  only):
+
+  | Set-up | Signal | 0x4048 (today) | 0x4848 (weak filter = normal) | 0x3068, gain 0x4C | 0x3068, gain 0x40 |
+  |---|---|---|---|---|---|
+  | Radio without antenna (floor -128 dBm, thermal) | -110 dBm | 0/5 | | 5/5 | |
+  | | -107 dBm | 0/5 | | 5/5 | |
+  | | -103 dBm | 5/5 | | 5/5 | |
+  | Small antenna (floor -83 dBm, local broadband noise) | about -78 | 0/10 | 0/10 | 0/10 | 0/10 |
+  | | about -73 | 0/10 | 0/10 | 0/10 | 7/10 |
+  | | about -70 and up | 10/10 | 10/10 | 10/10 | 10/10 |
+
+  In thermal noise the wide set-up decodes at least 7 dB lower (few frames: to be repeated with a finer sweep); in
+  strong local noise the four are within a couple of dB. **The weak-signal filter field (0x43 [11:9]) made no
+  difference** (0x4848 against 0x4048).
+- **Done as patch 0051** (below) for 9600CI; 4800GI stays narrow. The thermal-noise sweep with more frames is still to
+  repeat.
+
+## Built (2026-12-08)
+
+- **Patch 0051, the wide receive for 9600CI** (`CONFIG_PKT_RX_WIDE`, on by default; `=n` is the old narrow set-up).
+  The packet session asks the board for a wide data receive (`hal_radio_t.rx` with `RADIO_BW_25K` in the DMR set-up;
+  every real DMR receive passes 12.5 kHz). The DM-32 then writes FD6818 0x43 = 0x3068 (`fd6818_variant_t.bw_data_wide`)
+  and the HR_C7000 AF gain 0x4C (`hrc7000_set_af_gain`); every other receive puts 0x4048 / 0x26 back. On the radio:
+  0x43 reads 0x3068 in the session, and the node's frames decode 10/10 at hat power 4, where 0x4048 got 0/10.
+  4800GI stays narrow (its +-1.2 kHz doesn't reach the clip). Host tests: `aprsRadioTestPkt` (wide) and
+  `aprsRadioTestPktNarrow` (switch off).
 
 ## If a candidate works: design sketch
 
