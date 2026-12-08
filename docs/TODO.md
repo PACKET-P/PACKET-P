@@ -46,6 +46,17 @@ host tests only, not yet checked on the radio. Add items below.
    detector on the provider's samples now counts the preamble every 10 ms (air_rx_counts_t.idle_tone, 0045). Against
    the hat with a 2.5 s preamble, the radio held its frame until the hat finished in 16 of 16 tries.
 
+10. **9600 GFSK AX.25 (G3RUH, NinoTNC mode 0, pdn-soundmodem's fsk9600)** (user, 2026-12-08). The modulation is mode
+    2's (9600 baud, BT 0.5, +-3 kHz: the 24 kHz receive copy and the FM-keyed modulator, patch 0052); what it adds is the
+    framing: AX.25 HDLC, NRZI and the x¹⁷+x¹²+1 scrambler. Interoperates with Dire Wolf, satellite modems and the hat's
+    mode 0 (whose mode 0 is itself not yet proven on air).
+11. **Plan only: framing chosen separately from the modulation** (user, 2026-12-08: "toggle IL2P and CRC separately to
+    the mode"). NinoTNC bundles the framing into each mode number (0 = 9600 GFSK AX.25, 2 = 9600 GFSK IL2Pc, 6 / 7 =
+    1200 AFSK AX.25 / IL2Pc ...) and has no separate switch. Idea: a modulation (9600 GFSK, 4800 GFSK, 9600 C4FSK,
+    3600 QPSK, 1200 AFSK) plus a framing (AX.25 HDLC, IL2P, IL2P+CRC) per channel, with the NinoTNC numbers and SETHW
+    mapping onto the pairs they define. To plan: which pairs make sense (C4FSK's sync word assumes IL2P; G3RUH's
+    scrambler goes with HDLC), the names, the settings layout and SETHW.
+
 Patch 0039 notes. Main menu: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
 (gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the
 baseband modes from the decoders' DCD, held 250 ms (0039 also used the signal strength, -114 dBm or more; with an
