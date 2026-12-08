@@ -16,6 +16,9 @@
 //   test_qpsk_channel sweep [N] [WAVDIR]   frames decoded against CNR, each channel, N frames a point (default 50);
 //                                    WAVDIR: also write each point's audio as an 8 kHz WAV (for pdn-soundmodem)
 //   test_qpsk_channel decode FILE.s16 ...  frames in 8 kHz recordings
+//   test_qpsk_channel keyup [NK] [WAVDIR|-] [PDN.f32|-] [SOURCE]  key-ups of 4 frames (300 ms, then a short
+//                                    preamble): frame 1 and frames 2-4 decoded (docs/QPSK-RECEIVER.md)
+//   test_qpsk_channel keyframes [NK]   the key-up bench's frames, for tools/pdn_keyup
 // Diagnostics: ber [CNR [PRE_MS]] (raw bit errors along long bursts; build with -DPKT_QPSK_TAP), mini [N] (a few points;
 // MINI2=1: the knee points the design was tuned on), point CH CNR N [SEED] (BDBG=1: burst by burst), cal HP HPO LP LPO
 // (the captured frame through a band-pass shape, noise free)
@@ -800,8 +803,230 @@ static void sweep(unsigned n, const char *wavdir)
 	}
 }
 
+// --- Several frames in one key-up ---
+// A key-up of KF frames: frame 1 after TXDELAY (300 ms), the rest after a short preamble with the carrier up. Sources:
+//   cont    our modulator, one continuous stream: 300 ms of preamble, frame 1, then 30 ms of preamble before each
+//           further frame (pkt_il2p_burst with a 30 ms gap)
+//   pdnsim  pdn-soundmodem's way, with our modulator: each frame modulated alone (its own carrier and phase from
+//           zero, its pulse tails cut) after 300 ms or 30 ms of preamble, the pieces butted together
+//   ours    our transmitter as aprs_ax25.c take_il2p builds it: 300 ms of preamble, the frames 4 bytes apart
+//   pdn     pdn-soundmodem's own audio (tools/pdn_keyup: QpskModem.Modulate per frame, 300 ms then 30 ms,
+//           concatenated, 12 kHz), read from a file the frames were rendered into (`keyframes` writes them)
+#define KF	4
+enum { KU_CONT, KU_PDNSIM, KU_OURS, KU_PDN, KU_N };
+static const char *const ku_name[KU_N] = {"cont", "pdnsim", "ours", "pdn"};
+static float *pdn_audio;	// key-ups: int32 count then that many floats at 12 kHz
+static size_t pdn_len, pdn_at;
+
+// Key-up k's frames: APRS frames whose text starts with their key-up and place (K07F3), for pdn's decoder's output
+static void keyup_frames(unsigned nk, uint64_t seed)
+{
+	rs = seed;
+	nf = nk * KF;
+	for (unsigned i = 0; i < nf; i++) {
+		flen[i] = aprs_frame(fdat[i], 10 + rnd() % 190);
+		char tag[8];
+		snprintf(tag, sizeof(tag), "K%02uF%u", i / KF % 100, i % KF + 1);
+		memcpy(fdat[i] + 30, tag, 5);
+	}
+}
+
+// 12 kHz to 8 kHz (windowed sinc, 3.8 kHz)
+static size_t resample_12k(const float *in, size_t n, double *out)
+{
+	size_t m = n * 2 / 3;
+	for (size_t j = 0; j < m; j++) {
+		double t = j * 1.5, v = 0;
+		long c = (long)t;
+		for (long k = c - 48; k <= c + 48; k++) {
+			if (k < 0 || k >= (long)n) {
+				continue;
+			}
+			double d = t - k, x = 2 * 3800.0 / 12000 * d;
+			double s = d == 0 ? 2 * 3800.0 / 12000 : sin(M_PI * x) / (M_PI * d);
+			double w = 0.42 + 0.5 * cos(M_PI * d / 49) + 0.08 * cos(2 * M_PI * d / 49);
+			v += in[k] * s * w;
+		}
+		out[j] = v * 15000;
+	}
+	return m;
+}
+
+// Key-up k's audio at 8 kHz, `lead` samples of quiet carrier either side
+static size_t keyup_audio(int src, unsigned k, double *x, size_t lead)
+{
+	static uint8_t bytes[8192];
+	static int16_t pcm[1 << 18];
+	const uint8_t *fp[KF];
+	for (unsigned j = 0; j < KF; j++) {
+		fp[j] = fdat[k * KF + j];
+	}
+	size_t m = 0;
+	for (size_t i = 0; i < lead; i++) {
+		x[m++] = 0;
+	}
+	if (src == KU_PDN) {
+		if (pdn_audio == NULL || pdn_at + 1 > pdn_len) {
+			return 0;
+		}
+		int32_t cnt;
+		memcpy(&cnt, &pdn_audio[pdn_at], 4);
+		m += resample_12k(pdn_audio + pdn_at + 1, (size_t)cnt, x + m);
+		pdn_at += 1 + (size_t)cnt;
+	} else if (src == KU_PDNSIM) {
+		for (unsigned j = 0; j < KF; j++) {
+			size_t nb = pkt_il2p_burst(fp + j, &flen[k * KF + j], 1, PKT_QPSK_PREAMBLE, (j ? 30u : 300u) * 3600u / 8000u,
+						   0, bytes, sizeof(bytes));
+			pkt_qpsk_tx_t t;
+			pkt_qpsk_tx_start(&t, bytes, nb, 12000);
+			size_t n = 0, w;
+			while ((w = pkt_qpsk_tx_pcm(&t, pcm + n, 256)) != 0) {
+				n += w;
+			}
+			n -= 13;	// cut a symbol after the last one's centre, as pdn's modulator does
+			for (size_t i = 0; i < n; i++) {
+				x[m++] = pcm[i];
+			}
+		}
+	} else {
+		size_t nb = pkt_il2p_burst(fp, &flen[k * KF], KF, PKT_QPSK_PREAMBLE, 300u * 3600u / 8000u,
+					   src == KU_CONT ? 30u * 3600u / 8000u : 4u, bytes, sizeof(bytes));
+		pkt_qpsk_tx_t t;
+		pkt_qpsk_tx_start(&t, bytes, nb, 12000);
+		size_t n = 0, w;
+		while ((w = pkt_qpsk_tx_pcm(&t, pcm + n, 256)) != 0) {
+			n += w;
+		}
+		for (size_t i = 0; i < n; i++) {
+			x[m++] = pcm[i];
+		}
+	}
+	for (size_t i = 0; i < lead; i++) {
+		x[m++] = 0;
+	}
+	return m;
+}
+
+static void write_wav(const char *wavpath)
+{
+	FILE *f = fopen(wavpath, "wb");
+	if (f == NULL) {
+		return;
+	}
+	uint32_t d = (uint32_t)naudio * 2, rr = 36 + d, rate = 8000, br = 16000, fmt = 16;
+	uint16_t one = 1, ba = 2, bits = 16;
+	fwrite("RIFF", 1, 4, f); fwrite(&rr, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f); fwrite(&fmt, 4, 1, f);
+	fwrite(&one, 2, 1, f); fwrite(&one, 2, 1, f); fwrite(&rate, 4, 1, f); fwrite(&br, 4, 1, f);
+	fwrite(&ba, 2, 1, f); fwrite(&bits, 2, 1, f); fwrite("data", 1, 4, f); fwrite(&d, 4, 1, f);
+	fwrite(audio, 2, naudio, f);
+	fclose(f);
+}
+
+// nk key-ups through the channel; *g1: first frames decoded (of nk), *g2: the rest (of nk * (KF - 1))
+static void keyup_point(const chan_t *c, int src, unsigned nk, uint64_t seed, const char *wavpath, unsigned *g1,
+			unsigned *g2)
+{
+	static double x[1 << 19];
+	static pkt_qpsk_rx_t r;
+	keyup_frames(nk, seed);
+	ngood = nother = 0;
+	naudio = 0;
+	memset(fgot, 0, sizeof(fgot));
+	rs = seed ^ 0x5555u;
+	for (unsigned k = 0; k < nk; k++) {
+		size_t nx = keyup_audio(src, k, x, 800);
+		naudio = channel(c, x, nx, audio, naudio, sizeof(audio) / 2, 2000 + rnd() % 400);
+	}
+	if (wavpath != NULL) {
+		write_wav(wavpath);
+	}
+	run_rx(audio, naudio, &r);
+	*g1 = *g2 = 0;
+	for (unsigned i = 0; i < nf; i++) {
+		if (fgot[i]) {
+			*(i % KF == 0 ? g1 : g2) += 1;
+		}
+	}
+}
+
+static void keyup_sweep(unsigned nk, const char *wavdir, const char *pdnfile, int only)
+{
+	static const double cnr[] = {9, 10, 12, 16, INFINITY};
+	char path[512];
+	if (pdnfile != NULL) {
+		size_t n;
+		int16_t *raw = load(pdnfile, &n);
+		pdn_audio = (float *)raw;
+		pdn_len = raw ? n / 2 : 0;
+	}
+	printf("Key-ups of %u frames (300 ms TXDELAY, then a short preamble), %u key-ups a point: frame 1 of %u / "
+	       "frames 2-%u of %u\n", KF, nk, nk, KF, nk * (KF - 1));
+	for (int src = 0; src < KU_N; src++) {
+		if ((only >= 0 && src != only) || (src == KU_PDN && pdn_audio == NULL)) {
+			continue;
+		}
+		pdn_at = 0;	// the file holds the points in this order
+		printf("  %-7s CNR dB", ku_name[src]);
+		for (int ch = 0; ch < CH_N; ch++) {
+			printf(" %12s", ch_name[ch]);
+		}
+		printf("\n");
+		for (size_t i = 0; i < sizeof(cnr) / sizeof(cnr[0]); i++) {
+			printf("  %13.0f ", cnr[i]);
+			for (int ch = 0; ch < CH_N; ch++) {
+				chan_t c = {ch, cnr[i], 0, 1, -1, -1};
+				if (wavdir != NULL) {
+					snprintf(path, sizeof(path), "%s/ku_%s_%s_%s.wav", wavdir, ku_name[src], ch_name[ch],
+						 isinf(cnr[i]) ? "clean" : (snprintf(path + 400, 16, "%02.0f", cnr[i]), path + 400));
+				}
+				unsigned g1, g2;
+				keyup_point(&c, src, nk, 11000u + (uint64_t)i * 13u + (uint64_t)ch, wavdir ? path : NULL, &g1, &g2);
+				printf("   %4u / %3u", g1, g2);
+				fflush(stdout);
+			}
+			printf("\n");
+		}
+	}
+}
+
+// The frames of each point's key-ups, one hex line each, a blank line after each key-up (tools/pdn_keyup renders
+// them): the same seeds as keyup_sweep; points in its order (CNR, then channel)
+static void keyup_export(unsigned nk)
+{
+	static const double cnr[] = {9, 10, 12, 16, INFINITY};
+	for (size_t i = 0; i < sizeof(cnr) / sizeof(cnr[0]); i++) {
+		for (int ch = 0; ch < CH_N; ch++) {
+			keyup_frames(nk, 11000u + (uint64_t)i * 13u + (uint64_t)ch);
+			for (unsigned f = 0; f < nf; f++) {
+				for (size_t b = 0; b < flen[f]; b++) {
+					printf("%02x", fdat[f][b]);
+				}
+				printf("\n");
+				if (f % KF == KF - 1) {
+					printf("\n");
+				}
+			}
+		}
+	}
+}
+
 int main(int argc, char **argv)
 {
+	if (argc >= 2 && strcmp(argv[1], "keyup") == 0) {
+		// keyup [NK] [WAVDIR|-] [PDN.f32|-] [SOURCE]
+		const char *wd = argc >= 4 && strcmp(argv[3], "-") != 0 ? argv[3] : NULL;
+		const char *pf = argc >= 5 && strcmp(argv[4], "-") != 0 ? argv[4] : NULL;
+		int only = -1;
+		for (int i = 0; argc >= 6 && i < KU_N; i++) {
+			only = strcmp(argv[5], ku_name[i]) == 0 ? i : only;
+		}
+		keyup_sweep(argc >= 3 ? (unsigned)atoi(argv[2]) : 12, wd, pf, only);
+		return 0;
+	}
+	if (argc >= 2 && strcmp(argv[1], "keyframes") == 0) {
+		keyup_export(argc >= 3 ? (unsigned)atoi(argv[2]) : 12);
+		return 0;
+	}
 	if (argc >= 2 && strcmp(argv[1], "sweep") == 0) {
 		sweep(argc >= 3 ? (unsigned)atoi(argv[2]) : 50, argc >= 4 ? argv[3] : NULL);
 		return 0;
