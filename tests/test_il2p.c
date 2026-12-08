@@ -1,13 +1,11 @@
 // IL2P codec tests: RS correction limits, encode/decode round trips over every frame shape, and byte-exact agreement
-// with MMDVM-TNC's encoder (the oracle, ref/MMDVM-TNC) in both directions.
+// with the IL2P specification's own example packets and Hamming table (draft v0.6, 16 March 2024: Nino Carrillo's
+// il2p-test, ref/il2p-test/doc) in both directions.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "../src/pkt/il2p.h"
-
-unsigned oracle_mmdvm_encode(const unsigned char *in, unsigned n, unsigned char *out);
-unsigned oracle_mmdvm_decode(const unsigned char *enc, unsigned char *out);
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); \
@@ -182,39 +180,70 @@ static void hex(const char *t, const uint8_t *p, size_t n)
 	printf("\n");
 }
 
-static void test_oracle(void)
+// The specification's "Example Encoded Packets": AX.25 without flags or FCS, IL2P with the trailing CRC and without
+// the sync word (maximum FEC)
+static const uint8_t spec_s_ax25[] = {0x96, 0x82, 0x64, 0x88, 0x8A, 0xAE, 0xE4, 0x96, 0x96, 0x68, 0x90, 0x8A, 0x94,
+				      0x6F, 0x81};
+static const uint8_t spec_s_il2p[] = {0x26, 0x57, 0x4D, 0x57, 0xF1, 0xD2, 0xA8, 0xF0, 0x6A, 0xF2, 0x7B, 0xAD, 0x23,
+				      0xBD, 0xC0, 0x7F, 0x00, 0x1D, 0x2B};
+static const uint8_t spec_ui_ax25[] = {0x86, 0xA2, 0x40, 0x40, 0x40, 0x40, 0x60, 0x96, 0x96, 0x68, 0x90, 0x8A, 0x94,
+				       0xFF, 0x03, 0xF0};
+static const uint8_t spec_ui_il2p[] = {0x6A, 0xEA, 0x9C, 0xC2, 0x01, 0x11, 0xFC, 0x14, 0x1F, 0xDA, 0x6E, 0xF2, 0x53,
+				       0x91, 0xBD, 0x47, 0x6C, 0x54, 0x54};
+static const uint8_t spec_i_ax25[] = {0x96, 0x82, 0x64, 0x88, 0x8A, 0xAE, 0xE4, 0x96, 0x96, 0x68, 0x90, 0x8A, 0x94,
+				      0x65, 0xB8, 0xCF, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38};
+static const uint8_t spec_i_il2p[] = {0x26, 0x13, 0x6D, 0x02, 0x8C, 0xFE, 0xFB, 0xE8, 0xAA, 0x94, 0x2D, 0x6A, 0x34,
+				      0x43, 0x35, 0x3C, 0x69, 0x9F, 0x0C, 0x75, 0x5A, 0x38, 0xA1, 0x7F, 0xA5, 0xDA,
+				      0xD8, 0xF6, 0xEA, 0x57, 0x37, 0x3D, 0xB1, 0x2A, 0xB0, 0xDE, 0x44, 0xA8, 0x20,
+				      0xD0, 0x1D, 0x5A, 0x2B, 0x38};
+
+// The draft's examples leave the header's byte 0 bit 7 clear: v0.6 calls it reserved and always sends 16 parity
+// symbols a block. Earlier drafts and Dire Wolf mark that maximum FEC with the bit set, and so does il2p_encode() (and
+// il2p_header() reads a clear bit as the baseline FEC), so the expected header is the example's with that one bit set
+// (descrambled, set, scrambled, its two RS parity bytes again); the payload blocks and the CRC are the example's bytes
+// as printed.
+static void spec_vector(const char *name, const uint8_t *ax25, size_t n, const uint8_t *il2p, size_t e)
 {
-	int same = 0, total = 0;
-	for (int t = 0; t < 600; t++) {
-		int kind = t % 6;
-		uint8_t f[1100], enc[IL2P_ENC_MAX], ora[3000], out[IL2P_AX25_MAX];
-		size_t n = make_frame(f, kind, rnd() % 400);
-		size_t e = il2p_encode(f, n, true, true, enc, sizeof(enc));
-		unsigned o = oracle_mmdvm_encode(f, (unsigned)n, ora);
-		total++;
-		bool eq = e == o && memcmp(enc, ora, e) == 0;
-		same += eq;
-		// MMDVM-TNC simplifies S and U frames (it forces P/F on SABM, DISC, DM, UA and drops S frame bits), so
-		// those are held to our own round trip only
-		if (kind == 3 || kind == 4) {
-			total--;
-			same -= eq;
-			continue;
-		}
-		if (!eq) {
-			CHECK(0, "encoder differs from MMDVM-TNC, kind %d n %zu", kind, n);
-			hex("frame", f, n < 20 ? n : 20);
-			hex("ours ", enc, e < 24 ? e : 24);
-			hex("mmdvm", ora, o < 24 ? o : 24);
-		}
-		int k = decode_all(ora, o, true, out, NULL);
-		CHECK(k == (int)n && memcmp(out, f, n) == 0, "ours decodes MMDVM-TNC's frame, kind %d n %zu", kind, n);
-		if (kind == 0 || kind == 1 || kind == 5) {	// its type 1 I frame decode reads an N(S) bit as the C bit
-			unsigned m = oracle_mmdvm_decode(enc, out);
-			CHECK(m == n && memcmp(out, f, n) == 0, "MMDVM-TNC decodes ours, kind %d n %zu -> %u", kind, n, m);
-		}
+	uint8_t want[64], hdr[IL2P_HDR_BYTES], enc[IL2P_ENC_MAX], out[IL2P_AX25_MAX];
+	memcpy(want, il2p, e);
+	il2p_descramble(il2p, hdr, IL2P_HDR_BYTES);
+	CHECK((hdr[0] & 0x80) == 0, "spec %s: header bit 7 clear", name);
+	hdr[0] |= 0x80;
+	il2p_scramble(hdr, want, IL2P_HDR_BYTES);
+	il2p_rs_encode(want, IL2P_HDR_ENC, 2);
+	size_t got = il2p_encode(ax25, n, true, true, enc, sizeof(enc));
+	CHECK(got == e && memcmp(enc, want, e) == 0, "spec %s: encoder differs", name);
+	if (got != e || memcmp(enc, want, e) != 0) {
+		hex("ours", enc, got);
+		hex("want", want, e);
 	}
-	printf("oracle: %d of %d frames byte-identical with MMDVM-TNC\n", same, total);
+	int fixed = -1;
+	int k = decode_all(want, e, true, out, &fixed);
+	CHECK(k == (int)n && memcmp(out, ax25, n) == 0 && fixed == 0, "spec %s: decodes -> %d", name, k);
+	// With errors: one symbol in the header, one in the payload block (where there is one), one CRC bit
+	memcpy(enc, want, e);
+	enc[2] ^= 0xA5;
+	if (e > IL2P_HDR_ENC + IL2P_CRC_BYTES) {
+		enc[IL2P_HDR_ENC] ^= 0x3C;
+	}
+	enc[e - 1] ^= 0x04;
+	int want_fixed = e > IL2P_HDR_ENC + IL2P_CRC_BYTES;	// fixed counts the payload blocks' symbols only
+	k = decode_all(enc, e, true, out, &fixed);
+	CHECK(k == (int)n && memcmp(out, ax25, n) == 0 && fixed == want_fixed, "spec %s: corrected -> %d fixed %d",
+	      name, k, fixed);
+}
+
+static void test_spec(void)
+{
+	static const uint8_t ham[16] = {0x00, 0x71, 0x62, 0x13, 0x54, 0x25, 0x36, 0x47, 0x38, 0x49, 0x5A, 0x2B, 0x6C,
+					0x1D, 0x0E, 0x7F};
+	for (unsigned v = 0; v < 16; v++) {
+		CHECK(il2p_hamming_enc((uint8_t)v) == ham[v], "spec Hamming table %u", v);
+	}
+	CHECK(il2p_hamming_dec(0x06) == 0x0E, "spec Hamming decode example");
+	spec_vector("S frame", spec_s_ax25, sizeof(spec_s_ax25), spec_s_il2p, sizeof(spec_s_il2p));
+	spec_vector("UI frame", spec_ui_ax25, sizeof(spec_ui_ax25), spec_ui_il2p, sizeof(spec_ui_il2p));
+	spec_vector("I frame", spec_i_ax25, sizeof(spec_i_ax25), spec_i_il2p, sizeof(spec_i_il2p));
 }
 
 int main(void)
@@ -224,7 +253,7 @@ int main(void)
 	test_scramble();
 	test_round_trip();
 	test_crc_catches();
-	test_oracle();
+	test_spec();
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
 	return fails != 0;
 }

@@ -10,7 +10,7 @@ VM=../research/vm
 HOST=$(sed -n 's/^HOST=//p' $VM/state.env)
 SSH="ssh -i $VM/key -o UserKnownHostsFile=$VM/kh -o BatchMode=yes root@$HOST"
 {
-	tar c --exclude=.git --exclude=tests/build src patches tests/*.c tests/*.py tests/bpq tests/Makefile tests/csky $(ls -d tests/caps tests/qpsk 2>/dev/null) tests/oracle tools docs ref/MMDVM-TNC ref/pymodem ref/pdn-soundmodem/samples/ninotnc ref/pdn-soundmodem/samples/qtsm ref/pdn-soundmodem/samples/pdn/pdn-mode00-fsk9600-50ms-48k.wav ref/pdn-soundmodem/samples/pdn/pdn-mode02-fsk9600-il2p-50ms-48k.wav ref/pdn-soundmodem/samples/pdn/pdn-mode04-fsk4800-il2p-50ms-48k.wav ref/pdn-soundmodem/samples/pdn/pdn-mode05-qpsk3600-50ms-48k.wav ref/pdn-soundmodem/samples/pdn/pdn-mode07-afsk1200-il2p-50ms-48k.wav ref/pdn-soundmodem/samples/demo emu
+	tar c --exclude=.git --exclude=tests/build src patches tests/*.c tests/*.py tests/bpq tests/Makefile tests/csky $(ls -d tests/caps tests/qpsk 2>/dev/null) tools docs ref/pymodem ref/pdn-soundmodem/samples/ninotnc ref/pdn-soundmodem/samples/qtsm ref/pdn-soundmodem/samples/pdn/pdn-mode00-fsk9600-50ms-48k.wav ref/pdn-soundmodem/samples/pdn/pdn-mode02-fsk9600-il2p-50ms-48k.wav ref/pdn-soundmodem/samples/pdn/pdn-mode04-fsk4800-il2p-50ms-48k.wav ref/pdn-soundmodem/samples/pdn/pdn-mode05-qpsk3600-50ms-48k.wav ref/pdn-soundmodem/samples/pdn/pdn-mode07-afsk1200-il2p-50ms-48k.wav ref/pdn-soundmodem/samples/demo emu
 } | $SSH "rm -rf $D && mkdir -p $D && tar x -C $D"
 if ! $SSH "[ -f /root/rf/.pin ] && [ \"\$(cat /root/rf/.pin)\" = $PIN ]"; then
 	git -C ../RadioFoundry archive $PIN | $SSH "rm -rf /root/rf && mkdir /root/rf && tar x -C /root/rf && echo $PIN > /root/rf/.pin"

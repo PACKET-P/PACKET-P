@@ -4,7 +4,6 @@ CXX ?= c++
 CFLAGS = -O1 -g -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined
 CXXFLAGS = -O1 -g -std=c++14 -w -fsanitize=address,undefined
 B = build
-MMDVM = ../ref/MMDVM-TNC
 # ASan loops on DEADLYSIGNAL under this WSL 6.18 kernel without ASLR off (see DM32-dstar's Makefile)
 RUN ?= setarch -R
 
@@ -146,20 +145,9 @@ $(B)/test_mode: test_mode.c ../src/pkt/pkt_mode.c ../src/pkt/pkt_mode.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -o $@ test_mode.c ../src/pkt/pkt_mode.c
 
-$(B)/oracle/.copied:
-	mkdir -p $(B)/oracle
-	cp $(MMDVM)/IL2PTX.* $(MMDVM)/IL2PRX.* $(MMDVM)/IL2PRS.* $(MMDVM)/AX25CRC.* $(MMDVM)/Hamming.* $(B)/oracle/
-	cp oracle/stub/*.h oracle/mmdvm_il2p.cpp $(B)/oracle/
-	touch $@
-
-$(B)/oracle.a: $(B)/oracle/.copied
-	cd $(B)/oracle && $(CXX) $(CXXFLAGS) -c IL2PTX.cpp IL2PRX.cpp IL2PRS.cpp AX25CRC.cpp Hamming.cpp mmdvm_il2p.cpp
-	ar rcs $@ $(B)/oracle/*.o
-
-$(B)/test_il2p: test_il2p.c $(PKT) ../src/pkt/il2p.h $(B)/oracle.a
-	$(CC) $(CFLAGS) -c test_il2p.c -o $(B)/test_il2p.o
-	$(CC) $(CFLAGS) -c ../src/pkt/il2p.c -o $(B)/il2p.o
-	$(CXX) $(CXXFLAGS) $(B)/test_il2p.o $(B)/il2p.o $(B)/oracle.a -o $@
+$(B)/test_il2p: test_il2p.c $(PKT) ../src/pkt/il2p.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -o $@ test_il2p.c $(PKT)
 
 clean:
 	rm -rf $(B)
