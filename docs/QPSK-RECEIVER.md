@@ -109,14 +109,85 @@ Not done, measured: pdn-style timing diversity (three phases at -T/4, 0, +T/4, u
 50 at the knees (about 0.2-0.3 dB) for three times the matched filters, equalizers and deframers (+1.5 KB RAM);
 detector diversity (a second deframer on differential decisions) adds about 1. Neither is worth the RAM.
 
+## Several frames in one key-up
+
+pdn-soundmodem sends the first frame of a key-up after TXDELAY (300 ms) and each further frame after a 30 ms token
+preamble (`SoundModemChannel.cs`, `item.Modulate(txDelay)` per frame). Each frame is modulated on its own: the carrier
+and the differential phase start again from zero, the last symbol's pulse is cut a symbol after its centre, the level
+is normalised per frame, and the pieces are written back to back. So within one carrier the next frame comes at a new
+carrier phase and a slightly different instant, with 54 symbols of reversals to find them in. Our own transmitter
+(`pkt_il2p_burst` from `take_il2p`) is one continuous stream with 4 bytes (16 symbols, 8.9 ms) of reversals between
+frames: shorter than pdn's 30 ms and phase continuous, so it needs nothing longer.
+
+The bench: `make -C tests qpsk-keyup NK=24 [WAVDIR=dir] [PDNF=file]` (`qpsk_sweep keyup`): key-ups of 4 random APRS
+frames, carrier off between key-ups, frame 1 counted apart from frames 2-4. Sources:
+
+- cont: our modulator, 300 ms of preamble, then 30 ms before each further frame, one continuous stream;
+- pdnsim: pdn's way with our modulator (each frame modulated alone and butted on);
+- ours: our transmitter's real burst (4-byte gaps);
+- pdn: pdn-soundmodem's own audio. `qpsk_sweep keyframes NK` writes the frames, `tools/pdn_keyup` (a small C# tool
+  on pdn's `QpskModem.Qpsk3600` at 12 kHz) renders each key-up as its transmitter does, and the bench resamples it to
+  8 kHz and puts it through the channels. `tools/qpsk_pdn_keyup.sh dir` runs pdn's decoder on the WAVs.
+
+Before, the later frames of pdn's key-ups lost: the DCD holds through the 30 ms preamble, so the taps, held at the
+last frame's carrier phase and instant, decided the next frame's sync word and header at the wrong angle; the restart
+at the data only runs on a burst's first frame. Through fm-mic, even clean, 7 of 72 pdnsim frames were lost.
+
+The change (`PKT_QPSK_WARM`, 24): a run of 24 reversals with the DCD up after a frame sets the receiver up again as for
+a new burst (gain on the preamble, the restart at the data), with the taps the last frame left as a fourth start,
+turned to the new frame's angle (fourth power of their own outputs) and scored untaught. They are kept unless a fresh
+start fits the data's first symbols better by half; when they fit to -12 dB no fresh start is tried. Kept, they learn
+slowly from there (the fast LMS of a new burst is not needed). Taps from noise are never a start: only after a sync.
+Timing and carrier frequency carry on as they were. 24 reversals: our own 16-symbol gaps do not trigger it (a re-arm
+there cost 5-7 frames of 72 at 9 dB through the voice path; continuous phase, nothing to find).
+
+Frames 2-4 decoded, of 72 (24 key-ups a point; frame 1 of 24 in brackets, before / after):
+
+| source | CNR | fm-data before | after | fm-mic before | after | fm-meas before | after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| pdn | 9 | 65 (24) | 68 (24) | 49 (17) | 51 (16) | 42 (13) | 31 (9) |
+| pdn | 10 | 66 (24) | 71 (24) | 66 (20) | 67 (19) | 57 (20) | 64 (19) |
+| pdn | 12 | 72 | 72 | 70 | 70 | 71 | 72 |
+| pdn | 16 | 72 | 72 | 71 | 72 | 72 | 72 |
+| pdn | clean | 72 | 72 | 72 | 72 | 72 | 72 |
+| pdnsim | 9 | 59 (24) | 69 (23) | 45 (13) | 51 (15) | 36 (15) | 50 (16) |
+| pdnsim | 10 | 64 | 72 | 50 (23) | 62 (22) | 43 (19) | 57 (17) |
+| pdnsim | 12 | 69 | 72 | 62 | 72 | 66 | 72 |
+| pdnsim | 16 | 71 | 72 | 61 | 72 | 64 | 72 |
+| pdnsim | clean | 72 | 72 | 65 | 72 | 67 | 72 |
+| cont | 9 | 69 (23) | 68 (23) | 54 (12) | 45 (12) | 40 (12) | 51 (18) |
+| cont | 10 | 72 | 72 | 65 (21) | 66 (20) | 55 (16) | 66 (22) |
+| cont | 12-clean | 72 | 72 | 71-72 | 71-72 | 72 | 72 |
+| ours | 9 | 72 (23) | 72 (23) | 57 (16) | 63 (16) | 43 (11) | 44 (12) |
+| ours | 10 | 72 | 72 | 69 (19) | 69 (19) | 61 (20) | 61 (20) |
+| ours | 12-clean | 71-72 | 71-72 | 72 | 72 | 72 | 72 |
+
+Frame 1 is 23 or 24 of 24 wherever not shown. At 9-10 dB (past the knee for fm-mic and fm-meas) a change anywhere in the
+receiver moves single points by several frames either way (frame 1 itself moves by up to 4 of 24 at 9 dB), so read the
+knee rows as noise of about +-5; the clear gains are pdnsim everywhere and pdn at 10 dB, and from 12 dB up no later
+frame is lost on any source.
+
+pdn-soundmodem's decoder on the same audio (frame 1 of 24 / frames 2-4 of 72): fm-data 9 dB 20/62 (pdn) 23/70
+(pdnsim) 23/72 (ours) 22/71 (cont), 24/72 from 10 dB on every source; fm-mic and fm-meas 0 below 16 dB, 0-2 / 1-7 at
+16 dB, 1-4 / 4-11 clean. It decodes its own later frames no worse than its first: the token preamble is enough for it,
+and for us now.
+
+The existing bench is unchanged: `MINI2=1 qpsk_sweep mini 50` 568 as before (d8 37, d9 48, m10 49, m12 48, m16 50,
+x10 37, x12 50, x16 50, offsets 199); `make -C tests test` passes (cap_bad 1 frame, no RS fix; radio 1's SDR bursts
+30 of 30; tests/caps). RF host tests aprsRadioTestPkt, aprsRadioTestPktDiag and aprsRadioTest pass on build/rf.
+
 ## Cost
 
 - CPU (CK803S under QEMU's instruction plugin, `tests/csky/run_qpsk.sh`, pkt_qpsk at -O2): 866 instructions an 8 kHz
-  sample on bursts, 845 on noise (6.9 M/s, about 18.6 % of 168 MHz at 4.5 cycles an instruction), against 546 / 541
+  sample on bursts, 845 on noise (with the key-up restart: 872 and 846; the bench's bursts are 400 samples apart, so
+  the DCD often holds between them and each now gets the restart the old receiver skipped; `PKT_QPSK_WARM=0` measures
+  868 / 846 in the same run) (6.9 M/s, about 18.6 % of 168 MHz at 4.5 cycles an instruction), against 546 / 541
   (11.7 %) before. Over the 15 % aim. The restart (three starts x three passes x 28 symbols) is a one-off burst of
   roughly 50k instructions when a burst's data begins.
-- RAM: `pkt_qpsk_rx_t` 1192 bytes against 840 (+352: the T/2 history of 64 int16 pairs, 5 complex taps, state).
-- Image: FLASH 646036 B (71.7 %), RAM 202424 B (95.7 %) static.
+- RAM: `pkt_qpsk_rx_t` 1192 bytes against 840 (+352: the T/2 history of 64 int16 pairs, 5 complex taps, state); the
+  key-up restart's two fields fit in padding (1180 bytes on the CK803S either way).
+- Image: FLASH 646036 B (71.7 %), RAM 202424 B (95.7 %) static; with the key-up restart (build/p68) FLASH 646596 B,
+  RAM 202432 B.
 
 ## Next steps
 
