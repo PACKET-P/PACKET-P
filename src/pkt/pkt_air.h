@@ -2,7 +2,7 @@
 // symbols, through the framer to whichever provider the board has (on the DM-32UV: the HR_C7000 transmitting, the
 // soft modem receiving on the discriminator copy).
 //
-//   9600 C4FSK (NinoTNC mode 3, MMDVM-TNC mode 2): 4800 symbols/s, 4 levels, the DMR dibit map (01 +3, 00 +1,
+//   9600 C4FSK (NinoTNC mode 3): 4800 symbols/s, 4 levels, the DMR dibit map (01 +3, 00 +1,
 //     10 -1, 11 -3: hal_air.h's own), Gaussian BT 0.6, 2.5 kHz outer deviation. Preamble 0x77 (+3 -3 ...), then
 //     the 16 outer symbols 5D 57 DF 7F in place of IL2P's 24-bit sync word, then the IL2P bytes, four symbols each
 //   4800 GFSK (NinoTNC mode 4): 4800 symbols/s, 2 levels, 1 = positive deviation (+3), 1.2 kHz (MSK, h = 0.5),

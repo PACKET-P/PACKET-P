@@ -24,8 +24,8 @@ not correct, even on a strong signal. In the other direction, hat to radio, it w
   datasheet has no transmit filter setting.
 - A root-raised-cosine pulse only gives a clean eye with the matching filter at the receiver. DMR radios have it. A
   packet receiver like the hat's ADF7021, or a NinoTNC, has none: it slices the demodulated signal directly.
-- NinoTNC and MMDVM-TNC both send and expect a Gaussian pulse of BT 0.6 (MMDVM-TNC `Mode2TX.cpp`; Nino's simulator
-  `gauss4fsk_9600.ini`; M0LTE's soundmodem matches it). An ideal BT 0.6 pulse spreads the levels by only about
+- NinoTNC sends and expects a Gaussian pulse of BT 0.6 (Nino's simulator `gauss4fsk_9600.ini`; M0LTE's soundmodem
+  matches it). An ideal BT 0.6 pulse spreads the levels by only about
   31 Hz at the symbol centre, so it isn't the limit.
 - The deviation was not wrong. An alternating preamble through root-raised cosine peaks about √2 higher than the
   outer level, which looked like over-deviation on the SDR. (A first "fix" that lowered the deviation was wrong and

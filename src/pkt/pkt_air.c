@@ -16,7 +16,7 @@ void pkt_cap_trigger(void) __attribute__((weak));
 #define SYNC_INVERTED	1
 #define PREAMBLE	0x77u	// as dibits 01 11 01 11: +3 -3 +3 -3, the alternating preamble (the provider's idle byte)
 #define PREAMBLE_2L	0x55u	// the same alternation as 2-level data bits (1 = +3): 0x77 there is - + + + - + + +
-#define SPACER_BYTES	10u	// preamble bytes after each frame (MMDVM-TNC): the next sync's run-in and the filter's tail
+#define SPACER_BYTES	10u	// preamble bytes after each frame: the next sync's run-in and the filter's tail
 
 static inline bool four(const air_mode_t *m)
 {
@@ -141,7 +141,7 @@ const air_mode_t pkt_air_c4fsk9600 = {
 		.sym_rate = 4800,
 		.levels = 4,
 		.shape = AIR_SHAPE_GAUSS,
-		.shape_param = 60,		// NinoTNC and MMDVM-TNC: Gaussian BT 0.6
+		.shape_param = 60,		// NinoTNC: Gaussian BT 0.6
 		.dev_outer_hz = 2500,		// NinoTNC's target (inner 833 Hz)
 		.timing = AIR_TIMING_CONTINUOUS,
 		.bw = RADIO_BW_12K5,

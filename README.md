@@ -27,14 +27,14 @@ DM-32 Packet supports five of the [NinoTNC](https://tarpn.net/t/nino-tnc/nino-tn
 
 ### Currently supported
 
-| Mode | Short name | Path | NinoTNC mode | MMDVM-TNC mode | Status |
-|---|---|---|---|---|---|
-| C4FSK 9600 baud, IL2P | 9600CI | DMR| 3 | 2 | Bench tested |
-| GFSK 4800 baud, IL2P | 4800GI | DMR| 4 | – | Bench tested |
-| GFSK 9600 baud, AX.25 (G3RUH) | 9600G | DMR (24 kHz copy, FM-keyed) | 0 | – | Simulated (pdn-soundmodem both ways) |
-| QPSK 3600 baud, IL2P | 3600QI | FM | 5 | – | Untested |
-| AFSK 1200 baud, IL2P | 1200AI | FM | 7 | – | Untested |
-| AFSK 1200 baud, AX.25 | 1200A | FM | 6 | 1 | Works upstream |
+| Mode | Short name | Path | NinoTNC mode | Status |
+|---|---|---|---|---|
+| C4FSK 9600 baud, IL2P | 9600CI | DMR| 3 | Bench tested |
+| GFSK 4800 baud, IL2P | 4800GI | DMR| 4 | Bench tested |
+| GFSK 9600 baud, AX.25 (G3RUH) | 9600G | DMR (24 kHz copy, FM-keyed) | 0 | Simulated (pdn-soundmodem both ways) |
+| QPSK 3600 baud, IL2P | 3600QI | FM | 5 | Untested |
+| AFSK 1200 baud, IL2P | 1200AI | FM | 7 | Untested |
+| AFSK 1200 baud, AX.25 | 1200A | FM | 6 | Works upstream |
 
 The DMR chip shapes 4FSK for DMR receivers only, so 9600CI is shaped in software instead: see [docs/C4FSK-SOFT-SHAPING.md](docs/C4FSK-SOFT-SHAPING.md).
 
@@ -43,8 +43,7 @@ The DMR chip shapes 4FSK for DMR receivers only, so 9600CI is shaped in software
 | Project | Author | Used for |
 |---|---|---|
 | [RadioFoundry](https://github.com/radiofoundry/radiofoundry) | Maintained by Spencer Fowler N4NQV & Alan Barrow KM4BA | Base firmware |
-| [MMDVM-TNC](https://github.com/g4klx/MMDVM-TNC) | Jonathan Naylor G4KLX | C4FSK 9600 / AFSK 1200 modem reference, SETHW modes 1–2, IL2P test vectors |
-| [NinoTNC](https://github.com/ninocarrillo) ([pymodem](https://github.com/ninocarrillo/pymodem), [N9600A-sim](https://github.com/ninocarrillo/N9600A-sim)) | Nino Carrillo KK4HEJ | IL2P spec + CRC trailer, mode numbering, GFSK/QPSK/C4FSK parameters |
+| [NinoTNC](https://github.com/ninocarrillo) ([pymodem](https://github.com/ninocarrillo/pymodem), [N9600A-sim](https://github.com/ninocarrillo/N9600A-sim)) | Nino Carrillo KK4HEJ | IL2P spec + CRC trailer and its example packets (test vectors), mode numbering, GFSK/QPSK/C4FSK parameters |
 | [pdn-soundmodem](https://github.com/packet-net/pdn-soundmodem) | Tom Fanning M0LTE | Soundmodem reference for the baseband modes |
 | [QtSoundModem](https://github.com/g8bpq/QtSoundModem) / [LinBPQ](https://github.com/g8bpq) | John Wiseman G8BPQ | Modem reference; BBS command set and list format for the mail client |
 
@@ -57,7 +56,6 @@ The DMR chip shapes 4FSK for DMR receivers only, so 9600CI is shaped in software
 | [pymodem](https://github.com/ninocarrillo/pymodem) | MIT |
 | [il2p-test](https://github.com/ninocarrillo/il2p-test) | BSD-3-Clause |
 | [const-gen](https://github.com/ninocarrillo/const-gen) | BSD-3-Clause |
-| [MMDVM-TNC](https://github.com/g4klx/MMDVM-TNC) | GPL-2.0-or-later |
 | [gfsk-gen](https://github.com/ninocarrillo/gfsk-gen) | GPL-3.0 |
 | [QtSoundModem](https://github.com/g8bpq/QtSoundModem) | GPL-3.0-or-later |
 | [pdn-soundmodem](https://github.com/packet-net/pdn-soundmodem) | AGPL-3.0 |
