@@ -1,0 +1,98 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 901be15..24d45b4 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -509,8 +509,8 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
+ // An APRS-IS line from the host helper (KISS SetHardware 'G')
+ void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms);
+ #if CONFIG_PKT
+-// KISS SetHardware for the packet modes (core/pkt/pkt_mode.h): a mode, saved or until restart, or MMDVM-TNC's
+-// levels. An applied frame goes back to the host as it came; a refused one doesn't. False: not ours (a tag)
++// KISS SetHardware for the packet modes (core/pkt/pkt_mode.h): a NinoTNC mode, saved or until restart. An applied
++// frame goes back to the host as it came; a refused one doesn't. False: not ours (a tag)
+ bool aprs_pkt_sethw(const uint8_t *p, size_t n, uint32_t now_ms);
+ #endif
+ // KISS-encoded bytes for the host: copies up to max, returns the count (0 = nothing waiting)
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index ab545cc..016fccd 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -638,14 +638,6 @@ bool aprs_pkt_sethw(const uint8_t *p, size_t n, uint32_t now_ms)
+ 				aprs_set_cfg(&c, now_ms);
+ 			}
+ 		}
+-	} else {
+-		aprs_cfg_t c;
+-		aprs_get_cfg(&c);
+-		// MMDVM-TNC's levels: the transmit level of the family in use (its mode 2 is C4FSK, mode 1 the audio modes),
+-		// 0-255 onto ours, 0-100. Its receive level has no counterpart: the receivers follow the level themselves
+-		uint8_t t = h.tx_level[aprs_modem() == PKT_MODE_C4FSK9600 ? 1 : 0];
+-		c.level = (uint8_t)((t * 100u + 127u) / 255u);
+-		aprs_set_cfg(&c, now_ms);
+ 	}
+ 	LOCK();
+ 	host_emit(KISS_CMD_SETHW, p, n);
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index ac56b3f..0c43ac3 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -272,7 +272,7 @@ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms)
+ 	case KISS_CMD_SETHW:
+ #if CONFIG_PKT
+ 		if (aprs_pkt_sethw(f + 1, n - 1u, now_ms)) {
+-			break;	// a packet mode (NinoTNC or MMDVM-TNC numbering)
++			break;	// a packet mode (NinoTNC numbering)
+ 		}
+ #endif
+ 		if (n >= 2 && f[1] == KISS_TAG_IS_LINE) {
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 4c001e1..1b9cdf7 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6720,7 +6720,7 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 		bool busy = st->noise < radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);	// a carrier
+ #if CONFIG_PKT
+ 		if (sm->aprs_job.nsyms != 0) {
+-			// A baseband mode (C4FSK, GFSK): busy by the decoder, as packet TNCs judge it (NinoTNC, MMDVM-TNC): a
++			// A baseband mode (C4FSK, GFSK): busy by the decoder, as packet TNCs judge it (NinoTNC): a
+ 			// frame or a preamble within the last slot, so a whole slot clear before each draw; the FM receiver's
+ 			// carrier only when the Packet settings ask (it reacts to anything on the channel)
+ 			bool dcd = pkt_dcd_ms != 0 && now_ms - pkt_dcd_ms < slot;
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index c4cb237..c429029 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1835,6 +1835,33 @@ static void test_packet_g3ruh(void)
+ 	CHECK(aprs_pkt_sethw(&b, 1, now));
+ 	aprs_get_view(&av);
+ 	CHECK(av.pkt_mode == PKT_MODE_G3RUH && !av.pkt_override);
++	// One-byte 1 and 2 are NinoTNC's modes 1 and 2, saved (the Packet settings' mode too, on a PACKET channel); a
++	// three-byte SETHW is not ours (false: left to RadioFoundry's tags) and changes nothing
++	aprs_cfg_t pc;
++	aprs_get_cfg(&pc);
++	uint8_t was = pc.pkt_mode;
++	b = 2;
++	CHECK(aprs_pkt_sethw(&b, 1, now));
++	aprs_get_view(&av);
++	aprs_get_cfg(&pc);
++	CHECK(av.pkt_mode == PKT_MODE_GFSK9600 && pc.pkt_mode == PKT_MODE_GFSK9600);
++	b = 1;
++	CHECK(aprs_pkt_sethw(&b, 1, now));
++	aprs_get_view(&av);
++	aprs_get_cfg(&pc);
++	CHECK(av.pkt_mode == PKT_MODE_C4FSK19200 && pc.pkt_mode == PKT_MODE_C4FSK19200);
++	uint8_t lv3[3] = {0x80, 0x40, 0x60};
++	uint8_t level = pc.level;
++	CHECK(!aprs_pkt_sethw(lv3, 3, now));
++	aprs_get_view(&av);
++	aprs_get_cfg(&pc);
++	CHECK(av.pkt_mode == PKT_MODE_C4FSK19200 && pc.pkt_mode == PKT_MODE_C4FSK19200 && pc.level == level);
++	pc.pkt_mode = was;
++	aprs_set_cfg(&pc, now);
++	b = 16;
++	CHECK(aprs_pkt_sethw(&b, 1, now));
++	aprs_get_view(&av);
++	CHECK(av.pkt_mode == PKT_MODE_G3RUH);
+ 	aprs_l2_disconnect(now);
+ 	run(5000);
+ 	fbb.on = false;

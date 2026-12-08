@@ -177,7 +177,7 @@ capture, patch 0050).
     (`tools/corpus_check.py`).
   - Transmit: always the software modulator keyed in FM (`c4_start` now takes the symbol rate: 9600, BT 0.5, 3 kHz,
     the hat's CDEV9 default); the chip's physical layer has no 9600 symbols/s.
-  - SETHW 18 (a one-byte 2 stays MMDVM-TNC's C4FSK, as on the hat); the channel's mode list and APRS's modem list have
+  - SETHW 18 (until restart; a one-byte 2, saved, since patch 0067); the channel's mode list and APRS's modem list have
     it; the debug link's `modem_tmp` now overrides a PACKET channel's mode as SETHW does.
   - On air, hat (mode 2, `SET MODE 2` on the RP2350 node) to radio: 5/5, then 10/10 at each hat power 32, 8, 4, 2, 1.
     The first proof of the hat's mode 2 too.

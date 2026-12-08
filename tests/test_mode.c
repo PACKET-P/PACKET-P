@@ -21,8 +21,8 @@ int main(void)
 	CHECK(one(21, &s) == PKT_SETHW_MODE && s.mode == 5 && !s.persist, "QPSK temporary");
 	CHECK(one(6, &s) == PKT_SETHW_MODE && s.mode == 6, "AFSK");
 	CHECK(one(23, &s) == PKT_SETHW_MODE && s.mode == 7, "AFSK IL2P temporary");
-	CHECK(one(1, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_AFSK1200 && !s.persist, "MMDVM 1");
-	CHECK(one(2, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_C4FSK9600 && !s.persist, "MMDVM 2");
+	CHECK(one(1, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_C4FSK19200 && s.persist, "Nino 1: 19200CI saved");
+	CHECK(one(2, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_GFSK9600 && s.persist, "Nino 2: 9600GI saved");
 	CHECK(one(0, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_G3RUH && s.persist, "Nino 0: G3RUH saved");
 	CHECK(one(16, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_G3RUH && !s.persist, "16: G3RUH temporary");
 	CHECK(PKT_MODE_G3RUH == 15 && pkt_mode_from_nino(0) == 15 && pkt_mode_nino(15) == 0 && pkt_mode_from_nino(3) == 3 &&
@@ -32,8 +32,9 @@ int main(void)
 	CHECK(one(8, &s) == PKT_SETHW_REFUSED && one(14, &s) == PKT_SETHW_REFUSED, "HF modes refused");
 	CHECK(one(15, &s) == PKT_SETHW_REFUSED && one(31, &s) == PKT_SETHW_REFUSED && one(200, &s) == PKT_SETHW_REFUSED,
 	      "15, 31, 200 refused");
-	CHECK(pkt_sethw_parse((const uint8_t *)"\x80\x40\x60", 3, &s) == PKT_SETHW_LEVELS && s.rx_level == 0x80 &&
-	      s.tx_level[0] == 0x40 && s.tx_level[1] == 0x60, "MMDVM levels");
+	CHECK(pkt_sethw_parse((const uint8_t *)"\x80\x40\x60", 3, &s) == PKT_SETHW_NOT_OURS && s.mode == 0 && !s.persist,
+	      "three bytes not ours");
+	CHECK(pkt_sethw_parse((const uint8_t *)"\x01\x02", 2, &s) == PKT_SETHW_NOT_OURS, "two bytes not ours");
 	CHECK(pkt_sethw_parse((const uint8_t *)"GM0ABC>APRS:hi", 14, &s) == PKT_SETHW_NOT_OURS, "G tag");
 	CHECK(pkt_sethw_parse((const uint8_t *)"N$G", 3, &s) == PKT_SETHW_NOT_OURS, "N tag of three bytes");
 	CHECK(pkt_sethw_parse((const uint8_t *)"", 0, &s) == PKT_SETHW_NOT_OURS, "empty");

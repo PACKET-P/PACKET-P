@@ -62,21 +62,10 @@ pkt_sethw_kind_t pkt_sethw_parse(const uint8_t *p, size_t n, pkt_sethw_t *out)
 	if (n == 0 || p[0] == 'G' || p[0] == 'N') {
 		return PKT_SETHW_NOT_OURS;
 	}
-	if (n == 3) {
-		out->rx_level = p[0];
-		out->tx_level[0] = p[1];
-		out->tx_level[1] = p[2];
-		return PKT_SETHW_LEVELS;
-	}
 	if (n != 1) {
 		return PKT_SETHW_NOT_OURS;
 	}
 	uint8_t v = p[0];
-	if (v == 1 || v == 2) {		// MMDVM-TNC: set until restart, like its own
-		out->mode = v == 1 ? PKT_MODE_AFSK1200 : PKT_MODE_C4FSK9600;
-		out->persist = false;
-		return PKT_SETHW_MODE;
-	}
 	out->persist = v < 16u;
 	out->mode = pkt_mode_from_nino((uint8_t)(v & 0x0Fu));
 	if (v >= 32u || (v & 0x0Fu) == 15u || out->mode >= PKT_MODE_COUNT || !pkt_mode_ok(out->mode)) {

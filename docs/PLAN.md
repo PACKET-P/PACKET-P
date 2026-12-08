@@ -9,16 +9,16 @@ RadioFoundry like DM32-dstar and DM32-pocsag: a patch series plus our own source
 - Base: current RadioFoundry (352a320e) + patches, FM + DMR + APRS kept (DMR is needed: the FM receive copy and
   the baseband provider run on the HR_C7000's DMR set-up). No D-STAR in this image.
 - Modes reached through the APRS stack, messaging first; also the KISS host port.
-- SETHW: accept NinoTNC numbers (0-14 persistent, +16 temporary) and MMDVM-TNC's (1 = AFSK 1200, 2 = C4FSK 9600,
-  and its 3-byte level form), NinoTNC's the default. They only overlap on 1 and 2 (NinoTNC's 19.2K C4FSK IL2Pc and
-  9600 GFSK IL2Pc), so a one-byte 1 or 2 takes MMDVM-TNC's meaning; 17 is refused, and 18 (temporary 9600 GFSK IL2Pc)
-  is how a host reaches mode 2 since patch 0052, as on the MMDVM_HS hat. 0 and 16 (9600 GFSK AX.25, G3RUH) since
+- SETHW: NinoTNC's numbers only (user, 2026-12-08; patch 0067): a one-byte N in 0-14 selects mode N and saves it,
+  16+N selects it until restart; 15, 31 and above, and modes the radio can't carry, are refused; any other length is
+  not ours (RadioFoundry's own SETHW frames). So 1 saves 19.2K C4FSK IL2Pc and 2 saves 9600 GFSK IL2Pc, as on a
+  NinoTNC and the MMDVM_HS hat (firmware 0.2.4). 0 and 16 (9600 GFSK AX.25, G3RUH) since
   patch 0061; the radio holds that mode as 15 (PKT_MODE_G3RUH), since its records use 0 for "none" and a DMR channel's
   color code 0 must not read as a packet mode. The debug link takes 0 or 15.
 - Paths: the DMR baseband (HR_C7000 4FSK) for C4FSK; the FM audio path (8 kHz PCM both ways) for everything else.
 - Scope: "everything M0LTE's pdn-soundmodem has that the DM-32 can carry" (table below).
 - No test partner hardware: verification is simulation against independent decoders (pymodem = Nino's reference
-  modems, MMDVM-TNC, QtSoundModem, pdn-soundmodem's documented wire facts).
+  modems, QtSoundModem, pdn-soundmodem's documented wire facts).
 - Build VM: Vultr vx1-g-2c-8g-120s (lhr), left running; Docker toolchain image
   ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b. Host in ../research/vm/state.env.
 
@@ -39,7 +39,7 @@ RadioFoundry like DM32-dstar and DM32-pocsag: a patch series plus our own source
 | - | FreeDV DATAC, MS110D, ARDOP, OFDM-FM | none: too heavy for a CK803 without FPU, or > 4 kHz audio | not planned |
 
 ## Wire facts (sources: pdn-soundmodem docs/dev/mode-modulation-reference.md and Modems/*.cs, pymodem configs,
-N9600A-sim, MMDVM-TNC, QtSoundModem)
+N9600A-sim, QtSoundModem)
 
 - IL2P+CRC everywhere (max FEC, 16 parity a block; header type 1 when it fits; CRC = AX.25 FCS as four
   Hamming(7,4) codewords). Sync 0xF15E48, both polarities accepted.
@@ -54,8 +54,9 @@ N9600A-sim, MMDVM-TNC, QtSoundModem)
 
 ## Architecture
 
-- `src/pkt/il2p.[ch]`: IL2P codec. Encoder byte-identical with MMDVM-TNC (tests/test_il2p.c, oracle in
-  tests/oracle); RS(255) generic, 2..16 roots.
+- `src/pkt/il2p.[ch]`: IL2P codec. Encoder byte-identical with the IL2P draft v0.6's example packets (S, UI and I
+  frames; tests/test_il2p.c), apart from the header's max-FEC bit, which v0.6 calls reserved and we set as earlier
+  drafts and Dire Wolf do; RS(255) generic, 2..16 roots.
 - `src/pkt/pkt_air.[ch]`: C4FSK 9600 and GFSK 4800 as `air_mode_t`s (GFSK: transmit only on the radio) on RadioFoundry's air interface:
   TX symbol builder, head hook = IL2P header RS check (rejects false syncs), rx_frame = IL2P decode.
   tests/test_air.c runs them through RadioFoundry's air_softmodem + air_framer at 8 kHz.
@@ -162,9 +163,8 @@ The user's direction for the next phase. The phased plan, with what exists today
 
 ## Status log
 
-- 2026-12-06: refs cloned into ref/ (MMDVM-TNC, QtSoundModem, pdn-soundmodem, pymodem, N9600A-sim, il2p-test,
-  nino-mmdvm, gfsk-gen, const-gen). VM created. il2p codec + tests pass (4694 checks; 400/400 frames
-  byte-identical with MMDVM-TNC). pkt_air + air sim pass (C4FSK strict; GFSK-on-air informational: weak, as
+- 2026-12-06: refs cloned into ref/ (QtSoundModem, pdn-soundmodem, pymodem, N9600A-sim, il2p-test, gfsk-gen,
+  const-gen). VM created. il2p codec + tests pass. pkt_air + air sim pass (C4FSK strict; GFSK-on-air informational: weak, as
   expected from a generic soft modem at 1.67 samples a symbol).
 - 2026-12-06 later: GFSK 4800 and QPSK 3600 modems written. Sim: GFSK flat 10/10 down to 10.5 dB SNR (voice band
   0/10, as pdn found: needs a flat path); QPSK 10/10 to ~18 dB (flat) / ~22 dB (voice band). pymodem decodes our
@@ -196,6 +196,9 @@ The user's direction for the next phase. The phased plan, with what exists today
   core/ui/splash_logo.h) in place of RadioFoundry's mark and name on a black boot screen; preview
   splash/boot_screen_240x320_3x.png (uiSim). Logo rendered from the user's SVG at 210 px wide, cropped. Not yet on the
   radio.
+- 2026-12-08 (user): SETHW follows NinoTNC only: one-byte 1 and 2 now save modes 1 and 2, the old three-byte
+  levels form is not ours (patch 0067 on the RadioFoundry side); the IL2P oracle test replaced by the IL2P draft's
+  example packets. The MMDVM_HS hat follows in its firmware 0.2.4.
 
 ## Open items for the radio (in order)
 
