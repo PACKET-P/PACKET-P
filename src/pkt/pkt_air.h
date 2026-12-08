@@ -8,6 +8,8 @@
 //   4800 GFSK (NinoTNC mode 4): 4800 symbols/s, 2 levels, 1 = positive deviation (+3), 1.2 kHz (MSK, h = 0.5),
 //     Gaussian BT 0.5. Alternating preamble, the sync word F15E48, the IL2P bytes MSB first; no NRZI, no G3RUH
 //     scrambler (IL2P scrambles its own blocks)
+//   19200 C4FSK (NinoTNC mode 1): mode 3's framing at 9600 symbols/s, 5 kHz outer deviation at NinoTNC (this radio's
+//     modulator reaches about 3.3 kHz). The DM-32 receives it on a 32 kHz copy through its own soft modem and framer
 //   9600 GFSK (NinoTNC mode 2): the same framing at 9600 symbols/s, 3 kHz deviation (the MMDVM_HS hat's and G3RUH's).
 //     Transmit only here: the DM-32 receives it with pkt_gfsk on a 24 kHz copy, not through a session
 //
@@ -31,6 +33,7 @@
 extern const air_mode_t pkt_air_c4fsk9600;
 extern const air_mode_t pkt_air_gfsk4800;
 extern const air_mode_t pkt_air_gfsk9600;
+extern const air_mode_t pkt_air_c4fsk19200;
 
 // The receive side: the mode's hooks' ctx (air_session_open's mode_ctx)
 typedef struct {

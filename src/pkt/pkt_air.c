@@ -194,6 +194,38 @@ const air_mode_t pkt_air_gfsk4800 = {
 	.rx_lost = rx_lost,
 };
 
+// C4FSK 19200 (NinoTNC mode 1): mode 3's framing twice as fast (the receive hooks are mode 3's). NinoTNC's outer
+// deviation is 5 kHz (inner 1667 Hz); the DM-32's modulator bias stops at about 3.3 kHz, so it sends that (about 3.5 dB
+// less at the far end, docs/RX-DIRECT-PLAN.md). A board with more swing would scale this
+const air_mode_t pkt_air_c4fsk19200 = {
+	.name = "C4FSK 19200",
+	.profile = {
+		.sym_rate = 9600,
+		.levels = 4,
+		.shape = AIR_SHAPE_GAUSS,
+		.shape_param = 60,
+		.dev_outer_hz = 3300,
+		.timing = AIR_TIMING_CONTINUOUS,
+		.bw = RADIO_BW_25K,
+		.sync_every_syms = 0,
+		.sync_any_syms = UNIT_C4FSK,
+		.idle = PREAMBLE,
+		.nsyncs = 2,
+		.sync = {
+			{ .id = SYNC_NORMAL, .nsyms = 16, .max_errs = 1, .frame_at = 0,
+			  .syms = { 0x5D, 0x57, 0xDF, 0x7F } },
+			{ .id = SYNC_INVERTED, .nsyms = 16, .max_errs = 1, .frame_at = 0,
+			  .syms = { 0xF7, 0xFD, 0x75, 0xD5 } },
+		},
+	},
+	.frame_syms = UNIT_C4FSK,
+	.head_syms = PKT_C4FSK_SYNC_SYMS + 4u * IL2P_HDR_ENC,
+	.lost_frames = 1,
+	.head = rx_head,
+	.rx_frame = rx_frame,
+	.rx_lost = rx_lost,
+};
+
 // GFSK 9600 (NinoTNC mode 2): mode 4's framing twice as fast (transmit; the receive hooks are mode 4's)
 const air_mode_t pkt_air_gfsk9600 = {
 	.name = "GFSK 9600",

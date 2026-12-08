@@ -33,17 +33,18 @@ static double gauss(void)
 	return sqrt(-2 * log(u)) * cos(2 * M_PI * v);
 }
 
-// --- Channel model at 240 kHz ---
-#define FS		240000
+// --- Channel model at 480 kHz (whole samples at an 8, 24 or 32 kHz copy) ---
+#define FS		480000
 #define SPAN		4
 #define SYMS_MAX	40000
-#define LEAD		24000		// 100 ms of carrier before and after
-#define WAVE_MAX	(SYMS_MAX * 50 + 2 * LEAD)
-#define LPF_HALF	120
+#define LEAD		48000		// 100 ms of carrier before and after
+#define WAVE_MAX	(SYMS_MAX * 100 + 2 * LEAD)
+#define LPF_HALF	240
 static double wave[WAVE_MAX];
 static uint32_t wave_n;
-static int16_t tap[WAVE_MAX / 30 + 16];
+static int16_t tap[WAVE_MAX / 15 + 16];
 static uint32_t tap_n;
+static uint32_t tap_rate = 8000;	// the copy's rate for sample_tap and run_rx
 
 // Gaussian frequency pulse (BT), DC gain osr
 static void make_pulse(double *h, int osr, double bt)
@@ -62,7 +63,7 @@ static void make_pulse(double *h, int osr, double bt)
 
 static void modulate(const air_profile_t *p, const uint8_t *syms, uint32_t nsyms, double ppm, double dev_scale)
 {
-	static double h[2 * SPAN * 50 + 1];
+	static double h[2 * SPAN * 100 + 1];
 	int osr = FS / p->sym_rate;
 	make_pulse(h, osr, p->shape_param / 100.0);
 	wave_n = LEAD + nsyms * (uint32_t)osr + LEAD;
@@ -78,7 +79,7 @@ static void modulate(const air_profile_t *p, const uint8_t *syms, uint32_t nsyms
 	}
 }
 
-// The discriminator through the copy's low-pass, at 8 kHz, counts_per_khz, inverted or not, noise sigma (counts)
+// The discriminator through the copy's low-pass, at tap_rate, counts_per_khz, inverted or not, noise sigma (counts)
 static void sample_tap(double hi_hz, double counts_per_khz, double sigma, bool invert, uint32_t phase)
 {
 	static double lpf[2 * LPF_HALF + 1];
@@ -89,7 +90,7 @@ static void sample_tap(double hi_hz, double counts_per_khz, double sigma, bool i
 		sum += lpf[i + LPF_HALF];
 	}
 	tap_n = 0;
-	for (uint32_t j = phase + LPF_HALF; j + LPF_HALF < wave_n; j += FS / 8000) {
+	for (uint32_t j = phase + LPF_HALF; j + LPF_HALF < wave_n; j += FS / tap_rate) {
 		double v = 0;
 		for (int i = -LPF_HALF; i <= LPF_HALF; i++) {
 			v += wave[j + (uint32_t)i] * lpf[i + LPF_HALF];
@@ -128,11 +129,11 @@ static void run_rx(const air_mode_t *m, uint16_t counts_per_khz)
 	ngot = 0;
 	pkt_air_rx_init(&prx, on_frame, NULL);
 	air_framer_init(&fr, m, &prx, fbuf, NULL, PKT_AIR_BUF_SYMS);
-	CHECK(air_softmodem_rx_open(&sm, &m->profile, 8000, counts_per_khz, on_chunk, NULL), "softmodem open");
+	CHECK(air_softmodem_rx_open(&sm, &m->profile, tap_rate, counts_per_khz, on_chunk, NULL), "softmodem open");
 	uint32_t t = 0x10000000u;
 	for (uint32_t at = 0; at < tap_n; at += 256) {	// the copy's halves are 256 samples
 		uint16_t n = (uint16_t)(tap_n - at < 256 ? tap_n - at : 256);
-		air_softmodem_rx(&sm, tap + at, n, t + at * 125u);
+		air_softmodem_rx(&sm, tap + at, n, t + (uint32_t)((uint64_t)at * 1000000u / tap_rate));
 	}
 }
 
@@ -180,7 +181,7 @@ static unsigned burst(const air_mode_t *m, unsigned nf, double sigma, double ppm
 	size_t ns = pkt_air_tx_build(m, fp, fl, nf, 100, syms, sizeof(syms));
 	CHECK(ns > 0, "tx build");
 	modulate(&m->profile, syms, (uint32_t)ns, ppm, dev_scale);
-	sample_tap(hi_hz, 1000.0, sigma, invert, rnd() % 30);
+	sample_tap(hi_hz, 1000.0, sigma, invert, rnd() % (FS / tap_rate));
 	run_rx(m, cpk_known);
 	unsigned ok = 0;
 	for (unsigned i = 0; i < nf; i++) {
@@ -196,30 +197,30 @@ static unsigned burst(const air_mode_t *m, unsigned nf, double sigma, double ppm
 
 // strict: the mode's primary path (C4FSK); else the numbers are printed only (GFSK on the air interface is the
 // fallback: its primary receive is the FM audio path's own demodulator)
-static void sweep(const air_mode_t *m, bool strict)
+static void sweep(const air_mode_t *m, bool strict, double hi, double hi_narrow)
 {
-	printf("%s%s:\n", m->name, strict ? "" : " (informational)");
+	printf("%s%s, %u Hz copy:\n", m->name, strict ? "" : " (informational)", (unsigned)tap_rate);
 	int f0 = fails;
 	informational = !strict;
 	// Clean, both polarities, scale known and unknown, a clock error, deviation off nominal
-	unsigned ok = burst(m, 3, 0, 0, 1, false, 1000, 3400);
+	unsigned ok = burst(m, 3, 0, 0, 1, false, 1000, hi);
 	CHECK(ok == 3, "%s clean: %u of 3", m->name, ok);
-	ok = burst(m, 3, 0, 0, 1, true, 1000, 3400);
+	ok = burst(m, 3, 0, 0, 1, true, 1000, hi);
 	CHECK(ok == 3, "%s inverted: %u of 3", m->name, ok);
-	ok = burst(m, 3, 0, 0, 1, false, 0, 3400);
+	ok = burst(m, 3, 0, 0, 1, false, 0, hi);
 	CHECK(ok == 3, "%s unknown scale: %u of 3", m->name, ok);
-	ok = burst(m, 3, 50, 100, 1, false, 1000, 3400);
+	ok = burst(m, 3, 50, 100, 1, false, 1000, hi);
 	CHECK(ok == 3, "%s 100 ppm clock: %u of 3", m->name, ok);
-	ok = burst(m, 3, 50, 0, 0.7, false, 0, 3400);
+	ok = burst(m, 3, 50, 0, 0.7, false, 0, hi);
 	CHECK(ok == 3, "%s deviation 70%%: %u of 3", m->name, ok);
-	ok = burst(m, 3, 50, 0, 1.0, false, 1000, 3000);
-	CHECK(ok == 3, "%s 3 kHz copy band: %u of 3", m->name, ok);
+	ok = burst(m, 3, 50, 0, 1.0, false, 1000, hi_narrow);
+	CHECK(ok == 3, "%s narrower copy band: %u of 3", m->name, ok);
 	// Noise ladder: frames through, in counts of noise against 2500 counts of outer deviation (1000 a kHz)
 	static const double sig[] = {100, 200, 300, 400, 500, 600, 800};
 	for (unsigned s = 0; s < sizeof(sig) / sizeof(sig[0]); s++) {
 		unsigned tot = 0;
 		for (int t = 0; t < 10; t++) {
-			tot += burst(m, 1, sig[s], 20, 1, (t & 1) != 0, 1000, 3400);
+			tot += burst(m, 1, sig[s], 20, 1, (t & 1) != 0, 1000, hi);
 		}
 		printf("  noise sigma %4.0f (SNR %5.1f dB on the outer level): %2u of 10\n", sig[s],
 		       20 * log10(m->profile.dev_outer_hz / sig[s]), tot);
@@ -234,13 +235,13 @@ static void sweep(const air_mode_t *m, bool strict)
 	informational = false;
 }
 
-static void noise_only(const air_mode_t *m)
+static void noise_only(const air_mode_t *m, double hi)
 {
-	wave_n = 8000 * 30;	// 1 s at 240 kHz
+	wave_n = FS;	// 1 s
 	memset(wave, 0, wave_n * sizeof(double));
 	unsigned frames = 0;
 	for (int t = 0; t < 10; t++) {
-		sample_tap(3400, 1000, 1500, false, 0);
+		sample_tap(hi, 1000, 1500, false, 0);
 		run_rx(m, 0);
 		frames += ngot;
 	}
@@ -305,7 +306,7 @@ static void onair_frames(void)
 		const uint8_t *fp[1] = {f};
 		size_t ns = pkt_air_tx_build(&pkt_air_c4fsk9600, fp, &fl, 1, 300, syms, sizeof(syms));
 		unsigned ok0 = 0, ok1 = 0, tries = 0;
-		for (uint32_t ph = 0; ph < 30; ph += 3) {
+		for (uint32_t ph = 0; ph < FS / 8000; ph += 6) {
 			modulate(&pkt_air_c4fsk9600.profile, syms, (uint32_t)ns, 0, 1.0);
 			sample_tap(3000, 1000.0, 0, false, ph);
 			tries++;
@@ -325,10 +326,18 @@ int main(void)
 	onair_frames();
 	preamble_alternates(&pkt_air_c4fsk9600);
 	preamble_alternates(&pkt_air_gfsk4800);
-	sweep(&pkt_air_c4fsk9600, true);
-	noise_only(&pkt_air_c4fsk9600);
-	sweep(&pkt_air_gfsk4800, false);
-	noise_only(&pkt_air_gfsk4800);
+	sweep(&pkt_air_c4fsk9600, true, 3400, 3000);
+	noise_only(&pkt_air_c4fsk9600, 3400);
+	sweep(&pkt_air_gfsk4800, false, 3400, 3000);
+	noise_only(&pkt_air_gfsk4800, 3400);
+	// 19200 C4FSK on the DM-32's faster copy: 32 kHz (its receive chain to about 6.5 kHz), and 24 kHz for comparison
+	preamble_alternates(&pkt_air_c4fsk19200);
+	tap_rate = 32000;
+	sweep(&pkt_air_c4fsk19200, true, 6500, 5500);
+	noise_only(&pkt_air_c4fsk19200, 6500);
+	tap_rate = 24000;
+	sweep(&pkt_air_c4fsk19200, false, 6500, 5500);
+	tap_rate = 8000;
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
 	return fails != 0;
 }

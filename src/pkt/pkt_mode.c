@@ -7,7 +7,7 @@
 #ifndef PKT_MODE_TABLE_EXTERNAL
 static const pkt_mode_info_t modes[PKT_MODE_COUNT] = {
 	[0] = {"GFSK 9600", PKT_PATH_NONE, false},	// 25 kHz, 9600 Bd: more than the audio paths carry
-	[1] = {"C4FSK 19200", PKT_PATH_NONE, true},	// 9600 symbols/s: twice the HR_C7000's rate
+	[PKT_MODE_C4FSK19200] = {"C4FSK 19200", PKT_PATH_BASEBAND, true},	// 9600 symbols/s: the 32 kHz copy, the FM-keyed modulator
 	[2] = {"GFSK 9600 IL2P", PKT_PATH_BASEBAND, true},	// framed as 4: the receive copy at 32 kHz, the FM-keyed modulator
 	[PKT_MODE_C4FSK9600] = {"C4FSK 9600", PKT_PATH_BASEBAND, true},
 	[PKT_MODE_GFSK4800] = {"GFSK 4800", PKT_PATH_BASEBAND, true},	// the PHY's outer symbols, the flat copy
@@ -32,7 +32,7 @@ const pkt_mode_info_t *pkt_mode_info(uint8_t mode)
 // Baud, then the modulation's letter (C4FSK, GFSK, QPSK, AFSK), then I for IL2P: the user's names; NinoTNC's papers
 // name modes only in full ("9600 GFSK IL2Pc")
 static const struct { const char *name, *old; uint8_t mode; } names[] = {
-	{ "9600CI", "C4FSK", PKT_MODE_C4FSK9600 }, { "4800GI", "GFSK", PKT_MODE_GFSK4800 }, { "9600GI", "GFSK9600", PKT_MODE_GFSK9600 },
+	{ "19200CI", "C4FSK19200", PKT_MODE_C4FSK19200 }, { "9600CI", "C4FSK", PKT_MODE_C4FSK9600 }, { "4800GI", "GFSK", PKT_MODE_GFSK4800 }, { "9600GI", "GFSK9600", PKT_MODE_GFSK9600 },
 	{ "3600QI", "QPSK", PKT_MODE_QPSK3600 }, { "1200AI", "IL2P", PKT_MODE_AFSK1200_IL2P },
 	{ "1200A", "AFSK", PKT_MODE_AFSK1200 },
 };

@@ -2,7 +2,7 @@
 //
 // SETHW, one byte: NinoTNC's numbers, 0-14 saved, 16-30 the same mode until restart (NinoTNC's "temporary"); but 1
 // and 2 are MMDVM-TNC's modes (1 AFSK 1200, 2 C4FSK 9600), as on the MMDVM_HS hat: NinoTNC's 2 (GFSK 9600 IL2P) is
-// reached as 18, until restart, or saved from the channel's mode; its 1 (C4FSK 19200) isn't carried. Three bytes: MMDVM-TNC's levels (receive, mode 1 transmit, mode 2 transmit,
+// reached as 18 and its 1 (C4FSK 19200 IL2P) as 17, until restart, or saved from the channel's mode. Three bytes: MMDVM-TNC's levels (receive, mode 1 transmit, mode 2 transmit,
 // 0-255). RadioFoundry's own SETHW frames ('G' APRS-IS line, 'N' NMEA) are not ours.
 #ifndef PKT_MODE_H
 #define PKT_MODE_H
@@ -16,6 +16,7 @@ extern "C" {
 #endif
 
 enum {
+	PKT_MODE_C4FSK19200 = 1,	// NinoTNC's C4FSK 19200 IL2P; SETHW 17 (a one-byte 1 is MMDVM-TNC's AFSK)
 	PKT_MODE_GFSK9600 = 2,		// NinoTNC's GFSK 9600 IL2P; SETHW 18 (a one-byte 2 is MMDVM-TNC's C4FSK)
 	PKT_MODE_C4FSK9600 = 3,
 	PKT_MODE_GFSK4800 = 4,
@@ -42,7 +43,7 @@ typedef struct {
 
 // The mode's facts; name "-" and PKT_PATH_NONE for a NinoTNC mode this radio can't carry, NULL past the table
 const pkt_mode_info_t *pkt_mode_info(uint8_t mode);
-// A carried mode's short name, baud + modulation + I for IL2P, for the radio's screens: "9600CI" (C4FSK 9600 IL2P),
+// A carried mode's short name, baud + modulation + I for IL2P, for the radio's screens: "19200CI" (C4FSK 19200 IL2P), "9600CI" (C4FSK 9600 IL2P),
 // "4800GI" (GFSK), "3600QI" (QPSK), "1200AI" (AFSK IL2P), "1200A" (AFSK AX.25); "-" for any other
 const char *pkt_mode_short(uint8_t mode);
 // A carried mode from its short name or the serial terminal's older word (C4FSK, GFSK, QPSK, AFSK, IL2P), upper

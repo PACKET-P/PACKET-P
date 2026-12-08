@@ -24,7 +24,7 @@ int main(void)
 	CHECK(one(1, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_AFSK1200 && !s.persist, "MMDVM 1");
 	CHECK(one(2, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_C4FSK9600 && !s.persist, "MMDVM 2");
 	CHECK(one(0, &s) == PKT_SETHW_REFUSED, "Nino 0 refused");
-	CHECK(one(17, &s) == PKT_SETHW_REFUSED, "17 (C4FSK 19200) refused");
+	CHECK(one(17, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_C4FSK19200 && !s.persist, "17: C4FSK 19200 IL2P temporary");
 	CHECK(one(18, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_GFSK9600 && !s.persist, "18: GFSK 9600 IL2P temporary");
 	CHECK(one(8, &s) == PKT_SETHW_REFUSED && one(14, &s) == PKT_SETHW_REFUSED, "HF modes refused");
 	CHECK(one(15, &s) == PKT_SETHW_REFUSED && one(31, &s) == PKT_SETHW_REFUSED && one(200, &s) == PKT_SETHW_REFUSED,
@@ -36,7 +36,9 @@ int main(void)
 	CHECK(pkt_sethw_parse((const uint8_t *)"", 0, &s) == PKT_SETHW_NOT_OURS, "empty");
 	CHECK(strcmp(pkt_mode_short(3), "9600CI") == 0 && strcmp(pkt_mode_short(4), "4800GI") == 0 &&
 	      strcmp(pkt_mode_short(5), "3600QI") == 0 && strcmp(pkt_mode_short(7), "1200AI") == 0 &&
-	      strcmp(pkt_mode_short(6), "1200A") == 0 && strcmp(pkt_mode_short(0), "-") == 0, "short names");
+	      strcmp(pkt_mode_short(6), "1200A") == 0 && strcmp(pkt_mode_short(1), "19200CI") == 0 &&
+	      strcmp(pkt_mode_short(0), "-") == 0, "short names");
+	CHECK(pkt_mode_by_name("19200CI") == 1, "19200CI by name");
 	CHECK(pkt_mode_by_name("9600CI") == 3 && pkt_mode_by_name("4800GI") == 4 && pkt_mode_by_name("3600QI") == 5 &&
 	      pkt_mode_by_name("1200AI") == 7 && pkt_mode_by_name("1200A") == 6, "by short name");
 	CHECK(pkt_mode_by_name("C4FSK") == 3 && pkt_mode_by_name("GFSK") == 4 && pkt_mode_by_name("QPSK") == 5 &&
