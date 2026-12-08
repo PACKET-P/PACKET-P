@@ -1,6 +1,6 @@
 # APRS Chat: plan
 
-Status: plan agreed (2026-12-08); not started. It builds on the digipeater mode's frequency override, so it starts
+Status: done (patch 0059, 2026-12-08), checked on air between two DM-32s.
 after that patch (0058) is in.
 
 A chat window for APRS group messages: send to a group such as `CQ` with no acknowledgement, show everything sent to

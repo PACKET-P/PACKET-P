@@ -13,7 +13,7 @@ SSH="ssh -i $VM/key -o UserKnownHostsFile=$VM/kh -o BatchMode=yes root@$HOST"
 # dual watch out (one receiver: packet listening wants the APRS channel). Room for connected packet
 # (docs/CONNECTED-PACKET-PLAN.md phase 0, the user's order): the MMDVM hotspot, the single-frequency repeater,
 # satellite tracking and broadcast FM out: 14.2 KB RAM and 85 KB flash back. Network services are next if needed
-CONFIG="CONFIG_PKT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_ES=n CONFIG_DUAL_WATCH=n CONFIG_STUB_ENTRY=y \
+CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_ES=n CONFIG_DUAL_WATCH=n CONFIG_STUB_ENTRY=y \
 CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n"
 
 tools/prepare.sh >/dev/null
