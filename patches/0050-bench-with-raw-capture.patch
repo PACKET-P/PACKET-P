@@ -1,0 +1,19 @@
+diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
+index f9360d1..c5242d8 100644
+--- a/core/debuglink/debuglink_chipreg.c
++++ b/core/debuglink/debuglink_chipreg.c
+@@ -259,8 +259,13 @@ static size_t soft_c4(const uint8_t *req, uint16_t len, uint8_t *out)
+ // period us u16 (5-1000), count u16 (1-SOC_SAMPLES) -> count u32, elapsed us u32, the buffer's address u32, the longest
+ // gap between two reads in us u32. Reads the register count times, one every period, with interrupts off (nothing
+ // pauses the sampling; the debug link task and everything else wait for it), into soc_samples, which READ_MEM reads
+-// back at the address returned
++// back at the address returned. With the raw capture also in (CONFIG_AIR_RAW, its own 4,096 samples) a short buffer, so
++// the bench's register window and the capture fit in one image's RAM
++#if CONFIG_AIR_RAW
++#define SOC_SAMPLES	64u
++#else
+ #define SOC_SAMPLES	1024u
++#endif
+ static uint32_t soc_samples[SOC_SAMPLES];
+ 
+ static size_t soc_sample(const uint8_t *req, uint16_t len, uint8_t *out)
