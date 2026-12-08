@@ -23,6 +23,8 @@
 #define PKT_GFSK_PREAMBLE	0x55u	// alternating bits
 #define PKT_GFSK9600_BAUD	9600u
 #define PKT_GFSK9600_RATE	24000u	// the receiver's input rate at 9600
+#define PKT_C4FSK19200_RATE	24000u	// ... and for C4FSK 19200 (9600 symbols/s, 4 levels)
+#define PKT_C4FSK_SYNC_WORD	0x5D57DF7Fu	// C4FSK's 16 sync symbols as dibits (pkt_air.h)
 
 typedef struct {
 	const uint8_t *bytes;	// the burst (pkt_il2p_burst), sent MSB first
@@ -40,8 +42,11 @@ typedef struct {
 	int16_t x[16];		// input history, the newest at x[xi]
 	uint8_t xi;
 	uint8_t ups, taps;	// interpolation factor to 10 points a symbol, low-pass taps a phase
-	const int16_t *lpf;	// ups x taps, Q15
+	uint8_t levels;		// 2, or 4 (C4FSK 19200: dibits out, 01 +3, 00 +1, 10 -1, 11 -3)
+	int16_t lpf[48];	// ups x taps, Q15: a copy of the table (a radio without a data cache reads flash slowly)
 	int32_t hi, lo;		// envelope trackers, input counts x 256
+	int32_t lv[4];		// 4 levels: +3, +1, -1, -3 as decided (input counts x 256); lv[0] == lv[3]: not set yet
+	int32_t sv[2];		// 4 levels: the last two symbol samples (the equalizer decides one symbol late)
 	int32_t pll;
 	bool prev;		// the last 48 kHz slice
 	uint32_t bits;
@@ -54,6 +59,9 @@ typedef struct {
 void pkt_gfsk_rx_init(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx);
 // PKT_GFSK_BAUD from PKT_GFSK_RATE, or PKT_GFSK9600_BAUD from PKT_GFSK9600_RATE; false for another baud
 bool pkt_gfsk_rx_init_baud(pkt_gfsk_rx_t *r, uint32_t baud, pkt_frame_cb frame, void *ctx);
+// C4FSK 19200 (NinoTNC mode 1) from PKT_C4FSK19200_RATE: the same front end and clock recovery, sliced at four levels
+// against the tracked envelope (the outer levels its peaks), the C4FSK sync to the IL2P hunter
+void pkt_gfsk_rx_init_c4(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx);
 void pkt_gfsk_rx(pkt_gfsk_rx_t *r, const int16_t *s, size_t n);
 // Channel busy by the decoder (a TNC's DCD): in a frame, or a preamble seen (pre_hits moved)
 static inline bool pkt_gfsk_rx_in_frame(const pkt_gfsk_rx_t *r) { return pkt_il2p_rx_busy(&r->il2p); }

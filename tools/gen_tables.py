@@ -3,6 +3,8 @@
   gfsk_pulse: Gaussian frequency pulse, BT 0.5, 3 symbols, GFSK_RES points a symbol, Q14 (a run of one symbol = 16384)
   lpf48: the GFSK receive low-pass / x6 interpolator at 48 kHz (windowed sinc, 2640 Hz = 0.55 baud), Q15, x6 gain
   lpf96: the same for GFSK 9600 from a 24 kHz copy: x4 to 96 kHz, 5280 Hz = 0.55 baud, the same 48 taps (4.8 symbols)
+  lpf96w: x4 to 96 kHz with an 8 kHz cut, for C4FSK 19200 (9600 symbols/s, 4 levels: a narrower filter closes the
+    inner eye with its own ISI)
   qpsk_rrc: root raised cosine, roll-off 0.3, 6 symbols, QPSK_RES points a symbol (8000/1800 = 40/9 samples a
     symbol: sample n sits at n*9/40 symbols, exact), Q14, peak 16384
   sin160: one cycle of sine in 160 steps, Q15 (1650 Hz at 8 kHz = 33/160 of a cycle a sample)
@@ -30,6 +32,7 @@ def lpf(taps, fc, fs, gain):
     return [round(32768 * v * sc) for v in h]
 lp = lpf(48, 2640, 48000, 6.0)
 lp96 = lpf(48, 5280, 96000, 4.0)
+lp96w = lpf(48, 8000, 96000, 4.0)
 
 def arr(name, ctype, a, per=12):
     out = ["static const %s %s[%d] = {" % (ctype, name, len(a))]
@@ -47,6 +50,8 @@ print("#define LPF48_TAPS 48")
 print(arr("lpf48", "int16_t", lp))
 print()
 print(arr("lpf96", "int16_t", lp96))
+print()
+print(arr("lpf96w", "int16_t", lp96w))
 QRES = 40
 ALPHA = 0.3
 QSPAN = 6

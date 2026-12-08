@@ -1,3 +1,33 @@
+diff --git a/Makefile b/Makefile
+index 8bdcf57..78a757d 100644
+--- a/Makefile
++++ b/Makefile
+@@ -462,7 +462,7 @@ endif
+ # Hot code builds $(OPT_HOT) where the rest is $(OPT): DSP and FEC kernels that run per sample or per burst, where
+ # unrolling and scheduling pay for their flash. LTO keeps each function's level
+ OPT_HOT ?= -O2
+-HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c
++HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c core/pkt/pkt_gfsk.c
+ $(filter $(HOT_SRC:%.c=$(BUILD)/%.o),$(APP_OBJ)): CFLAGS_APP += $(OPT_HOT)
+ 
+ $(filter %.o,$(APP_SRC:%.c=$(BUILD)/%.o)): $(BUILD)/%.o: %.c
+diff --git a/core/app/watchdog.c b/core/app/watchdog.c
+index 8afad86..21509e2 100644
+--- a/core/app/watchdog.c
++++ b/core/app/watchdog.c
+@@ -92,8 +92,12 @@ const watchdog_state_t *watchdog_state(void)
+ }
+ 
+ // FreeRTOS calls it on every pass of the idle loop (configUSE_IDLE_HOOK). It must never block
++// Passes of the idle loop, for a bench reading of the CPU load (read by symbol: passes a second against an idle radio's)
++volatile uint32_t watchdog_idle_passes;
++
+ void vApplicationIdleHook(void);
+ void vApplicationIdleHook(void)
+ {
++	watchdog_idle_passes++;
+ 	watchdog_idle(hal_millis());
+ }
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
 index e1d3f33..3d48244 100644
 --- a/core/aprs/aprs_ax25.c
@@ -23,18 +53,18 @@ index e1d3f33..3d48244 100644
  	} else {
  		pkt_qpsk_tx_start(&pcm_tx, aprs_s.tones, units, 0);
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 60f149f..8783e0f 100644
+index 60f149f..1088c64 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -12,6 +12,7 @@
- #include "config.h"
+@@ -13,6 +13,7 @@
  #if CONFIG_PKT
  #include "air/air_session.h"
-+#include "air/air_softmodem.h"
  #include "pkt/pkt_air.h"
++#include "pkt/pkt_cap.h"
  #include "pkt/pkt_gfsk.h"
  #include "pkt/pkt_mode.h"
-@@ -6126,16 +6127,39 @@ static bool pkt_listen_held;		// the job waits for a clear channel with the base
+ #include "hal_baseband.h"
+@@ -6126,16 +6127,30 @@ static bool pkt_listen_held;		// the job waits for a clear channel with the base
  static bool pkt_fm_c4(uint8_t modem)
  {
  	hal_air_soft_stats_t st;
@@ -45,21 +75,11 @@ index 60f149f..8783e0f 100644
  	       board.system != NULL && board.system->air_soft != NULL && board.system->air_soft(0xFFu, &st) &&
  	       st.on == HAL_AIR_SOFT_FM;
  }
--static pkt_gfsk_rx_t pkt_grx;
-+// The tap's receivers, one at a time: GFSK's own demodulator, or 19200 C4FSK's soft modem and framer (the session's
-+// framer buffer pkt_buf is free while the tap runs: never both)
-+#define PKT_C4FSK19200_RATE	32000u	// the copy for 19200 C4FSK: the receive chain's band to about 6.5 kHz
-+static union {
-+	pkt_gfsk_rx_t g;
-+	struct {
-+		air_softmodem_t sm;
-+		air_framer_t fr;
-+	} c;
-+} pkt_trx;
-+#define pkt_grx pkt_trx.g
-+static uint32_t pkt_tap_rate;		// the open tap's rate
++// The tap's receiver: pkt_gfsk, 2 levels (GFSK 4800, 9600) or 4 (C4FSK 19200: the soft modem a C4FSK 9600 session
++// uses cost over 40 % of the CPU at 9600 symbols/s on the radio, this a few)
+ static pkt_gfsk_rx_t pkt_grx;
 +// The tap receivers' cost, for the bench (read by symbol): microseconds spent in them and samples handed over
-+static volatile uint32_t pkt_tap_busy_us, pkt_tap_samples, pkt_tap_poll_max_us;
++static volatile uint32_t pkt_tap_busy_us, pkt_tap_samples, pkt_tap_poll_max_us, pkt_tap_read_us;
  
  static const air_mode_t *pkt_air_mode(uint8_t modem)
  {
@@ -77,21 +97,14 @@ index 60f149f..8783e0f 100644
  }
  
  static void pkt_frame(const uint8_t *ax25, size_t n, void *ctx)
-@@ -6189,24 +6213,42 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+@@ -6189,23 +6204,28 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
  	return air_session_open(&pkt_ses, board.air, m, &pkt_rx, pkt_buf, NULL, (uint16_t)PKT_C4FSK_BUF_SYMS, &ops, sm);
  }
  
 -// GFSK receive on the tap: 4800 at 8 kHz on the narrow receive (its +-1.2 kHz doesn't reach the narrow mode's clip),
 -// 9600 at 24 kHz (the board's faster copy) on the wide one
-+static void pkt_c4_chunk(const air_chunk_t *c, void *ctx)
-+{
-+	(void)ctx;
-+	air_framer_rx(&pkt_trx.c.fr, c);
-+}
-+
 +// Receive on the tap: GFSK 4800 at 8 kHz on the narrow receive (its +-1.2 kHz doesn't reach the narrow mode's clip);
-+// GFSK 9600 at 24 kHz and C4FSK 19200 at 32 kHz (the board's faster copy) on the wide one, the latter through the
-+// soft modem and framer a C4FSK 9600 session uses, here fed by the radio task
++// GFSK 9600 and C4FSK 19200 at 24 kHz (the board's faster copy) on the wide one
  static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
  {
  	const hal_baseband_t *bb = board.baseband;
@@ -109,12 +122,7 @@ index 60f149f..8783e0f 100644
  		return false;
  	}
 +	if (modem == PKT_MODE_C4FSK19200) {
-+		const air_mode_t *m = &pkt_air_c4fsk19200;
-+		pkt_air_rx_init(&pkt_rx, pkt_frame, NULL);
-+		air_framer_init(&pkt_trx.c.fr, m, &pkt_rx, pkt_buf, NULL, (uint16_t)PKT_C4FSK_BUF_SYMS);
-+		if (!air_softmodem_rx_open(&pkt_trx.c.sm, &m->profile, rate, bb->rx_counts_per_khz, pkt_c4_chunk, NULL)) {
-+			return false;
-+		}
++		pkt_gfsk_rx_init_c4(&pkt_grx, pkt_frame, NULL);
 +	} else {
 +		pkt_gfsk_rx_init_baud(&pkt_grx, fast ? PKT_GFSK9600_BAUD : PKT_GFSK_BAUD, pkt_frame, NULL);
 +	}
@@ -123,11 +131,9 @@ index 60f149f..8783e0f 100644
 -	pkt_tap_on = fast ? bb->rx_start_at(PKT_GFSK9600_RATE) : bb->rx_start();
 +	pkt_tap_on = fast ? bb->rx_start_at(rate) : bb->rx_start();
  	pkt_tap_modem = modem;
-+	pkt_tap_rate = rate;
  	return pkt_tap_on;
  }
- 
-@@ -6217,10 +6259,27 @@ static void pkt_tap_poll(uint32_t now_ms)
+@@ -6217,10 +6237,27 @@ static void pkt_tap_poll(uint32_t now_ms)
  		return;
  	}
  	pkt_now = now_ms;
@@ -135,17 +141,16 @@ index 60f149f..8783e0f 100644
  	int16_t buf[128];
  	uint16_t k;
 -	while ((k = board.baseband->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
--		pkt_gfsk_rx(&pkt_grx, buf, k);
-+	bool c4 = pkt_tap_modem == PKT_MODE_C4FSK19200;
 +	uint32_t t0 = bb->now_us != NULL ? bb->now_us() : 0u;
-+	uint32_t at = c4 && bb->rx_time_us != NULL ? bb->rx_time_us() : 0u;
-+	while ((k = bb->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
-+		if (c4) {
-+			air_softmodem_rx(&pkt_trx.c.sm, buf, k, at);
-+			at = bb->rx_time_us != NULL ? bb->rx_time_us() : at + (uint32_t)((uint64_t)k * 1000000u / pkt_tap_rate);
-+		} else {
-+			pkt_gfsk_rx(&pkt_grx, buf, k);
++	for (;;) {
++		uint32_t r0 = bb->now_us != NULL ? bb->now_us() : 0u;
++		k = bb->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])));
++		pkt_tap_read_us += bb->now_us != NULL ? bb->now_us() - r0 : 0u;
++		if (k == 0) {
++			break;
 +		}
++		pkt_cap_feed(buf, k);	// the bench capture (CONFIG_AIR_RAW; otherwise nothing)
+ 		pkt_gfsk_rx(&pkt_grx, buf, k);
 +		pkt_tap_samples += k;
 +	}
 +	if (bb->now_us != NULL) {
@@ -157,29 +162,18 @@ index 60f149f..8783e0f 100644
  	}
  }
  
-@@ -6238,6 +6297,9 @@ static void pkt_dcd_poll(uint32_t now_ms)
- 		if (board.air->rx_counts != NULL && board.air->rx_counts(&rc)) {
- 			hits += rc.idle_tone;
- 		}
-+	} else if (pkt_tap_on && pkt_tap_modem == PKT_MODE_C4FSK19200) {
-+		frame = air_framer_locked(&pkt_trx.c.fr);
-+		hits = air_framer_preamble_hits(&pkt_trx.c.fr);
- 	} else if (pkt_tap_on) {
- 		frame = pkt_gfsk_rx_in_frame(&pkt_grx);
- 		hits = pkt_grx.pre_hits;
-@@ -6304,8 +6366,10 @@ static bool pkt_air_close(void)
+@@ -6304,6 +6341,10 @@ static bool pkt_air_close(void)
  static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
  {
  	pkt_now = now_ms;
--	if (air_session_is_open(&pkt_ses)) {
-+	if (air_session_is_open(&pkt_ses) || (pkt_tap_on && pkt_tap_modem == PKT_MODE_C4FSK19200)) {
- 		aprs_pkt_dec_note(pkt_rx.syncs, pkt_rx.bad_headers, pkt_rx.frames, pkt_rx.bad_frames, pkt_rx.fixed);
++	if (pkt_tap_on) {
++		const pkt_il2p_rx_t *ir = &pkt_grx.il2p;
++		aprs_pkt_dec_note(ir->syncs, ir->bad_headers, ir->frames, ir->bad_frames, ir->fixed);
 +	}
-+	if (air_session_is_open(&pkt_ses)) {
+ 	if (air_session_is_open(&pkt_ses)) {
+ 		aprs_pkt_dec_note(pkt_rx.syncs, pkt_rx.bad_headers, pkt_rx.frames, pkt_rx.bad_frames, pkt_rx.fixed);
  		air_rx_counts_t rc;
- 		if (board.air->rx_counts != NULL && board.air->rx_counts(&rc)) {
- 			aprs_pkt_session_counts(rc.halves, rc.overruns, rc.chunks, rc.copy_restarts);
-@@ -6318,12 +6382,12 @@ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
+@@ -6318,12 +6359,12 @@ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
  		    sm->view.ch.rx_hz == aprs_rx_freq() &&
  		    sm->aprs_phase == APRS_RF_OFF && sm->view.state != RS_TX && !sm->ptt && !sm->hotspot &&
  		    !sm->view.monitor;
@@ -222,27 +216,38 @@ index 27877d0..105ed66 100644
  static const uint8_t txdelays[] = { 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 100 };	// 10 ms units
  static const uint8_t persists[] = { 31, 63, 95, 127, 191, 255 };
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 0aaf138..3f2128b 100644
+index 0aaf138..76bc16d 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -468,7 +468,7 @@ aprsRadioTest: $(APRSRT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*
+@@ -144,8 +144,8 @@ run-nxdn-scramble: nxdnScrambleTest
+ .PHONY: run-nxdn-scramble
+ nxdnTest: nxdnTest.c $(NXDN) $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nxdnTest.c $(NXDN) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
+-nxdnEngineTest: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
+-	$(CC) $(CFLAGS) -DCONFIG_NXDN_SCRAMBLER=1 -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
++nxdnEngineTest: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC)
++	$(CC) $(CFLAGS) -DCONFIG_NXDN_SCRAMBLER=1 -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) -lm
  
- # DM32-packet: the same with the packet modes (PACKET channels; the green LED on a PACKET channel's carrier)
- TESTS   += aprsRadioTestPkt
--PKTSRC  := $(wildcard $(CORE)/pkt/*.c) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c
-+PKTSRC  := $(wildcard $(CORE)/pkt/*.c) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c
- aprsRadioTestPkt: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
- 	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PKT=1 -Wno-address -Wno-unused-function -o $@ $(APRSRT) $(PKTSRC) -lm
- # ... and with 4800GI on the software modulator (CONFIG_PKT_GFSK_SOFT)
+ # The MBE synthesis core and the full-rate voice decoder on it (core/mbe), against golden vectors
+ MBE2400 := $(wildcard $(CORE)/mbe/mbe2400*.c)
+@@ -178,7 +178,7 @@ voice-data: imbeVoiceGen
+ # The receive-only P25 trunking follower (CONFIG_P25_TRUNK): its signaling, and whole systems through the soft modem
+ TESTS   += p25TrunkTest
+ P25TRUNK := $(CORE)/p25/p25_tsbk.c $(CORE)/p25/p25_follow.c $(CORE)/p25/p25_engine.c $(CORE)/air/air_session.c \
+-            $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(P25) $(FEC) $(RXSEEN)
++            $(CORE)/air/air_framer.c $(P25) $(FEC) $(RXSEEN)
+ p25TrunkTest: p25TrunkTest.c $(P25TRUNK) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h) $(ROOT)/hal/hal_air.h
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -o $@ p25TrunkTest.c $(P25TRUNK) -lm
+ 
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 6d40ca7..9730c2f 100644
+index 6d40ca7..b9c8512 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -1550,6 +1550,61 @@ static void test_packet_gfsk9600(void)
  	fake_tap.caps = 0;
  }
  
-+// 19200CI: the software modulator keyed in FM (9600 symbols/s, BT 0.6, 3.3 kHz outer); receive on the tap at 32 kHz
++// 19200CI: the software modulator keyed in FM (9600 symbols/s, BT 0.6, 3.3 kHz outer); receive on the tap at 24 kHz
 +// with the board's wide data receive, through the soft modem and framer
 +static void test_packet_c4fsk19200(void)
 +{
@@ -270,10 +275,10 @@ index 6d40ca7..9730c2f 100644
 +	radio_sm_init(&sm, now);
 +	run(1000);
 +	CHECK(fbb.running && fbb.rate == 8000 && board_mode_now == RADIO_MODE_DMR && hw.rx_bw == RADIO_BW_12K5);
-+	chan.color_code = 1;	// 19200CI: the tap again at its rate
++	chan.color_code = 1;	// 19200CI: the tap at 24 kHz too
 +	radio_sm_init(&sm, now);
 +	run(1500);
-+	CHECK(fbb.running && fbb.rate == 32000 && hw.rx_bw == (CONFIG_PKT_RX_WIDE ? RADIO_BW_25K : RADIO_BW_12K5));
++	CHECK(fbb.running && fbb.rate == 24000 && hw.rx_bw == (CONFIG_PKT_RX_WIDE ? RADIO_BW_25K : RADIO_BW_12K5));
 +	c4f.mode = HAL_AIR_SOFT_FM;
 +	aprs_l2_view(&lv);
 +	c4f.starts = 0;

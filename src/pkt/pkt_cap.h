@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 #define PKT_CAP_SAMPLES	4096u	// 0.5 s at 8 kHz
-#define PKT_CAP_AFTER	1536u	// samples kept after the trigger
+#define PKT_CAP_AFTER	512u	// samples kept after the trigger (a frame's end: the bit receivers trigger there)
 
 void pkt_cap_arm(void);				// start (again): the ring runs until a trigger
 void pkt_cap_arm_once(void);			// start (again): one ring's worth from now, then frozen

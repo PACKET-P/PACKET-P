@@ -50,7 +50,8 @@ $(T)/core/pkt/.copied: $(wildcard ../src/pkt/*) $(T)/.linked
 	touch $@
 
 $(B)/test_air: test_air.c $(T)/core/pkt/.copied
-	$(CC) $(CFLAGS) -I$(T) -o $@ test_air.c $(T)/core/pkt/pkt_air.c $(T)/core/pkt/il2p.c \
+	$(CC) $(CFLAGS) -I$(T) -o $@ test_air.c $(T)/core/pkt/pkt_air.c $(T)/core/pkt/il2p.c $(T)/core/pkt/pkt_gfsk.c \
+		$(T)/core/pkt/pkt_il2p_rx.c \
 		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c -lm
 
 $(B)/test_audio: test_audio.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched

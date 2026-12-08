@@ -1,5 +1,6 @@
 // Decode raw 8 kHz mono s16 (stdin) with one of our receivers and print each frame as SRC>DST:info.
-//   decode_raw gfsk|gfsk9600|qpsk|c4fsk|afsk < audio.s16 (8 kHz; gfsk9600 at 24 kHz)
+//   decode_raw gfsk|gfsk9600|qpsk|c4fsk|afsk|c4fsk19200|c4fsk19200sm < audio.s16 (8 kHz; gfsk9600 and c4fsk19200 at
+//   24 kHz: c4fsk19200 is the radio's 4-level pkt_gfsk receiver, c4fsk19200sm the soft modem)
 // tools/corpus_check.py feeds it the reference recordings (pdn-soundmodem's NinoTNC and QtSoundModem corpus).
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,7 +71,8 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	bool g96 = !strcmp(argv[1], "gfsk9600");
-	int mode = !strcmp(argv[1], "gfsk") || g96 ? 0 : !strcmp(argv[1], "qpsk") ? 1 : !strcmp(argv[1], "c4fsk") ? 2 :
+	bool c19 = !strcmp(argv[1], "c4fsk19200"), c19sm = !strcmp(argv[1], "c4fsk19200sm");
+	int mode = !strcmp(argv[1], "gfsk") || g96 || c19 ? 0 : c19sm ? 2 : !strcmp(argv[1], "qpsk") ? 1 : !strcmp(argv[1], "c4fsk") ? 2 :
 		   !strcmp(argv[1], "afsk") ? 3 : -1;
 	static afsk_demod_t ad;
 	static pkt_afsk_il2p_rx_t ar;
@@ -82,10 +84,15 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	pkt_gfsk_rx_init_baud(&g, g96 ? PKT_GFSK9600_BAUD : PKT_GFSK_BAUD, on_frame, NULL);
+	if (c19) {
+		pkt_gfsk_rx_init_c4(&g, on_frame, NULL);
+	}
 	pkt_qpsk_rx_init(&q, on_frame, NULL);
 	pkt_air_rx_init(&a, on_frame, NULL);
-	air_framer_init(&fr, &pkt_air_c4fsk9600, &a, fbuf, NULL, PKT_AIR_BUF_SYMS);
-	air_softmodem_rx_open(&sm, &pkt_air_c4fsk9600.profile, 8000, 0, on_chunk, NULL);
+	const air_mode_t *am = c19sm ? &pkt_air_c4fsk19200 : &pkt_air_c4fsk9600;
+	uint32_t rate = c19sm ? 24000u : 8000u;
+	air_framer_init(&fr, am, &a, fbuf, NULL, PKT_AIR_BUF_SYMS);
+	air_softmodem_rx_open(&sm, &am->profile, rate, 0, on_chunk, NULL);
 	int16_t buf[256];
 	size_t k;
 	uint32_t t = 0;
@@ -99,8 +106,10 @@ int main(int argc, char **argv)
 		} else {
 			air_softmodem_rx(&sm, buf, (uint16_t)k, t);
 		}
-		t += (uint32_t)k * 125u;
+		t += (uint32_t)((uint64_t)k * 1000000u / rate);
 	}
-	printf("frames: %u\n", frames);
+	printf("frames: %u (syncs %u bad headers %u bad frames %u fixed %u; air: syncs %u bad headers %u bad %u)\n",
+	       frames, g.il2p.syncs, g.il2p.bad_headers, g.il2p.bad_frames, g.il2p.fixed, a.syncs, a.bad_headers,
+	       a.bad_frames);
 	return 0;
 }
