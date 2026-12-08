@@ -171,18 +171,14 @@ static void half_angle(int32_t *c, int32_t *s)
 	*s = *s < 0 ? -s1 : s1;
 }
 
-// Taps back to rest (`at`: 0 the centre tap; -1/+1 half on it and half on the one before/after, a quarter symbol
-// either way), turned by minus the angle the summed fourth powers give, to the nearest axis
-static void eq_turn(pkt_qpsk_rx_t *r, int at)
+// The turn that takes summed fourth powers (c, s) to the nearest axis: minus a quarter of their angle, Q14
+static void quarter(int32_t c, int32_t s, int32_t *oc, int32_t *os)
 {
-	int32_t c = r->c4, s = r->s4;
 	while (c > 32767 || c < -32767 || s > 32767 || s < -32767) {
 		c >>= 1;
 		s >>= 1;
 	}
 	int32_t m = (int32_t)isqrt((uint32_t)(c * c + s * s));
-	memset(r->wr, 0, sizeof(r->wr));
-	memset(r->wi, 0, sizeof(r->wi));
 	if (m == 0) {
 		c = 1;
 		s = 0;
@@ -192,12 +188,24 @@ static void eq_turn(pkt_qpsk_rx_t *r, int at)
 	s = s * 16384 / m;
 	half_angle(&c, &s);
 	half_angle(&c, &s);
+	*oc = c;
+	*os = -s;
+}
+
+// Taps back to rest (`at`: 0 the centre tap; -1/+1 half on it and half on the one before/after, a quarter symbol
+// either way), turned by minus the angle the summed fourth powers give, to the nearest axis
+static void eq_turn(pkt_qpsk_rx_t *r, int at)
+{
+	int32_t c, s;
+	quarter(r->c4, r->s4, &c, &s);
+	memset(r->wr, 0, sizeof(r->wr));
+	memset(r->wi, 0, sizeof(r->wi));
 	if (at == 0) {
 		r->wr[EQ_D] = c * 64;
-		r->wi[EQ_D] = -s * 64;
+		r->wi[EQ_D] = s * 64;
 	} else {
 		r->wr[EQ_D] = r->wr[EQ_D + at] = c * 32;
-		r->wi[EQ_D] = r->wi[EQ_D + at] = -s * 32;
+		r->wi[EQ_D] = r->wi[EQ_D + at] = s * 32;
 	}
 }
 
@@ -217,6 +225,7 @@ static void eq(const pkt_qpsk_rx_t *r, unsigned back, int32_t *oi, int32_t *oq)
 
 // Quadrant of the axis nearest (x, y): 0 +I, 1 +Q, 2 -I, 3 -Q
 static unsigned quadrant(int32_t x, int32_t y);
+static int32_t coherence(int32_t zr, int32_t zi, int32_t *s4);
 static const int8_t axr[4] = {1, 0, -1, 0}, axi[4] = {0, 1, 0, -1};
 
 // One LMS step on the symbol `back` entries before the newest: w_j += mu e conj(x_j), e from the nearest axis.
@@ -252,10 +261,54 @@ static unsigned quadrant(int32_t x, int32_t y)
 // LMS passes over those symbols, oldest first, take them most of the way to the channel before the kept decisions
 // reach the burst's sync word. Three starts, the instant as it is and a quarter symbol either side (the timing found
 // on the reversals can sit where the taps learn badly through a voice band-pass): the one that fits best is kept
-static void pass_start(pkt_qpsk_rx_t *r)
+__attribute__((noinline)) static void pass_start(pkt_qpsk_rx_t *r)	// rare: kept out of symbol()'s registers
 {
 	int32_t bwr[PKT_QPSK_EQ_TAPS], bwi[PKT_QPSK_EQ_TAPS];
 	uint32_t best = UINT32_MAX;
+#if PKT_QPSK_WARM
+	// A frame after another in the same key-up: the taps as the last frame left them, turned to this frame's angle
+	// (a transmitter that modulates each frame afresh, as pdn-soundmodem does, starts each at a new carrier phase
+	// and a new instant). They are kept, untaught on these symbols, unless a fresh start fits them clearly better
+	// (by half: a fresh start's passes fit the very symbols they are scored on), and when they fit well no fresh start
+	// is tried at all; kept, they go on learning slowly
+	uint32_t warm_mse = UINT32_MAX;
+	if (r->warm) {
+		int32_t c4 = 0, s4 = 0, c, s;
+		for (unsigned k = 0; k < PKT_QPSK_LAG; k++) {
+			// y^4, unnormalized (no divisions: the taps already hold the level near A_NOM)
+			int32_t yr, yi;
+			eq(r, 2u * k, &yr, &yi);
+			yr = yr > 8191 ? 8191 : yr < -8191 ? -8191 : yr;
+			yi = yi > 8191 ? 8191 : yi < -8191 ? -8191 : yi;
+			int32_t ar = (yr * yr - yi * yi) >> 12, ai = (2 * yr * yi) >> 12;
+			c4 += (ar * ar - ai * ai) >> 12;
+			s4 += (2 * ar * ai) >> 12;
+		}
+		quarter(c4, s4, &c, &s);
+		warm_mse = 0;
+		for (unsigned j = 0; j < PKT_QPSK_EQ_TAPS; j++) {
+			int32_t wr = r->wr[j], wi = r->wi[j];
+			r->wr[j] = bwr[j] = (int32_t)(((int64_t)wr * c - (int64_t)wi * s) >> 14);
+			r->wi[j] = bwi[j] = (int32_t)(((int64_t)wr * s + (int64_t)wi * c) >> 14);
+		}
+		for (unsigned k = 0; k < PKT_QPSK_LAG; k++) {
+			int32_t yr, yi;
+			eq(r, 2u * k, &yr, &yi);
+			unsigned q = quadrant(yr, yi);
+			int32_t er = axr[q] * A_NOM - yr, ei = axi[q] * A_NOM - yi;
+			er = er > 8191 ? 8191 : er < -8191 ? -8191 : er;
+			ei = ei > 8191 ? 8191 : ei < -8191 ? -8191 : ei;
+			warm_mse += (uint32_t)(er * er + ei * ei) >> 8;
+		}
+		best = warm_mse / 2;
+	}
+	if (warm_mse < PKT_QPSK_LAG * (A_NOM * A_NOM / 16 >> 8)) {
+		r->adapted = PKT_QPSK_EQ_FAST;	// they fit (-12 dB): kept, no fresh starts tried, and slow from here
+		r->warm = false;
+		r->syncs0 = (uint16_t)r->il2p.syncs;
+		return;
+	}
+#endif
 	for (int at = -PKT_QPSK_EQ_STARTS / 2; at <= PKT_QPSK_EQ_STARTS / 2; at++) {
 		eq_turn(r, at);
 		uint32_t mse = 0;
@@ -273,6 +326,13 @@ static void pass_start(pkt_qpsk_rx_t *r)
 	}
 	memcpy(r->wr, bwr, sizeof(bwr));
 	memcpy(r->wi, bwi, sizeof(bwi));
+#if PKT_QPSK_WARM
+	if (r->warm && best == warm_mse / 2) {
+		r->adapted = PKT_QPSK_EQ_FAST;	// the taps kept: slow from here
+	}
+#endif
+	r->warm = false;
+	r->syncs0 = (uint16_t)r->il2p.syncs;
 }
 #endif
 
@@ -384,8 +444,17 @@ static void symbol(pkt_qpsk_rx_t *r)
 #if PKT_QPSK_EQ_TAPS > 1
 		// LMS: not on the preamble's reversals, which show the taps two frequencies only (taught on them they decide
 		// the data worse than untaught). Fast while the taps are new to the burst, then slow: less noise in them
+#if PKT_QPSK_WARM && PKT_QPSK_EQ_PASSES
+		if (r->rev >= PKT_QPSK_WARM && r->adapted > PKT_QPSK_LAG) {
+			// A preamble again with the carrier still up: another frame of the key-up follows. Set up again as for
+			// a new burst, with the taps as they are as one more start
+			r->adapted = 0;
+			r->c4 = r->s4 = 0;
+			r->warm = (uint16_t)r->il2p.syncs != r->syncs0;	// only after a frame: taps taught on noise are no start
+		}
+#endif
 		if (r->rev < PKT_QPSK_REV_RUN) {
-			lms(r, 0, 2u + (r->adapted < PKT_QPSK_EQ_FAST ? PKT_QPSK_EQ_MU : PKT_QPSK_EQ_MU2));
+			lms(r, 0, 2u + (r->adapted < PKT_QPSK_EQ_FAST && !r->warm ? PKT_QPSK_EQ_MU : PKT_QPSK_EQ_MU2));
 			r->adapted += r->adapted < 65535u;
 #if PKT_QPSK_EQ_PASSES
 			if (r->adapted <= PKT_QPSK_LAG) {
@@ -404,6 +473,7 @@ static void symbol(pkt_qpsk_rx_t *r)
 		// No carrier: the taps drift back to rest
 		r->adapted = 0;
 		r->c4 = r->s4 = 0;
+		r->warm = false;
 #if PKT_QPSK_EQ_TAPS > 1
 		for (unsigned j = 0; j < PKT_QPSK_EQ_TAPS; j++) {
 			r->wr[j] += ((j == EQ_D ? W_ONE : 0) - r->wr[j]) >> 5;

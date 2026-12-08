@@ -66,6 +66,9 @@ size_t pkt_qpsk_tx_pcm(pkt_qpsk_tx_t *t, int16_t *out, size_t max);
 #ifndef PKT_QPSK_EQ_STARTS
 #define PKT_QPSK_EQ_STARTS	3	// 1 or 3
 #endif
+#ifndef PKT_QPSK_WARM
+#define PKT_QPSK_WARM		24	// reversals with the carrier up that set the taps up again for the next frame (0: never)
+#endif
 #ifndef PKT_QPSK_LAG
 #define PKT_QPSK_LAG		28
 #endif
@@ -128,8 +131,10 @@ typedef struct {
 	uint8_t qd;		// the last kept quadrant
 	uint8_t rev;		// tentative reversals in a row
 	uint16_t adapted;	// LMS steps since the DCD rose
+	uint16_t syncs0;	// the deframer's syncs when the taps were last set up
 	uint8_t drop;		// symbols until the deframer is reset (the DCD fell), 0: none due
 	bool dcd;
+	bool warm;		// the taps up to now are a start when the next frame's data begins
 	pkt_il2p_rx_t il2p;
 } pkt_qpsk_rx_t;
 
