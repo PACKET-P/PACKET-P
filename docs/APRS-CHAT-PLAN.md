@@ -1,7 +1,6 @@
 # APRS Chat: plan
 
 Status: done (patch 0059, 2026-12-08), checked on air between two DM-32s.
-after that patch (0058) is in.
 
 A chat window for APRS group messages: send to a group such as `CQ` with no acknowledgement, show everything sent to
 that group as a conversation (callsign, message below), each callsign in its own color.
