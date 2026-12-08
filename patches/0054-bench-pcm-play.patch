@@ -1,0 +1,160 @@
+diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
+index 9c42018..74bb3fe 100644
+--- a/core/debuglink/debuglink_chipreg.c
++++ b/core/debuglink/debuglink_chipreg.c
+@@ -4,6 +4,8 @@
+ // without a new build. The board's RF chips through board.chip_reg (the board's chip and page numbers, 8-bit register
+ // addresses); the SoC's own 32-bit registers through board.system->reg (chip DL_CHIP_SOC, a 32-bit address inside the
+ // platform's register windows). No driver knows about a write: its next set-up of that register overwrites it.
++#include <string.h>
++
+ #include "board.h"
+ #include "config.h"
+ #include "hal_time.h"
+@@ -316,6 +318,88 @@ static size_t soc_sample(const uint8_t *req, uint16_t len, uint8_t *out)
+ }
+ #endif
+ 
++#if CONFIG_PKT_BENCH
++// chip DL_CHIP_PCM (DM32-packet: any waveform out of the software modulator's path, e.g. an OFDM-FM burst rendered by
++// pdn-soundmodem). op u8 0, load: offset u32, bytes -> loaded so far u32. The samples go to the stock codec's RAM
++// window, free once the codec is parked (hrc_vocoder_park: until the next boot). op 1, play: n u32, rate Hz u32 (8000 to
++// 50000, n / rate at most 2 s) -> n u32, elapsed us u32, the latest write's lateness us u32, base u32. Each sample is a
++// signed step added to SIG_CENTER b23:16 (28.7 Hz a step on the DM-32, clamped 0-255) at its due microsecond,
++// interrupts off throughout (soc_sample's way: no FD6818 read or slot interrupt cuts into it), then the base back.
++// Meant for a transmitter keyed in FM
++extern uint8_t __codec_run_lo[], __codec_run_hi[];
++#if CONFIG_DMR
++void hrc_vocoder_park(void);
++#endif
++#define PCM_SC		0x11000108u
++
++static size_t pcm(const uint8_t *req, uint16_t len, uint8_t *out)
++{
++	uint32_t room = (uint32_t)(__codec_run_hi - __codec_run_lo);
++	if (len < 2u || board.system == NULL || board.system->reg == NULL) {
++		return answer(out, DL_ST_BAD_ARG, 0);
++	}
++	static bool parked;
++	if (!parked) {
++#if CONFIG_DMR
++		hrc_vocoder_park();
++#endif
++		parked = true;
++	}
++	if (req[1] == 0u) {
++		if (len < 6u) {
++			return answer(out, DL_ST_BAD_ARG, 0);
++		}
++		uint32_t off = get32(req + 2), n = (uint32_t)len - 6u;
++		if (off > room || n > room - off) {
++			return answer(out, DL_ST_BAD_ARG, 0);
++		}
++		memcpy(__codec_run_lo + off, req + 6, n);
++		return answer(out, DL_ST_OK, off + n);
++	}
++	if (req[1] != 1u || len != 10u) {
++		return answer(out, DL_ST_BAD_ARG, 0);
++	}
++	uint32_t n = get32(req + 2), rate = get32(req + 6);
++	if (rate < 8000u || rate > 50000u || n == 0 || n > room || n > 2u * rate) {
++		return answer(out, DL_ST_BAD_ARG, 0);
++	}
++	if (!debuglink_transmitting()) {
++		return answer(out, DL_ST_REFUSED, 0);	// key the transmitter first
++	}
++	uint32_t base;
++	if (!board.system->reg(PCM_SC, &base, false)) {
++		return answer(out, DL_ST_REFUSED, 0);
++	}
++	int32_t c = (int32_t)((base >> 16) & 0xFFu);
++	const int8_t *x = (const int8_t *)__codec_run_lo;
++	uint32_t irq = board.system->irq_save != NULL ? board.system->irq_save() : 0u;
++	uint32_t u0 = hal_micros(), late = 0;
++	for (uint32_t i = 0; i < n; i++) {
++		uint32_t due = u0 + (uint32_t)(((uint64_t)i * 1000000u) / rate), now;
++		while ((int32_t)((now = hal_micros()) - due) < 0) {
++		}
++		if (now - due > late) {
++			late = now - due;
++		}
++		int32_t b = c + x[i];
++		b = b < 0 ? 0 : b > 255 ? 255 : b;
++		uint32_t v = (base & ~0x00FF0000u) | ((uint32_t)b << 16);
++		(void)board.system->reg(PCM_SC, &v, true);
++	}
++	uint32_t el = hal_micros() - u0;
++	(void)board.system->reg(PCM_SC, &base, true);
++	if (board.system->irq_restore != NULL) {
++		board.system->irq_restore(irq);
++	}
++	out[0] = DL_ST_OK;
++	put32(out + 1, n);
++	put32(out + 5, el);
++	put32(out + 9, late);
++	put32(out + 13, base);
++	return 17;
++}
++#endif
++
+ #if CONFIG_PKT
+ // chip DL_CHIP_AIR_SOFT: set u8 (HAL_AIR_SOFT_*: 0 the chip pulse, 1 soft keyed in FM, 2 soft in the physical layer; else read) -> method u8, ticks u32, isr avg u32, isr max u32, clock Hz u32,
+ // busy per mille u32, underruns u32, symbols u32: the software pulse shaping of 9600 C4FSK (hal_system_t.air_soft) and
+@@ -372,6 +456,9 @@ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, si
+ 	if (len >= 1u && req[0] == DL_CHIP_SOC_SAMPLE) {
+ 		return cap >= 17u ? soc_sample(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
+ 	}
++	if (len >= 1u && req[0] == DL_CHIP_PCM) {
++		return cap >= 17u ? pcm(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
++	}
+ #endif
+ #if CONFIG_PKT
+ 	// The software pulse shaping's switch (on at every start) and figures: kept in every packet image
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 49972c3..e1a9f87 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -134,6 +134,7 @@ enum {
+ #define DL_CHIP_SOC_WAVE	0xFEu	// CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
+ #define DL_CHIP_SOFT_C4		0xFDu	// CHIP_REG: a C4FSK burst by the HR_C7000's modulator bias (DM32-packet bench)
+ #define DL_CHIP_SOC_SAMPLE	0xFBu	// CHIP_REG: one SoC register sampled at a fixed rate, interrupts off (DM32-packet bench)
++#define DL_CHIP_PCM		0xFAu	// CHIP_REG: samples loaded, then played on the modulator bias (DM32-packet bench)
+ #define DL_CHIP_AIR_SOFT	0xFCu	// CHIP_REG: the air interface's software pulse shaping switch and figures
+ 
+ // DL_CMD_AUDIO_PROBE's first operations (the rest in debuglink_audio_probe.c): the ones the air may ask (7.3)
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 600d13d..061a672 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -158,6 +158,7 @@ T3_SYS_STUN = 0x0400                        # a Tier III system's option: accept
+ CHIP_SOC = 0xFF                     # CHIP_REG's chip number for the SoC's own registers
+ CHIP_SOC_WAVE = 0xFE                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet; CONFIG_PKT_BENCH=y images)
+ CHIP_SOC_SAMPLE = 0xFB              # CHIP_REG: a SoC register sampled at a fixed rate, interrupts off (DM32-packet; CONFIG_PKT_BENCH=y)
++CHIP_PCM = 0xFA                     # CHIP_REG: samples loaded, then played on the modulator bias (DM32-packet; CONFIG_PKT_BENCH=y)
+ CHIP_SOFT_C4 = 0xFD                 # CHIP_REG: a C4FSK burst by the modulator bias, transmitter keyed (DM32-packet; CONFIG_PKT_BENCH=y)
+ CHIP_AIR_SOFT = 0xFC                # CHIP_REG: 9600 C4FSK's software pulse shaping switch and figures (DM32-packet)
+ REG_SETTLE_MS = 300                 # a detour's reg step after a radio step: the radio core's change applied first
+@@ -1091,6 +1092,23 @@ class DebugLink:
+             out.update(miss=m, last_written=lw, last_read=lr)
+         return out
+ 
++    def pcm_load(self, data, chunk=REQ_MAX - 6):
++        """Signed 8-bit samples (bias steps) into the radio's PCM buffer (DM32-packet bench build; parks the stock codec
++        until the next boot). Returns the bytes loaded."""
++        at = 0
++        while at < len(data):
++            part = bytes(data[at:at + chunk])
++            r = self.request(CHIP_REG, struct.pack("<BBI", CHIP_PCM, 0, at) + part)[1]
++            at = struct.unpack_from("<I", r)[0]
++        return at
++
++    def pcm_play(self, n, rate_hz):
++        """Play the first n loaded samples at rate_hz on SIG_CENTER b23:16, interrupts off; the transmitter keyed (FM)
++        first. Returns {n, elapsed_us, late_max_us, base}."""
++        r = self.request(CHIP_REG, struct.pack("<BBII", CHIP_PCM, 1, n, rate_hz), timeout=n / rate_hz + 2)[1]
++        n, el, late, base = struct.unpack_from("<IIII", r)
++        return {"n": n, "elapsed_us": el, "late_max_us": late, "base": base}
++
+     def soc_sample(self, addr, period_us, n):
+         """Sample SoC register addr n times (<= 1024), one every period_us, interrupts off (DM32-packet bench build).
+         Returns (samples, elapsed_us, longest_gap_us)."""

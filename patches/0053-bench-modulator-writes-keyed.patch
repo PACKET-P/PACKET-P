@@ -1,0 +1,21 @@
+diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
+index c5242d8..9c42018 100644
+--- a/core/debuglink/debuglink_chipreg.c
++++ b/core/debuglink/debuglink_chipreg.c
+@@ -44,8 +44,14 @@ static size_t soc_reg(const uint8_t *req, uint16_t len, uint8_t *out)
+ 	bool write = len == 9;
+ 	uint32_t addr = get32(req + 1);
+ 	uint32_t v = write ? get32(req + 5) : 0u;
+-	// Not while transmitting: a timer or an interrupt mask written then could leave the transmitter keyed
+-	if (write && debuglink_transmitting()) {
++	// Not while transmitting: a timer or an interrupt mask written then could leave the transmitter keyed. The bench
++	// build lets the two-point modulator's bias and amplitudes through (SIG_CENTER, RF_MOD_BIAS: what soc_wave writes
++	// while keyed), for the transmit deviation experiments
++	bool mod_reg = false;
++#if CONFIG_PKT && CONFIG_PKT_BENCH
++	mod_reg = addr == 0x11000108u || addr == 0x11000114u;
++#endif
++	if (write && debuglink_transmitting() && !mod_reg) {
+ 		return answer(out, DL_ST_REFUSED, 0);
+ 	}
+ 	if (!board.system->reg(addr, &v, write)) {
