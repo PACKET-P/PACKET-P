@@ -1,6 +1,7 @@
 # Build output: build/rf is the RadioFoundry pin + patches (tools/prepare.sh), images, captures and backups
 /build/
 /tests/build/
+/tests/csky/build/
 # Upstream reference clones (tools/fetch-refs.sh)
 /ref/
 __pycache__/
