@@ -23,7 +23,8 @@ enum {
 	PKT_MODE_QPSK3600 = 5,
 	PKT_MODE_AFSK1200 = 6,		// RadioFoundry's APRS AFSK (AX.25 HDLC): the default
 	PKT_MODE_AFSK1200_IL2P = 7,
-	PKT_MODE_COUNT = 15,
+	PKT_MODE_OFDM6K = 15,		// not NinoTNC's: pdn-soundmodem's ofdm-fm-6k-fast (QAM-64 rate 2/3 OFDM, 6 kHz); SETHW 15 / 31
+	PKT_MODE_COUNT = 16,
 	PKT_MODE_NONE = 0xFF,
 };
 
@@ -43,7 +44,8 @@ typedef struct {
 
 // The mode's facts; name "-" and PKT_PATH_NONE for a NinoTNC mode this radio can't carry, NULL past the table
 const pkt_mode_info_t *pkt_mode_info(uint8_t mode);
-// A carried mode's short name, baud + modulation + I for IL2P, for the radio's screens: "19200CI" (C4FSK 19200 IL2P), "9600CI" (C4FSK 9600 IL2P),
+// A carried mode's short name, baud + modulation + I for IL2P, for the radio's screens: "OFDM6K" (OFDM-FM 6k fast),
+// "19200CI" (C4FSK 19200 IL2P), "9600CI" (C4FSK 9600 IL2P),
 // "4800GI" (GFSK), "3600QI" (QPSK), "1200AI" (AFSK IL2P), "1200A" (AFSK AX.25); "-" for any other
 const char *pkt_mode_short(uint8_t mode);
 // A carried mode from its short name or the serial terminal's older word (C4FSK, GFSK, QPSK, AFSK, IL2P), upper

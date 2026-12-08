@@ -5,6 +5,16 @@ fixed-point, malloc-free port of pdn-soundmodem's OFDM-FM burst format for the D
 -> 24 kHz int16) and receive (24 kHz int16 -> frames). It interoperates with pdn-soundmodem both ways. Not yet
 wired into RadioFoundry (no patch); nothing has been on a radio.
 
+**On the radio (patch 0056, 2026-12-08):** mode 15, "OFDM6K". Receive: the 24 kHz tap (wide data receive); the
+radio task copies samples into a 16384-sample ring and a worker task (priority 2, below the radio, input and host
+tasks) runs `pkt_ofdm_rx`. Transmit: the job's frames rendered at the key-up into int8 samples (pdn's full scale at
+about 3.15 kHz of deviation) and played by the soft modulator's sample player (`hal_afsk_t.pcm8_start`, 40 kHz
+ticks, linear interpolation). State in the parked codec's RAM window (`hal_system_t.scratch`, 83 KB; receive and
+transmit share it; the RAM-monitor entry revokes it). Carrier sense: the discriminator's quieting in 10 ms blocks
+(the lead-in silence has no OFDM to sync on). Listening costs about 8 % of the CPU. Radio to radio, one radio on a
+dummy load: one way 11/11 each direction; connected mode 10/10 round trips with 40- and 200-byte messages, about one
+link retry per round trip (open), decision SNR about 22 dB. Not yet against pdn-soundmodem on air.
+
 Status 2026-12-08: host tests pass; interop with pdn-soundmodem (the build VM's copy of `ref/pdn-soundmodem`) is
 70/70 frames each way clean and through impairments; CK803 cost measured in XuanTie QEMU.
 

@@ -33,8 +33,9 @@ RadioFoundry like DM32-dstar and DM32-pocsag: a patch series plus our own source
 | 8-14 | BPSK 300/1200, QPSK 600/2400, AFSK 300 (HF modes) | FM audio | later, low value on FM |
 | 2 / 18 | 9600 GFSK IL2Pc (pdn fsk9600-il2p) | the receive copy at 24 kHz, the FM-keyed modulator (patch 0052) | done |
 | 0 / 16 | 9600 GFSK AX.25 (G3RUH; pdn fsk9600) | as mode 2, with HDLC, NRZI and the x¹⁷+x¹²+1 scrambler | to do (TODO 10) |
-| 1 / 17 | 19.2K C4FSK IL2Pc | to do on the DM-32 (TODO 12): receive on the 32 kHz copy, transmit by the FM-keyed modulator at about +-3.3 kHz outer (its ceiling; NinoTNC uses 5 kHz). The MMDVM_HS hat carries it (firmware 0.2.3) | refused |
-| - | FreeDV DATAC, MS110D, ARDOP, OFDM-FM | none: too heavy for a CK803 without FPU, or > 4 kHz audio | not planned |
+| 1 / 17 | 19.2K C4FSK IL2Pc ("19200CI") | the receive copy at 24 kHz through pkt_gfsk's 4-level receiver with a 3-tap equalizer; the FM-keyed modulator at 9600 symbols/s, +-3.3 kHz outer (the bias's ceiling; NinoTNC 5 kHz) (patch 0055) | done: vs the hat 30/30 connected-mode replies, no retries, the hat at 5.0, 4.3 and 3.3 kHz outer; the hat needs `RXDEV19 3300` to hear the radio |
+| 15 / 31 | OFDM-FM 6k fast ("OFDM6K"; pdn-soundmodem's ofdm-fm-6k-fast, not a NinoTNC mode) | src/pkt/pkt_ofdm (fixed point, 24 kHz): receive on the 24 kHz copy, decoded by a worker task below the radio task; transmit rendered as int8 samples played on the modulator's bias (hal_afsk_t.pcm8_start); its 43 KB of state in the parked codec's RAM window (hal_system_t.scratch) (patch 0056) | done: radio to radio 10/10 connected-mode round trips (200-byte messages, about 1 link retry each), one way 11/11 each direction; pdn interop 60/60 both ways in simulation (docs/OFDM-FM-PORT.md) |
+| - | FreeDV DATAC, MS110D, ARDOP | none: too heavy for a CK803 without FPU, or > 4 kHz audio | not planned |
 
 ## Wire facts (sources: pdn-soundmodem docs/dev/mode-modulation-reference.md and Modems/*.cs, pymodem configs,
 N9600A-sim, MMDVM-TNC, QtSoundModem)

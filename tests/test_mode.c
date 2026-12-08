@@ -27,8 +27,8 @@ int main(void)
 	CHECK(one(17, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_C4FSK19200 && !s.persist, "17: C4FSK 19200 IL2P temporary");
 	CHECK(one(18, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_GFSK9600 && !s.persist, "18: GFSK 9600 IL2P temporary");
 	CHECK(one(8, &s) == PKT_SETHW_REFUSED && one(14, &s) == PKT_SETHW_REFUSED, "HF modes refused");
-	CHECK(one(15, &s) == PKT_SETHW_REFUSED && one(31, &s) == PKT_SETHW_REFUSED && one(200, &s) == PKT_SETHW_REFUSED,
-	      "15, 31, 200 refused");
+	CHECK(one(14, &s) == PKT_SETHW_REFUSED && one(30, &s) == PKT_SETHW_REFUSED && one(200, &s) == PKT_SETHW_REFUSED,
+	      "14, 30, 200 refused");
 	CHECK(pkt_sethw_parse((const uint8_t *)"\x80\x40\x60", 3, &s) == PKT_SETHW_LEVELS && s.rx_level == 0x80 &&
 	      s.tx_level[0] == 0x40 && s.tx_level[1] == 0x60, "MMDVM levels");
 	CHECK(pkt_sethw_parse((const uint8_t *)"GM0ABC>APRS:hi", 14, &s) == PKT_SETHW_NOT_OURS, "G tag");
@@ -39,13 +39,15 @@ int main(void)
 	      strcmp(pkt_mode_short(6), "1200A") == 0 && strcmp(pkt_mode_short(1), "19200CI") == 0 &&
 	      strcmp(pkt_mode_short(0), "-") == 0, "short names");
 	CHECK(pkt_mode_by_name("19200CI") == 1, "19200CI by name");
+	CHECK(strcmp(pkt_mode_short(15), "OFDM6K") == 0 && pkt_mode_by_name("OFDM6K") == 15, "OFDM6K");
+	CHECK(one(31, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_OFDM6K && !s.persist, "31: OFDM temporary");
 	CHECK(pkt_mode_by_name("9600CI") == 3 && pkt_mode_by_name("4800GI") == 4 && pkt_mode_by_name("3600QI") == 5 &&
 	      pkt_mode_by_name("1200AI") == 7 && pkt_mode_by_name("1200A") == 6, "by short name");
 	CHECK(pkt_mode_by_name("C4FSK") == 3 && pkt_mode_by_name("GFSK") == 4 && pkt_mode_by_name("QPSK") == 5 &&
 	      pkt_mode_by_name("AFSK") == 6 && pkt_mode_by_name("IL2P") == 7, "by the older words");
 	CHECK(pkt_mode_by_name("9600G") == PKT_MODE_NONE && pkt_mode_by_name("") == PKT_MODE_NONE &&
 	      pkt_mode_by_name("1200") == PKT_MODE_NONE, "not a mode");
-	CHECK(pkt_mode_info(15) == NULL && pkt_mode_ok(3) && !pkt_mode_ok(0), "table bounds");
+	CHECK(pkt_mode_info(16) == NULL && pkt_mode_ok(3) && !pkt_mode_ok(0), "table bounds");
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
 	return fails != 0;
 }

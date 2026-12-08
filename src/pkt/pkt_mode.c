@@ -22,6 +22,8 @@ static const pkt_mode_info_t modes[PKT_MODE_COUNT] = {
 	[12] = {"AFSK 300", PKT_PATH_NONE, false},
 	[13] = {"AFSK 300 IL2P", PKT_PATH_NONE, true},
 	[14] = {"AFSK 300 IL2Pc", PKT_PATH_NONE, true},
+	// Not a NinoTNC mode (its 15 is free): pdn-soundmodem's OFDM-FM, received on the tap, sent by the bias player
+	[PKT_MODE_OFDM6K] = {"OFDM-FM 6k fast", PKT_PATH_BASEBAND, false},
 };
 
 const pkt_mode_info_t *pkt_mode_info(uint8_t mode)
@@ -32,7 +34,7 @@ const pkt_mode_info_t *pkt_mode_info(uint8_t mode)
 // Baud, then the modulation's letter (C4FSK, GFSK, QPSK, AFSK), then I for IL2P: the user's names; NinoTNC's papers
 // name modes only in full ("9600 GFSK IL2Pc")
 static const struct { const char *name, *old; uint8_t mode; } names[] = {
-	{ "19200CI", "C4FSK19200", PKT_MODE_C4FSK19200 }, { "9600CI", "C4FSK", PKT_MODE_C4FSK9600 }, { "4800GI", "GFSK", PKT_MODE_GFSK4800 }, { "9600GI", "GFSK9600", PKT_MODE_GFSK9600 },
+	{ "OFDM6K", "OFDM", PKT_MODE_OFDM6K }, { "19200CI", "C4FSK19200", PKT_MODE_C4FSK19200 }, { "9600CI", "C4FSK", PKT_MODE_C4FSK9600 }, { "4800GI", "GFSK", PKT_MODE_GFSK4800 }, { "9600GI", "GFSK9600", PKT_MODE_GFSK9600 },
 	{ "3600QI", "QPSK", PKT_MODE_QPSK3600 }, { "1200AI", "IL2P", PKT_MODE_AFSK1200_IL2P },
 	{ "1200A", "AFSK", PKT_MODE_AFSK1200 },
 };

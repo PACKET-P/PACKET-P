@@ -56,19 +56,25 @@ host tests only, not yet checked on the radio. Add items below.
     3600 QPSK, 1200 AFSK) plus a framing (AX.25 HDLC, IL2P, IL2P+CRC) per channel, with the NinoTNC numbers and SETHW
     mapping onto the pairs they define. To plan: which pairs make sense (C4FSK's sync word assumes IL2P; G3RUH's
     scrambler goes with HDLC), the names, the settings layout and SETHW.
-12. **19.2K C4FSK IL2Pc (NinoTNC mode 1) on the DM-32.** Hat side done (HS-packet firmware 0.2.3, 2026-12-08: its
-    transmission decodes 13/13 in pdn-soundmodem; `CDEV19` / `CRXDEV19` set its transmit and receive deviation). The
-    radio's facts (docs/RX-DIRECT-PLAN.md): transmit flat to 9.6 kHz but the bias DAC stops at about +-3.3 kHz outer
-    (NinoTNC: 5 kHz; about 3.5 dB at the far end: pdn decodes it, the hat needs `RXDEV19 3300`); receive about
-    -3.5 dB at 6.5 kHz on the 32 kHz copy (use 32, not 24; the ring then holds 16 ms against 10 ms task reads); the
-    C4FSK soft modem at 9600 sym/s and its CPU to measure; a full +-5 kHz signal may touch the wide mode's clip
-    (about 4.8 kHz). Test partners: the hat, the second DM-32.
-13. **Plan only: OFDM-FM (pdn-soundmodem / M0LTE.OfdmFm).** The radio's transmission of `ofdm-fm-6k-fast` (QAM-64
-    2/3, about 22 kbit/s) decodes 5/5 in pdn-soundmodem with no measurable loss (bench playback, patch 0054). Not
-    known: the radio receiving it (needs a second transmitter: the second DM-32 with the same bench playback), the CPU
-    (no FPU: a fixed-point port) and RAM (about 12 KB free; whole-burst interleaving wants about 23 KB at 1900 bytes).
-    The 6 kHz presets fit the receive chain; the 8 kHz ones lose about 6 dB on their top carriers. AGPL code
-    (docs/BORROWED.md).
+12. *(done, patch 0055, 2026-12-08)* **19.2K C4FSK IL2Pc (NinoTNC mode 1) on the DM-32 ("19200CI").** Transmit: the
+    FM-keyed soft modulator at 9600 symbols/s, BT 0.6, 3.3 kHz outer (the bias DAC's ceiling). Receive: the soft modem
+    cost too much CPU at 9600 symbols/s, so pkt_gfsk got a 4-level mode on the 24 kHz copy: each level tracked from
+    its decisions and a 3-tap symbol equalizer (the neighbours leak about 0.095 each: without it long frames failed).
+    On air vs the hat: 30/30 connected-mode replies, no link retries, the hat at 5.0, 4.3 and 3.3 kHz outer (5 kHz
+    clips the copy a little but decodes). Open: a stock NinoTNC hearing our 3.3 kHz (pdn: about 3.5 dB worse; the
+    hat needs `RXDEV19 3300`).
+13. *(done on the radio, patch 0056, 2026-12-08)* **OFDM-FM (pdn-soundmodem's ofdm-fm-6k-fast, "OFDM6K", mode 15).**
+    src/pkt/pkt_ofdm (docs/OFDM-FM-PORT.md): interop 60/60 both ways with pdn in simulation. On the radio: receive on
+    the 24 kHz tap, a worker task below the radio task decodes; transmit rendered into int8 samples played on the bias;
+    state (43 KB) in the parked codec's window (hal_system_t.scratch, given back to the RAM-monitor entry). Carrier
+    sense by the discriminator's quieting (the lead-in is silence). Radio to radio (one on a dummy load): one way
+    11/11 each direction; connected mode 10/10 round trips with 40- and 200-byte messages, about one link retry per
+    round trip (to find: turnaround or collisions). Not tested against pdn on air (needs the SDR back).
+14. **The FSK tap receivers' CPU.** By the idle loop's rate against a monitor-on baseline (2026-12-08): listening
+    costs about 8 % in OFDM6K, 44-54 % in 19200CI and 9600GI (pkt_gfsk at 24 kHz: about 3000 cycles a sample, even
+    from SRAM at -O2: a 9-instruction MAC loop, 48 taps a sample, 4 points) and 68-75 % in the default 9600CI (the
+    soft modem). Worth a tighter polyphase loop (taps per phase contiguous, the history doubled, unrolled), x2
+    interpolation, or timing recovery at the symbol instants only; and the soft modem's sync search.
 
 Patch 0039 notes. Main menu: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
 (gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the
