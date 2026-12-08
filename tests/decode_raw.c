@@ -1,5 +1,5 @@
 // Decode raw 8 kHz mono s16 (stdin) with one of our receivers and print each frame as SRC>DST:info.
-//   decode_raw gfsk|qpsk|c4fsk|afsk < audio.s16
+//   decode_raw gfsk|gfsk9600|qpsk|c4fsk|afsk < audio.s16 (8 kHz; gfsk9600 at 24 kHz)
 // tools/corpus_check.py feeds it the reference recordings (pdn-soundmodem's NinoTNC and QtSoundModem corpus).
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,10 +66,11 @@ int main(int argc, char **argv)
 	static pkt_air_rx_t a;
 	static air_softmodem_t sm;
 	if (argc != 2) {
-		fprintf(stderr, "usage: decode_raw gfsk|qpsk|c4fsk < audio.s16\n");
+		fprintf(stderr, "usage: decode_raw gfsk|gfsk9600|qpsk|c4fsk|afsk < audio.s16\n");
 		return 2;
 	}
-	int mode = !strcmp(argv[1], "gfsk") ? 0 : !strcmp(argv[1], "qpsk") ? 1 : !strcmp(argv[1], "c4fsk") ? 2 :
+	bool g96 = !strcmp(argv[1], "gfsk9600");
+	int mode = !strcmp(argv[1], "gfsk") || g96 ? 0 : !strcmp(argv[1], "qpsk") ? 1 : !strcmp(argv[1], "c4fsk") ? 2 :
 		   !strcmp(argv[1], "afsk") ? 3 : -1;
 	static afsk_demod_t ad;
 	static pkt_afsk_il2p_rx_t ar;
@@ -80,7 +81,7 @@ int main(int argc, char **argv)
 	if (mode < 0) {
 		return 2;
 	}
-	pkt_gfsk_rx_init(&g, on_frame, NULL);
+	pkt_gfsk_rx_init_baud(&g, g96 ? PKT_GFSK9600_BAUD : PKT_GFSK_BAUD, on_frame, NULL);
 	pkt_qpsk_rx_init(&q, on_frame, NULL);
 	pkt_air_rx_init(&a, on_frame, NULL);
 	air_framer_init(&fr, &pkt_air_c4fsk9600, &a, fbuf, NULL, PKT_AIR_BUF_SYMS);

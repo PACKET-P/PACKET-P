@@ -1,0 +1,632 @@
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index c898ad3..e1d3f33 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1948,6 +1948,9 @@ static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint8_t limit, uint32_t
+ 		case PKT_MODE_GFSK4800:
+ 			r = pkt_air_tx_build(&pkt_air_gfsk4800, fp, fl, n, pre_ms, aprs_s.tones, sizeof(aprs_s.tones));
+ 			break;
++		case PKT_MODE_GFSK9600:
++			r = pkt_air_tx_build(&pkt_air_gfsk9600, fp, fl, n, pre_ms, aprs_s.tones, sizeof(aprs_s.tones));
++			break;
+ 		case PKT_MODE_QPSK3600:
+ 			r = pkt_il2p_burst(fp, fl, n, PKT_QPSK_PREAMBLE, pre_ms * 3600u / 8000u, 4, aprs_s.tones,
+ 					   sizeof(aprs_s.tones));
+@@ -2022,7 +2025,7 @@ static bool take_pkt(aprs_rf_job_t *job, const route_t *rt)
+ 	job->modem = modem;
+ 	if (modem == PKT_MODE_AFSK1200_IL2P) {
+ 		job->nbits = (uint16_t)units;
+-	} else if (modem == PKT_MODE_C4FSK9600 || modem == PKT_MODE_GFSK4800) {
++	} else if (modem == PKT_MODE_C4FSK9600 || modem == PKT_MODE_GFSK4800 || modem == PKT_MODE_GFSK9600) {
+ 		job->nsyms = (uint16_t)units;	// the air session's symbols (radio_sm.c)
+ 	} else {
+ 		pkt_qpsk_tx_start(&pcm_tx, aprs_s.tones, units, 0);
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 9e2a1f1..839b95f 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -204,10 +204,17 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+ 	case DL_APRS_F_MUTE: c.mute = val != 0; break;
+ #if CONFIG_PKT
+ 	case DL_APRS_F_MODEM:
+-	case DL_APRS_F_MODEM_TMP:
+-		// Not through c: the temporary one isn't a setting, and aprs_set_modem keeps the two in step
+-		return val <= 0xFFu && aprs_set_modem((uint8_t)val, field == DL_APRS_F_MODEM, hal_millis()) ? DL_ST_OK
+-										     : DL_ST_BAD_ARG;
++		// Not through c: aprs_set_modem keeps the saved and temporary ones in step
++		return val <= 0xFFu && aprs_set_modem((uint8_t)val, true, hal_millis()) ? DL_ST_OK : DL_ST_BAD_ARG;
++	case DL_APRS_F_MODEM_TMP: {
++		// As KISS SETHW 16 + mode (until restart): on a PACKET channel the channel's mode overridden, else the APRS
++		// modem's temporary one
++		if (val > 14u || (val != APRS_MODEM_AFSK && !pkt_mode_ok((uint8_t)val))) {
++			return DL_ST_BAD_ARG;
++		}
++		uint8_t b = (uint8_t)(16u + val);
++		return aprs_pkt_sethw(&b, 1, hal_millis()) ? DL_ST_OK : DL_ST_BAD_ARG;
++	}
+ 	case DL_APRS_F_PKT_MODE:
+ 		if (val > 0xFFu || !pkt_mode_ok((uint8_t)val)) {
+ 			return DL_ST_BAD_ARG;
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 0ee71fd..60f149f 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6113,6 +6113,7 @@ static const uint8_t *pkt_tx_syms;
+ static uint16_t pkt_tx_n, pkt_tx_at;
+ static volatile uint32_t pkt_now;	// the radio task's clock, for frames the provider's task delivers
+ static bool pkt_tap_on;			// GFSK receive: the tap is open
++static uint8_t pkt_tap_modem;		// ... for this mode (4800 or 9600: the tap's rate)
+ static uint32_t pkt_dcd_ms;		// the packet receivers' last sign of traffic: a frame or a preamble (CSMA)
+ static uint32_t pkt_pre_seen;
+ static uint32_t pkt_led_ms;		// the green LED's last sign of a station: a carrier or the decoders' DCD
+@@ -6121,11 +6122,12 @@ static bool pkt_listen_held;		// the job waits for a clear channel with the base
+ 
+ // 9600 C4FSK keyed in plain FM by the board's software modulator (the default where the board has it), rather than
+ // through an air interface session (the chip's pulse, or the software one inside the physical layer); 4800 GFSK too
+-// when built with CONFIG_PKT_GFSK_SOFT
++// when built with CONFIG_PKT_GFSK_SOFT; 9600 GFSK always (the chip's physical layer has no 9600 symbols/s)
+ static bool pkt_fm_c4(uint8_t modem)
+ {
+ 	hal_air_soft_stats_t st;
+-	return (modem == PKT_MODE_C4FSK9600 || (CONFIG_PKT_GFSK_SOFT && modem == PKT_MODE_GFSK4800)) && board.afsk != NULL && board.afsk->c4_start != NULL &&
++	return (modem == PKT_MODE_C4FSK9600 || modem == PKT_MODE_GFSK9600 || (CONFIG_PKT_GFSK_SOFT && modem == PKT_MODE_GFSK4800)) &&
++	       board.afsk != NULL && board.afsk->c4_start != NULL &&
+ 	       board.system != NULL && board.system->air_soft != NULL && board.system->air_soft(0xFFu, &st) &&
+ 	       st.on == HAL_AIR_SOFT_FM;
+ }
+@@ -6133,7 +6135,7 @@ static pkt_gfsk_rx_t pkt_grx;
+ 
+ static const air_mode_t *pkt_air_mode(uint8_t modem)
+ {
+-	return modem == PKT_MODE_GFSK4800 ? &pkt_air_gfsk4800 : &pkt_air_c4fsk9600;
++	return modem == PKT_MODE_GFSK4800 ? &pkt_air_gfsk4800 : modem == PKT_MODE_GFSK9600 ? &pkt_air_gfsk9600 : &pkt_air_c4fsk9600;
+ }
+ 
+ static void pkt_frame(const uint8_t *ax25, size_t n, void *ctx)
+@@ -6187,19 +6189,24 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+ 	return air_session_open(&pkt_ses, board.air, m, &pkt_rx, pkt_buf, NULL, (uint16_t)PKT_C4FSK_BUF_SYMS, &ops, sm);
+ }
+ 
+-static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz)
++// GFSK receive on the tap: 4800 at 8 kHz on the narrow receive (its +-1.2 kHz doesn't reach the narrow mode's clip),
++// 9600 at 24 kHz (the board's faster copy) on the wide one
++static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+ {
+ 	const hal_baseband_t *bb = board.baseband;
+ 	if (pkt_tap_on) {
+ 		return true;
+ 	}
++	bool fast = modem == PKT_MODE_GFSK9600;
+ 	if (air_session_is_open(&pkt_ses) || bb == NULL || bb->rx_start == NULL || bb->rx_read == NULL ||
+-	    bb->rx_rate_hz != 8000u) {
++	    bb->rx_rate_hz != PKT_GFSK_RATE ||
++	    (fast && (bb->rx_start_at == NULL || bb->rx_rate_max_hz < PKT_GFSK9600_RATE))) {
+ 		return false;
+ 	}
+-	pkt_board_dmr(sm, hz, false);	// 4800GI's +-1.2 kHz doesn't reach the narrow mode's clip
+-	pkt_gfsk_rx_init(&pkt_grx, pkt_frame, NULL);
+-	pkt_tap_on = bb->rx_start();
++	pkt_board_dmr(sm, hz, fast && CONFIG_PKT_RX_WIDE != 0);
++	pkt_gfsk_rx_init_baud(&pkt_grx, fast ? PKT_GFSK9600_BAUD : PKT_GFSK_BAUD, pkt_frame, NULL);
++	pkt_tap_on = fast ? bb->rx_start_at(PKT_GFSK9600_RATE) : bb->rx_start();
++	pkt_tap_modem = modem;
+ 	return pkt_tap_on;
+ }
+ 
+@@ -6311,14 +6318,15 @@ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
+ 		    sm->view.ch.rx_hz == aprs_rx_freq() &&
+ 		    sm->aprs_phase == APRS_RF_OFF && sm->view.state != RS_TX && !sm->ptt && !sm->hotspot &&
+ 		    !sm->view.monitor;
+-	bool tap = modem == PKT_MODE_GFSK4800;
++	bool tap = modem == PKT_MODE_GFSK4800 || modem == PKT_MODE_GFSK9600;
+ 	static uint32_t retry_ms;
+ 	static bool retry_wait;
+-	if (want && pkt_air_held() && pkt_tap_on != tap && sm->aprs_phase == APRS_RF_OFF) {
+-		tune(sm, now_ms);	// the modem changed between C4FSK and GFSK: closed here, opened again below
++	if (want && pkt_air_held() && (pkt_tap_on != tap || (tap && pkt_tap_modem != modem)) &&
++	    sm->aprs_phase == APRS_RF_OFF) {
++		tune(sm, now_ms);	// the modem changed (C4FSK, GFSK 4800 or 9600): closed here, opened again below
+ 	}
+ 	if (want && !pkt_air_held() && (!retry_wait || (int32_t)(now_ms - retry_ms) >= 0)) {
+-		retry_wait = !(tap ? pkt_tap_open(sm, sm->view.ch.rx_hz) : pkt_air_open(sm, sm->view.ch.rx_hz, modem));
++		retry_wait = !(tap ? pkt_tap_open(sm, sm->view.ch.rx_hz, modem) : pkt_air_open(sm, sm->view.ch.rx_hz, modem));
+ 		aprs_pkt_rx_note(!retry_wait, now_ms - sm->tx_end_ms);
+ 		if (retry_wait) {
+ 			retry_ms = now_ms + 1000u;	// refused: the channel as it was, and try again a second later
+@@ -6491,7 +6499,7 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 				return;
+ 			}
+ 			const air_profile_t *pp = &pkt_air_mode(sm->aprs_job.modem)->profile;
+-			pkt_fm_tx = board.afsk->c4_start(sm->aprs_job.tones, sm->aprs_job.nsyms, pp->dev_outer_hz,
++			pkt_fm_tx = board.afsk->c4_start(sm->aprs_job.tones, sm->aprs_job.nsyms, pp->sym_rate, pp->dev_outer_hz,
+ 							 (uint8_t)pp->shape_param);
+ 			sm->aprs_phase = APRS_RF_SEND;	// before an end: the stop and unkey both happen
+ 			sm->aprs_ms = now_ms;
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index e34b96c..b15c75a 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -411,7 +411,7 @@ static void aprs_select(uint16_t i, bool hold)
+ 	case AP_MODEM: {
+ 		// AFSK first (APRS), then the IL2P modes slowest to fastest; hold steps back
+ 		static const uint8_t order[] = { PKT_MODE_AFSK1200, PKT_MODE_AFSK1200_IL2P, PKT_MODE_QPSK3600,
+-						 PKT_MODE_GFSK4800, PKT_MODE_C4FSK9600 };
++						 PKT_MODE_GFSK4800, PKT_MODE_C4FSK9600, PKT_MODE_GFSK9600 };
+ 		uint8_t n = (uint8_t)sizeof(order), at = 0;
+ 		for (uint8_t k = 0; k < n; k++) {
+ 			if (order[k] == c.modem) {
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 0c8fedf..27877d0 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -35,8 +35,8 @@ static char bbs_edit[12];	// the Mail BBS being typed
+ enum { PICK_CONNECT, PICK_BBS };	// SCR_PKT_PICK's arg: what the station is for
+ static void pick_open(uint8_t what);
+ 
+-static const uint8_t modes[] = { PKT_MODE_C4FSK9600, PKT_MODE_GFSK4800, PKT_MODE_QPSK3600, PKT_MODE_AFSK1200_IL2P,
+-				 PKT_MODE_AFSK1200 };
++static const uint8_t modes[] = { PKT_MODE_C4FSK9600, PKT_MODE_GFSK9600, PKT_MODE_GFSK4800, PKT_MODE_QPSK3600,
++				 PKT_MODE_AFSK1200_IL2P, PKT_MODE_AFSK1200 };
+ static const uint8_t txdelays[] = { 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 100 };	// 10 ms units
+ static const uint8_t persists[] = { 31, 63, 95, 127, 191, 255 };
+ static const uint8_t slots[] = { 5, 10, 15, 20, 30 };				// 10 ms units
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index d556b55..f0d0d66 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -695,7 +695,7 @@ The state is in the `aprs` and `aprs_set` view sections.
+ | 2 STATUS | text | a status packet (`>text`); `DL_ST_REFUSED` as above |
+ | 3 MESSAGE | `CALL text` (addressee, one space, the text) | an APRS message with acks and retries; `DL_ST_BUSY` while one is still waiting |
+ | 4 TEST_CALL | callsign, 0-9 characters | a RAM-only callsign override for bench tests; empty = back to the radio name. Not saved |
+-| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600; 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30; the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
++| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 GFSK 9600 IL2P; 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30 (28 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
+ | 6 NMEA | an NMEA sentence | taken as a host position (`$GPRMC` / `$GPGGA` with a valid checksum). Answered by the position service; unavailable in a build without its host half |
+ 
+ `rfoundry_debug.py aprs send | status TEXT | msg CALL TEXT | call [CALL] | set FIELD VALUE | nmea SENTENCE`.
+diff --git a/drivers/modem/hrc7000/hrc7000.h b/drivers/modem/hrc7000/hrc7000.h
+index d44cff8..dc6e176 100644
+--- a/drivers/modem/hrc7000/hrc7000.h
++++ b/drivers/modem/hrc7000/hrc7000.h
+@@ -23,6 +23,12 @@
+ #define C7_AUDIO_CONTROL	0x080u
+ #define C7_AUDIO_BUFFER_CLR	0x084u
+ #define C7_LINEOUT_CTRL		0x088u
++// CLK_MGR: b26:16 the 32 kHz divider's numerator (0x600 at reset: the FM receive copy at 8 kHz; half of it doubles
++// the copy's rate, measured to 32 kHz), b15:0 the 192 kHz one's (DM32-packet's docs/RX-DIRECT-PLAN.md)
++#define C7_CLK_MGR		0x01Cu
++#define C7_CLK_MGR_32K_SHIFT	16u
++#define C7_CLK_MGR_32K_MASK	(0x7FFu << 16)
++#define C7_CLK_MGR_32K_RESET	0x600u
+ #define C7_WORK_MODE		0x100u
+ #define C7_RF_MODE		0x104u
+ #define C7_SIG_CENTER		0x108u
+diff --git a/drivers/modem/hrc7000/hrc7000_air.c b/drivers/modem/hrc7000/hrc7000_air.c
+index 99d8dcc..d9527f9 100644
+--- a/drivers/modem/hrc7000/hrc7000_air.c
++++ b/drivers/modem/hrc7000/hrc7000_air.c
+@@ -121,7 +121,7 @@ static bool last_queued(const hrc7000_air_t *a)
+ // The time of sample i: the halves are whole in the ring, each stamped when its interrupt came
+ static uint32_t sample_time(const hrc7000_air_t *a, uint32_t i)
+ {
+-	return a->t_half[(i / HALF) % 2u] + (i % HALF) * SAMPLE_US;
++	return a->t_half[(i / HALF) % 2u] + (i % HALF) * a->sample_us;
+ }
+ 
+ // The chip from DMR to the copy set-up: the FM receive path on the RF chip's DMR output, band-pass and playback off
+@@ -192,7 +192,7 @@ static AIR_ISR void take_half(hrc7000_air_t *a, uint32_t t)
+ 		a->st.no_half++;
+ 		return;
+ 	}
+-	a->t_half[(h / HALF) % 2u] = t - (HALF - 1u) * SAMPLE_US;
++	a->t_half[(h / HALF) % 2u] = t - (HALF - 1u) * a->sample_us;
+ 	a->gap_half[(h / HALF) % 2u] = a->gap;	// the task's receiver starts over at this half
+ 	a->gap = false;
+ 	a->t_copy = t;		// a half taken holds the watchdog off; an interrupt with no half (no_half) does not
+@@ -405,14 +405,32 @@ void hrc7000_air_init(hrc7000_air_t *a, hrc7000_t *dev, const hrc7000_dmr_ops_t
+ 	a->ops = ops;
+ 	a->buf = buf;
+ 	a->sm = sm;
++	a->sample_us = (uint16_t)SAMPLE_US;
+ }
+ 
+ bool hrc7000_air_tap_start(hrc7000_air_t *a)
++{
++	return hrc7000_air_tap_start_at(a, HRC7000_AIR_RATE_HZ);
++}
++
++bool hrc7000_air_tap_start_at(hrc7000_air_t *a, uint32_t rate_hz)
+ {
+ 	if (a->open || a->tap) {
+ 		return false;
+ 	}
++	uint32_t numer = C7_CLK_MGR_32K_RESET;
++	if (rate_hz == 16000u || rate_hz == 24000u || rate_hz == 32000u) {
++		numer = C7_CLK_MGR_32K_RESET * HRC7000_AIR_RATE_HZ / rate_hz;	// 0x300, 0x200, 0x180
++	} else if (rate_hz != HRC7000_AIR_RATE_HZ) {
++		return false;
++	}
+ 	lock(a);
++	a->sample_us = (uint16_t)(1000000u / rate_hz);
++	a->clk_set = numer != C7_CLK_MGR_32K_RESET;
++	if (a->clk_set) {
++		a->clk_saved = r(a, C7_CLK_MGR);
++		w(a, C7_CLK_MGR, (a->clk_saved & ~C7_CLK_MGR_32K_MASK) | (numer << C7_CLK_MGR_32K_SHIFT));
++	}
+ 	a->tap = true;
+ 	a->head = a->tail = 0;
+ 	memset(&a->st, 0, sizeof(a->st));
+@@ -456,6 +474,11 @@ void hrc7000_air_tap_stop(hrc7000_air_t *a)
+ 		a->tap = false;
+ 		a->suspended = false;
+ 	}
++	if (a->clk_set) {
++		w(a, C7_CLK_MGR, a->clk_saved);
++		a->clk_set = false;
++	}
++	a->sample_us = (uint16_t)SAMPLE_US;
+ 	unlock(a);
+ }
+ 
+diff --git a/drivers/modem/hrc7000/hrc7000_air.h b/drivers/modem/hrc7000/hrc7000_air.h
+index 85f50fb..239aa56 100644
+--- a/drivers/modem/hrc7000/hrc7000_air.h
++++ b/drivers/modem/hrc7000/hrc7000_air.h
+@@ -116,6 +116,9 @@ typedef struct hrc7000_air {
+ 	bool gap;		// the next half taken does not follow the ring's last (lost or a new set-up)
+ 	bool gap_half[2];	// ... per ring half as taken: the session's receiver starts over there
+ 	uint32_t t_copy;	// the last half that came (taken or dropped for a full ring) or the set-up: the watchdog's start
++	uint16_t sample_us;	// the copy's sample period: 125 (8 kHz), less on a faster tap (hrc7000_air_tap_start_at)
++	bool clk_set;		// CLK_MGR changed for a faster tap: clk_saved goes back at the stop
++	uint32_t clk_saved;
+ 
+ 	// The session
+ 	bool open;
+@@ -160,6 +163,10 @@ void hrc7000_air_init(hrc7000_air_t *a, hrc7000_t *dev, const hrc7000_dmr_ops_t
+ 
+ // The tap (hal_baseband_t receive). The chip in DMR with the slot engine halted (task level)
+ bool hrc7000_air_tap_start(hrc7000_air_t *a);
++// The same with the copy at rate_hz: HRC7000_AIR_RATE_HZ, or 16000, 24000 or 32000 by CLK_MGR's 32 kHz divider, put
++// back at the stop (whatever else that divider clocks runs faster meanwhile; the ring then holds 32, 21 or 16 ms)
++#define HRC7000_AIR_TAP_RATE_MAX_HZ	32000u
++bool hrc7000_air_tap_start_at(hrc7000_air_t *a, uint32_t rate_hz);
+ uint16_t hrc7000_air_tap_read(hrc7000_air_t *a, int16_t *buf, uint16_t max);
+ uint32_t hrc7000_air_tap_time(const hrc7000_air_t *a);	// the next sample rx_read gives
+ // The copy set-up undone: the chip back in DMR receive (WORK_MODE through FM to DMR, the mask and band bits as they
+diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
+index afe4a46..bb2e1ef 100644
+--- a/hal/hal_afsk.h
++++ b/hal/hal_afsk.h
+@@ -47,12 +47,12 @@ typedef struct {
+ 	// with amp = the counts level gives a full tone; it fills up to max samples). flat: the transmitter's band-pass and
+ 	// pre-emphasis off for it (a baseband mode, DM32-packet core/pkt). tx_busy and tx_stop as for tones
+ 	bool (*pcm_start)(size_t (*gen)(int16_t *out, size_t max, int16_t amp), uint8_t level, bool flat);
+-	// Optional (NULL: none; DM32-packet): 9600 C4FSK (or 4800 GFSK on its outer levels) drawn by the board's software
+-	// modulator with the transmitter keyed in FM: nsyms symbols, four to a byte, first in the top bits (the DMR dibit
+-	// map: 01 +3, 00 +1, 10 -1, 11 -3), dev_outer_hz the outer level's deviation, bt_x100 the Gaussian pulse's BT
+-	// (60 for C4FSK, 50 for GFSK). False when the board's switch (hal_system_t.air_soft) isn't HAL_AIR_SOFT_FM, the
++	// Optional (NULL: none; DM32-packet): 9600 C4FSK (or 4800 / 9600 GFSK on its outer levels) drawn by the board's
++	// software modulator with the transmitter keyed in FM: nsyms symbols, four to a byte, first in the top bits (the DMR
++	// dibit map: 01 +3, 00 +1, 10 -1, 11 -3), sym_rate 4800 or 9600 symbols/s, dev_outer_hz the outer level's
++	// deviation, bt_x100 the Gaussian pulse's BT (60 for C4FSK, 50 for GFSK). False when the board's switch (hal_system_t.air_soft) isn't HAL_AIR_SOFT_FM, the
+ 	// pulse isn't one it has, or it can't. syms stays valid until tx_busy() is false; tx_busy and tx_stop as for tones
+-	bool (*c4_start)(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t bt_x100);
++	bool (*c4_start)(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100);
+ 	// Optional receive path (NULL / 0 when there is none). Set the rate with HAL_AFSK_RX_RATE()
+ 	uint32_t rx_rate_hz;
+ 	bool (*rx_start)(void);
+diff --git a/hal/hal_baseband.h b/hal/hal_baseband.h
+index c60a52f..a595760 100644
+--- a/hal/hal_baseband.h
++++ b/hal/hal_baseband.h
+@@ -21,8 +21,13 @@ typedef struct {
+ 	uint16_t rx_lo_hz, rx_hi_hz;	// the tap's -3 dB band; rx_lo_hz 0 = DC coupled
+ 	uint16_t rx_counts_per_khz;	// 0 unknown
+ 	bool (*rx_start)(void);
+-	// Up to max samples (frames x rx_channels) received since the last call; the board buffers 60 ms or more
++	// Up to max samples (frames x rx_channels) received since the last call; the board buffers 60 ms or more at
++	// rx_rate_hz (less at a faster rate: the same samples, sooner)
+ 	uint16_t (*rx_read)(int16_t *buf, uint16_t max);
++	// Optional: rx_start with the samples at rate_hz, a whole multiple of rx_rate_hz up to rx_rate_max_hz, for a
++	// wider band (DM32-packet's GFSK 9600); false for a rate the board can't give. NULL: rx_rate_hz only
++	uint32_t rx_rate_max_hz;
++	bool (*rx_start_at)(uint32_t rate_hz);
+ 	void (*rx_stop)(void);
+ 	// Transmit: samples to the modulator, signed 16 bit
+ 	uint32_t tx_rate_hz;
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index 8b18477..16a8d37 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -37,14 +37,13 @@
+ // from the symbol's centre; a steady level sums to 16384 at any phase
+ static const int16_t gauss[160] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 3, 6, 9, 15, 24, 38, 59, 89, 133, 194, 278, 392, 542, 736, 983, 1291, 1666, 2116, 2644, 3250, 3934, 4689, 5506, 6374, 7278, 8199, 9119, 10021, 10888, 11704, 12456, 13136, 13739, 14262, 14705, 15073, 15369, 15601, 15773, 15892, 15961, 15984, 15961, 15892, 15773, 15601, 15369, 15073, 14705, 14262, 13739, 13136, 12456, 11704, 10888, 10021, 9119, 8199, 7278, 6374, 5506, 4689, 3934, 3250, 2644, 2116, 1666, 1291, 983, 736, 542, 392, 278, 194, 133, 89, 59, 38, 24, 15, 9, 6, 3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+ 
+-#if CONFIG_PKT_GFSK_SOFT
+-// The same for BT 0.5 (NinoTNC's GFSK 4800; its simulator's gauss2fsk_4800.ini), built the same way: each phase's
++// The same for BT 0.5 (NinoTNC's GFSK 4800 and 9600; its simulator's gauss2fsk_4800.ini), built the same way: each phase's
+ // five taps sum to 16384
+ static const int16_t gauss05[160] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 3, 5, 8, 12, 18, 26, 38, 55, 78, 109, 150, 205, 277, 369, 485, 630, 809, 1026, 1287, 1594, 1952, 2364, 2830, 3351, 3926, 4550, 5219, 5927, 6664, 7422, 8191, 8959, 9717, 10452, 11157, 11822, 12440, 13007, 13516, 13965, 14354, 14681, 14947, 15153, 15298, 15385, 15414, 15385, 15298, 15153, 14947, 14681, 14354, 13965, 13516, 13007, 12440, 11822, 11157, 10452, 9717, 8959, 8191, 7422, 6664, 5927, 5219, 4550, 3926, 3351, 2830, 2364, 1952, 1594, 1287, 1026, 809, 630, 485, 369, 277, 205, 150, 109, 78, 55, 38, 26, 18, 12, 8, 5, 3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+-#endif
+ 
+ static struct {
+ 	const int16_t *pulse;		// the transmission's pulse table (gauss, or gauss05)
++	uint32_t sym_k;			// symbols a clock tick, Q32: SYM_K at 4800 symbols/s, twice it at 9600
+ 	uint8_t mode;			// the switch: HAL_AIR_SOFT_*
+ 	uint8_t shift;
+ 	uint16_t hz_x10;
+@@ -155,7 +154,7 @@ static HRC_RAMFUNC void tick(void)
+ 	}
+ #endif
+ 	s.c_last = c0;
+-	uint64_t pos = (uint64_t)(c0 - s.t0) * SYM_K;	// symbols since the start, Q32
++	uint64_t pos = (uint64_t)(c0 - s.t0) * s.sym_k;	// symbols since the start, Q32
+ 	uint32_t sym = (uint32_t)(pos >> 32);
+ 	for (int n = 0; s.idx < sym && n < 8; n++) {	// one a tick, more after a lost tick
+ 		s.idx++;
+@@ -214,6 +213,7 @@ static bool begin(void *ctx, const air_profile_t *p)
+ 		return false;
+ 	}
+ 	s.pulse = gauss;
++	s.sym_k = SYM_K;
+ 	s.base = REG32(SIG_CENTER);
+ 	s.c = (int32_t)((s.base >> s.shift) & 0xFFu);
+ 	// The inner level is a third of the outer deviation: that many steps of hz_x10 / 10
+@@ -317,20 +317,16 @@ static HRC_RAMFUNC void fm_end(void)
+ 	s.running = false;
+ }
+ 
+-bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t bt_x100, uint8_t shift,
+-			   uint16_t hz_x10)
++bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100,
++			   uint8_t shift, uint16_t hz_x10)
+ {
+-	const int16_t *pulse = bt_x100 == 60 ? gauss : NULL;
+-#if CONFIG_PKT_GFSK_SOFT
+-	if (bt_x100 == 50) {
+-		pulse = gauss05;
+-	}
+-#endif
++	const int16_t *pulse = bt_x100 == 60 ? gauss : bt_x100 == 50 ? gauss05 : NULL;
+ 	if (s.mode != HAL_AIR_SOFT_FM || s.running || syms == NULL || nsyms == 0 || hz_x10 == 0 || shift > 24 ||
+-	    (shift & 7u) != 0 || pulse == NULL) {
++	    (shift & 7u) != 0 || pulse == NULL || (sym_rate != 4800u && sym_rate != 9600u)) {
+ 		return false;
+ 	}
+ 	s.pulse = pulse;
++	s.sym_k = sym_rate == 9600u ? 2u * SYM_K : SYM_K;	// 40 kHz ticks: 8.3 a symbol at 4800, 4.2 at 9600
+ 	s.shift = shift;
+ 	s.hz_x10 = hz_x10;
+ 	s.base = REG32(SIG_CENTER);
+diff --git a/platform/hrc7000/air_softtx.h b/platform/hrc7000/air_softtx.h
+index 5f760ac..db9204a 100644
+--- a/platform/hrc7000/air_softtx.h
++++ b/platform/hrc7000/air_softtx.h
+@@ -16,9 +16,9 @@ bool hrc_air_soft(uint8_t set, hal_air_soft_stats_t *st);
+ 
+ // The FM way (hal_afsk_t.c4_start through hrc_afsk.c): the transmitter keyed in FM by the caller first. False unless
+ // the switch is HAL_AIR_SOFT_FM and nothing is being sent. Ends by itself after the last symbol (busy goes false)
+-// bt_x100: the Gaussian pulse, 60 (BT 0.6, C4FSK) or, built with CONFIG_PKT_GFSK_SOFT, 50 (BT 0.5, GFSK 4800)
+-bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t bt_x100, uint8_t shift,
+-			   uint16_t hz_x10);
++// sym_rate: 4800 or 9600 symbols/s. bt_x100: the Gaussian pulse, 60 (BT 0.6, C4FSK) or 50 (BT 0.5, GFSK 4800 and 9600)
++bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100,
++			   uint8_t shift, uint16_t hz_x10);
+ bool hrc_air_soft_fm_busy(void);
+ void hrc_air_soft_fm_stop(void);
+ 
+diff --git a/platform/hrc7000/dmr_glue.c b/platform/hrc7000/dmr_glue.c
+index 42618cf..dc10f59 100644
+--- a/platform/hrc7000/dmr_glue.c
++++ b/platform/hrc7000/dmr_glue.c
+@@ -678,12 +678,12 @@ const hal_air_t hrc_air = {
+ 	.tx_queue_depth = HRC7000_AIR_TXQ, .tx_lead_ms = HRC7000_AIR_TX_LEAD_MS, .time_accuracy_us = HRC7000_AIR_TIME_US,
+ };
+ 
+-HRC_FLASHFUNC static bool tap_start(void)
++HRC_FLASHFUNC static bool tap_start_at(uint32_t rate_hz)
+ {
+ 	if (!air_take()) {
+ 		return false;
+ 	}
+-	bool ok = hrc7000_air_tap_start(AIR);
++	bool ok = hrc7000_air_tap_start_at(AIR, rate_hz);
+ 	if (!ok) {
+ 		air_give();
+ 		return false;
+@@ -693,6 +693,8 @@ HRC_FLASHFUNC static bool tap_start(void)
+ 	return true;
+ }
+ 
++HRC_FLASHFUNC static bool tap_start(void) { return tap_start_at(HRC7000_AIR_RATE_HZ); }
++
+ HRC_FLASHFUNC static uint16_t tap_read(int16_t *buf, uint16_t max) { return air_on ? hrc7000_air_tap_read(AIR, buf, max) : 0; }
+ 
+ HRC_FLASHFUNC static void tap_stop(void)
+@@ -711,6 +713,7 @@ HRC_FLASHFUNC static uint32_t tap_time(void) { return air_on ? hrc7000_air_tap_t
+ const hal_baseband_t hrc_baseband = {
+ 	.rx_rate_hz = HRC7000_AIR_RATE_HZ, .rx_channels = 1, .rx_lo_hz = HRC7000_AIR_RX_LO_HZ,
+ 	.rx_hi_hz = HRC7000_AIR_RX_HI_HZ, .rx_counts_per_khz = 0, .rx_start = tap_start, .rx_read = tap_read,
++	.rx_rate_max_hz = HRC7000_AIR_TAP_RATE_MAX_HZ, .rx_start_at = tap_start_at,
+ 	.rx_stop = tap_stop, .tx_start = NULL, .tx_write = NULL, .tx_stop = NULL, .now_us = air_now_us,
+ 	.rx_time_us = tap_time,
+ };
+diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
+index ea3c027..6340ab1 100644
+--- a/platform/hrc7000/hrc_afsk.c
++++ b/platform/hrc7000/hrc_afsk.c
+@@ -167,7 +167,7 @@ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_
+ #if CONFIG_PKT && CONFIG_AIR
+ // 9600 C4FSK by the software modulator, the transmitter keyed in FM (hal_afsk.h): the microphone muted and speaker PCM
+ // held off as for tones (route), the drawing on the bias itself (air_softtx.c), not through the prompt FIFO
+-static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz, uint8_t bt_x100)
++static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100)
+ {
+ 	if (modem == NULL || busy || c4 || hooks->c4_hz_x10 == 0) {
+ 		return false;
+@@ -176,7 +176,7 @@ static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz,
+ 	if (!hrc_air_soft(0xFFu, &st) || st.on != HAL_AIR_SOFT_FM || !route(true)) {
+ 		return false;
+ 	}
+-	if (!hrc_air_soft_fm_start(syms, nsyms, dev_outer_hz, bt_x100, hooks->c4_shift, hooks->c4_hz_x10)) {
++	if (!hrc_air_soft_fm_start(syms, nsyms, sym_rate, dev_outer_hz, bt_x100, hooks->c4_shift, hooks->c4_hz_x10)) {
+ 		route(false);
+ 		return false;
+ 	}
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index db9f98b..6d40ca7 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -192,13 +192,14 @@ static void a_tx_stop(void)
+ static struct {
+ 	uint8_t mode;		// HAL_AIR_SOFT_*
+ 	int starts;
+-	uint16_t nsyms, dev;
++	uint16_t nsyms, dev, rate;
+ 	uint8_t bt;
+ 	bool keyed, fm;		// the transmitter keyed, the board in FM, at the start
+ } c4f = { .mode = HAL_AIR_SOFT_FM };
+-static bool a_c4_start(const uint8_t *syms, uint16_t n, uint16_t dev, uint8_t bt)
++static bool a_c4_start(const uint8_t *syms, uint16_t n, uint16_t rate, uint16_t dev, uint8_t bt)
+ {
+ 	(void)syms;
++	c4f.rate = rate;
+ 	if (c4f.mode != HAL_AIR_SOFT_FM || hw.afsk_busy) {
+ 		return false;
+ 	}
+@@ -209,7 +210,7 @@ static bool a_c4_start(const uint8_t *syms, uint16_t n, uint16_t dev, uint8_t bt
+ 	c4f.keyed = hw.keyed;
+ 	c4f.fm = board_mode_now == RADIO_MODE_FM;
+ 	hw.afsk_busy = true;
+-	hw.afsk_end_ms = now + (uint32_t)n * 1000u / 4800u;
++	hw.afsk_end_ms = now + (uint32_t)n * 1000u / rate;
+ 	return true;
+ }
+ static bool y_air_soft(uint8_t set, hal_air_soft_stats_t *st)
+@@ -238,6 +239,18 @@ static bool f_false(void) { return false; }
+ static bool f_queue(const air_tx_chunk_t *c) { (void)c; return false; }
+ static uint8_t f_space(void) { return 0; }
+ static uint32_t f_now_us(void) { return now * 1000u; }
++// The receive tap for the GFSK modes, off (refuses) unless a test turns it on; records the rate asked
++static struct {
++	bool on, running;
++	uint32_t rate;
++	int starts;
++} fbb;
++static bool b_start_at(uint32_t rate) { fbb.starts++; fbb.rate = rate; fbb.running = fbb.on; return fbb.on; }
++static bool b_start(void) { return b_start_at(8000u); }
++static uint16_t b_read(int16_t *buf, uint16_t max) { (void)buf; (void)max; return 0; }
++static void b_stop(void) { fbb.running = false; }
++static const hal_baseband_t fake_bb = { .rx_rate_hz = 8000, .rx_channels = 1, .rx_start = b_start, .rx_read = b_read,
++	.rx_stop = b_stop, .rx_rate_max_hz = 32000, .rx_start_at = b_start_at };
+ static const hal_air_t fake_air = { .fit = f_fit, .open = f_open, .close = f_close, .rx_restart = f_void,
+ 	.tx_begin = f_false, .tx_queue = f_queue, .tx_space = f_space, .tx_end = f_void, .tx_abort = f_void,
+ 	.now_us = f_now_us };
+@@ -340,6 +353,7 @@ const board_t board = {
+ #if CONFIG_PKT
+ 	.system = &fake_system,
+ 	.air = &fake_air,
++	.baseband = &fake_bb,
+ #endif
+ 	.audio = &fake_audio,
+ 	.audio_tap = &fake_tap,
+@@ -1430,7 +1444,7 @@ static void test_packet_fm_c4(void)
+ 	int i = 0;
+ 	while (c4f.starts == 0 && i++ < 3000)
+ 		run(1);
+-	CHECK(c4f.starts == 1 && c4f.keyed && c4f.fm && c4f.dev == 2500 && c4f.bt == 60 && c4f.nsyms > 100);
++	CHECK(c4f.starts == 1 && c4f.keyed && c4f.fm && c4f.dev == 2500 && c4f.bt == 60 && c4f.rate == 4800 && c4f.nsyms > 100);
+ 	CHECK(hw.keyed && hw.tone_hz == 0 && sm.view.state == RS_TX);
+ 	run((uint32_t)c4f.nsyms * 1000u / 4800u + 200u);
+ 	CHECK(!hw.keyed && hw.stops == stops0 + 1 && sm.view.state != RS_TX);
+@@ -1473,7 +1487,7 @@ static void test_packet_fm_gfsk(void)
+ 	aprs_rx_frame(buf, fl, now);
+ 	run(3000);
+ #if CONFIG_PKT_GFSK_SOFT
+-	CHECK(c4f.starts == 1 && c4f.keyed && c4f.fm && c4f.dev == 1200 && c4f.bt == 50 && c4f.nsyms > 100);
++	CHECK(c4f.starts == 1 && c4f.keyed && c4f.fm && c4f.dev == 1200 && c4f.bt == 50 && c4f.rate == 4800 && c4f.nsyms > 100);
+ #else
+ 	CHECK(c4f.starts == 0);
+ #endif
+@@ -1481,6 +1495,61 @@ static void test_packet_fm_gfsk(void)
+ 	run(5000);
+ }
+ 
++// 9600GI: always the software modulator keyed in FM (9600 symbols/s, BT 0.5, 3 kHz); receive on the tap at 24 kHz with
++// the board's wide data receive (4800GI: 8 kHz, narrow)
++static void test_packet_gfsk9600(void)
++{
++	aprs_l2_view_t lv;
++	aprs_view_t av;
++	for (int i = 0; i < 120; i++) {	// the last test's link giving up its DISC: done before the reset cuts its job
++		aprs_l2_view(&lv);
++		aprs_get_view(&av);
++		if (lv.state == AX25_DISCONNECTED && !av.rf_active) {
++			break;
++		}
++		run(1000);
++	}
++	reset();
++	strcpy(cp_name, "Q1TST");
++	aprs_set_test_call("Q1TST");
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	aprs_set_cfg(&c, now);
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = 4;	// 4800GI first
++	fake_tap.caps = AUDIO_TAP_FM_RX;
++	memset(&fbb, 0, sizeof(fbb));
++	fbb.on = true;
++	radio_sm_init(&sm, now);
++	run(1000);
++	CHECK(fbb.running && fbb.rate == 8000 && board_mode_now == RADIO_MODE_DMR && hw.rx_bw == RADIO_BW_12K5);
++	chan.color_code = 2;	// 9600GI: the tap again at its rate
++	radio_sm_init(&sm, now);
++	run(1500);
++	CHECK(fbb.running && fbb.rate == 24000 && hw.rx_bw == (CONFIG_PKT_RX_WIDE ? RADIO_BW_25K : RADIO_BW_12K5));
++	c4f.mode = HAL_AIR_SOFT_FM;
++	aprs_l2_view(&lv);
++	c4f.starts = 0;
++	aprs_l2_accept(true);
++	char sabm[40];
++	snprintf(sabm, sizeof sabm, "Q1ABC-4>%s:", lv.me);
++	ax25_frame_t f;
++	uint8_t buf[AX25_FRAME_MAX];
++	CHECK(ax25_from_tnc2(sabm, strlen(sabm), &f));
++	f.dst.h = true;
++	f.control = 0x3F;
++	size_t fl = ax25_encode(&f, buf, sizeof(buf)) - 1u;
++	aprs_rx_frame(buf, fl, now);
++	for (int i = 0; c4f.starts == 0 && i < 20000; i++)
++		run(1);
++	CHECK(c4f.starts == 1 && c4f.keyed && c4f.fm && c4f.dev == 3000 && c4f.bt == 50 && c4f.rate == 9600 &&
++	      c4f.nsyms > 100);
++	aprs_l2_disconnect(now);
++	run(5000);
++	fbb.on = false;
++	fake_tap.caps = 0;
++}
++
+ static void test_packet_stations(void)
+ {
+ 	reset();
+@@ -2723,6 +2792,7 @@ int main(void)
+ 	test_packet_rx_wide();
+ 	test_packet_fm_c4();
+ 	test_packet_fm_gfsk();
++	test_packet_gfsk9600();
+ 	test_packet_stations();
+ 	printf("# aprsRadioTestPkt: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+ 	return failures != 0;
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index c223c24..600d13d 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -176,7 +176,7 @@ APRS_FIELDS = {name: i for i, name in enumerate(
+      "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid",
+      "pkt_frack", "pkt_retry", "pkt_maxframe", "pkt_paclen", "pkt_busy"])}
+ # The packet modems (CONFIG_PKT; NinoTNC's mode numbers): names for "aprs set modem|modem_tmp NAME"
+-APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3}
++APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3, "gfsk9600": 2}
+ APRS_REGIONS = {"na": 0, "eu": 1, "au": 2, "nz": 3, "jp": 4, "cn": 5, "custom": 6}
+ APRS_POS_SRCS = {"auto": 0, "gps": 1, "host": 2, "fixed": 3}
+ APRS_VIAS = {"rf": 0, "dmr": 1, "both": 2}

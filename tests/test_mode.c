@@ -24,7 +24,8 @@ int main(void)
 	CHECK(one(1, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_AFSK1200 && !s.persist, "MMDVM 1");
 	CHECK(one(2, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_C4FSK9600 && !s.persist, "MMDVM 2");
 	CHECK(one(0, &s) == PKT_SETHW_REFUSED, "Nino 0 refused");
-	CHECK(one(17, &s) == PKT_SETHW_REFUSED && one(18, &s) == PKT_SETHW_REFUSED, "17, 18 refused");
+	CHECK(one(17, &s) == PKT_SETHW_REFUSED, "17 (C4FSK 19200) refused");
+	CHECK(one(18, &s) == PKT_SETHW_MODE && s.mode == PKT_MODE_GFSK9600 && !s.persist, "18: GFSK 9600 IL2P temporary");
 	CHECK(one(8, &s) == PKT_SETHW_REFUSED && one(14, &s) == PKT_SETHW_REFUSED, "HF modes refused");
 	CHECK(one(15, &s) == PKT_SETHW_REFUSED && one(31, &s) == PKT_SETHW_REFUSED && one(200, &s) == PKT_SETHW_REFUSED,
 	      "15, 31, 200 refused");

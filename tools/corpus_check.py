@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Our receivers on recorded reference transmissions (ref/pdn-soundmodem/samples): real NinoTNC (firmware 3.44) and
 QtSoundModem recordings, and pdn-soundmodem's own transmissions (which a real NinoTNC decodes 10/10). Each file is
-normalised and resampled to 8 kHz, the rate of the radio's audio paths, then fed to tests/build/decode_raw.
+normalised and resampled to 8 kHz, the rate of the radio's audio paths (24 kHz for GFSK 9600, its faster copy), then fed to tests/build/decode_raw.
 Run on the VM: tools/vm.sh 'make -s -C tests RUN= build/decode_raw && python3 tools/corpus_check.py'
 """
 import os, subprocess, sys
@@ -19,6 +19,7 @@ CASES = [
     ("pdn/pdn-mode05-qpsk3600-50ms-48k.wav", "qpsk", 10),
     ("demo/03-qpsk3600-ax25-ui.wav", "qpsk", 1),
     ("pdn/pdn-mode04-fsk4800-il2p-50ms-48k.wav", "gfsk", 10),
+    ("pdn/pdn-mode02-fsk9600-il2p-50ms-48k.wav", "gfsk9600", 10),
     ("qtsm/qtsm-ruh4800.wav", "gfsk", None),
     ("demo/04-c4fsk9600-ax25-ui.wav", "c4fsk", 1),
     ("ninotnc/afsk1200-il2p.wav", "afsk", None),
@@ -35,8 +36,9 @@ for f, mode, want in CASES:
         x = x[:, 0]
     x = x.astype(np.float64)
     from math import gcd
-    g = gcd(8000, rate)
-    y = resample_poly(x, 8000 // g, rate // g)
+    out_rate = 24000 if mode == "gfsk9600" else 8000
+    g = gcd(out_rate, rate)
+    y = resample_poly(x, out_rate // g, rate // g)
     pk = np.max(np.abs(y)) or 1
     y = (y * (12000 / pk)).astype(np.int16)
     r = subprocess.run([DEC, mode], input=y.tobytes(), capture_output=True)

@@ -194,6 +194,37 @@ const air_mode_t pkt_air_gfsk4800 = {
 	.rx_lost = rx_lost,
 };
 
+// GFSK 9600 (NinoTNC mode 2): mode 4's framing twice as fast (transmit; the receive hooks are mode 4's)
+const air_mode_t pkt_air_gfsk9600 = {
+	.name = "GFSK 9600",
+	.profile = {
+		.sym_rate = 9600,
+		.levels = 2,
+		.shape = AIR_SHAPE_GAUSS,
+		.shape_param = 50,
+		.dev_outer_hz = 3000,		// the hat's CDEV9 default; G3RUH's usual +-3 kHz
+		.timing = AIR_TIMING_CONTINUOUS,
+		.bw = RADIO_BW_25K,
+		.sync_every_syms = UNIT_GFSK,	// the 24-bit sync opens every frame
+		.sync_any_syms = 0,
+		.idle = PREAMBLE,
+		.nsyncs = 2,
+		.sync = {
+			// F15E48, 1 -> 01 (+3), 0 -> 11 (-3). The ids carry 0x80: the hooks tell the modes apart by it
+			{ .id = 0x80u | SYNC_NORMAL, .nsyms = 24, .max_errs = 1, .frame_at = 0,
+			  .syms = { 0x55, 0xFD, 0xDD, 0x57, 0xDF, 0x7F } },
+			{ .id = 0x80u | SYNC_INVERTED, .nsyms = 24, .max_errs = 1, .frame_at = 0,
+			  .syms = { 0xFF, 0x57, 0x77, 0xFD, 0x75, 0xD5 } },
+		},
+	},
+	.frame_syms = UNIT_GFSK,
+	.head_syms = PKT_GFSK_SYNC_SYMS + 8u * IL2P_HDR_ENC,
+	.lost_frames = 1,
+	.head = rx_head,
+	.rx_frame = rx_frame,
+	.rx_lost = rx_lost,
+};
+
 // --- Transmit ---
 
 typedef struct {

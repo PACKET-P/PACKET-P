@@ -1,5 +1,6 @@
 // GFSK 4800 (NinoTNC mode 4: IL2P+CRC, 1 = positive deviation, BT 0.5, MSK deviation) as 8 kHz audio: PCM out to a
-// modulator, discriminator samples in. Fixed point throughout. On the DM-32 only the receiver is used, on the flat
+// modulator, discriminator samples in. The receiver also takes GFSK 9600 (NinoTNC mode 2, framed as mode 4) from a
+// 24 kHz copy (pkt_gfsk_rx_init_baud): x4 to 96 kHz, the same 10 points a symbol. Fixed point throughout. On the DM-32 only the receiver is used, on the flat
 // discriminator copy (the receive tap); it transmits on the 4FSK PHY (pkt_air.h), the FM audio path being a voice
 // path (docs/GFSK-ON-THE-RADIO.md).
 //
@@ -20,6 +21,8 @@
 #define PKT_GFSK_BAUD		4800u
 #define PKT_GFSK_RATE		8000u
 #define PKT_GFSK_PREAMBLE	0x55u	// alternating bits
+#define PKT_GFSK9600_BAUD	9600u
+#define PKT_GFSK9600_RATE	24000u	// the receiver's input rate at 9600
 
 typedef struct {
 	const uint8_t *bytes;	// the burst (pkt_il2p_burst), sent MSB first
@@ -34,8 +37,10 @@ void pkt_gfsk_tx_start(pkt_gfsk_tx_t *t, const uint8_t *bytes, size_t nbytes, in
 size_t pkt_gfsk_tx_pcm(pkt_gfsk_tx_t *t, int16_t *out, size_t max);
 
 typedef struct {
-	int16_t x[8];		// input history, the newest at x[xi]
+	int16_t x[16];		// input history, the newest at x[xi]
 	uint8_t xi;
+	uint8_t ups, taps;	// interpolation factor to 10 points a symbol, low-pass taps a phase
+	const int16_t *lpf;	// ups x taps, Q15
 	int32_t hi, lo;		// envelope trackers, input counts x 256
 	int32_t pll;
 	bool prev;		// the last 48 kHz slice
@@ -45,7 +50,10 @@ typedef struct {
 	pkt_il2p_rx_t il2p;
 } pkt_gfsk_rx_t;
 
+// GFSK 4800 from 8 kHz
 void pkt_gfsk_rx_init(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx);
+// PKT_GFSK_BAUD from PKT_GFSK_RATE, or PKT_GFSK9600_BAUD from PKT_GFSK9600_RATE; false for another baud
+bool pkt_gfsk_rx_init_baud(pkt_gfsk_rx_t *r, uint32_t baud, pkt_frame_cb frame, void *ctx);
 void pkt_gfsk_rx(pkt_gfsk_rx_t *r, const int16_t *s, size_t n);
 // Channel busy by the decoder (a TNC's DCD): in a frame, or a preamble seen (pre_hits moved)
 static inline bool pkt_gfsk_rx_in_frame(const pkt_gfsk_rx_t *r) { return pkt_il2p_rx_busy(&r->il2p); }

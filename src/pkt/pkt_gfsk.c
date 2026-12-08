@@ -47,14 +47,30 @@ size_t pkt_gfsk_tx_pcm(pkt_gfsk_tx_t *t, int16_t *out, size_t max)
 	return w;
 }
 
-#define PLL_STEP	((int32_t)(0x100000000ll / 10))	// 10 points a symbol at 48 kHz
+#define PLL_STEP	((int32_t)(0x100000000ll / 10))	// 10 points a symbol (48 kHz at 4800, 96 kHz at 9600)
 #define INERTIA_LOCK	58327	// 0.89 x 65536: on a frame, transitions nudge the clock gently
 #define INERTIA_HUNT	43909	// 0.67
 
-void pkt_gfsk_rx_init(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx)
+bool pkt_gfsk_rx_init_baud(pkt_gfsk_rx_t *r, uint32_t baud, pkt_frame_cb frame, void *ctx)
 {
 	memset(r, 0, sizeof(*r));
+	if (baud == PKT_GFSK_BAUD) {
+		r->ups = 6u;	// 8 kHz to 48 kHz
+		r->lpf = lpf48;
+	} else if (baud == PKT_GFSK9600_BAUD) {
+		r->ups = 4u;	// 24 kHz to 96 kHz
+		r->lpf = lpf96;
+	} else {
+		return false;
+	}
+	r->taps = (uint8_t)(48u / r->ups);
 	pkt_il2p_rx_init(&r->il2p, true, frame, ctx);
+	return true;
+}
+
+void pkt_gfsk_rx_init(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx)
+{
+	(void)pkt_gfsk_rx_init_baud(r, PKT_GFSK_BAUD, frame, ctx);
 }
 
 // d / 2^s rounded toward zero both ways: an arithmetic shift floors, so the trackers' decay toward the signal (the
@@ -95,12 +111,12 @@ static void point(pkt_gfsk_rx_t *r, int32_t v)
 void pkt_gfsk_rx(pkt_gfsk_rx_t *r, const int16_t *s, size_t n)
 {
 	for (size_t i = 0; i < n; i++) {
-		r->xi = (uint8_t)((r->xi + 1u) & 7u);
+		r->xi = (uint8_t)((r->xi + 1u) & 15u);
 		r->x[r->xi] = s[i];
-		for (unsigned ph = 0; ph < 6u; ph++) {	// the six 48 kHz points up to this input sample
+		for (unsigned ph = 0; ph < r->ups; ph++) {	// the interpolated points up to this input sample
 			int32_t acc = 0;
-			for (unsigned j = 0; j < 8u; j++) {
-				acc += (int32_t)lpf48[ph + 6u * j] * r->x[(r->xi - j) & 7u];
+			for (unsigned j = 0; j < r->taps; j++) {
+				acc += (int32_t)r->lpf[ph + r->ups * j] * r->x[(r->xi - j) & 15u];
 			}
 			point(r, acc >> 15);
 		}

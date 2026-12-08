@@ -168,6 +168,24 @@ capture, patch 0050).
   0x43 reads 0x3068 in the session, and the node's frames decode 10/10 at hat power 4, where 0x4048 got 0/10.
   4800GI stays narrow (its +-1.2 kHz doesn't reach the clip). Host tests: `aprsRadioTestPkt` (wide) and
   `aprsRadioTestPktNarrow` (switch off).
+- **Patch 0052, GFSK 9600 IL2P (NinoTNC mode 2, "9600GI")**, framed as mode 4:
+  - Receive: the tap at 24 kHz (`hal_baseband_t.rx_start_at`; the HR_C7000 driver sets CLK_MGR's 32 kHz numerator to
+    0x200 for the tap and puts it back at the stop), on the wide receive, into `pkt_gfsk` at 9600 baud (x4 to 96 kHz,
+    10 points a symbol, the 4800 receiver's design). 24 kHz rather than 32: the ring (two 256-sample halves) then holds
+    21 ms against the radio task's 10 ms reads. pdn-soundmodem's mode 2 recording decodes 10/10
+    (`tools/corpus_check.py`).
+  - Transmit: always the software modulator keyed in FM (`c4_start` now takes the symbol rate: 9600, BT 0.5, 3 kHz,
+    the hat's CDEV9 default); the chip's physical layer has no 9600 symbols/s.
+  - SETHW 18 (a one-byte 2 stays MMDVM-TNC's C4FSK, as on the hat); the channel's mode list and APRS's modem list have
+    it; the debug link's `modem_tmp` now overrides a PACKET channel's mode as SETHW does.
+  - On air, hat (mode 2, `SET MODE 2` on the RP2350 node) to radio: 5/5, then 10/10 at each hat power 32, 8, 4, 2, 1.
+    The first proof of the hat's mode 2 too.
+  - Both ways, connected (the radio connecting to the RP2350 node, 2E0SIP-7): connect in 1 s, the welcome text, then
+    10 node commands (`I`) answered 10/10, median 1.9 s, no link retries (13 frames from the radio, 12 from the node).
+  - The radio's transmission on the SDR: +-3.1 kHz deviation (3.0 set, the Gaussian's overshoot), 99 % bandwidth
+    9.7 kHz, 110 Hz low. Too wide for many 12.5 kHz band plans: a 25 kHz channel.
+  - Not checked yet: what else runs off the 32 kHz divider while the tap runs fast (nothing else is active in a packet
+    session, and the stop restores it), the receiver's CPU at 24 kHz, a weak-signal comparison with 9600CI.
 
 ## If a candidate works: design sketch
 
