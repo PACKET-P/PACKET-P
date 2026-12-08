@@ -46,10 +46,22 @@ host tests only, not yet checked on the radio. Add items below.
    detector on the provider's samples now counts the preamble every 10 ms (air_rx_counts_t.idle_tone, 0045). Against
    the hat with a 2.5 s preamble, the radio held its frame until the hat finished in 16 of 16 tries.
 
-10. **9600 GFSK AX.25 (G3RUH, NinoTNC mode 0, pdn-soundmodem's fsk9600)** (user, 2026-12-08). The modulation is mode
-    2's (9600 baud, BT 0.5, +-3 kHz: the 24 kHz receive copy and the FM-keyed modulator, patch 0052); what it adds is the
-    framing: AX.25 HDLC, NRZI and the x¹⁷+x¹²+1 scrambler. Interoperates with Dire Wolf, satellite modems and the hat's
-    mode 0 (whose mode 0 is itself not yet proven on air).
+10. *(done in simulation, patch 0061 on branch g3ruh, 2026-12-08; on air to do)* **9600 GFSK AX.25 (G3RUH, NinoTNC
+    mode 0, pdn-soundmodem's fsk9600, "9600G")** (user, 2026-12-08). The modulation is mode 2's (9600 baud, BT 0.5,
+    +-3 kHz: the 24 kHz receive copy and the FM-keyed modulator, patch 0052); what it adds is the framing: AX.25 HDLC,
+    NRZI and the x¹⁷+x¹²+1 scrambler (src/pkt/pkt_g3ruh.c, on RadioFoundry's hdlc.c). Transmit: a TXDELAY of flags
+    (at least 8), each frame and 2 flags, 4 at the end, NRZI, scrambled, as 2-level symbols to the FM-keyed modulator.
+    Receive: pkt_gfsk's 9600 slicer hands bits to a descrambler and RadioFoundry's HDLC decoder (a bit sink kept in
+    pkt_gfsk_rx_t's IL2P space: no RAM); two flags in a row count as a preamble for DCD and hold the clock steady.
+    SETHW 0 and 16 reach it; the radio holds it as mode 15 (its records use 0 for "none"). Simulation: pdn-soundmodem's
+    MultiDecode reads our bursts through test_air's channel model 10/10 down to 9.5 dB (9/10 at 8 dB); our receiver
+    reads pdn's mode 0 samples 10/10 and its demo 1/1, 10/10 with noise down to about 17.5 dB on its peak; test_air's
+    ladder 10/10 to 14 dB, 7/10 at 11.5 (mode 2's IL2P, with RS, still 10/10 there). CPU on the CK803S (QEMU,
+    tests/csky/run.sh): about 674 instructions a 24 kHz sample listening, 683 receiving, the same as 9600GI's 684 / 682.
+    RAM +112 B, flash +824 B. Found on the way: RadioFoundry's HDLC decoder dropped 15-byte frames (U and S frames
+    have no PID), so connected mode's UA, RR, DISC without digipeaters never decoded on AFSK 1200 either; 0061 fixes
+    HDLC_FRAME_MIN (aprsTest checks it).
+    Still to check: on air against the hat's mode 0, Dire Wolf and a stock NinoTNC.
 11. **Plan only: framing chosen separately from the modulation** (user, 2026-12-08: "toggle IL2P and CRC separately to
     the mode"). NinoTNC bundles the framing into each mode number (0 = 9600 GFSK AX.25, 2 = 9600 GFSK IL2Pc, 6 / 7 =
     1200 AFSK AX.25 / IL2Pc ...) and has no separate switch. Idea: a modulation (9600 GFSK, 4800 GFSK, 9600 C4FSK,

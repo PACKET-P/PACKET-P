@@ -12,7 +12,9 @@ RadioFoundry like DM32-dstar and DM32-pocsag: a patch series plus our own source
 - SETHW: accept NinoTNC numbers (0-14 persistent, +16 temporary) and MMDVM-TNC's (1 = AFSK 1200, 2 = C4FSK 9600,
   and its 3-byte level form), NinoTNC's the default. They only overlap on 1 and 2 (NinoTNC's 19.2K C4FSK IL2Pc and
   9600 GFSK IL2Pc), so a one-byte 1 or 2 takes MMDVM-TNC's meaning; 17 is refused, and 18 (temporary 9600 GFSK IL2Pc)
-  is how a host reaches mode 2 since patch 0052, as on the MMDVM_HS hat.
+  is how a host reaches mode 2 since patch 0052, as on the MMDVM_HS hat. 0 and 16 (9600 GFSK AX.25, G3RUH) since
+  patch 0061; the radio holds that mode as 15 (PKT_MODE_G3RUH), since its records use 0 for "none" and a DMR channel's
+  color code 0 must not read as a packet mode. The debug link takes 0 or 15.
 - Paths: the DMR baseband (HR_C7000 4FSK) for C4FSK; the FM audio path (8 kHz PCM both ways) for everything else.
 - Scope: "everything M0LTE's pdn-soundmodem has that the DM-32 can carry" (table below).
 - No test partner hardware: verification is simulation against independent decoders (pymodem = Nino's reference
@@ -32,7 +34,7 @@ RadioFoundry like DM32-dstar and DM32-pocsag: a patch series plus our own source
 | - | AFSK 1200 FX.25 (pdn afsk1200-fx25) | FM audio | later |
 | 8-14 | BPSK 300/1200, QPSK 600/2400, AFSK 300 (HF modes) | FM audio | later, low value on FM |
 | 2 / 18 | 9600 GFSK IL2Pc (pdn fsk9600-il2p) | the receive copy at 24 kHz, the FM-keyed modulator (patch 0052) | done |
-| 0 / 16 | 9600 GFSK AX.25 (G3RUH; pdn fsk9600) | as mode 2, with HDLC, NRZI and the x¹⁷+x¹²+1 scrambler | to do (TODO 10) |
+| 0 / 16 | 9600 GFSK AX.25 (G3RUH; pdn fsk9600), "9600G" | as mode 2 (the 24 kHz copy into pkt_gfsk, the FM-keyed modulator at 9600 Bd, BT 0.5, 3 kHz), with HDLC, NRZI and the x¹⁷+x¹²+1 scrambler (patch 0061, src/pkt/pkt_g3ruh.c) | done in simulation: pdn-soundmodem decodes ours and we decode its fsk9600, both 10/10; not yet on air (TODO 10) |
 | 1 / 17 | 19.2K C4FSK IL2Pc | to do on the DM-32 (TODO 12): receive on the 32 kHz copy, transmit by the FM-keyed modulator at about +-3.3 kHz outer (its ceiling; NinoTNC uses 5 kHz). The MMDVM_HS hat carries it (firmware 0.2.3) | refused |
 | - | FreeDV DATAC, MS110D, ARDOP, OFDM-FM | none: too heavy for a CK803 without FPU, or > 4 kHz audio | not planned |
 
@@ -69,6 +71,10 @@ N9600A-sim, MMDVM-TNC, QtSoundModem)
   de-emphasis), tools/pymodem_check.py (Nino's pymodem decodes our WAVs), tools/corpus_check.py with
   tests/decode_raw.c (our receivers on real NinoTNC / QtSoundModem recordings and pdn transmissions).
   All run on the VM: tools/vm.sh '<command>'.
+- `src/pkt/pkt_g3ruh.[ch]`: 9600 GFSK AX.25 (G3RUH, NinoTNC mode 0): the burst builder (RadioFoundry's HDLC encoder,
+  then the scrambler, as 2-level symbols for the FM-keyed modulator) and the receive side (descrambler, then
+  RadioFoundry's HDLC decoder) as a bit sink behind pkt_gfsk's 9600 slicer, kept in pkt_gfsk_rx_t's IL2P space.
+  tests/test_g3ruh.c; tools/g3ruh_interop.sh (pdn-soundmodem both ways); tests/csky/run.sh (instructions a sample).
 - `src/pkt/pkt_afsk_il2p.[ch]`: AFSK 1200 IL2P on RadioFoundry's Bell 202 modem: tone bits out, one IL2P hunter per
   demod path in (patch 0001 adds afsk_demod_t.bit_fn / bit_hold).
 - `src/pkt/pkt_mode.[ch]`: mode table by NinoTNC number, paths, SETHW parse (tests/test_mode.c).

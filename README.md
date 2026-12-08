@@ -31,6 +31,7 @@ DM-32 Packet supports five of the [NinoTNC](https://tarpn.net/t/nino-tnc/nino-tn
 |---|---|---|---|---|---|
 | C4FSK 9600 baud, IL2P | 9600CI | DMR| 3 | 2 | Bench tested |
 | GFSK 4800 baud, IL2P | 4800GI | DMR| 4 | – | Bench tested |
+| GFSK 9600 baud, AX.25 (G3RUH) | 9600G | DMR (24 kHz copy, FM-keyed) | 0 | – | Simulated (pdn-soundmodem both ways) |
 | QPSK 3600 baud, IL2P | 3600QI | FM | 5 | – | Untested |
 | AFSK 1200 baud, IL2P | 1200AI | FM | 7 | – | Untested |
 | AFSK 1200 baud, AX.25 | 1200A | FM | 6 | 1 | Works upstream |
