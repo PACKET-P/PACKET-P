@@ -4,7 +4,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 [ $# = 1 ] || { echo "usage: tools/mkpatch.sh NAME"; exit 2; }
-n=$(ls patches/*.patch 2>/dev/null | wc -l)
+# After the highest number, not the count: a removed patch leaves a gap
+n=$(ls patches/*.patch 2>/dev/null | sed 's|.*/0*\([0-9]*\)-.*|\1|' | sort -n | tail -1)
+n=${n:-0}
 out=$(printf 'patches/%04d-%s.patch' $((n + 1)) "$1")
 cd build/rf
 git add -A -- . ':!core/pkt'
