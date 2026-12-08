@@ -188,6 +188,64 @@ capture, patch 0050).
   - Not checked yet: what else runs off the 32 kHz divider while the tap runs fast (nothing else is active in a packet
     session, and the stop restores it), the receiver's CPU at 24 kHz, a weak-signal comparison with 9600CI.
 
+## The receive bandwidth again, in the wide set-up (2026-12-08)
+
+E2 was measured in the narrow set-up, before patch 0051. Re-run with the hat's mode 2 pattern (1.2 kHz square, +-3 kHz)
+and a fresh SDR reference (good to 8.4 kHz; yesterday's for 10.8 kHz), radio copy against SDR at each odd harmonic:
+
+| Set-up | 3.6 kHz | 6.0 kHz | 8.4 kHz | 10.8 kHz | even harmonics |
+|---|---|---|---|---|---|
+| wide 0x3068, 32 kHz copy | -0.4 | -3.1 | -6.0 | about -15 | -63 to -65 dB |
+| wide 0x3068, 24 kHz copy | -1.4 | -3.4 | -10.1 | | -63 to -65 dB |
+| 0x4068 / 0x7068, 32 kHz | -0.4 | -2.4 to -2.6 | -5.9 to -6.4 | about -13 to -15 | -62 to -65 dB |
+| narrow 0x4048, 32 kHz | 0.0 | -1.9 | -6.8 | about -15 | -28 to -42 dB (the clip) |
+
+The wide set-up removed the distortion but not the roll-off, which sits after the channel filter (the FD6818's audio
+output or the HR_C7000's AF input): about -3 dB at 6 kHz and -6 dB at 8.4 kHz whatever the filter. 19.2K C4FSK (to
+about 6.5 kHz) sees about -3.5 dB at its edge: use the 32 kHz copy. OFDM's 8 kHz presets lose about 6 dB on their top
+carriers, a sensitivity cost, not a block.
+
+## 19.2K C4FSK IL2Pc: the transmit response (2026-12-08)
+
+A quick check of the software modulator's path for NinoTNC mode 1 (9600 symbols/s, needing audio to about 6.5 kHz):
+FM keyed on the VFO at 500 mW, `soc_wave` sine tones on SIG_CENTER b23:16 at 20 steps (about +-520 Hz on the SDR),
+the SDR measuring each tone's deviation. Flat: 0.0 dB at 1 kHz, -0.1 dB at 3.6 and 5.4 kHz, +0.2 dB at 6.0-7.2 kHz,
++0.4 dB at 8.4 kHz, +0.6 dB at 9.6 kHz (the register written at 141 kHz). The transmit side is no limit.
+
+The catch is range, not response: the byte is 255 steps of 28.7 Hz and sits at 0x73, so about -3.3 / +4.0 kHz is all
+it reaches. NinoTNC's mode 1 is 5.0 kHz outer (its simulator's gauss4fsk_19200.ini: inner 1667 Hz, BT 0.6).
+
+Looked for more range (bench image, patch 0053 lets SIG_CENTER and RF_MOD_BIAS be written while keyed; 500 mW, SDR):
+
+| Test | Result |
+|---|---|
+| b23:16 sine +-40 / 80 / 115 steps at base 0x73 | 1056 / 2128 / 3070 Hz: linear, 26.5 Hz a step (H2/H3 -31 to -45 dB) |
+| +-127 at 0x73 (clips at 0) and at 0x80 (no clip in the byte) | 3251 / 3269 Hz, H3 -40 / -29 dB: the DAC's +-422 mV edge. Re-centring gains nothing |
+| a +60 step held 400 ms | +1876 Hz throughout: DC coupled, the loop doesn't pull it back |
+| RF_MOD_BIAS b15:8 (sig_reduce, the chip signal's MOD2 amplitude, 8.75-2240 mV) 0x10-0xFF while the chip's physical layer sends a constant +3 | +1840 Hz whatever the value: the chip takes it at key-up, so it is no fast DAC. With no chip signal (FM) it moves nothing either |
+
+So about +-3.3 kHz is the software modulator's ceiling. Left: transmit mode 1 at about 66 % of NinoTNC's deviation
+(about 3.5 dB less at a far receiver, which must set its 4FSK thresholds for it or track levels), or a two-path
+modulator (the chip's 8 kHz FM audio for the low frequencies, the bias for the rest), which is speculative.
+
+## OFDM-FM: the transmit test (2026-12-08)
+
+Can the radio send pdn-soundmodem's OFDM-FM? pdn-soundmodem (on the build VM, .NET 10) rendered 10 `ofdm-fm-6k-fast`
+bursts (211 Hz to 6 kHz, QAM-64 rate 2/3, about 22 kbit/s), each cut out, resampled to 25 kHz and quantised to signed
+bias steps (pdn's full scale = 110 steps, about +-3 kHz; rms 23 steps). Converted back, the quantised samples decode
+10/10, so 8 bits at 25 kHz lose nothing that matters. Patch 0054 (bench only) loads samples into the parked stock
+codec's RAM window (83 KB) and plays them on SIG_CENTER b23:16 at a fixed rate with interrupts off.
+
+On air (FM keyed on the VFO, 500 mW, 438.800, one keyup a burst): five bursts played on time (0.27 s, the latest
+write 20 us late); the SDR's FM demodulation at 48 kHz into pdn-decode: **5/5, every IL2P CRC good**. With white
+noise added to both the radio's received audio and the ideal quantised loopback, the two fall off together: 10/10 to
+12 dB, 7 and 6 of 10 at 10 dB, 1 of 10 at 8 dB, none at 7 dB. The radio's transmit path costs nothing measurable at
+QAM-64 2/3.
+
+Not tested: the radio receiving OFDM (needs a second transmitter; the receive chain is flat to about 6 kHz at a
+24-32 kHz copy), the 8 kHz presets (receive is 7-8 dB down at 8 kHz), and whether the CPU and RAM can run the modem
+(the playback here is a bench tool, not a modem).
+
 ## If a candidate works: design sketch
 
 - With the faster copy (B, the one that works) the existing half interrupt just comes more often: no new sampling
