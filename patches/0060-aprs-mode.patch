@@ -1,0 +1,2925 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index b1120de..5e2a886 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -131,6 +131,8 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
+ 	if (c->digi > APRS_DIGI_WIDE) {
+ 		c->digi = APRS_DIGI_OFF;
+ 	}
++	// A record from before APRS mode with the digipeater on: the digipeater was the mode then
++	c->mode = (f2 & SETTINGS_APRS2_MODE) != 0 || c->digi != APRS_DIGI_OFF;
+ 	c->modem = modem_ok(s->aprs_modem != 0 ? s->aprs_modem : (uint8_t)APRS_MODEM_AFSK);
+ #if CONFIG_PKT
+ 	c->pkt_mode = s->pkt_mode != 0 && pkt_mode_ok(s->pkt_mode) ? s->pkt_mode : APRS_PKT_MODE_DEFAULT;
+@@ -173,7 +175,7 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
+ 	s->aprs_flags2 = (uint8_t)((c->igate ? SETTINGS_APRS2_IGATE : 0) | (c->igate_tx ? SETTINGS_APRS2_IGATE_TX : 0) |
+ 				   (c->messaging ? SETTINGS_APRS2_MESSAGING : 0) |
+ 				   (c->dmr_udt ? SETTINGS_APRS2_DMR_UDT : 0) | (c->to_is ? SETTINGS_APRS2_TO_IS : 0) |
+-				   (c->mute ? SETTINGS_APRS2_MUTE : 0) |
++				   (c->mute ? SETTINGS_APRS2_MUTE : 0) | (c->mode ? SETTINGS_APRS2_MODE : 0) |
+ 				   (s->aprs_flags2 & SETTINGS_APRS2_DMR_GPS));
+ 	s->aprs_region = c->region;
+ 	s->aprs_ssid = c->ssid;
+@@ -472,6 +474,16 @@ void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms)
+ 		memcpy(v.chat_group, APRS_CHAT_GROUP_DEFAULT, sizeof(APRS_CHAT_GROUP_DEFAULT));
+ 	}
+ #endif
++	// The digipeater inside APRS mode (aprs.md 9.2): the mode turned off takes the digipeater with it; the digipeater
++	// on (turned on, or kept) keeps the mode on
++	LOCK();
++	bool was_mode = aprs_s.cfg.mode;
++	UNLOCK();
++	if (was_mode && !v.mode) {
++		v.digi = APRS_DIGI_OFF;
++	} else if (v.digi != APRS_DIGI_OFF) {
++		v.mode = true;
++	}
+ 	settings_t *s = settings_begin();
+ 	cfg_to_settings(&v, s);
+ 	settings_end(now_ms);
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index c885056..6a7a673 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -76,7 +76,9 @@ typedef struct {
+ 	bool rx_on;		// receive on the APRS frequency (boards with a receive path)
+ 	bool igate;		// RF -> APRS-IS
+ 	bool igate_tx;		// APRS-IS -> RF
+-	uint8_t digi;		// aprs_digi_mode_t
++	uint8_t digi;		// aprs_digi_mode_t; on, it turns APRS mode on (aprs_set_cfg)
++	bool mode;		// APRS mode (aprs.md 9.2): the radio core holds the APRS frequency whatever the channel; off,
++				// it turns the digipeater off too
+ 	bool mute;		// the speaker stays off on the APRS frequency in FM; decoding goes on, Monitor plays it
+ 	uint8_t modem;		// how packets go on RF: a NinoTNC mode number (core/pkt/pkt_mode.h); APRS_MODEM_AFSK = AX.25
+ #if CONFIG_PKT
+@@ -236,6 +238,9 @@ typedef struct {
+ 	uint8_t stations, messages, unread;
+ 	bool rf_active;		// the radio is on the APRS frequency for us now
+ 	bool digi_active;	// digipeater mode: the radio core listens on the APRS frequency (aprs_digi_active)
++	bool mode_active;	// APRS mode holds the radio on the APRS frequency (APRS_HOLD_MODE)
++	bool listening;		// receive runs on the APRS frequency now (in APRS mode or not; a PACKET channel's own
++				// frequency doesn't count)
+ 	bool beacon_held;	// CONFIG_PKT: a beacon is due but waits for a packet session to go idle
+ 	bool pkt_ch;		// CONFIG_PKT: on a PACKET channel or VFO
+ 	uint8_t pkt_mode;	// CONFIG_PKT: the packet mode in use there (its own, or a SETHW override)
+@@ -251,9 +256,8 @@ typedef struct {
+ 	char last_msg_from[AX25_CALL_LEN + 4];	// who sent it
+ #endif
+ 	// APRS Chat (CONFIG_APRS_CHAT, aprs.md 14): the messages in its ring, those received since the Chat screen last
+-	// showed them, a count bumped on each one stored (ours too), and whether the Chat screen holds the radio
++	// showed them, a count bumped on each one stored (ours too)
+ 	uint8_t chat_count, chat_unread;
+-	bool chat_hold;
+ 	uint32_t chat_serial;
+ } aprs_view_t;
+ 
+@@ -386,7 +390,8 @@ void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, ui
+ void aprs_set_lock(void (*lock)(void), void (*unlock)(void));
+ void aprs_get_view(aprs_view_t *v);
+ void aprs_get_cfg(aprs_cfg_t *c);
+-// Settings in effect now and saved (core/settings)
++// Settings in effect now and saved (core/settings). The digipeater lives inside APRS mode (aprs.md 9.2): turned on, it
++// turns the mode on; the mode turned off turns it off
+ void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms);
+ // "Send now": a position beacon at once (on the configured paths)
+ bool aprs_send_now(void);
+@@ -405,8 +410,6 @@ bool aprs_chat_get(uint8_t i, aprs_chat_t *out);	// 0 = the oldest
+ // frame in the transmit queue: a message waiting for its ack keeps its slot and retries. False: no group, the text
+ // empty, too long or not printable ASCII, RF blocked (aprs_view_t.block says why) or the queue full
+ bool aprs_chat_send(const char *text);
+-// The Chat screen is open (RAM only): the radio core holds the APRS frequency (aprs_hold_active)
+-void aprs_chat_hold(bool on);
+ // The Chat screen showed the ring: nothing unread
+ void aprs_chat_seen(void);
+ #endif
+@@ -443,11 +446,11 @@ uint32_t aprs_rx_freq(void);
+ // Stop the receive path at once (radio task): before tuning away from the APRS frequency (aprs_ax25.c)
+ void aprs_rx_release(void);
+ // The APRS hold (radio task, docs/spec/aprs.md 9.2): the radio core listens on *hz in FM, 12.5 kHz wide when *narrow,
+-// whatever channel is selected, while this returns its reasons (APRS_HOLD_*): digipeater mode (the setting on, the
+-// radio can receive APRS and send on RF) or the Chat screen open (the radio can receive APRS). 0 (hz and narrow
+-// untouched) otherwise, and in a build without CONFIG_APRS_RX
++// whatever channel is selected, while this returns its reasons (APRS_HOLD_*): APRS mode (the setting on, the radio
++// can receive APRS and send on RF), with the digipeater on as well APRS_HOLD_DIGI. 0 (hz and narrow untouched)
++// otherwise, and in a build without CONFIG_APRS_RX
+ #define APRS_HOLD_DIGI		0x01u
+-#define APRS_HOLD_CHAT		0x02u
++#define APRS_HOLD_MODE		0x02u
+ uint8_t aprs_hold_active(uint32_t *hz, bool *narrow);
+ // The APRS frequency while its audio is muted (aprs_cfg_t mute), else 0 (radio task)
+ uint32_t aprs_mute_hz(void);
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index aa4efe7..a5cc721 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1265,18 +1265,24 @@ void aprs_ax25_view(aprs_view_t *v)
+ 	v->messages = 0;
+ 	v->unread = 0;
+ 	v->digi_active = false;
++	v->mode_active = false;
++	v->listening = false;
+ 	v->chat_count = 0;
+ 	v->chat_unread = 0;
+-	v->chat_hold = false;
+ 	v->chat_serial = 0;
+ #if CONFIG_APRS_CHAT
+ 	v->chat_count = aprs_s.chat_n;
+ 	v->chat_unread = aprs_s.chat_unread;
+-	v->chat_hold = (hold_reasons() & APRS_HOLD_CHAT) != 0;
+ 	v->chat_serial = aprs_s.chat_serial;
+ #endif
+ #if CONFIG_APRS_RX
+ 	v->digi_active = digi_mode();
++	v->mode_active = (hold_reasons() & APRS_HOLD_MODE) != 0;
++	// On the APRS frequency: a PACKET channel's receive is on the channel's own (aprs_rx_freq)
++	v->listening = aprs_s.rx_running;
++#if CONFIG_PKT
++	v->listening = v->listening && !aprs_s.ch_pkt;
++#endif
+ 	v->stations = aprs_s.nst;
+ 	v->messages = aprs_s.nmsg;
+ 	for (uint8_t i = 0; i < aprs_s.nmsg; i++) {
+@@ -1956,7 +1962,7 @@ uint32_t aprs_rx_freq(void)
+ 		return aprs_can_receive() ? aprs_s.ch_rx_hz : 0u;	// a PACKET channel always listens
+ 	}
+ #endif
+-	// The hold listens whatever the receive setting says: the digipeater repeats what it hears, Chat shows it
++	// The hold listens whatever the receive setting says: APRS mode is for hearing APRS
+ 	return (aprs_s.cfg.rx_on || hold_reasons() != 0) && aprs_can_receive() ? aprs_cfg_freq(&aprs_s.cfg) : 0u;
+ }
+ 
+@@ -2018,23 +2024,22 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
+ }
+ #endif
+ 
+-// Digipeater mode (aprs.h): the setting on, and the radio can both hear and send APRS on RF
++// APRS mode (aprs.h, aprs.md 9.2): the setting on, and the radio can both hear and send APRS on RF
++static bool aprs_mode(void)
++{
++	return CONFIG_APRS_RX && aprs_s.cfg.mode && aprs_s.block == APRS_OK && aprs_can_receive();
++}
++
++// Digipeater mode: inside APRS mode, the digipeater on
+ static bool digi_mode(void)
+ {
+-	return CONFIG_APRS_RX && aprs_s.cfg.digi != APRS_DIGI_OFF && aprs_s.block == APRS_OK && aprs_can_receive();
++	return aprs_mode() && aprs_s.cfg.digi != APRS_DIGI_OFF;
+ }
+ 
+-// Why the radio core holds the APRS frequency (aprs_hold_active): digipeater mode; the Chat screen open, where the
+-// radio can hear APRS on a frequency
++// Why the radio core holds the APRS frequency (aprs_hold_active): APRS mode, and the digipeater in it
+ static uint8_t hold_reasons(void)
+ {
+-	uint8_t why = digi_mode() ? APRS_HOLD_DIGI : 0u;
+-#if CONFIG_APRS_CHAT
+-	if (aprs_s.chat_hold && aprs_can_receive() && aprs_cfg_freq(&aprs_s.cfg) != 0) {
+-		why |= APRS_HOLD_CHAT;
+-	}
+-#endif
+-	return why;
++	return (uint8_t)((aprs_mode() ? APRS_HOLD_MODE : 0u) | (digi_mode() ? APRS_HOLD_DIGI : 0u));
+ }
+ 
+ uint8_t aprs_hold_active(uint32_t *hz, bool *narrow)
+@@ -2480,16 +2485,6 @@ bool aprs_chat_send(const char *text)
+ 	return ok;
+ }
+ 
+-void aprs_chat_hold(bool on)
+-{
+-	LOCK();
+-	if (aprs_s.chat_hold != on) {
+-		aprs_s.chat_hold = on;
+-		aprs_changed();
+-	}
+-	UNLOCK();
+-}
+-
+ void aprs_chat_seen(void)
+ {
+ 	LOCK();
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index fe0c9a6..cf1bbfe 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -142,7 +142,6 @@ typedef struct {
+ 	uint16_t chat_used;
+ 	uint8_t chat_n, chat_unread;
+ 	uint32_t chat_serial;
+-	bool chat_hold;		// the Chat screen is open: the radio holds the APRS frequency
+ #endif
+ 	afsk_demod_t demod;
+ 	bool rx_running;
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 02a3a71..5058fba 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -39,22 +39,19 @@ static void view_settings(dl_text_t *t)
+ 		"set.aprs_power=%u\n", c.boot, c.level, c.txdelay, word(c.via, vias, 3), (unsigned)c.dmr_dst, c.power);
+ 	dl_text(t, "set.aprs_dmr_udt=%u\nset.aprs_kiss=%u\nset.aprs_rx=%u\nset.aprs_igate=%u\n",
+ 		c.dmr_udt, c.kiss, c.rx_on, c.igate);
+-	dl_text(t, "set.aprs_igate_tx=%u\nset.aprs_digi=%u\nset.aprs_to_is=%u\nset.aprs_mute=%u\n", c.igate_tx, c.digi, c.to_is,
+-		c.mute);
++	dl_text(t, "set.aprs_igate_tx=%u\nset.aprs_digi=%u\nset.aprs_to_is=%u\nset.aprs_mute=%u\nset.aprs_mode=%u\n", c.igate_tx,
++		c.digi, c.to_is, c.mute, c.mode ? 1u : 0u);
+ #if CONFIG_PKT
+ 	dl_text(t, "set.aprs_modem=%u\n", c.modem);
+ 	dl_text(t, "set.pkt_mode=%u\nset.pkt_txdelay=%u\nset.pkt_persist=%u\nset.pkt_slot=%u\nset.pkt_hold_s=%u\n"
+ 		"set.pkt_ssid=%u\n", c.pkt_mode, c.pkt_txdelay, c.pkt_persist, c.pkt_slot, c.pkt_hold_s, c.pkt_ssid);
+ 	dl_text(t, "set.pkt_bbs=%s\n", c.pkt_bbs);
+-	dl_text(t, "set.pkt_frack_s=%u\nset.pkt_retry=%u\nset.pkt_maxframe=%u\nset.pkt_paclen=%u\n", c.pkt_frack_s,
+-		c.pkt_retry, c.pkt_maxframe, c.pkt_paclen);
+-	dl_text(t, "set.pkt_busy_carrier=%u\n", c.pkt_busy_carrier ? 1u : 0u);
+ #endif
+ #if CONFIG_APRS_CHAT
+ 	aprs_view_t v;
+ 	aprs_get_view(&v);
+-	dl_text(t, "set.aprs_chat_group=%s\naprs.chat_count=%u\naprs.chat_unread=%u\naprs.chat_serial=%u\naprs.chat_hold=%u\n",
+-		c.chat_group, v.chat_count, v.chat_unread, (unsigned)v.chat_serial, v.chat_hold ? 1u : 0u);
++	dl_text(t, "set.aprs_chat_group=%s\naprs.chat_count=%u\naprs.chat_unread=%u\naprs.chat_serial=%u\n",
++		c.chat_group, v.chat_count, v.chat_unread, (unsigned)v.chat_serial);
+ #endif
+ }
+ 
+@@ -78,6 +75,12 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+ 		static const char *const l2s[] = { "disconnected", "connecting", "connected", "recovery", "releasing" };
+ 		aprs_l2_view_t l2;
+ 		aprs_l2_view(&l2);
++		// The link's settings with its state: in aprs_set they outgrew a reply once APRS mode's keys came
++		aprs_cfg_t c;
++		aprs_get_cfg(&c);
++		dl_text(t, "set.pkt_frack_s=%u\nset.pkt_retry=%u\nset.pkt_maxframe=%u\nset.pkt_paclen=%u\n", c.pkt_frack_s,
++			c.pkt_retry, c.pkt_maxframe, c.pkt_paclen);
++		dl_text(t, "set.pkt_busy_carrier=%u\n", c.pkt_busy_carrier ? 1u : 0u);
+ 		dl_text(t, "pkt.l2_state=%s\npkt.l2_me=%s\npkt.l2_peer=%s\npkt.l2_accept=%u\npkt.l2_unread=%u\n",
+ 			l2.state < 5 ? l2s[l2.state] : "?", l2.me, l2.peer, l2.accept, l2.unread);
+ 		dl_text(t, "pkt.l2_i_in=%u\npkt.l2_i_out=%u\npkt.l2_retries=%u\npkt.l2_lost=%u\n", (unsigned)l2.i_in,
+@@ -208,6 +211,12 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+ 	case DL_APRS_F_DIGI: c.digi = (uint8_t)val; break;
+ 	case DL_APRS_F_TO_IS: c.to_is = val != 0; break;
+ 	case DL_APRS_F_MUTE: c.mute = val != 0; break;
++	case DL_APRS_F_MODE:
++		if (val > 1u) {
++			return DL_ST_BAD_ARG;
++		}
++		c.mode = val != 0;	// aprs_set_cfg: off turns the digipeater off too
++		break;
+ #if CONFIG_PKT
+ 	case DL_APRS_F_MODEM:
+ 		// Not through c: aprs_set_modem keeps the saved and temporary ones in step
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 893b1f3..2b3bd08 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -290,6 +290,7 @@ enum {
+ 	DL_APRS_F_PKT_MAXFRAME,
+ 	DL_APRS_F_PKT_PACLEN,
+ 	DL_APRS_F_PKT_BUSY,		// the baseband modes' CSMA: 0 the decoder only, 1 the carrier too (saved)
++	DL_APRS_F_MODE,			// APRS mode 0/1 (aprs.md 9.2; 0 turns the digipeater off too)
+ };
+ 
+ // DL_CMD_SNMP operations (first payload byte; docs/spec/debuglink.md 3.17)
+diff --git a/core/debuglink/debuglink_view.c b/core/debuglink/debuglink_view.c
+index 48a5734..8d15ef9 100644
+--- a/core/debuglink/debuglink_view.c
++++ b/core/debuglink/debuglink_view.c
+@@ -677,8 +677,10 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
+ 	case DL_VIEW_APRS_SET:
+ 		debuglink_view_aprs(1, t);
+ #if CONFIG_APRS_RX
+-		// Digipeater mode (aprs.md 9.2): the radio core holds the APRS frequency; requests it refused (a counter)
+-		dl_text(t, "aprs.digi_active=%u\naprs.digi_refused=%u\n", v->digi ? 1u : 0u, v->digi_refused);
++		// The APRS hold (aprs.md 9.2): APRS mode holds the radio core on the APRS frequency, the digipeater runs in it;
++		// requests it refused (a counter)
++		dl_text(t, "aprs.mode_active=%u\naprs.digi_active=%u\naprs.digi_refused=%u\n",
++			(v->aprs_hold & RADIO_HOLD_MODE) != 0 ? 1u : 0u, v->digi ? 1u : 0u, v->digi_refused);
+ #endif
+ 		debuglink_view_position(1, t);
+ 		break;
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+index 1f6ae67..ada8573 100644
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -70,12 +70,12 @@ typedef enum {
+ 	TXDENY_AES_WAIT,	// AES: the MI reservation is not saved yet (dmrAesSeq_t)
+ 	TXDENY_NOT_DMR, TXDENY_DATA_ENCRYPTED,
+ 	TXDENY_DIGI,	// APRS digipeater mode holds the radio on the APRS frequency: no voice there (aprs.md 9.2)
+-	TXDENY_CHAT,	// ... the APRS Chat screen does (aprs.md 9.2, 14)
++	TXDENY_APRS,	// ... APRS mode does, the digipeater off (aprs.md 9.2)
+ } tx_deny_t;
+ 
+ // Why view.ch holds the APRS frequency (radio_view_t.aprs_hold; docs/spec/aprs.md 9.2): bits, 0 = it doesn't
+-#define RADIO_HOLD_DIGI		0x01u	// digipeater mode
+-#define RADIO_HOLD_CHAT		0x02u	// the Chat screen is open
++#define RADIO_HOLD_DIGI		0x01u	// the digipeater is on (always with RADIO_HOLD_MODE)
++#define RADIO_HOLD_MODE		0x02u	// APRS mode
+ 
+ // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a
+ // carrier without our RX tone is heard (the channel is used by another group)
+@@ -503,9 +503,9 @@ typedef struct {
+ 	bool tx_auto;		// that TX is the radio's own, not the user's: a data list (ARS, an ACK), a roaming probe, an
+ 				// APRS beacon. It doesn't light the screen (radio_view_wakes)
+ 	bool aprs_tx;		// APRS has keyed the FM transmitter; the channel in ch is not the one on air
+-	bool digi;		// APRS digipeater mode (aprs.md 9.2): ch holds the APRS frequency in FM in place of the
+-				// selected channel's frequencies, mode and tones; channel changes and PTT are refused
+-	uint8_t aprs_hold;	// RADIO_HOLD_*: why ch holds the APRS frequency so (digi is RADIO_HOLD_DIGI), 0 = it doesn't
++	bool digi;		// the APRS digipeater runs in the APRS hold (aprs.md 9.2, RADIO_HOLD_DIGI)
++	uint8_t aprs_hold;	// RADIO_HOLD_*: why ch holds the APRS frequency in FM in place of the selected channel's
++				// frequencies, mode and tones (APRS mode; channel changes and PTT are refused), 0 = it doesn't
+ 	uint8_t digi_refused;	// requests refused for the APRS hold, a counter that wraps (the UI's toast)
+ 	uint32_t last_tx_ms;	// hal_millis() when the last transmission began, 0 = none yet
+ 	uint16_t tot_s;		// TX time-out, 0 = none
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 5e68887..d867705 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -521,8 +521,8 @@ static void split_dmr(radio_sm_t *sm)
+ }
+ #endif
+ 
+-// The APRS hold (docs/spec/aprs.md 9.2; digipeater mode, an open Chat screen): view.ch holds the APRS frequency in
+-// place of the selected channel's
++// The APRS hold (docs/spec/aprs.md 9.2; APRS mode, the digipeater in it): view.ch holds the APRS frequency in place
++// of the selected channel's
+ static inline bool aprs_held(const radio_sm_t *sm)
+ {
+ #if CONFIG_APRS_RX
+@@ -533,6 +533,12 @@ static inline bool aprs_held(const radio_sm_t *sm)
+ #endif
+ }
+ 
++// PTT under the hold: the digipeater's reason while it runs (its Home says how to stop it), else APRS mode's
++static uint8_t hold_deny(uint8_t why)
++{
++	return (why & RADIO_HOLD_DIGI) != 0 ? TXDENY_DIGI : TXDENY_APRS;
++}
++
+ // view.ch was loaded anew from the channel or the VFO: the override is gone, and the next tune() puts it back over
+ // the new values (hold_apply)
+ static inline void hold_drop(radio_sm_t *sm)
+@@ -1055,9 +1061,9 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms);
+ #endif
+ 
+ #if CONFIG_APRS_RX
+-_Static_assert(APRS_HOLD_DIGI == RADIO_HOLD_DIGI && APRS_HOLD_CHAT == RADIO_HOLD_CHAT, "the hold's reasons are one set");
++_Static_assert(APRS_HOLD_DIGI == RADIO_HOLD_DIGI && APRS_HOLD_MODE == RADIO_HOLD_MODE, "the hold's reasons are one set");
+ 
+-// The hold's view: its reasons while it is on, and whether Home is the digipeater's
++// The hold's view: its reasons while it is on, and whether the digipeater runs in it
+ static void hold_view(radio_sm_t *sm)
+ {
+ 	sm->view.aprs_hold = sm->hold_on ? sm->hold_why : 0u;
+@@ -1734,7 +1740,7 @@ static uint8_t tx_check(const radio_sm_t *sm)
+ 	const channel_t *ch = &sm->view.ch;
+ 	if (aprs_held(sm)) {
+ 		// the APRS frequency is held for APRS: no voice (aprs.md 9.2)
+-		return (sm->view.aprs_hold & RADIO_HOLD_DIGI) != 0 ? TXDENY_DIGI : TXDENY_CHAT;
++		return hold_deny(sm->view.aprs_hold);
+ 	}
+ 	// A trunked channel's frequencies are the system's: checked when it keys (p25t_tick, p25t_burst)
+ 	bool trunk = ch->kind == CODEPLUG_KIND_P25_TRUNK;
+@@ -6728,7 +6734,7 @@ static inline void aprs_rf_abort(radio_sm_t *sm, uint32_t now_ms) { (void)sm; (v
+ #endif
+ 
+ #if CONFIG_APRS_RX
+-// The APRS hold (docs/spec/aprs.md 9.2: digipeater mode, an open Chat screen), every poll: what the engine asks for,
++// The APRS hold (docs/spec/aprs.md 9.2: APRS mode, the digipeater in it), every poll: what the engine asks for,
+ // and the retune that puts the radio on the APRS frequency or back on the channel. Not while anything is on air or
+ // PTT is held (the end of a transmission tunes anyway); a hotspot outranks it. Going in, a scan, dual watch, roaming
+ // search or trunked system ends first: APRS has the receiver
+@@ -6747,7 +6753,7 @@ static void aprs_hold_poll(radio_sm_t *sm, uint32_t now_ms)
+ 		sm->hold_narrow = narrow;
+ 		sm->hold_why = why;
+ 		if (sm->hold_on && why != sm->view.aprs_hold) {
+-			hold_view(sm);	// the reasons changed under a hold that stays (Chat opened in digipeater mode)
++			hold_view(sm);	// the reasons changed under a hold that stays (the digipeater on in APRS mode)
+ 			changed(sm);
+ 		}
+ 	}
+@@ -7599,7 +7605,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
+ 		// (its release would unkey that transmission)
+ 		if (!sm->ptt && sm->aprs_phase == APRS_RF_OFF) {
+ 			sm->ptt = true;
+-			deny(sm, (sm->hold_why & RADIO_HOLD_DIGI) != 0 ? TXDENY_DIGI : TXDENY_CHAT);
++			deny(sm, hold_deny(sm->hold_why));
+ 		}
+ 		return;
+ 	}
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+index 49cd243..d015c5c 100644
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -616,8 +616,8 @@ typedef struct {
+ 	aprs_rf_job_t aprs_job;
+ #endif
+ #if CONFIG_APRS_RX
+-	// The APRS hold (docs/spec/aprs.md 9.2): view.ch holds the APRS frequency in FM while hold_on, for digipeater mode
+-	// or an open Chat screen (hold_why); the selected channel's own frequencies, mode, width, tones and kind wait in
++	// The APRS hold (docs/spec/aprs.md 9.2): view.ch holds the APRS frequency in FM while hold_on, for APRS mode, the
++	// digipeater perhaps in it (hold_why); the selected channel's own frequencies, mode, width, tones and kind wait in
+ 	// hold_saved for the way back
+ 	bool hold_want;			// the engine asks for it (aprs_hold_active) and nothing outranks it (a hotspot)
+ 	bool hold_on;			// view.ch is overridden now
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index 20725dc..7810d10 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -514,6 +514,7 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
+ #define SETTINGS_APRS2_TO_IS		0x10u	// our own beacons to APRS-IS through the host helper
+ #define SETTINGS_APRS2_DMR_GPS		0x20u	// our position in DMR voice calls (ETSI GPS Info LC, CONFIG_DMR_GPS)
+ #define SETTINGS_APRS2_MUTE		0x40u	// the speaker stays off on the APRS frequency (decoding goes on)
++#define SETTINGS_APRS2_MODE		0x80u	// APRS mode: the radio holds the APRS frequency (aprs.md 9.2)
+ // aprs_misc bit 7: the position service's settings are set (core/position: aprs_lat, aprs_lon, aprs_alt_m,
+ // aprs_pos_src, the ambiguity and SETTINGS_APRS2_DMR_GPS). They are also taken when aprs_stored is 1
+ #define SETTINGS_APRS_MISC_POSITION	0x80u
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index cc50daa..9306d99 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -887,6 +887,11 @@ msgctxt "APRS_WHY_NO_TONES"
+ msgid "No APRS tones on this radio; DMR positions work."
+ msgstr "Sin tonos APRS en esta radio; posición DMR sí."
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_WARN_NOT_LISTENING"
++msgid "Not listening: APRS mode off"
++msgstr "Sin escucha: modo APRS off"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "WHY_APRS_NOT_IN_BUILD"
+ msgid "APRS: not in this build"
+@@ -1007,6 +1012,11 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+ msgid "Chat group"
+ msgstr "Grupo de chat"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_APRS_MODE"
++msgid "APRS mode"
++msgstr "Modo APRS"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1052,6 +1062,16 @@ msgctxt "APRS_TOAST_BEACONS_OFF"
+ msgid "Beacons off"
+ msgstr "Balizas off"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_OFF"
++msgid "APRS mode off"
++msgstr "Modo APRS off"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_ON"
++msgid "APRS mode on: Home shows it"
++msgstr "Modo APRS on: lo ves en Inicio"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGIPEATER_ON"
+ msgid "Digipeater on: Home shows it"
+@@ -1137,16 +1157,26 @@ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK elegir  Atrás"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_CHAT_OPEN"
+-msgid "Chat open: leave it first"
+-msgstr "Chat abierto: sal antes"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGI_ON"
+ msgid "Digipeater on: turn it off first"
+ msgstr "Digirrepetidor on: apágalo antes"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_ON_TURN_OFF"
++msgid "APRS mode on: turn it off first"
++msgstr "Modo APRS on: apágalo antes"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_BODY_MESSAGES"
++msgid "Messages "
++msgstr "Mensajes "
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_BODY_CHAT"
++msgid "Chat "
++msgstr "Chat "
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_DIGI_BODY_HEARD"
+ msgid "Heard "
+@@ -1158,24 +1188,24 @@ msgid "Repeated "
+ msgstr "Repetidos "
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_DIGI_HINT"
++msgctxt "APRS_MODE_HINT"
+ msgid "OK Menu  Hold Back stop"
+ msgstr "OK Menú  Mant Atrás parar"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_ROW_STOP_DIGIPEATER"
+-msgid "Stop digipeater"
+-msgstr "Parar digirrepetidor"
++msgctxt "APRS_ROW_STOP_APRS_MODE"
++msgid "Stop APRS mode"
++msgstr "Parar modo APRS"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_ASK_STOP_DIGIPEATER"
++msgctxt "APRS_ASK_STOP_BACK_TO"
+ msgid "The radio goes back to "
+ msgstr "La radio vuelve a "
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_STOP_DIGIPEATER"
+-msgid "Stop digipeater?"
+-msgstr "¿Parar digirrepetidor?"
++msgctxt "APRS_TITLE_STOP_APRS_MODE"
++msgid "Stop APRS mode?"
++msgstr "¿Parar modo APRS?"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+@@ -1189,8 +1219,8 @@ msgstr "Sin chat aún: OK para escribir"
+ 
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_CHAT_HINT"
+-msgid "{OK write  Hold OK reply  Back|OK write  Back}"
+-msgstr "{OK escribir  Mant OK responder  Atrás|OK escribir  Atrás}"
++msgid "{OK write  Hold OK reply  Hold Back stop|OK write  Hold Back stop|OK write  Back}"
++msgstr "{OK escribir  Mant OK responder  Mant Atrás parar|OK escribir  Mant Atrás parar|OK escribir  Atrás}"
+ 
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_CHAT_BUSY"
+@@ -1202,6 +1232,11 @@ msgctxt "APRS_TOAST_CHAT_NO_REPLY"
+ msgid "No station's message on screen"
+ msgstr "Ningún mensaje de estación en pantalla"
+ 
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_MODE_ON_CHAT"
++msgid "APRS mode on"
++msgstr "Modo APRS on"
++
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+@@ -1854,7 +1889,7 @@ msgstr "Escribir..."
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "MSG_LABEL_REQUEST_ACK"
+-msgid "Request acknowledgment"
++msgid "{Request acknowledgment|Request ack}"
+ msgstr "Pedir confirmación"
+ 
+ #: core/ui/ui_menus.c
+@@ -5278,9 +5313,9 @@ msgid "Digipeater on: PTT off"
+ msgstr "Digirrepetidor on: sin PTT"
+ 
+ #: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_CHAT"
+-msgid "Chat open: PTT off"
+-msgstr "Chat abierto: sin PTT"
++msgctxt "DENY_WHY_APRS_MODE"
++msgid "APRS mode: PTT off"
++msgstr "Modo APRS: sin PTT"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_AIR_NO_TX"
+@@ -5413,9 +5448,9 @@ msgid "Hold Back: stop digipeater"
+ msgstr "Mant Atrás: parar digi"
+ 
+ #: core/ui/ui_screens.c
+-msgctxt "DENY_FIX_LEAVE_CHAT"
+-msgid "Back: leave Chat"
+-msgstr "Atrás: salir del chat"
++msgctxt "DENY_FIX_STOP_APRS_MODE"
++msgid "Hold Back: stop APRS mode"
++msgstr "Mant Atrás: parar APRS"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_CHECK_SYSTEM"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 635e2bf..84b0d5c 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -887,6 +887,11 @@ msgctxt "APRS_WHY_NO_TONES"
+ msgid "No APRS tones on this radio; DMR positions work."
+ msgstr "Pas de tons APRS - DMR OK"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_WARN_NOT_LISTENING"
++msgid "Not listening: APRS mode off"
++msgstr "Pas d'écoute : mode APRS off"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "WHY_APRS_NOT_IN_BUILD"
+ msgid "APRS: not in this build"
+@@ -1007,6 +1012,11 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+ msgid "Chat group"
+ msgstr "Groupe chat"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_APRS_MODE"
++msgid "APRS mode"
++msgstr "Mode APRS"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1052,6 +1062,16 @@ msgctxt "APRS_TOAST_BEACONS_OFF"
+ msgid "Beacons off"
+ msgstr "Balises désactivées"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_OFF"
++msgid "APRS mode off"
++msgstr "Mode APRS off"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_ON"
++msgid "APRS mode on: Home shows it"
++msgstr "Mode APRS ON: voir Accueil"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGIPEATER_ON"
+ msgid "Digipeater on: Home shows it"
+@@ -1137,16 +1157,26 @@ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK choisir  Retour"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_CHAT_OPEN"
+-msgid "Chat open: leave it first"
+-msgstr "Chat ouvert : quittez-le d'abord"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGI_ON"
+ msgid "Digipeater on: turn it off first"
+ msgstr "Digipéteur ON: arrêtez-le avant"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_ON_TURN_OFF"
++msgid "APRS mode on: turn it off first"
++msgstr "Mode APRS ON: arrêtez-le avant"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_BODY_MESSAGES"
++msgid "Messages "
++msgstr "Messages "
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_BODY_CHAT"
++msgid "Chat "
++msgstr "Chat "
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_DIGI_BODY_HEARD"
+ msgid "Heard "
+@@ -1158,24 +1188,24 @@ msgid "Repeated "
+ msgstr "Répétés "
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_DIGI_HINT"
++msgctxt "APRS_MODE_HINT"
+ msgid "OK Menu  Hold Back stop"
+ msgstr "OK Menu  mtnRet stop"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_ROW_STOP_DIGIPEATER"
+-msgid "Stop digipeater"
+-msgstr "Arrêter le digipéteur"
++msgctxt "APRS_ROW_STOP_APRS_MODE"
++msgid "Stop APRS mode"
++msgstr "Arrêter le mode APRS"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_ASK_STOP_DIGIPEATER"
++msgctxt "APRS_ASK_STOP_BACK_TO"
+ msgid "The radio goes back to "
+ msgstr "La radio revient sur "
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_STOP_DIGIPEATER"
+-msgid "Stop digipeater?"
+-msgstr "Arrêter le digipéteur ?"
++msgctxt "APRS_TITLE_STOP_APRS_MODE"
++msgid "Stop APRS mode?"
++msgstr "Arrêter le mode APRS ?"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+@@ -1189,8 +1219,8 @@ msgstr "Pas encore de chat : OK pour écrire"
+ 
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_CHAT_HINT"
+-msgid "{OK write  Hold OK reply  Back|OK write  Back}"
+-msgstr "{OK écrire  OK long répondre  Retour|OK écrire  Retour}"
++msgid "{OK write  Hold OK reply  Hold Back stop|OK write  Hold Back stop|OK write  Back}"
++msgstr "{OK écrire  OK long répondre  mtnRet stop|OK écrire  mtnRet stop|OK écrire  Retour}"
+ 
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_CHAT_BUSY"
+@@ -1202,6 +1232,11 @@ msgctxt "APRS_TOAST_CHAT_NO_REPLY"
+ msgid "No station's message on screen"
+ msgstr "Aucun message de station à l'écran"
+ 
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_MODE_ON_CHAT"
++msgid "APRS mode on"
++msgstr "Mode APRS ON"
++
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+@@ -1854,7 +1889,7 @@ msgstr "Écrire..."
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "MSG_LABEL_REQUEST_ACK"
+-msgid "Request acknowledgment"
++msgid "{Request acknowledgment|Request ack}"
+ msgstr "Demander un accusé"
+ 
+ #: core/ui/ui_menus.c
+@@ -5278,9 +5313,9 @@ msgid "Digipeater on: PTT off"
+ msgstr "Digipéteur ON: PTT off"
+ 
+ #: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_CHAT"
+-msgid "Chat open: PTT off"
+-msgstr "Chat ouvert : pas de PTT"
++msgctxt "DENY_WHY_APRS_MODE"
++msgid "APRS mode: PTT off"
++msgstr "Mode APRS: PTT off"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_AIR_NO_TX"
+@@ -5413,9 +5448,9 @@ msgid "Hold Back: stop digipeater"
+ msgstr "mtnRet: arrêter digi"
+ 
+ #: core/ui/ui_screens.c
+-msgctxt "DENY_FIX_LEAVE_CHAT"
+-msgid "Back: leave Chat"
+-msgstr "Retour : quitter le chat"
++msgctxt "DENY_FIX_STOP_APRS_MODE"
++msgid "Hold Back: stop APRS mode"
++msgstr "mtnRet: arrêter APRS"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_CHECK_SYSTEM"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 8c8ef8d..bf41b4c 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -887,6 +887,11 @@ msgctxt "APRS_WHY_NO_TONES"
+ msgid "No APRS tones on this radio; DMR positions work."
+ msgstr "Niente toni APRS su questa radio; le posizioni DMR funzionano."
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_WARN_NOT_LISTENING"
++msgid "Not listening: APRS mode off"
++msgstr "Non in ascolto: modo APRS off"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "WHY_APRS_NOT_IN_BUILD"
+ msgid "APRS: not in this build"
+@@ -1007,6 +1012,11 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+ msgid "Chat group"
+ msgstr "Gruppo chat"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_APRS_MODE"
++msgid "APRS mode"
++msgstr "Modo APRS"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1052,6 +1062,16 @@ msgctxt "APRS_TOAST_BEACONS_OFF"
+ msgid "Beacons off"
+ msgstr "Beacon off"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_OFF"
++msgid "APRS mode off"
++msgstr "Modo APRS off"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_ON"
++msgid "APRS mode on: Home shows it"
++msgstr "Modo APRS on: lo vedi in Home"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGIPEATER_ON"
+ msgid "Digipeater on: Home shows it"
+@@ -1137,16 +1157,26 @@ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK scegli  Indietro"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_CHAT_OPEN"
+-msgid "Chat open: leave it first"
+-msgstr "Chat aperta: esci prima"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGI_ON"
+ msgid "Digipeater on: turn it off first"
+ msgstr "Digipeater on: prima spegnilo"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_ON_TURN_OFF"
++msgid "APRS mode on: turn it off first"
++msgstr "Modo APRS on: prima spegnilo"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_BODY_MESSAGES"
++msgid "Messages "
++msgstr "Messaggi "
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_BODY_CHAT"
++msgid "Chat "
++msgstr "Chat "
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_DIGI_BODY_HEARD"
+ msgid "Heard "
+@@ -1158,24 +1188,24 @@ msgid "Repeated "
+ msgstr "Ripetuti "
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_DIGI_HINT"
++msgctxt "APRS_MODE_HINT"
+ msgid "OK Menu  Hold Back stop"
+ msgstr "OK Menu  Tieni Indietro ferma"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_ROW_STOP_DIGIPEATER"
+-msgid "Stop digipeater"
+-msgstr "Ferma digipeater"
++msgctxt "APRS_ROW_STOP_APRS_MODE"
++msgid "Stop APRS mode"
++msgstr "Ferma modo APRS"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_ASK_STOP_DIGIPEATER"
++msgctxt "APRS_ASK_STOP_BACK_TO"
+ msgid "The radio goes back to "
+ msgstr "La radio torna su "
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_STOP_DIGIPEATER"
+-msgid "Stop digipeater?"
+-msgstr "Fermare il digipeater?"
++msgctxt "APRS_TITLE_STOP_APRS_MODE"
++msgid "Stop APRS mode?"
++msgstr "Fermare il modo APRS?"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+@@ -1189,8 +1219,8 @@ msgstr "Nessuna chat: OK per scrivere"
+ 
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_CHAT_HINT"
+-msgid "{OK write  Hold OK reply  Back|OK write  Back}"
+-msgstr "{OK scrivi  Tieni OK rispondi  Indietro|OK scrivi  Indietro}"
++msgid "{OK write  Hold OK reply  Hold Back stop|OK write  Hold Back stop|OK write  Back}"
++msgstr "{OK scrivi  Tieni OK rispondi  Tieni Indietro ferma|OK scrivi  Tieni Indietro ferma|OK scrivi  Indietro}"
+ 
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_CHAT_BUSY"
+@@ -1202,6 +1232,11 @@ msgctxt "APRS_TOAST_CHAT_NO_REPLY"
+ msgid "No station's message on screen"
+ msgstr "Nessun messaggio di stazione a schermo"
+ 
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_MODE_ON_CHAT"
++msgid "APRS mode on"
++msgstr "Modo APRS on"
++
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+@@ -1854,7 +1889,7 @@ msgstr "Scrivi..."
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "MSG_LABEL_REQUEST_ACK"
+-msgid "Request acknowledgment"
++msgid "{Request acknowledgment|Request ack}"
+ msgstr "Richiedi conferma"
+ 
+ #: core/ui/ui_menus.c
+@@ -5278,9 +5313,9 @@ msgid "Digipeater on: PTT off"
+ msgstr "Digipeater on: PTT off"
+ 
+ #: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_CHAT"
+-msgid "Chat open: PTT off"
+-msgstr "Chat aperta: niente PTT"
++msgctxt "DENY_WHY_APRS_MODE"
++msgid "APRS mode: PTT off"
++msgstr "Modo APRS: PTT off"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_AIR_NO_TX"
+@@ -5413,9 +5448,9 @@ msgid "Hold Back: stop digipeater"
+ msgstr "Tieni Indietro: ferma digi"
+ 
+ #: core/ui/ui_screens.c
+-msgctxt "DENY_FIX_LEAVE_CHAT"
+-msgid "Back: leave Chat"
+-msgstr "Indietro: esci dalla chat"
++msgctxt "DENY_FIX_STOP_APRS_MODE"
++msgid "Hold Back: stop APRS mode"
++msgstr "Tieni Indietro: ferma APRS"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_CHECK_SYSTEM"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 2fdcbf2..6455ca3 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -889,6 +889,11 @@ msgctxt "APRS_WHY_NO_TONES"
+ msgid "No APRS tones on this radio; DMR positions work."
+ msgstr "本机无 APRS 亚音；DMR 定位可用。"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_WARN_NOT_LISTENING"
++msgid "Not listening: APRS mode off"
++msgstr "未监听：APRS模式关"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "WHY_APRS_NOT_IN_BUILD"
+ msgid "APRS: not in this build"
+@@ -1009,6 +1014,11 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+ msgid "Chat group"
+ msgstr "聊天组"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_APRS_MODE"
++msgid "APRS mode"
++msgstr "APRS模式"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1054,6 +1064,16 @@ msgctxt "APRS_TOAST_BEACONS_OFF"
+ msgid "Beacons off"
+ msgstr "信标关"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_OFF"
++msgid "APRS mode off"
++msgstr "APRS模式关"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_ON"
++msgid "APRS mode on: Home shows it"
++msgstr "APRS模式开：主屏显示"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGIPEATER_ON"
+ msgid "Digipeater on: Home shows it"
+@@ -1139,16 +1159,26 @@ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK 选  返回"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_CHAT_OPEN"
+-msgid "Chat open: leave it first"
+-msgstr "聊天已打开：请先退出"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGI_ON"
+ msgid "Digipeater on: turn it off first"
+ msgstr "数字中继开：请先关闭"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_MODE_ON_TURN_OFF"
++msgid "APRS mode on: turn it off first"
++msgstr "APRS模式开：请先关闭"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_BODY_MESSAGES"
++msgid "Messages "
++msgstr "消息 "
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_BODY_CHAT"
++msgid "Chat "
++msgstr "聊天 "
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_DIGI_BODY_HEARD"
+ msgid "Heard "
+@@ -1160,24 +1190,24 @@ msgid "Repeated "
+ msgstr "转发 "
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_DIGI_HINT"
++msgctxt "APRS_MODE_HINT"
+ msgid "OK Menu  Hold Back stop"
+ msgstr "OK 菜单  长按返回 停止"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_ROW_STOP_DIGIPEATER"
+-msgid "Stop digipeater"
+-msgstr "停止数字中继"
++msgctxt "APRS_ROW_STOP_APRS_MODE"
++msgid "Stop APRS mode"
++msgstr "停止APRS模式"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_ASK_STOP_DIGIPEATER"
++msgctxt "APRS_ASK_STOP_BACK_TO"
+ msgid "The radio goes back to "
+ msgstr "电台回到 "
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_STOP_DIGIPEATER"
+-msgid "Stop digipeater?"
+-msgstr "停止数字中继？"
++msgctxt "APRS_TITLE_STOP_APRS_MODE"
++msgid "Stop APRS mode?"
++msgstr "停止APRS模式？"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+@@ -1191,8 +1221,8 @@ msgstr "暂无聊天：按OK输入"
+ 
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_CHAT_HINT"
+-msgid "{OK write  Hold OK reply  Back|OK write  Back}"
+-msgstr "{OK输入  长按OK回复  返回|OK输入  返回}"
++msgid "{OK write  Hold OK reply  Hold Back stop|OK write  Hold Back stop|OK write  Back}"
++msgstr "{OK输入  长按OK回复  长按返回 停止|OK输入  长按返回 停止|OK输入  返回}"
+ 
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_CHAT_BUSY"
+@@ -1204,6 +1234,11 @@ msgctxt "APRS_TOAST_CHAT_NO_REPLY"
+ msgid "No station's message on screen"
+ msgstr "屏上无电台消息"
+ 
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_MODE_ON_CHAT"
++msgid "APRS mode on"
++msgstr "APRS模式开"
++
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+@@ -1856,7 +1891,7 @@ msgstr "编写……"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "MSG_LABEL_REQUEST_ACK"
+-msgid "Request acknowledgment"
++msgid "{Request acknowledgment|Request ack}"
+ msgstr "请求确认"
+ 
+ #: core/ui/ui_menus.c
+@@ -5280,9 +5315,9 @@ msgid "Digipeater on: PTT off"
+ msgstr "数字中继开：PTT 关闭"
+ 
+ #: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_CHAT"
+-msgid "Chat open: PTT off"
+-msgstr "聊天已打开：PTT关闭"
++msgctxt "DENY_WHY_APRS_MODE"
++msgid "APRS mode: PTT off"
++msgstr "APRS模式：PTT 关闭"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_AIR_NO_TX"
+@@ -5415,9 +5450,9 @@ msgid "Hold Back: stop digipeater"
+ msgstr "长按返回：停止中继"
+ 
+ #: core/ui/ui_screens.c
+-msgctxt "DENY_FIX_LEAVE_CHAT"
+-msgid "Back: leave Chat"
+-msgstr "返回：退出聊天"
++msgctxt "DENY_FIX_STOP_APRS_MODE"
++msgid "Hold Back: stop APRS mode"
++msgstr "长按返回：停止APRS"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_CHECK_SYSTEM"
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 0dc7c6f..b1b841c 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -112,11 +112,11 @@ void ui_toast(const char *text)
+ 	dirty = true;
+ }
+ 
+-bool ui_digi_refuse(void)
++bool ui_aprs_refuse(void)
+ {
+ 	if (view == NULL || view->aprs_hold == 0)
+ 		return false;
+-	ui_toast(ui_aprs_digi_why());
++	ui_toast(ui_aprs_hold_why());
+ 	return true;
+ }
+ 
+@@ -1001,7 +1001,7 @@ static int digit_of(const input_event_t *ev)
+ 
+ bool ui_try_save_channel(void)
+ {
+-	if (ui_digi_refuse()) {
++	if (ui_aprs_refuse()) {
+ 		// view.ch holds the APRS frequency: nothing of it is the channel's to save
+ 	} else if (view->vfo) {
+ 		ui_toast(TR(CHAN_TOAST_VFO_SAVES_ITSELF, "VFO settings save automatically"));
+@@ -1106,7 +1106,7 @@ static void vfo_key(void)
+ 
+ void ui_scan_toggle(void)
+ {
+-	if (ui_digi_refuse())
++	if (ui_aprs_refuse())
+ 		return;
+ #if CONFIG_DUAL_WATCH
+ 	if (ui_st.dual.on)	// dual watch is a kind of scan to the radio: a zone scan takes its place
+@@ -1184,17 +1184,17 @@ bool ui_talk_step(int dir)
+ #endif
+ 
+ #if CONFIG_APRS_RX
+-// The digipeater's Home (docs/spec/aprs.md 9.2): OK the menu (Tools > APRS turns it off), quick settings, the power
+-// key; whatever would tune elsewhere (the channel and VFO keys, digits, the knob, the zone keys) only says why not.
+-// Long Back (ui_app_key) asks to stop it
+-static bool digi_home_key(const input_event_t *ev)
++// APRS mode's Home (docs/spec/aprs.md 9.2): OK the menu (Tools > APRS turns it off), quick settings, the power key;
++// whatever would tune elsewhere (the channel and VFO keys, digits, the knob, the zone keys) only says why not. Long
++// Back (ui_app_key) asks to stop it
++static bool aprs_home_key(const input_event_t *ev)
+ {
+ 	bool press = ev->gesture == GESTURE_PRESS;
+ 	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_LONG) {
+ 		if (!has_quick_key)
+ 			ui_push(SCR_QUICK, 0);	// few-key boards: long SELECT is QUICK
+ 		else
+-			(void)ui_digi_refuse();	// no channel save: view.ch is the APRS frequency's
++			(void)ui_aprs_refuse();	// no channel save: view.ch is the APRS frequency's
+ 		return true;
+ 	}
+ 	if (ev->action == ACT_SELECT && press) {
+@@ -1218,7 +1218,7 @@ static bool digi_home_key(const input_event_t *ev)
+ 	if (is_nav(ev) || digit_of(ev) >= 0 || ev->action == ACT_CONTEXT || ev->action == ACT_USER_1 ||
+ 	    ev->action == ACT_USER_4 || ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT) {
+ 		if (press || ev->gesture == GESTURE_LONG || ev->action == ACT_ENC_STEP)
+-			(void)ui_digi_refuse();
++			(void)ui_aprs_refuse();
+ 		return true;
+ 	}
+ 	return false;
+@@ -1228,8 +1228,8 @@ static bool digi_home_key(const input_event_t *ev)
+ bool ui_home_key(const input_event_t *ev)
+ {
+ #if CONFIG_APRS_RX
+-	if (view->digi)
+-		return digi_home_key(ev);
++	if (view->aprs_hold != 0)
++		return aprs_home_key(ev);
+ #endif
+ #if CONFIG_DUAL_WATCH
+ 	if (ui_dual_home_key(ev))
+@@ -1365,8 +1365,8 @@ bool ui_home_key(const input_event_t *ev)
+ void ui_home_draw(void)
+ {
+ #if CONFIG_APRS_RX
+-	if (view->digi) {
+-		ui_aprs_digi_draw();	// the digipeater holds the radio: its own Home
++	if (view->aprs_hold != 0) {
++		ui_aprs_mode_draw();	// APRS mode holds the radio: its own Home
+ 		return;
+ 	}
+ #endif
+@@ -1558,8 +1558,8 @@ static void quick_activate(int tile)
+ 	char label[20], value[12];
+ 	ui_st.quick_focus = (uint8_t)tile;
+ 	uint8_t kind = ui_quick_kind(tile, view);
+-	// Digipeater mode: power, squelch, monitor and brightness only; the rest would retune or key (aprs.md 9.2)
+-	if (kind != QT_POWER && kind != QT_SQUELCH && kind != QT_MONITOR && kind != QT_BRIGHTNESS && ui_digi_refuse())
++	// APRS mode: power, squelch, monitor and brightness only; the rest would retune or key (aprs.md 9.2)
++	if (kind != QT_POWER && kind != QT_SQUELCH && kind != QT_MONITOR && kind != QT_BRIGHTNESS && ui_aprs_refuse())
+ 		return;
+ 	if (!ui_quick_tile(tile, view, &ui_st, label, sizeof label, value, sizeof value)) {
+ 		quick_unavailable(kind);
+@@ -2290,14 +2290,14 @@ static void call_back_key(void)
+ }
+ 
+ #if CONFIG_APRS_RX
+-// The APRS hold, on any screen (docs/spec/aprs.md 9.2): long Back on the digipeater's Home asks to stop it; the side
+-// keys that tune elsewhere (zone, scan, VFO, dual watch, talkaround) say why not. True: the key is used
+-static bool digi_key(const input_event_t *ev)
++// The APRS hold, on any screen (docs/spec/aprs.md 9.2): long Back on APRS mode's Home asks to stop it; the side keys
++// that tune elsewhere (zone, scan, VFO, dual watch, talkaround) say why not. True: the key is used
++static bool hold_key(const input_event_t *ev)
+ {
+ 	if (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG)
+ 		return false;
+-	if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && sp == 0 && view->digi) {
+-		ui_push(SCR_DIGI_STOP, 0);
++	if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && sp == 0) {
++		ui_push(SCR_APRS_STOP, 0);
+ 		return true;
+ 	}
+ 	switch (ev->action) {
+@@ -2314,7 +2314,7 @@ static bool digi_key(const input_event_t *ev)
+ 	case ACT_DUAL_WATCH:
+ 	case ACT_AB:
+ #endif
+-		return ui_digi_refuse();
++		return ui_aprs_refuse();
+ 	default:
+ 		return false;
+ 	}
+@@ -2415,8 +2415,19 @@ void ui_app_key(const input_event_t *ev)
+ 	}
+ #endif
+ #if CONFIG_APRS_RX
+-	if (view->aprs_hold != 0 && digi_key(ev))
++	if (view->aprs_hold != 0 && hold_key(ev))
+ 		return;
++#endif
++#if CONFIG_APRS_CHAT
++	// Long Back in Chat: the hard exit, "Stop APRS mode?" (aprs.md 14); a short one leaves Chat with the mode on
++	if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && stack[sp].scr == SCR_APRS_CHAT) {
++		aprs_cfg_t c;
++		ui_svc_aprs_cfg(&c);
++		if (c.mode) {
++			ui_push(SCR_APRS_STOP, 0);
++			return;
++		}
++	}
+ #endif
+ 	// Long BACK = Home from anywhere; long CONTEXT = the talk target picker (P3; as the keycap and the AnyTone radios)
+ 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG) {
+@@ -2700,17 +2711,9 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+ 	static uint8_t digi_refused_seen;
+ 	static bool digi_seen;
+ 	if (digi_seen && v->digi_refused != digi_refused_seen && v->aprs_hold != 0)
+-		ui_toast(ui_aprs_digi_why());
++		ui_toast(ui_aprs_hold_why());
+ 	digi_refused_seen = v->digi_refused;
+ 	digi_seen = true;
+-#if CONFIG_APRS_CHAT
+-	// APRS Chat holds the APRS frequency while its screen is anywhere on the stack: its line editor or a reply opened
+-	// over it keeps the hold, Back or Home out of it releases it (aprs.md 14). Every pass: the engine keeps the state
+-	bool chat_open = false;
+-	for (int i = 0; i <= sp; i++)
+-		chat_open = chat_open || stack[i].scr == SCR_APRS_CHAT;
+-	ui_svc_aprs_chat_hold(chat_open);
+-#endif
+ #if CONFIG_VOLUME_BAR
+ 	knob_tick(v);
+ #endif
+@@ -3044,8 +3047,8 @@ void ui_app_status(ui_app_status_t *s)
+ {
+ 	const ui_scr_def_t *d = ui_scr[stack[sp].scr];
+ 	s->screen = d->name;
+-	if (sp == 0 && view != NULL && view->digi)
+-		s->screen = "digipeater";	// Home is the digipeater's (aprs.md 9.2)
++	if (sp == 0 && view != NULL && view->aprs_hold != 0)
++		s->screen = "aprs-mode";	// Home is APRS mode's (aprs.md 9.2)
+ #if CONFIG_HOTSPOT
+ 	if (in_hotspot())
+ 		s->screen = "hotspot";
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index f87cab1..aee9b1e 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -3,7 +3,7 @@
+ // APRS (Tools > APRS; with the packet modes the main menu) (docs/spec/aprs.md 10): what APRS is doing (callsign, frequency, position, next beacon, or why nothing
+ // can be sent) and the everyday choices, one row each: send now, automatic beacons, the frequency (region), the RF
+ // power (as the channel, or a level of its own), the digipeater path (the hops), our SSID, the interval, SmartBeaconing, the
+-// way out (radio / DMR / both), KISS on the host port, the digipeater and the stations heard (receive builds). Where the position
++// way out (radio / DMR / both), KISS on the host port, APRS mode, the digipeater and the stations heard (receive builds). Where the position
+ // comes from is the position service's (Settings > Location, ui_position.c). Stepping the frequency onto Custom
+ // opens a frequency entry on that row. The rest (symbol, comment, digital
+ // destination, iGate) is set with qdmr, the debug link or tools/rfoundry_debug.py (aprs.md 11).
+@@ -59,13 +59,16 @@ WEAK void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon) { *l2 = 0; *mon = 0; }
+ #endif
+ 
+ enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD, AP_MUTE,
+-       AP_MODEM, AP_DIGI, AP_CHAT, AP_GROUP, AP_COUNT };
++       AP_MODEM, AP_DIGI, AP_CHAT, AP_GROUP, AP_MODE, AP_COUNT };
+ 
+ // The rows this build shows, in order: the packet rows (SSID too) only with the AX.25 backend (CONFIG_APRS_AFSK),
+ // "Send via" only when there is a choice (both backends built)
+ static const uint8_t rows[] = {
+ #if CONFIG_APRS_CHAT
+ 	AP_CHAT,	// first: what the page is opened for most (aprs.md 14)
++#endif
++#if CONFIG_APRS_AFSK && CONFIG_APRS_RX
++	AP_MODE,	// near the top: whether the radio hears APRS at all (aprs.md 9.2)
+ #endif
+ 	AP_SEND, AP_AUTO,
+ #if CONFIG_APRS_AFSK
+@@ -142,9 +145,27 @@ static const char *why_text(uint8_t block)
+ 	}
+ }
+ 
++// Compose and Messages (ui_menus.c) and the APRS page: the radio doesn't hear APRS now, and APRS mode is off (aprs.md
++// 9.2): a reply or an ack would go unheard. NULL when it hears, the mode is on, or APRS isn't usable here
++const char *ui_aprs_listen_warning(void)
++{
++#if CONFIG_APRS_AFSK && CONFIG_APRS_RX
++	aprs_view_t v;
++	aprs_cfg_t c;
++	if (!ui_svc_aprs_view(&v) || v.call[0] == '\0' || !rf_send())
++		return NULL;
++	ui_svc_aprs_cfg(&c);
++	if (c.mode || v.listening)
++		return NULL;
++	return TR(APRS_WARN_NOT_LISTENING, "Not listening: APRS mode off");
++#else
++	return NULL;
++#endif
++}
++
+ static const char *aprs_body(void)
+ {
+-	static char t[160];
++	static char t[200];
+ 	sbuf_t b;
+ 	aprs_view_t v;
+ 	sb_init(&b, t, sizeof t);
+@@ -160,6 +181,8 @@ static const char *aprs_body(void)
+ 			sb_str(&b, TR(APRS_BODY_SENDING, " (sending)"));
+ 		}
+ 		const char *why = why_text(v.block);
++		if (why == NULL)
++			why = ui_aprs_listen_warning();
+ 		if (why != NULL) {
+ 			sb_chr(&b, '\n');
+ 			sb_str(&b, why);
+@@ -280,7 +303,8 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		TRN(APRS_LABEL_SMARTBEACONING, "SmartBeaconing"), TRN(APRS_LABEL_SEND_VIA, "Send via"),
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
+ 		TRN(APRS_LABEL_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_MODEM, "Modem"),
+-		TRN(APRS_LABEL_DIGIPEATER, "Digipeater"), TRN(APRS_TITLE_CHAT, "Chat"), TRN(APRS_LABEL_CHAT_GROUP, "Chat group") };
++		TRN(APRS_LABEL_DIGIPEATER, "Digipeater"), TRN(APRS_TITLE_CHAT, "Chat"), TRN(APRS_LABEL_CHAT_GROUP, "Chat group"),
++		TRN(APRS_LABEL_APRS_MODE, "APRS mode") };
+ 	aprs_view_t v;
+ 	aprs_cfg_t c;
+ 	bool built = ui_svc_aprs_view(&v);
+@@ -357,6 +381,13 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ #endif
+ 	case AP_KISS: sb_str(&b, c.kiss ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
+ 	case AP_MUTE: sb_str(&b, c.mute ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
++	case AP_MODE:
++		if (!rf_send()) {
++			it->flags |= UI_ITEM_DIM;	// it hears and sends APRS: the RF transmit path too
++		} else {
++			sb_str(&b, c.mode ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
++		}
++		break;
+ 	case AP_DIGI:
+ 		if (!rf_send()) {
+ 			it->flags |= UI_ITEM_DIM;	// repeating needs the RF transmit path
+@@ -460,16 +491,35 @@ static void aprs_select(uint16_t i, bool hold)
+ #endif
+ 	case AP_KISS: c.kiss = !c.kiss; break;
+ 	case AP_MUTE: c.mute = !c.mute; break;
++	case AP_MODE:
++		if (!rf_send()) {
++			return;
++		}
++		// On, the radio holds the APRS frequency and Home shows it (aprs.md 9.2); off, the channel is back and the
++		// digipeater, which runs inside the mode, stops too (the engine does the same: aprs_set_cfg)
++		c.mode = !c.mode;
++		if (!c.mode) {
++			c.digi = APRS_DIGI_OFF;
++		}
++		ui_toast(!c.mode ? TR(APRS_TOAST_MODE_OFF, "APRS mode off") :
++			v.block == APRS_NO_CALL ? TR(APRS_TOAST_SET_CALLSIGN_FIRST, "Set your callsign first") :
++			v.block != APRS_OK ? TR(APRS_TOAST_CANT_SEND_NOW, "Can't send now") :
++			TR(APRS_TOAST_MODE_ON, "APRS mode on: Home shows it"));
++		break;
+ 	case AP_DIGI:
+ 		if (!rf_send()) {
+ 			return;
+ 		}
+-		// Off, fill-in (WIDE1-1), wide (WIDE1-1 and WIDE2-N); hold steps back. On, it takes the radio (aprs.md 9.2)
++		// Off, fill-in (WIDE1-1), wide (WIDE1-1 and WIDE2-N); hold steps back. On, it turns APRS mode on: the
++		// radio is held on the APRS frequency (aprs.md 9.2)
+ 		if ((c.digi == APRS_DIGI_OFF) != (((c.digi + (hold ? N_DIGI - 1u : 1u)) % N_DIGI) == APRS_DIGI_OFF)) {
+ 			ui_toast(c.digi == APRS_DIGI_OFF ? TR(APRS_TOAST_DIGIPEATER_ON, "Digipeater on: Home shows it") :
+ 				TR(APRS_TOAST_DIGIPEATER_OFF, "Digipeater off"));
+ 		}
+ 		c.digi = (uint8_t)((c.digi + (hold ? N_DIGI - 1u : 1u)) % N_DIGI);
++		if (c.digi != APRS_DIGI_OFF) {
++			c.mode = true;
++		}
+ 		break;
+ 	case AP_HEARD:
+ 		if (!CONFIG_APRS_RX) {
+@@ -690,21 +740,22 @@ const ui_scr_def_t ui_aprs_station_screen = {
+ 	.count = station_count, .item = station_item, .select = station_select, .title = station_title,
+ };
+ 
+-const char *ui_aprs_digi_why(void)
++const char *ui_aprs_hold_why(void)
+ {
+ 	const radio_view_t *v = ui_view();
+-	if (v != NULL && !v->digi && (v->aprs_hold & RADIO_HOLD_CHAT) != 0)
+-		return TR(APRS_TOAST_CHAT_OPEN, "Chat open: leave it first");
+-	return TR(APRS_TOAST_DIGI_ON, "Digipeater on: turn it off first");
++	if (v != NULL && v->digi)
++		return TR(APRS_TOAST_DIGI_ON, "Digipeater on: turn it off first");
++	return TR(APRS_TOAST_MODE_ON_TURN_OFF, "APRS mode on: turn it off first");
+ }
+ 
+ #if CONFIG_APRS_RX
+-// --- Digipeater mode (docs/spec/aprs.md 9.2): Home while the radio core holds the APRS frequency (radio_view_t.digi) ---
+-// What it repeats on, how it went, and the last stations heard, each with an arrow when its packet was repeated. The
+-// strip says what is on air, as on Home. Keys: ui_app.c (OK the menu, long Back asks to stop)
++// --- APRS mode (docs/spec/aprs.md 9.2): Home while the radio core holds the APRS frequency (radio_view_t.aprs_hold) ---
++// The frequency and how it sends, the messages and chat not read yet, the packets heard (and repeated, with the
++// digipeater on), the last stations heard, each with an arrow when the digipeater repeated its packet. The strip says
++// what is on air, as on Home. Keys: ui_app.c (OK the menu, long Back asks to stop)
+ 
+ // One line of text cut to the width, if it fits above end; y past it
+-static int digi_line(const font_t *f, int y, int end, const char *text, color_t c)
++static int mode_line(const font_t *f, int y, int end, const char *text, color_t c)
+ {
+ 	char fit[48];
+ 	if (y + f->h > end)
+@@ -714,26 +765,34 @@ static int digi_line(const font_t *f, int y, int end, const char *text, color_t
+ 	return y + f->h;
+ }
+ 
+-void ui_aprs_digi_draw(void)
++void ui_aprs_mode_draw(void)
+ {
+ 	const radio_view_t *v = ui_view();
+ 	const ui_layout_t *L = &ui_layout;
+ 	int w = gfx_width();
+-	char buf[48], fit[48];
++	char buf[48], fit[48], name[40];
+ 	sbuf_t b;
+ 	aprs_view_t av;
+ 	aprs_cfg_t c;
+ 	(void)ui_svc_aprs_view(&av);
+ 	ui_svc_aprs_cfg(&c);
++	bool digi = v->digi;
+ 	gfx_clear(ui_col.bg);
+-	int y = ui_draw_top(v, &ui_st, TR(APRS_LABEL_DIGIPEATER, "Digipeater"), tr(digi_names[c.digi < N_DIGI ? c.digi : 0]))
+-		+ 1;
++	// The title: APRS mode; the digipeater's kind while it runs on a line of its own below (a title with both is cut
++	// on every display)
++	sb_init(&b, name, sizeof name);
++	if (digi) {
++		sb_str(&b, TR(APRS_LABEL_DIGIPEATER, "Digipeater"));
++		sb_chr(&b, ' ');
++		sb_str(&b, tr(digi_names[c.digi < N_DIGI ? c.digi : 0]));
++	}
++	int y = ui_draw_top(v, &ui_st, TR(APRS_LABEL_APRS_MODE, "APRS mode"), NULL) + 1;
+ 	int end = ui_st.hints || ui_st.toast != NULL ? L->hint_y : gfx_height();
+ 	// The frequency, in the color of what the radio does there (sending: the strip says TX APRS)
+ 	sb_init(&b, buf, sizeof buf);
+ 	sb_freq(&b, av.freq_hz);
+ 	sb_str(&b, " MHz");
+-	y = digi_line(L->medium, y, end, buf, v->state == RS_TX ? ui_col.tx : v->state == RS_RX ? ui_col.rx : ui_col.fg);
++	y = mode_line(L->medium, y, end, buf, v->state == RS_TX ? ui_col.tx : v->state == RS_RX ? ui_col.rx : ui_col.fg);
+ 	// How it sends (mode names are protocol names, not translated), or why PTT did nothing
+ 	sb_init(&b, buf, sizeof buf);
+ 	if (v->state == RS_TX_DENIED) {
+@@ -748,33 +807,51 @@ void ui_aprs_digi_draw(void)
+ #endif
+ 		sb_str(&b, c.narrow ? "  12.5 kHz" : "  25 kHz");
+ 	}
+-	y = digi_line(L->small, y, end, buf, v->state == RS_TX_DENIED ? ui_col.warn : ui_col.dim);
+-	// Packets heard and repeated; the arrow is the one the stations below carry
++	y = mode_line(L->small, y, end, buf, v->state == RS_TX_DENIED ? ui_col.warn : ui_col.dim);
++	if (digi)
++		y = mode_line(L->small, y, end, name, ui_col.fg);
++	// Messages and chat not read yet: the warning color when there are any
++	sb_init(&b, buf, sizeof buf);
++	sb_str(&b, TR(APRS_MODE_BODY_MESSAGES, "Messages "));
++	sb_u32(&b, av.unread, 1);
++	uint16_t unread = av.unread;
++#if CONFIG_APRS_CHAT
++	sb_str(&b, "  ");
++	sb_str(&b, TR(APRS_MODE_BODY_CHAT, "Chat "));
++	sb_u32(&b, av.chat_unread, 1);
++	unread = (uint16_t)(unread + av.chat_unread);
++#endif
++	y = mode_line(L->small, y, end, buf, unread != 0 ? ui_col.warn : ui_col.fg);
++	// Packets heard and, with the digipeater, repeated; the arrow is the one the stations below carry
+ 	sb_init(&b, buf, sizeof buf);
+ 	sb_str(&b, TR(APRS_DIGI_BODY_HEARD, "Heard "));
+ 	sb_u32(&b, av.rx_frames, 1);
+-	sb_str(&b, "  " GLYPH_ARROW);
+-	sb_str(&b, TR(APRS_DIGI_BODY_REPEATED, "Repeated "));
+-	sb_u32(&b, av.digi_sent, 1);
+-	y = digi_line(L->small, y, end, buf, ui_col.fg);
++	if (digi) {
++		sb_str(&b, "  " GLYPH_ARROW);
++		sb_str(&b, TR(APRS_DIGI_BODY_REPEATED, "Repeated "));
++		sb_u32(&b, av.digi_sent, 1);
++	}
++	y = mode_line(L->small, y, end, buf, ui_col.fg);
+ 	if (y + 3 < end) {
+ 		gfx_hline(0, y + 1, w, ui_col.line);
+ 		y += 3;
+ 	}
+-	// The last stations heard, newest first: repeated ones with the arrow, the others dim; the age on the right
++	// The last stations heard, newest first, the age on the right; with the digipeater the repeated ones carry the
++	// arrow and the others are dim
+ 	aprs_digi_log_t lg[APRS_DIGI_LOG];
+ 	uint8_t n = ui_svc_aprs_digi_log(lg, APRS_DIGI_LOG);
+ 	const font_t *f = L->small;
+ 	if (n == 0)
+-		(void)digi_line(f, y, end, TR(APRS_EMPTY_NOTHING_HEARD, "Nothing heard yet"), ui_col.dim);
++		(void)mode_line(f, y, end, TR(APRS_EMPTY_NOTHING_HEARD, "Nothing heard yet"), ui_col.dim);
+ 	for (uint8_t i = 0; i < n && y + f->h <= end; i++) {
+ 		char age[24], afit[16];
+ 		ui_sb_age(age, sizeof age, ui_st.now_ms - lg[i].ms);
+ 		gfx_text_fit(f, age, w / 3, afit, sizeof afit);
+ 		int aw = gfx_text_width(f, afit);
+-		color_t col = lg[i].repeated ? ui_col.fg : ui_col.dim;
++		color_t col = !digi || lg[i].repeated ? ui_col.fg : ui_col.dim;
+ 		sb_init(&b, buf, sizeof buf);
+-		sb_str(&b, lg[i].repeated ? GLYPH_ARROW : " ");
++		if (digi)
++			sb_str(&b, lg[i].repeated ? GLYPH_ARROW : " ");
+ 		sb_str(&b, lg[i].call);
+ 		gfx_text_fit(f, buf, w - aw - f->w, fit, sizeof fit);
+ 		gfx_text(f, 0, y, fit, col);
+@@ -782,43 +859,45 @@ void ui_aprs_digi_draw(void)
+ 		y += f->h;
+ 	}
+ 	ui_draw_banner(&ui_st);
+-	ui_draw_bottom(&ui_st, TR(APRS_DIGI_HINT, "OK Menu  Hold Back stop"));
++	ui_draw_bottom(&ui_st, TR(APRS_MODE_HINT, "OK Menu  Hold Back stop"));
+ }
+ 
+-// "Stop digipeater?": long Back on its Home. OK stops it and the radio goes back to the channel; Back keeps it
+-static uint16_t digi_stop_count(void) { return 1; }
++// "Stop APRS mode?": long Back on its Home or in Chat. OK turns it off, the digipeater with it, and the radio goes back
++// to the channel; Back keeps it
++static uint16_t stop_count(void) { return 1; }
+ 
+-static void digi_stop_item(uint16_t i, ui_item_t *it)
++static void stop_item(uint16_t i, ui_item_t *it)
+ {
+ 	(void)i;
+-	str_copy(it->label, sizeof it->label, TR(APRS_ROW_STOP_DIGIPEATER, "Stop digipeater"));
++	str_copy(it->label, sizeof it->label, TR(APRS_ROW_STOP_APRS_MODE, "Stop APRS mode"));
+ }
+ 
+-static void digi_stop_select(uint16_t i, bool hold)
++static void stop_select(uint16_t i, bool hold)
+ {
+ 	(void)i;
+ 	(void)hold;
+ 	aprs_cfg_t c;
+ 	ui_svc_aprs_cfg(&c);
++	c.mode = false;
+ 	c.digi = APRS_DIGI_OFF;
+ 	ui_svc_aprs_set_cfg(&c);
+ 	ui_go_home();
+-	ui_toast(TR(APRS_TOAST_DIGIPEATER_OFF, "Digipeater off"));
++	ui_toast(TR(APRS_TOAST_MODE_OFF, "APRS mode off"));
+ }
+ 
+-static const char *digi_stop_body(void)
++static const char *stop_body(void)
+ {
+ 	static char t[64];	// the channel's name and the longest translation; cut to fit
+ 	sbuf_t b;
+ 	sb_init(&b, t, sizeof t);
+-	sb_str(&b, TR(APRS_ASK_STOP_DIGIPEATER, "The radio goes back to "));
++	sb_str(&b, TR(APRS_ASK_STOP_BACK_TO, "The radio goes back to "));
+ 	sb_str(&b, ui_view()->ch.name);
+ 	return t;
+ }
+ 
+-const ui_scr_def_t ui_aprs_digi_stop_screen = {
+-	.name = "digi-stop", .flags = SF_LIST, .prefix = TRN(APRS_TITLE_STOP_DIGIPEATER, "Stop digipeater?"),
++const ui_scr_def_t ui_aprs_stop_screen = {
++	.name = "aprs-stop", .flags = SF_LIST, .prefix = TRN(APRS_TITLE_STOP_APRS_MODE, "Stop APRS mode?"),
+ 	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+-	.count = digi_stop_count, .item = digi_stop_item, .select = digi_stop_select, .body = digi_stop_body,
++	.count = stop_count, .item = stop_item, .select = stop_select, .body = stop_body,
+ };
+ #endif
+diff --git a/core/ui/ui_aprs_chat.c b/core/ui/ui_aprs_chat.c
+index d3ee11a..dc9d781 100644
+--- a/core/ui/ui_aprs_chat.c
++++ b/core/ui/ui_aprs_chat.c
+@@ -4,8 +4,9 @@
+ // the first row of the APRS page. Each message is its sender in the sender's own color with its age on the right, then
+ // its text wrapped below; the oldest at the top, and the view follows new ones unless scrolled up (as the packet
+ // Terminal). Up / Down and the knob scroll, OK (or a digit, typed) opens the line editor and sends the line to the
+-// group, long OK opens Compose for a direct, acked reply to the station whose message is lowest on the screen. While
+-// the screen is open the radio holds the APRS frequency (ui_app_tick); the ring lives in the engine (aprs_chat_*).
++// group, long OK opens Compose for a direct, acked reply to the station whose message is lowest on the screen. Opening
++// it turns APRS mode on (the radio holds the APRS frequency, aprs.md 9.2); Back leaves it with the mode on, long Back
++// asks to stop the mode (ui_app_key). The ring lives in the engine (aprs_chat_*).
+ #include <string.h>
+ #include "config.h"
+ #if CONFIG_APRS_CHAT
+@@ -24,7 +25,6 @@ void ui_aprs_compose(const char *call);							// ui_menus.c
+ WEAK uint8_t ui_svc_aprs_chat_count(void) { return 0; }
+ WEAK bool ui_svc_aprs_chat_get(uint8_t i, aprs_chat_t *out) { (void)i; (void)out; return false; }
+ WEAK bool ui_svc_aprs_chat_send(const char *text) { (void)text; return false; }
+-WEAK void ui_svc_aprs_chat_hold(bool on) { (void)on; }
+ WEAK void ui_svc_aprs_chat_seen(void) {}
+ 
+ static char chat_typed[68];		// the line being typed (APRS's 67 characters)
+@@ -199,8 +199,8 @@ static void chat_draw(void)
+ 		gfx_fill(w - 3, y + rows * f->h - 2, 3, 2, ui_col.dim);
+ 	ui_svc_aprs_chat_seen();	// on screen: nothing unread
+ 	ui_draw_banner(&ui_st);
+-	ui_draw_bottom(&ui_st, TR(APRS_CHAT_HINT, TEXT_ALT_OPEN "OK write  Hold OK reply  Back" TEXT_ALT_NEXT
+-		"OK write  Back" TEXT_ALT_CLOSE));
++	ui_draw_bottom(&ui_st, TR(APRS_CHAT_HINT, TEXT_ALT_OPEN "OK write  Hold OK reply  Hold Back stop" TEXT_ALT_NEXT
++		"OK write  Hold Back stop" TEXT_ALT_NEXT "OK write  Back" TEXT_ALT_CLOSE));
+ }
+ 
+ // --- Keys ---
+@@ -269,10 +269,19 @@ static bool chat_key(const input_event_t *ev)
+ 	return false;
+ }
+ 
++// Opened: APRS mode on if it was off, so the radio hears the group whatever the channel (aprs.md 14). It stays on
++// when Chat is left with Back; the mode's own exit (long Back) turns it off
+ static void chat_enter(void)
+ {
+ 	chat_first = 0;
+ 	chat_follow = true;
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	if (!c.mode) {
++		c.mode = true;
++		ui_svc_aprs_set_cfg(&c);
++		ui_toast(TR(APRS_TOAST_MODE_ON_CHAT, "APRS mode on"));
++	}
+ }
+ 
+ const ui_scr_def_t ui_aprs_chat_screen = {
+diff --git a/core/ui/ui_dual.c b/core/ui/ui_dual.c
+index 1adf4d3..5d019fa 100644
+--- a/core/ui/ui_dual.c
++++ b/core/ui/ui_dual.c
+@@ -817,8 +817,8 @@ bool ui_dual_zone_home(void)
+ // tile 7, the Dual watch key, long SK2
+ void ui_dual_key(void)
+ {
+-	if (ui_digi_refuse())
+-		return;		// digipeater mode holds the receiver (aprs.md 9.2)
++	if (ui_aprs_refuse())
++		return;		// APRS mode holds the receiver (aprs.md 9.2)
+ 	ui_go_home();
+ 	if (dual()->on) {
+ 		ui_dual_stop();
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index b152afd..fab6fb1 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -61,7 +61,7 @@
+ 
+ extern const ui_scr_def_t ui_find_screen;
+ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_screen;	// ui_aprs.c
+-extern const ui_scr_def_t ui_aprs_digi_stop_screen;	// ui_aprs.c
++extern const ui_scr_def_t ui_aprs_stop_screen;	// ui_aprs.c
+ extern const ui_scr_def_t ui_aprs_chat_screen;		// ui_aprs_chat.c
+ #if CONFIG_PKT
+ extern const ui_scr_def_t ui_packet_screen, ui_pkt_term_screen, ui_pkt_mon_screen;	// ui_packet.c (DM32-packet)
+@@ -477,7 +477,7 @@ static void compose_item(uint16_t i, ui_item_t *it)
+ 	} else if (i == CANNED_N) {
+ 		str_copy(it->label, sizeof it->label, TR(MSG_ROW_WRITE, "Write..."));
+ 	} else if (i == CANNED_N + 1u) {
+-		str_copy(it->label, sizeof it->label, TR(MSG_LABEL_REQUEST_ACK, "Request acknowledgment"));
++		str_copy(it->label, sizeof it->label, TR(MSG_LABEL_REQUEST_ACK, TEXT_ALT_OPEN "Request acknowledgment" TEXT_ALT_NEXT "Request ack" TEXT_ALT_CLOSE));
+ 		str_copy(it->value, sizeof it->value, tr((aprs_message_flags & APRS_MSG_ACK) ? TRN(VALUE_ON, "On") :
+ 			TRN(VALUE_OFF, "Off")));
+ 	} else {
+@@ -565,10 +565,17 @@ static void compose_enter(void)
+ 	aprs_message_flags = APRS_MSG_ACK;
+ }
+ 
++// An APRS message: the reply and the ack would go unheard while the radio doesn't listen (aprs.md 9.2)
++static const char *compose_body(void)
++{
++	return compose_aprs() ? ui_aprs_listen_warning() : NULL;
++}
++
+ static const ui_scr_def_t compose_screen = {
+ 	.name = "compose", .flags = SF_LIST | SF_FIELD, .prefix = TRN(MSG_TITLE_TO, "To"),
+ 	.hint = TRN(MSG_HINT_COMPOSE, "OK send  Back"),
+ 	.count = compose_count, .item = compose_item, .select = compose_select, .title = compose_title, .enter = compose_enter,
++	.body = compose_body,
+ };
+ 
+ // ======================= Contacts (type to find) =======================
+@@ -922,6 +929,7 @@ static const ui_scr_def_t messages_screen = {
+ 	.hint = TRN(MSG_HINT_LIST, "OK open  # reply  Back"),
+ 	.empty = TRN(MSG_EMPTY, "No messages yet"),
+ 	.count = msgs_count, .item = msgs_item, .select = msgs_select, .context = msgs_context,
++	.body = ui_aprs_listen_warning,	// APRS messages to us go unheard (aprs.md 9.2)
+ };
+ 
+ // One message: the text, then canned replies first, call, delete. A text the screen shortens gets a Full message row
+@@ -8376,7 +8384,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ #endif
+ 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
+ #if CONFIG_APRS_RX
+-	[SCR_DIGI_STOP] = &ui_aprs_digi_stop_screen,
++	[SCR_APRS_STOP] = &ui_aprs_stop_screen,
+ #endif
+ #if CONFIG_APRS_CHAT
+ 	[SCR_APRS_CHAT] = &ui_aprs_chat_screen,
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 1d8b78a..d135e8f 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -46,7 +46,7 @@ typedef enum {
+ 	SCR_SATELLITE,			// selected satellite: live pass details and tracking controls
+ 	SCR_SATELLITE_TEXT,		// one 69-character TLE line
+ 	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
+-	SCR_DIGI_STOP,			// "Stop digipeater?" (long Back on the digipeater's Home, ui_aprs.c)
++	SCR_APRS_STOP,			// "Stop APRS mode?" (long Back on APRS mode's Home or in Chat, ui_aprs.c)
+ #if CONFIG_APRS_CHAT
+ 	SCR_APRS_CHAT,			// APRS Chat: the group's messages, a line typed and sent (ui_aprs_chat.c)
+ #endif
+@@ -152,13 +152,15 @@ void ui_go_home(void);
+ bool ui_packet_changed(uint8_t scr);	// ui_packet.c: a Packet log screen has more to show
+ #endif
+ void ui_toast(const char *text);
+-// The APRS hold (radio_view_t.aprs_hold: digipeater mode or the Chat screen; docs/spec/aprs.md 9.2) holds the radio:
+-// true, with the toast that says so, while it is on. For what would change what is tuned before the radio core could
+-// refuse it (ui_app.c)
+-bool ui_digi_refuse(void);
+-// The digipeater's Home in place of the channel's, and why a change is refused (the hold's reason; ui_aprs.c)
+-void ui_aprs_digi_draw(void);
+-const char *ui_aprs_digi_why(void);
++// The APRS hold (radio_view_t.aprs_hold: APRS mode, the digipeater perhaps in it; docs/spec/aprs.md 9.2) holds the
++// radio: true, with the toast that says so, while it is on. For what would change what is tuned before the radio
++// core could refuse it (ui_app.c)
++bool ui_aprs_refuse(void);
++// APRS mode's Home in place of the channel's, and why a change is refused (the hold's reason; ui_aprs.c)
++void ui_aprs_mode_draw(void);
++const char *ui_aprs_hold_why(void);
++// "Not listening: APRS mode off" where an APRS reply would go unheard (Compose, Messages, the APRS page), else NULL
++const char *ui_aprs_listen_warning(void);
+ #if CONFIG_APRS_CHAT
+ void ui_aprs_chat_group_edit(void);	// APRS page > Chat group: the text entry (ui_aprs_chat.c)
+ #endif
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index ad85305..0f2e38d 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -424,7 +424,10 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+ 	int ph = f->h;		// the pill: one text cell high
+ 	bool titled = prefix != NULL || name != NULL;
+ 	bool merged = titled && gfx_height() < UI_TALL_PX;
+-	const char *word = TR(TOP_STATE_IDLE, "IDLE");
++	// APRS mode (aprs.md 9.2) holds the radio on the APRS frequency: the pill says APRS on every screen, the merged
++	// strip's too, as long as the hold lasts (NO TX gives the reason instead)
++	bool aprs = v->aprs_hold != 0;
++	const char *word = aprs ? "APRS" : TR(TOP_STATE_IDLE, "IDLE");
+ 	color_t pbg = ui_col.idle, pfg = ui_col.idle_fg;
+ 	// FM with the monitor holding the squelch open shows RX, as the green LED does (radio_sm.c outputs()); MON stays
+ 	// beside the mode
+@@ -435,8 +438,8 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+ 		st = RS_RX;	// a channel's own receiver (two receivers) hears a call the view's one doesn't show
+ #endif
+ 	switch (st) {
+-	case RS_RX: word = "RX"; pbg = ui_col.rx; pfg = ui_col.pill_dark_fg; break;
+-	case RS_TX: word = v->aprs_tx ? "TX APRS" : "TX"; pbg = ui_col.tx; break;
++	case RS_RX: word = aprs ? "RX APRS" : "RX"; pbg = ui_col.rx; pfg = ui_col.pill_dark_fg; break;
++	case RS_TX: word = v->aprs_tx || aprs ? "TX APRS" : "TX"; pbg = ui_col.tx; break;
+ 	case RS_TX_DENIED: word = TR(TOP_STATE_NO_TX, "NO TX"); pbg = ui_col.warn; pfg = ui_col.pill_dark_fg; break;
+ 	default: break;
+ 	}
+@@ -455,7 +458,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+ 	}
+ 	gfx_fill(0, 0, w, L->strip_h, sbg);
+ 	int x = 0;
+-	if (!merged || st != RS_IDLE) {
++	if (!merged || st != RS_IDLE || aprs) {
+ 		if (filled) {
+ 			// On the filled strip the pill is the strip's full height (a one-cell pill leaves a line of the
+ 			// strip's color under it) against the bezel, its corners rounded by two pixels. Left of its middle the
+@@ -1467,7 +1470,7 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
+ 	case TXDENY_REFUSED: sb_str(&b, TR(DENY_WHY_RADIO_REFUSED, "Radio refused to send")); break;
+ 	case TXDENY_BENCH: sb_str(&b, TR(DENY_WHY_AIR_BENCH, "Air bench: PTT off")); break;
+ 	case TXDENY_DIGI: sb_str(&b, TR(DENY_WHY_DIGIPEATER, "Digipeater on: PTT off")); break;
+-	case TXDENY_CHAT: sb_str(&b, TR(DENY_WHY_CHAT, "Chat open: PTT off")); break;
++	case TXDENY_APRS: sb_str(&b, TR(DENY_WHY_APRS_MODE, "APRS mode: PTT off")); break;
+ 	case TXDENY_AIR_NO_TX: sb_str(&b, TR(DENY_WHY_AIR_NO_TX, "This mode: receive only")); break;
+ 	case TXDENY_NOT_DMR: sb_str(&b, TR(SHARE_BANNER_TRY_ON_DMR, "Try again on a DMR channel")); break;
+ 	case TXDENY_DATA_ENCRYPTED:
+@@ -1523,7 +1526,7 @@ static const char *deny_action(const radio_view_t *v)
+ 	case TXDENY_REFUSED: return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
+ 	case TXDENY_BENCH: return TR(DENY_FIX_END_BENCH_ON_PC, "End the bench on the PC");
+ 	case TXDENY_DIGI: return TR(DENY_FIX_STOP_DIGIPEATER, "Hold Back: stop digipeater");
+-	case TXDENY_CHAT: return TR(DENY_FIX_LEAVE_CHAT, "Back: leave Chat");
++	case TXDENY_APRS: return TR(DENY_FIX_STOP_APRS_MODE, "Hold Back: stop APRS mode");
+ #if CONFIG_P25_TRUNK || CONFIG_DMR_TRUNK
+ 	case TXDENY_TRUNK:
+ 		if (trunk_why(v) == RADIO_TRUNK_WHY_OTHER_SYS || trunk_why(v) == RADIO_TRUNK_WHY_UNMAPPED)
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index 4fd49be..7852f61 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -125,7 +125,6 @@ bool ui_svc_aprs_msg_delete(uint8_t i) { return aprs_msg_delete(i); }
+ uint8_t ui_svc_aprs_chat_count(void) { return aprs_chat_count(); }
+ bool ui_svc_aprs_chat_get(uint8_t i, aprs_chat_t *out) { return aprs_chat_get(i, out); }
+ bool ui_svc_aprs_chat_send(const char *text) { return aprs_chat_send(text); }
+-void ui_svc_aprs_chat_hold(bool on) { aprs_chat_hold(on); }
+ void ui_svc_aprs_chat_seen(void) { aprs_chat_seen(); }
+ 
+ // A new Chat message from another station: its banner (ours, sent from the Chat screen, has none)
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index c08e7b7..e087a17 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -29,11 +29,10 @@ bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg);
+ 
+ #if CONFIG_APRS_CHAT
+ // APRS Chat (aprs.md 14): the ring (0 the oldest), a line to the group (aprs_chat_send's false: why in the view's
+-// block, else a full queue), the screen open (the radio holds the APRS frequency), the ring seen
++// block, else a full queue), the ring seen
+ uint8_t ui_svc_aprs_chat_count(void);
+ bool ui_svc_aprs_chat_get(uint8_t i, aprs_chat_t *out);
+ bool ui_svc_aprs_chat_send(const char *text);
+-void ui_svc_aprs_chat_hold(bool on);
+ void ui_svc_aprs_chat_seen(void);
+ #endif
+ 
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 4138aa4..704c791 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -406,25 +406,41 @@ in the radio's own APRS-IS client (`CONFIG_NET_APRSIS`, `tcp-services.md` 7), wh
+ - Our own beacons to APRS-IS (`to_is`): `CALL>APRDF?,TCPIP*:info` over the same channel.
+ - Digipeater (RX builds, off): fill-in (WIDE1-1 only) or wide (WIDE1-1 and WIDE2-N), also our own call in the path;
+   our call inserted before the WIDE entry, marked used (traced), the hop count decremented; duplicates suppressed
+-  for 30 s. On, it holds the radio on the APRS frequency (digipeater mode, 9.2).
++  for 30 s. It runs inside APRS mode (9.2): turned on, it turns the mode on.
+ 
+-### 9.2 Digipeater mode and the APRS hold
++### 9.2 APRS mode, the digipeater and the APRS hold
+ 
+-The radio core holds the radio on the APRS frequency, whatever channel or VFO is selected, for two reasons (the
+-**APRS hold**, `APRS_HOLD_*` = `RADIO_HOLD_*` bits):
++**APRS mode** is one saved setting (`aprs_cfg_t.mode`, `aprs_flags2` bit 7 `SETTINGS_APRS2_MODE`; the APRS page's
++"APRS mode" row, debug link field 40 `mode`). While it is on and the radio can hear and send APRS, the radio core holds
++the radio on the APRS frequency in FM, whatever channel or VFO is selected (the **APRS hold**). Messages to us and
++their acks, our messages' acks, stations heard, Chat, beacons (per Automatic beacons) and the digipeater all work
++there. Off, the channel comes back exactly as it was. Outside APRS mode the radio hears APRS only when its channel
++happens to be FM on the APRS frequency with receive on; a PACKET channel never does (its receive is the channel's own
++packet mode).
++
++The reasons are `APRS_HOLD_*` = `RADIO_HOLD_*` bits:
+ 
+ | Reason | When the engine asks |
+ |---|---|
+-| `APRS_HOLD_DIGI`, digipeater mode | the digipeater setting (`aprs_cfg_t.digi`, saved in `aprs_misc` bits 2-3) on, the callsign set, the APRS frequency sendable (`rf_block` = `APRS_OK`) and a receive path present (`aprs_can_receive`) |
+-| `APRS_HOLD_CHAT`, the Chat screen open (`CONFIG_APRS_CHAT`, 14) | `aprs_chat_hold(true)` from the UI, a receive path present and an APRS frequency set. It holds without a callsign (it only listens), though nothing heard is stored until one is set |
++| `APRS_HOLD_MODE`, APRS mode | the setting on, the callsign set, the APRS frequency sendable (`rf_block` = `APRS_OK`) and a receive path present (`aprs_can_receive`) |
++| `APRS_HOLD_DIGI`, the digipeater in it | the above, and the digipeater setting (`aprs_cfg_t.digi`, `aprs_misc` bits 2-3) on. Never without `APRS_HOLD_MODE` |
++
++The digipeater lives inside APRS mode. `aprs_set_cfg` (every UI, debug link and host change goes through it) keeps
++the rule: the mode turned off (on before, off now) turns the digipeater off; the digipeater on (turned on, or left on)
++turns the mode on. A record saved before APRS mode with the digipeater on reads as the mode on. The digipeater turned
++off on its own leaves the mode on.
++
++| Setting | Saved in | Default |
++|---|---|---|
++| APRS mode | `aprs_flags2` bit 7, a spare bit (the record's size is unchanged); taken with the other `aprs_` fields when `aprs_stored` is 1 | off |
+ 
+ The engine answers `aprs_hold_active(&hz, &narrow)` with the reasons (0: none) and the APRS frequency and its width,
+ and the radio core (`radio_sm.c`, `aprs_hold_poll`, every poll from `aprs_poll`) holds the radio there. A hotspot (and
+-the air interface bench) outranks it. The digipeater setting is saved, so the radio comes up digipeating after a
+-restart; Chat's reason is RAM only. `aprs_view_t.digi_active` and `chat_hold` say which the engine asks for;
+-`radio_view_t.aprs_hold` carries the reasons while the hold is on, and `view.digi` is its digipeater bit (Home is
+-the digipeater's). When the reasons change under a hold that stays (Chat opened in digipeater mode, or closed), only
+-the view changes: nothing retunes.
++the air interface bench) outranks it. The setting is saved, so the radio comes up in APRS mode after a restart.
++`aprs_view_t.mode_active` and `digi_active` say which the engine asks for, and `listening` whether receive runs on
++the APRS frequency now (in APRS mode or not; a PACKET channel's own frequency doesn't count). `radio_view_t.aprs_hold`
++carries the reasons while the hold is on (Home is APRS mode's), and `view.digi` is its digipeater bit. When the reasons
++change under a hold that stays (the digipeater turned on or off in APRS mode), only the view changes: nothing retunes.
+ 
+ The override, the satellite session's pattern (`hold_apply`, the first thing `tune()` does):
+ 
+@@ -435,7 +451,7 @@ The override, the satellite session's pattern (`hold_apply`, the first thing `tu
+ | Not wanted, on | the saved fields back into `view.ch`, the temporary flags worked out again |
+ 
+ Only `view.ch` changes. The zone, the position in it, the channel number and name, the VFO's own settings
+-(`vfo_ch`), the `base_*` copies, a split and the settings store stay, so turning the digipeater off returns exactly to
++(`vfo_ch`), the `base_*` copies, a split and the settings store stay, so turning APRS mode off returns exactly to
+ the channel or VFO, a temporary change included. A path that loads `view.ch` anew (`load_channel`, `enter_vfo`,
+ `t3_stop`, so a codeplug reload too) clears `hold_on`, and its `tune()` saves the new values and applies the override
+ again. `set_temporary` counts only power and squelch while it holds.
+@@ -449,35 +465,55 @@ receiver (`CONFIG_PKT`) follows `view.ch` as it does on a channel. Digipeated fr
+ through the APRS job (6) as before; Automatic beacons decides our own. The job's end tunes `view.ch` again: the APRS
+ frequency.
+ 
+-Refused while it holds, for either reason (`hold_refuses`, before anything gives way, so an APRS job on air goes on):
++Refused while it holds (`hold_refuses`, before anything gives way, so an APRS job on air goes on):
+ 
+ | What | How |
+ |---|---|
+ | Requests with `RQ_RETUNES` (channel step, zone, position, VFO on / off, VFO frequency, TX frequency and step, copy to VFO, VFO SFR role, width, tone, mode, timeslot, color code, split) and `RREQ_CLEAR_TEMP`, `RREQ_PKT_MODE`, `RREQ_SCAN_VFO`, a scan or dual watch start (a stop is taken), `RREQ_HS_ENTER`, `RREQ_ROAM`, `RREQ_T3`, the tone burst, satellite tracking | dropped; `view.digi_refused` counts it (wraps) |
+-| PTT (`ptt_down`) | `TXDENY_DIGI` in digipeater mode ("Digipeater on: PTT off"), else `TXDENY_CHAT` ("Chat open: PTT off"), as hotspot mode denies it; during an APRS job PTT isn't taken at all, so its release can't unkey the job |
++| PTT (`ptt_down`) | `TXDENY_APRS` ("APRS mode: PTT off", fix "Hold Back: stop APRS mode"); with the digipeater on `TXDENY_DIGI` ("Digipeater on: PTT off", fix "Hold Back: stop digipeater"), kept because the digipeater is the more specific reason. As hotspot mode denies it; during an APRS job PTT isn't taken at all, so its release can't unkey the job |
+ | Satellite Doppler (`radio_sm_satellite_update`) | ignored |
+ 
+ Power, squelch, monitor, volume, the settings, reload and the DMR talk target requests are taken. The debug link's
+ requests come through the same calls, so its channel and VFO commands are refused the same way: the command answers
+-OK, the view doesn't change, and `aprs.digi_active` and `aprs.digi_refused` (section `aprs_set`) say why. Turning
+-the digipeater off over the debug link (`aprs set digi 0`) works.
++OK, the view doesn't change, and `aprs.mode_active`, `aprs.digi_active` and `aprs.digi_refused` (section `aprs_set`)
++say why. Turning APRS mode off over the debug link (`aprs set mode 0`) works, and turns the digipeater off too. The UI
++refuses channel changes before they reach the radio core with the toast "APRS mode on: turn it off first", or
++"Digipeater on: turn it off first" with the digipeater on.
+ 
+ The engine keeps a log for the screen: the last `APRS_DIGI_LOG` (6) APRS packets heard on RF, our own aside, each its
+-source callsign, when, and whether the digipeater queued it (`aprs_digi_log`, 96 B of RAM). Packets heard and repeated
+-are `rx_frames` and `digi_sent`.
++source callsign, when, and whether the digipeater queued it (`aprs_digi_log`, 96 B of RAM), digipeater on or not.
++Packets heard and repeated are `rx_frames` and `digi_sent`.
++
++**The UI** (section 10):
+ 
+-Host tests: `aprsRadioTest` and `aprsRadioTestPkt` `test_digi_mode` (the APRS frequency in FM over a narrow repeater
+-channel with tones, receive running, channel, VFO, width and scan requests refused and counted, a power change taken,
+-PTT denied with `TXDENY_DIGI`, a fill-in packet repeated there and logged, another logged as not repeated, the narrow
+-setting followed, back after a restart, off: the channel exactly as it was with the power change kept, the receive
+-path released before the board left the APRS frequency); `test_chat_hold` (14); `uiFlowTest` (section 10).
++| Where | What |
++|---|---|
++| Status strip, every screen that draws it | the state pill reads `APRS` instead of `IDLE` (`RX APRS`, `TX APRS` while receiving or sending) as long as the hold lasts, the merged strip of a small display's titled screens included; `NO TX` keeps its own word |
++| Home (`screen=aprs-mode`, `ui_aprs_mode_draw`) | title "APRS mode"; the frequency in the medium font, in the RX / TX color while receiving / sending; the modem and width (or the PTT deny reason); "Digipeater Wide" / "Fill-in" while it runs; "Messages n  Chat n", the unread APRS messages and Chat messages, in the warning color when any; "Heard n" (and "Repeated n" with the digipeater); a line; the last stations heard with their age, with the digipeater the repeated ones carrying the arrow and the others dim; hint "OK Menu  Hold Back stop" |
++| Keys on that Home | OK the menu, quick settings (power, squelch, monitor, brightness only), the power key; channel, VFO, zone, digit and knob keys toast why not; long Back opens "Stop APRS mode?" |
++| "Stop APRS mode?" (`screen=aprs-stop`) | body "The radio goes back to CHANNEL"; OK turns APRS mode and the digipeater off and goes Home ("APRS mode off"); Back keeps it. Long Back in Chat opens it too |
++| APRS page | the "APRS mode" row (second, after Chat): On / Off. On: "APRS mode on: Home shows it" (or "Set your callsign first" / "Can't send now" when the hold can't start; the setting is kept). Off: "APRS mode off", the digipeater off too |
++| Compose (APRS), Messages, the APRS page's body | "Not listening: APRS mode off" while the mode is off, receive isn't on the APRS frequency (`aprs_view_t.listening`), a callsign is set and the board can send APRS (`ui_aprs_listen_warning`) |
++
++Host tests: `aprsRadioTest` and `aprsRadioTestPkt*` `test_digi_mode` (the digipeater turning APRS mode on, the APRS
++frequency in FM over a narrow repeater channel with tones, receive running, channel, VFO, width and scan requests
++refused and counted, a power change taken, PTT denied with `TXDENY_DIGI`, a fill-in packet repeated there and logged,
++another logged as not repeated, the narrow setting followed, back after a restart, APRS mode off: the digipeater off,
++the channel exactly as it was with the power change kept, the receive path released before the board left the APRS
++frequency); `test_aprs_mode` (over a narrow repeater channel with tones, and in the packet builds over a PACKET
++channel too: the APRS frequency in FM, 25 kHz, no tones, receive running with the receive setting off, a direct
++message stored and acked on the APRS frequency, our own message sent there and its ack ending the retries, channel and
++VFO requests refused and counted, PTT `TXDENY_APRS`, saved in `aprs_flags2` and resumed after a restart, the
++digipeater on keeping the mode with `TXDENY_DIGI`, the digipeater off leaving the mode, the mode off turning the
++digipeater off, the channel exactly as it was, an older record with the digipeater on reading as the mode on);
++`uiFlowTest` (section 10).
+ 
+ ## 10. UI
+ 
+ Tools > APRS (`ui_aprs.c`): the body shows the callsign and frequency, why nothing can be sent (no callsign, no
+ frequency, not amateur, no AFSK), the position and its source, the next beacon and the count sent. Rows: Chat
+ (`CONFIG_APRS_CHAT`, the first row: the group and the count of messages not seen yet, "CQ  2 new"; OK opens it, 14),
+-Send position now, Automatic beacons, Frequency (region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand
++APRS mode (RX builds with the AX.25 backend: On / Off, 9.2; dimmed without an RF transmit path), Send position now, Automatic beacons, Frequency (region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand
+ 144.575, Japan 144.660, China 144.640, Custom; OK steps to the next. The step after China opens a frequency entry
+ on the row, with the VFO's digit rules (`ui_freq_entry_*`, the board's receive bands) in a buffer of its own (quick
+ settings can open over the page, and Split types into the VFO's), and the hint "0-9 type  OK set  Back": OK sets the
+@@ -489,7 +525,7 @@ wraps to None), Interval (Off, 1, 2, 5, 10, 30 min), SmartBeaconing, Send via (A
+ Chat group (`CONFIG_APRS_CHAT`: the group, OK opens the callsign editor on it; letters and digits, upper-cased, else
+ the toast "A group: letters and digits"), Digipeater (RX builds with the AX.25 backend: Off, Fill-in, Wide as section 9; OK steps on and wraps, a long OK steps
+ back; dimmed without an RF transmit path; from Off to on the toast "Digipeater on: Home shows it", back "Digipeater
+-off"), Stations
++off"; on, it turns APRS mode on; off, the mode stays), Stations
+ heard (RX builds: the list, most recent first, dimmed when heard through a digipeater; a station with a position shows
+ its distance and compass point from ours, `position_now` as DMR GPS Info uses it, "14.5 km NE" by `sb_range`,
+ left out first when the row is too narrow, and nothing without a position on either side; that row's age is the
+@@ -520,30 +556,37 @@ additional comment text is retained. Detail rows scroll with Up / Down and do no
+ is evicted, the screen says "No longer in list" and Message still addresses the saved callsign. This detail code
+ and the saved callsign are guarded by `CONFIG_APRS_RX`; the engine storage is unchanged.
+ 
+-**Digipeater mode (`CONFIG_APRS_RX`, 9.2).** While `radio_view_t.digi` is set, Home (the bottom of the stack) is the
+-digipeater's (`ui_aprs_digi_draw`; `screen=digipeater` in the simulator and the debug link): the status strip with
+-the title "Digipeater" and the mode, the APRS frequency in the medium font (rx color while a signal is heard, tx while
+-sending; the strip's pill says TX APRS), the modem and width ("AFSK 1200  25 kHz"; `CONFIG_PKT`: the APRS modem's
+-name), or in warn color the PTT refusal's text, "Heard N  ->Repeated N" (`rx_frames`, `digi_sent`), a line, then the
+-log newest first in the small font: an arrow and the callsign in fg for a repeated packet, a space and the callsign
+-dim otherwise, its age on the right ("Nothing heard yet" when empty), as many as fit above the hint row (three at
+-160x128, all six at 240x320). Hint "OK Menu  Hold Back stop". Keys there (`digi_home_key`): OK the Hub (the APRS page
+-turns it off), long OK quick settings on boards without a QUICK key (else the "turn it off first" toast: no channel
+-save), QUICK quick settings, the power key; the arrows, the knob, digits, # and the zone keys toast "Digipeater on:
+-turn it off first"; Back clears a banner. Long Back on it opens `digi-stop` ("Stop digipeater?", the body "The radio
+-goes back to <channel>", one row "Stop digipeater", hint "OK choose  Back cancel"): OK sets the digipeater Off, goes
+-Home and toasts "Digipeater off"; Back keeps it. Long Back elsewhere still goes Home. On any screen the side keys
+-that tune elsewhere (zone up / down, Home zone, scan, scan skip, VFO/MR, copy to VFO, talkaround, dual watch, A/B,
+-SK2) toast instead (`digi_key`), and so do Scan and Dual watch from the menus (`ui_scan_toggle`, `ui_dual_key`), a
+-channel save, and the quick tiles other than power, squelch, monitor and brightness. A request the radio core
+-refuses anyway (a zone or channel from the menus, Find, the debug link) moves `digi_refused`; `ui_app_tick` toasts
+-the same text when it does. Flows (`uiFlowTest`): the screen after turning it on and after a restart, a channel key,
+-a digit, the mode tile, a zone and the VFO from the menu, PTT, long Back and its Back and OK, the APRS row turning it
+-off; on 160 px (`flows_k`) the log, a zone key, the knob and SK2.
+-
+-**The APRS hold's toasts.** `ui_digi_refuse`, `digi_key` and the refused-request toast work on `view.aprs_hold`, so
+-the Chat screen's hold refuses the same keys; `ui_aprs_digi_why` says "Chat open: leave it first" when only Chat holds,
+-else "Digipeater on: turn it off first". Long Back opens `digi-stop` only in digipeater mode on Home.
++**APRS mode (`CONFIG_APRS_RX`, 9.2).** While `radio_view_t.aprs_hold` is set, Home (the bottom of the stack) is APRS
++mode's (`ui_aprs_mode_draw`; `screen=aprs-mode` in the simulator and the debug link): the status strip (its pill
++`APRS`) with the title "APRS mode", the APRS frequency in the medium font (rx color while a signal is heard, tx while
++sending; the pill says TX APRS), the modem and width ("AFSK 1200  25 kHz"; `CONFIG_PKT`: the APRS modem's name), or in
++warn color the PTT refusal's text, "Digipeater Wide" / "Digipeater Fill-in" while the digipeater runs (a line of its
++own: a title with both is cut on every display), "Messages N  Chat N" (unread; warn color when any), "Heard N" and,
++with the digipeater, "->Repeated N" (`rx_frames`, `digi_sent`), a line, then the log newest first in the small font
++with each age on the right ("Nothing heard yet" when empty), as many as fit above the hint row: with the digipeater an
++arrow and the callsign in fg for a repeated packet, a space and the callsign dim otherwise. Hint "OK Menu  Hold Back
++stop". Keys there (`aprs_home_key`): OK the Hub (the APRS page turns it off), long OK quick settings on boards without
++a QUICK key (else the "turn it off first" toast: no channel save), QUICK quick settings, the power key; the arrows,
++the knob, digits, # and the zone keys toast "APRS mode on: turn it off first" ("Digipeater on: turn it off first"
++with the digipeater on); Back clears a banner. Long Back on it opens `aprs-stop` ("Stop APRS mode?", the body "The
++radio goes back to <channel>", one row "Stop APRS mode", hint "OK choose  Back cancel"): OK turns APRS mode and the
++digipeater off, goes Home and toasts "APRS mode off"; Back keeps it. Long Back in Chat opens it too; long Back
++elsewhere still goes Home. On any screen the side keys that tune elsewhere (zone up / down, Home zone, scan, scan
++skip, VFO/MR, copy to VFO, talkaround, dual watch, A/B, SK2) toast instead (`hold_key`), and so do Scan and Dual
++watch from the menus (`ui_scan_toggle`, `ui_dual_key`), a channel save, and the quick tiles other than power,
++squelch, monitor and brightness. A request the radio core refuses anyway (a zone or channel from the menus, Find, the
++debug link) moves `digi_refused`; `ui_app_tick` toasts the same text when it does (`ui_aprs_hold_why`). Flows
++(`uiFlowTest`): the APRS mode row, on, without a callsign, off restoring the channel, off turning the digipeater off;
++Home after turning it on and after a restart, its unread counts, the strip's `APRS` on another screen, a channel key,
++PTT, long Back and its Back and OK; the digipeater turning the mode on, its Home, a channel key, a digit, the mode
++tile, a zone and the VFO from the menu, PTT, long Back and its Back and OK, the digipeater row off leaving the mode;
++the "Not listening" line on Compose, Messages and the APRS page, and not in APRS mode or while listening; on 160 px
++(`flows_k`) the log with and without the digipeater, a zone key, the knob and SK2.
++
++**Not listening.** `ui_aprs_listen_warning` gives "Not listening: APRS mode off" while APRS mode is off, receive isn't
++on the APRS frequency (`aprs_view_t.listening`), a callsign is set and the board can send APRS: the body of the APRS
++Compose screen and the Messages list, and a line of the APRS page's body (after a block reason, which wins). Chat
++doesn't need it: opening Chat turns the mode on.
+ 
+ **Inbound message notification (`CONFIG_APRS_RX`).** When `ui_svc_aprs_msg_poll` (called every UI pass from
+ `ui_svc_poll`) sees `aprs_view_t.msg_serial` advance, it fires `UI_EV_APRS_MESSAGE` with the sender's callsign and
+@@ -567,7 +610,7 @@ debug link (`rfoundry_debug.py aprs set`) and later by qdmr through the native c
+ 
+ `settings_t` (`core/settings/settings.h`), taken only when `aprs_stored` is 1, else the defaults: `aprs_flags`
+ (TX, SmartBeaconing, compressed, after PTT, boot, KISS, narrow, RX), `aprs_flags2` (iGate, iGate TX, messaging, UDT,
+-to APRS-IS, mute), `aprs_region`, `aprs_ssid`, `aprs_freq_hz`, `aprs_dmr_dst`, `aprs_interval_s`, `aprs_distance_m`,
++to APRS-IS, mute, APRS mode in bit 7, 9.2), `aprs_region`, `aprs_ssid`, `aprs_freq_hz`, `aprs_dmr_dst`, `aprs_interval_s`, `aprs_distance_m`,
+ `aprs_symbol`, `aprs_path`, `aprs_level`, `aprs_power` (0 = the radio's current level, n = the board's level n - 1),
+ `aprs_txdelay`, `aprs_misc` bits 0-3 (via, digipeater). The position fields in the same record (`aprs_lat`,
+ `aprs_lon`, `aprs_alt_m`, `aprs_pos_src`, the DMR GPS Info flag, `aprs_misc` bits 4-7) are the position service's
+@@ -685,15 +728,15 @@ bit 0 ours), the time stored (4 B LE, the engine's clock), the sender (10 B, NUL
+ record is 16 B plus its text (83 B at most), so the ring holds 12 full-length messages and more short ones; a new
+ one drops the oldest until it fits. Lost at power off. `chat_n`, `chat_unread` (received since the Chat screen last
+ drew, `aprs_chat_seen`), `chat_serial` (bumped on every record, ours too) are in `aprs_view_t` (`chat_count`,
+-`chat_unread`, `chat_serial`, `chat_hold`). Any task reads it with `aprs_chat_count` / `aprs_chat_get(i)` (0 the
++`chat_unread`, `chat_serial`). Any task reads it with `aprs_chat_count` / `aprs_chat_get(i)` (0 the
+ oldest; a locked copy, `aprs_chat_t`).
+ 
+-**Listening.** APRS receive runs only on the APRS frequency in FM. While the Chat screen is anywhere on the UI's stack
+-(its line editor or a Compose opened over it too), `ui_app_tick` calls `aprs_chat_hold(true)` every pass, and the
+-radio core holds the APRS frequency (9.2, `APRS_HOLD_CHAT`); Back or Home out of it releases the hold and restores the
+-channel exactly, unless digipeater mode holds it as well. Channel changes and PTT are refused while it holds, with
+-"Chat open: leave it first" and "Chat open: PTT off". Outside the screen, Chat collects only while the radio is on
+-the APRS frequency anyway (receive on, in digipeater mode).
++**Listening.** APRS receive runs only on the APRS frequency in FM. Opening the Chat screen turns APRS mode on (9.2)
++if it is off ("APRS mode on"), so the radio holds the APRS frequency whatever the channel. A short Back leaves Chat
++with the mode on: the user can send a message or change a setting and keep collecting. Long Back in Chat is the hard
++exit: "Stop APRS mode?", whose OK turns the mode off and the digipeater with it, and the radio goes back to the
++channel. While the mode is on, Chat collects on every screen; with it off, only while the radio is on the APRS
++frequency anyway.
+ 
+ **The screen** (`ui_aprs_chat.c`, `screen=chat`). Title "Chat" and the group. Each message: the sender in its color
+ with the age right-aligned in dim (`ui_sb_age`), then the text wrapped by words (a long word cut) in the normal color,
+@@ -704,7 +747,8 @@ on the right). Empty: "No chat yet: OK to write". OK (or a digit, typed as its f
+ line empty cancels. A refused send toasts "Set your callsign first", "Can't send now" (RF blocked) or "Not sent: APRS
+ is busy, try again". Long OK opens Compose to the station whose message is lowest on the screen (not ours), with
+ "Request acknowledgment" on: a direct, acked reply (`ui_aprs_compose`); none on screen: "No station's message on
+-screen". Hint "OK write  Hold OK reply  Back".
++screen". Hint "OK write  Hold OK reply  Hold Back stop", shortened to "OK write  Hold Back stop" or "OK write
++Back" where it doesn't fit.
+ 
+ **Colors.** A station's color is one of six, by an FNV-1a hash of its callsign with SSID, so it keeps it: on dark
+ backgrounds the highlight colors' own shades (orange, green, yellow, pink, purple, teal), on light ones darker
+@@ -720,7 +764,7 @@ while Chat is on screen.
+ **Settings.** The group (`aprs_cfg_t.chat_group`, 11; APRS page > Chat group). Default `CQ`.
+ 
+ **Debug link** ([debuglink.md](debuglink.md) 3.16). `aprs_set` shows `set.aprs_chat_group aprs.chat_count
+-aprs.chat_unread aprs.chat_serial aprs.chat_hold`; APRS ops 18 CHAT_SEND (text), 19 CHAT_READ (from a record, as many
++aprs.chat_unread aprs.chat_serial` (and `set.aprs_mode aprs.mode_active`, 9.2); APRS ops 18 CHAT_SEND (text), 19 CHAT_READ (from a record, as many
+ as fit the reply) and 20 CHAT_GROUP. `tools/rfoundry_debug.py`: `chat_send(text)`, `chat_read()`, `chat_group(g)`;
+ `aprs chat TEXT`, `aprs chat-read`, `aprs chat-group G`.
+ 
+@@ -729,12 +773,10 @@ same via a digipeater within 30 s stored once, again after; lower case; ours dig
+ SSID stored; another addressee, an ack, a reject, a message to us (in Messages) and a bulletin not stored; bad text
+ refused; the sent frame `Q1TST-7>APRDF0,WIDE1-1,WIDE2-1::CQ       :Testing 1 2` (no `{`, the configured path), once;
+ a chat line beside a pending acked message leaving its tries and retry; refused without a callsign; the ring dropping
+-the oldest; the group saved, read back, a bad one and an older record's "" giving `CQ`. `test_chat_hold`: the hold
+-over a narrow repeater channel with tones, receive running with the receive setting off, channel and VFO requests
+-refused and counted, PTT `TXDENY_CHAT`, a message heard there, closed: the channel exactly as it was; with the
+-digipeater on too, both reasons, `TXDENY_DIGI`, and closing Chat leaving the digipeater's hold. `uiFlowTest` (and
+-`uiFlowTestNoColor`, with the marker): the Chat row opens `screen=chat` holding the APRS frequency, Back and Home
+-release it, a line typed and sent, a digit opening the editor, Back cancelling, a message received, the Home banner
++the oldest; the group saved, read back, a bad one and an older record's "" giving `CQ`. `test_aprs_mode` (9.2) covers
++the hold. `uiFlowTest` (and `uiFlowTestNoColor`, with the marker): the Chat row opens `screen=chat` turning APRS mode
++on, Back keeping it (and Home then APRS mode's), long Back asking "Stop APRS mode?", Back on that keeping it, OK
++ending the mode and the digipeater with the channel back, a line typed and sent, a digit opening the editor, Back cancelling, a message received, the Home banner
+ and # on it, the unread count on the row and its reset, a channel key and PTT refused, long OK replying direct (and
+ with nothing to reply to), following, scrolling to the oldest, staying scrolled up while a message arrives, following
+ again at the bottom, the group row, typed, refused and in the title.
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index 08b8007..4bc7d91 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -356,7 +356,7 @@ short. View 5: the `cps.*` and `cpsf.*` keys moved from `storage` to `cps` (27),
+ | 11 | `dmr_data_stats` | the DMR data service counters, split from `dmr_data` because both together exceed one reply: `data.rx_bursts rx_csbk rx_headers rx_blocks rx_blocks_stale rx_crc_errors rx_crc_flag_mismatch rx_packets rx_for_us rx_confirmed sms_received sms_duplicates sms_sent sms_acked sms_failed tms_acks_sent responses_sent csbk_answers_sent call_alerts_received radio_checks_received call_alerts_sent call_alerts_acked radio_checks_sent radio_checks_answered ars_sent ars_acks lrrp_requests lrrp_answers lrrp_no_fix tx_lists tx_ok tx_failed tx_gave_up tx_last_error` |
+ | 12 | `roam` | DMR repeater roaming ([dmr-roaming.md](dmr-roaming.md) 6.3): `roam.built roam.zone_on roam.state` (off / watch / search / survey / locked) `roam.why roam.pending` (none / weak / tx_fail / manual / check / stale) `roam.blocked` (none / mode / hotspot / scan / tx / call / reply / quiet / override / emergency) `roam.sites roam.site roam.home roam.channel roam.rssi_dbm roam.weak`, counters `roam.searches roams stays aborts probes triggers`, `site.<i>=<channel>:<rssi>` per site (rssi 0 = not measured), the survey `roam.visit` (site being visited, -1 at home) `roam.win_conf` (0 no beacon schedule, 1..3) `roam.win_next_ms` (to the next beacon window, -1 unknown) `roam.confirm` (a confirm visit is pending), counters `roam.surveys visits cuts beacons confirms`, `surv.<i>=<dbm>:<age_s>:<phase_ms>:<fresh>` per site (dbm 0 = never surveyed, age and phase -1 = unknown), the settings `set.roam_rssi_dbm set.roam_hyst_db set.roam_probe` (passive / wake) `set.roam_check_s set.roam_beacon_s set.roam_beacon_len_s set.roam_survey` (off / sync / site) `set.rpt_beacon`. Built without roaming: `roam.built=0` |
+ | 13 | `aprs` | APRS ([aprs.md](aprs.md) 13): `aprs.built aprs.afsk_built aprs.dmr_built aprs.rx_built aprs.igate_built aprs.call` (with SSID, empty = none) `aprs.block` (ok / no_call / no_freq / not_amateur / no_position / no_afsk / busy: why RF can't send) `aprs.freq_hz aprs.pos_src` (none / gps / host / fixed) `aprs.pos_valid`, when valid `aprs.lat aprs.lon` (degrees, 7 decimals) `aprs.pos_age_s`, `aprs.next_s` (-1 = no time based beacon) `aprs.last_why` (none / interval / smart / turn / distance / ptt / manual / boot) `aprs.last_ms aprs.rf_active aprs.last_info`, counters `aprs.rf_sent rf_failed`, `aprs.rf_fail` (none / aborted / no_key / no_afsk / timeout: the last failure's step, [aprs.md](aprs.md) 6), counters `aprs.rf_busy dmr_sent dmr_failed rx_frames rx_bad host_in host_out host_dropped`, `aprs.txq_dropped` (frames the full RF transmit queue refused, from any source; [aprs.md](aprs.md) 6), counters `aprs.igated is_to_rf digi_sent`, `aprs.stations messages msg_pending msg_tries msg_acked`, `aprs.rx_listening` (the receive path runs: on the APRS frequency in FM with receive on, [aprs.md](aprs.md) 5.3), RX builds `aprs.rx_peak` (largest sample since the path started: 0 = only silence) `rx_bits` (tone decisions) `rx_hdlc_frames rx_fcs_errors rx_aborts` (the HDLC decoder's) `rx_start_fails` (starts the board's receive path refused, or a receive rate over the build's `AFSK_RATE_MAX`; tried again 1 s later), `aprs.msg_from msg_text` (the newest received message, when there is one), `aprs.tx_power` (the power level an APRS RF transmission keys at: the radio's current one, `power` in `core`). Built without APRS: `aprs.built=0`. Then, in every build with a position service, the `pos.*` keys ([position.md](position.md) 7); without one `pos.built=0` |
+-| 14 | `aprs_set` | the APRS settings, split from `aprs` for the reply size: `aprs.built`, `aprs.tocall` (the destination our frames carry, [aprs.md](aprs.md) 4.2), `set.aprs_tx aprs_region aprs_ssid aprs_symbol aprs_path aprs_interval_s aprs_smart aprs_distance_m aprs_after_ptt aprs_boot aprs_level aprs_txdelay aprs_via` (rf / dmr / both) `aprs_dmr_dst aprs_dmr_udt aprs_pos_src aprs_kiss aprs_rx aprs_igate aprs_igate_tx aprs_digi aprs_dmr_gps aprs_to_is aprs_mute aprs_power`, in RX builds `aprs.digi_active` (1: digipeater mode holds the radio on the APRS frequency, `radio_view_t.digi`) `aprs.digi_refused` (requests the radio core refused for the APRS hold, digipeater mode or Chat, a counter that wraps; [aprs.md](aprs.md) 9.2), in `CONFIG_APRS_CHAT` builds `set.aprs_chat_group aprs.chat_count` (messages in the Chat ring) `aprs.chat_unread` (received since the Chat screen last showed them) `aprs.chat_serial` (bumped on each one stored, ours too) `aprs.chat_hold` (1: the Chat screen holds the APRS frequency; [aprs.md](aprs.md) 14), then the position settings and the board GPS receiver's `pos.gps_present pos.gps_on pos.gps_nmea pos.gps_baud` ([position.md](position.md) 7) |
++| 14 | `aprs_set` | the APRS settings, split from `aprs` for the reply size: `aprs.built`, `aprs.tocall` (the destination our frames carry, [aprs.md](aprs.md) 4.2), `set.aprs_tx aprs_region aprs_ssid aprs_symbol aprs_path aprs_interval_s aprs_smart aprs_distance_m aprs_after_ptt aprs_boot aprs_level aprs_txdelay aprs_via` (rf / dmr / both) `aprs_dmr_dst aprs_dmr_udt aprs_pos_src aprs_kiss aprs_rx aprs_igate aprs_igate_tx aprs_digi aprs_dmr_gps aprs_to_is aprs_mute aprs_mode` (APRS mode, saved; [aprs.md](aprs.md) 9.2) `aprs_power`, in RX builds `aprs.mode_active` (1: APRS mode holds the radio on the APRS frequency, `radio_view_t.aprs_hold`) `aprs.digi_active` (1: the digipeater runs in that hold, `radio_view_t.digi`) `aprs.digi_refused` (requests the radio core refused for the APRS hold, a counter that wraps; [aprs.md](aprs.md) 9.2), in `CONFIG_APRS_CHAT` builds `set.aprs_chat_group aprs.chat_count` (messages in the Chat ring) `aprs.chat_unread` (received since the Chat screen last showed them) `aprs.chat_serial` (bumped on each one stored, ours too; [aprs.md](aprs.md) 14), then the position settings and the board GPS receiver's `pos.gps_present pos.gps_on pos.gps_nmea pos.gps_baud` ([position.md](position.md) 7) |
+ | 15 | `dmr_ip` | IP packets over DMR ([dmr-data.md](dmr-data.md) 12.5): `ip.built ip.compress_built ip.confirmed_built`, the settings `ip.compress` (off / auto / all) `ip.confirmed` (off / rules / all) `ip.tries ip.rule0 ip.rule1` (none, `id:N` or `port:N`) `ip.gateway_id` (the off-net route's DMR ID, 0 none), the gateway packet in the service `ip.busy ip.result` (idle / ok / failed ...), compression `ip.sap3 ip.sap4 ip.octets_saved ip.blocks_saved`, the gateway's packets `ip.packets ip.sent ip.failed`, confirmed `ip.cnf ip.cnf_tx ip.cnf_retries ip.cnf_acks ip.cnf_sacks ip.cnf_nacks ip.cnf_resyncs ip.cnf_timeouts ip.cnf_failed ip.cnf_too_long ip.cnf_other ip.cnf_other_last` (responses to us that didn't answer ours, the last packed as in [dmr-data.md](dmr-data.md) 12.5), confirmed data to us `ip.rx_sacks_sent ip.rx_nacks_sent ip.rx_duplicates ip.rx_crc9_mismatch`. Built without the data features: `ip.built=0` |
+ | 16 | `net` | the radio's own services on the USB network link: with TCP (`tcp-services.md`) `tcp.open tcp.segs_in tcp.segs_out tcp.retransmits tcp.rst_out tcp.bad_checksum tcp.accepted tcp.refused tcp.no_slot tcp.timeouts` and the TCP services' keys, `net.link_up` and the netif counters; `net.built=0` without any of them (mDNS and TFTP moved to section 25 in view version 4) |
+ | 17 | `snmp` | the SNMP agent ([snmp.md](snmp.md) 7): `snmp.built snmp.flags snmp.write_set snmp.trap_port`, counters `snmp.rf_requests rf_answers rf_dropped traps_usb traps_rf traps_dropped` (the protocol counters and the other settings: the MIB). Built without the agent: `snmp.built=0` |
+@@ -695,7 +695,7 @@ The state is in the `aprs` and `aprs_set` view sections.
+ | 2 STATUS | text | a status packet (`>text`); `DL_ST_REFUSED` as above |
+ | 3 MESSAGE | `CALL text` (addressee, one space, the text) | an APRS message with acks and retries; `DL_ST_BUSY` while one is still waiting |
+ | 4 TEST_CALL | callsign, 0-9 characters | a RAM-only callsign override for bench tests; empty = back to the radio name. Not saved |
+-| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc; 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30 (28 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
++| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc; 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30 (28 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0/1, `aprs.md` 9.2: 0 turns the digipeater off too, and 20 digi set on turns the mode on). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
+ | 6 NMEA | an NMEA sentence | taken as a host position (`$GPRMC` / `$GPGGA` with a valid checksum). Answered by the position service; unavailable in a build without its host half |
+ | 18 CHAT_SEND | text | `CONFIG_APRS_CHAT` ([aprs.md](aprs.md) 14): a line to the Chat group, once, no message number; `DL_ST_REFUSED` without a callsign or frequency, for bad text (empty, over 67 characters, not printable ASCII) or a full transmit queue |
+ | 19 CHAT_READ | first u8 | the Chat ring from record `first` (0 the oldest): reply count u8 (records in the ring), first u8, n u8, then n records, each ours u8 (1: sent by us), age_s u32 LE, the sender NUL-terminated, the text NUL-terminated; as many as fit the reply (read on from first + n) |
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index 529092e..9359045 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -153,7 +153,7 @@ callsign. The own DMR ID is always the codeplug's.
+ | roaming survey | `roam_beacon_s` (the repeaters' beacon interval, 0 = none, else 10..600, default 60), `roam_beacon_len_s` (1..10, default 4), `roam_survey` (0 off, 1 synced, 2 per site; default 1), `rpt_beacon` (bit 0: our repeater roles' idle beacon, default 0; bits 1-2: an SFR user's receive mode `sfr_rx`, 0 repeater only (default), 1 first copy, 2 dual-path RX, `sfr.md` 4; bits 3-5: the SFR repeater's CW ID interval `sfr_cwid`, 0 off (default), 1 5 min, 2 10 min, 3 15 min, 4 30 min, `sfr.md` 4; a record from before reads 0), `aprs_power` (APRS's RF power, `aprs.md` 11; 0 = the radio's current level, which a record from before it reads as), `aprs_cp_path` (what was last taken from the codeplug APRS record,
+ `aprs.md` 11: bits 0-2 the path into `aprs_path`, bits 3-7 the SSID into `aprs_ssid`, each + 1, 0 = none yet; through
+ `settings_aprs_cp_path` / `_ssid`, so a record from before the SSID reads none), `volume` (the speaker volume of a radio without a knob; in the old `reserved6`, so a record from before it reads as the default. 0 = the default step; bit 7 set = `0x80 | (step + 1)` for step 0..16 (0 = mute); 1..11 = step + 1 of the first version's 0..10 range, read as step 0..10 scaled to 0..16 (round(step * 16 / 10): the default 5 is 8, 10 is 16) and rewritten in the new form at the next save; `radio-features.md` 4.2) |
+-| APRS | `aprs_flags aprs_flags2` (TX, SmartBeaconing, compressed, after PTT, boot, KISS, narrow, RX; iGate, iGate TX, messaging, UDT, to APRS-IS, DMR GPS Info, mute) `aprs_region aprs_ssid aprs_freq_hz aprs_lat aprs_lon aprs_dmr_dst aprs_alt_m aprs_interval_s aprs_distance_m aprs_symbol[2] aprs_path aprs_pos_src aprs_level aprs_txdelay aprs_misc aprs_stored` and a reserved u16, now `snmp_rf_gap_s`; taken when `aprs_stored` is 1 (appended for aprs, `aprs.md` 11) |
++| APRS | `aprs_flags aprs_flags2` (TX, SmartBeaconing, compressed, after PTT, boot, KISS, narrow, RX; iGate, iGate TX, messaging, UDT, to APRS-IS, DMR GPS Info, mute, APRS mode) `aprs_region aprs_ssid aprs_freq_hz aprs_lat aprs_lon aprs_dmr_dst aprs_alt_m aprs_interval_s aprs_distance_m aprs_symbol[2] aprs_path aprs_pos_src aprs_level aprs_txdelay aprs_misc aprs_stored` and a reserved u16, now `snmp_rf_gap_s`; taken when `aprs_stored` is 1 (appended for aprs, `aprs.md` 11) |
+ | position | In the APRS block, owned by the position service (`position.md` 5): `aprs_pos_src aprs_lat aprs_lon aprs_alt_m`, the DMR GPS Info flag in `aprs_flags2`, `aprs_misc` bits 4-6 (ambiguity). Taken when `aprs_misc` bit 7 (`SETTINGS_APRS_MISC_POSITION`, the position's own stored marker) is set or `aprs_stored` is 1. A record written before the marker has bit 7 clear and reads as before |
+ | APRS-IS client | `aprsis_ip` (the server's IPv4 address, 0 = off; appended for tcp), `aprsis_port` (0 = 14580; in the old `reserved5`), `aprsis_range_km` (the filter `m/<km>`, 0 = none; in the old `reserved3`) (`tcp-services.md` 7) |
+ | control station | `net_link_ip` (the radio's fixed link address, 0 = 192.168.10.1; in force with `net_flags` bit 2), 0 = off, the link by DMR ID (appended for dispatch after `aprsis_ip`, `usb-network.md` 5.4) |
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 721f550..3545a69 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -31,6 +31,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | Row | What it does |
+ |---|---|
+ | Chat | Open Chat: talk by text with everyone on the APRS frequency who uses the same group (see Chat below). The row shows the group and how many new messages wait |
++| APRS mode | On: the radio stays on the APRS frequency in FM, whatever channel you picked, so it hears messages, acknowledgments, stations and Chat (see APRS mode below). Off (the default): the channel is back as it was. Radios that can receive APRS; dimmed on radios that can't send APRS over the air |
+ | Send position now | One position at once |
+ | Automatic beacons | On: positions go out by themselves (see Triggers) |
+ | Frequency | Your region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575, Japan 144.660, China 144.640 MHz, or Custom. Press OK to step through them. After China, the radio asks for a custom frequency: type the digits (145570 for 145.570 MHz) and press OK. Press OK without typing to keep the custom frequency you set before. Back takes back a digit, then cancels. You can also set the frequency in the Codeplug Editor's APRS table (TX MHz); the radio takes the new frequency at start-up and whenever a codeplug is written. The first time the radio reads a codeplug frequency, after installing or updating the firmware, the radio keeps its own frequency. To use the codeplug frequency, choose that frequency here |
+@@ -41,7 +42,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | Send via | AFSK (on FM), DMR, or both |
+ | KISS on USB | The radio works as a KISS TNC for APRS programs on the computer |
+ | Chat group | The group Chat sends to and shows: CQ by default. Press **OK**, type 1 to 9 letters and digits (ALL and QST are other common groups), press **OK** |
+-| Digipeater | Pass on other stations' packets (radios that can receive APRS): Off (the default), Fill-in (only packets asking for WIDE1-1, for filling a gap near you) or Wide (WIDE1-1 and WIDE2-1 or WIDE2-2). Fill-in or Wide turns on digipeater mode: the radio stays on the APRS frequency, whatever channel you picked (see Digipeater mode below). It adds its callsign to the path and sends each packet once. **OK** steps on, holding **OK** steps back. Dimmed on radios that can't send APRS over the air |
++| Digipeater | Pass on other stations' packets (radios that can receive APRS): Off (the default), Fill-in (only packets asking for WIDE1-1, for filling a gap near you) or Wide (WIDE1-1 and WIDE2-1 or WIDE2-2). Fill-in or Wide turns APRS mode on too: the digipeater runs inside it (see Digipeater mode below). Off leaves APRS mode on. It adds its callsign to the path and sends each packet once. **OK** steps on, holding **OK** steps back. Dimmed on radios that can't send APRS over the air |
+ | Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign |
+ | SSID | The number after your callsign (`N0ABC-9`): 0 to 15, 7 by default. **OK** steps up, holding **OK** steps down; 0 sends the callsign alone. See SSID below. Dimmed on radios that can't send APRS over the air |
+ 
+@@ -91,40 +92,59 @@ How it works on air:
+   The APRS page's Chat row counts the messages you haven't seen.
+ - The radio keeps about the last 12 to 60 messages, fewer when they are long. They are gone after power off.
+ 
+-While Chat is open the radio listens on the APRS frequency in FM, whatever channel you picked, so it hears the
+-group. Channel and zone changes are refused with "Chat open: leave it first", and PTT does nothing ("Chat open: PTT
+-off"). Leave Chat (**Back**, or hold **Back** for Home) and the radio is back on your channel as it was. With Chat
+-closed, messages are collected only while the radio is on the APRS frequency anyway (with Receive on, or as a
+-digipeater).
++Opening Chat turns APRS mode on if it is off (the toast says "APRS mode on"), so the radio hears the group whatever
++channel you picked. **Back** leaves Chat and keeps APRS mode on: write a direct message or change a setting, and Chat
++keeps collecting. To end it, hold **Back** in Chat and press **OK** at "Stop APRS mode?": APRS mode and the
++digipeater go off and the radio is back on your channel as it was. **Back** at the question keeps it on.
+ 
+-## Digipeater mode
++## APRS mode
+ 
+-With **Digipeater** set to Fill-in or Wide, the radio becomes a digipeater. It needs your callsign and an APRS
+-frequency it may send on; until then the setting waits and the radio works as usual.
++The radio hears APRS only on the APRS frequency in FM. On any other channel (a DMR or PACKET channel, a repeater)
++messages to you and the acknowledgments of your own messages go unheard. **APRS mode** keeps the radio on the APRS
++frequency, whatever channel or VFO you picked. It needs your callsign and an APRS frequency it may send on; until
++then the setting waits and the radio stays on the channel.
+ 
+-- The radio listens in FM on the APRS frequency (12.5 kHz wide with APRS narrow set), whatever channel or VFO you
+-  picked, and repeats the packets the setting asks for. Your own beacons follow **Automatic beacons** as usual.
+-- The channel you were on stays selected. Turn the digipeater off and the radio is back on it, as it was.
++- Everything APRS works there: messages and their acknowledgments, Stations heard, Chat, your beacons (as
++  **Automatic beacons** says) and the digipeater if it is on.
++- The channel you were on stays selected. Turn APRS mode off and the radio is back on it, as it was.
+ - Channel and zone changes, the VFO, frequency entry, scans, dual watch and the quick settings that change the
+-  channel (Mode, Tone, Bandwidth, Copy to VFO) are refused with "Digipeater on: turn it off first". Power, squelch,
+-  monitor, brightness and the volume still work.
+-- PTT does nothing: the screen says "Digipeater on: PTT off". No voice goes out on the APRS frequency.
+-- The setting is saved: after power off and on, the radio comes up as a digipeater.
++  channel are refused with "APRS mode on: turn it off first". Power, squelch, monitor, brightness and the volume still
++  work.
++- PTT does nothing: the screen says "APRS mode: PTT off". No voice goes out on the APRS frequency.
++- The setting is saved: after power off and on, the radio comes up in APRS mode.
++- The status bar's state box says **APRS** on every screen (**RX APRS**, **TX APRS** while it receives or sends).
+ 
+-Home shows the digipeater instead of the channel:
++Home shows APRS mode instead of the channel:
+ 
+ | Line | Shows |
+ |---|---|
+-| Title | Digipeater and the mode (Fill-in or Wide) |
++| Title | APRS mode |
+ | Frequency | The APRS frequency, green while a signal comes in, red while the radio sends |
+ | Modem | How packets go out and the width (AFSK 1200, 25 kHz) |
+-| Heard / Repeated | Packets heard and packets repeated since power-up |
+-| Stations | The last stations heard, newest first, with how long ago. An arrow marks a packet the radio repeated; the others are dim |
++| Digipeater | Digipeater Fill-in or Wide, while the digipeater is on |
++| Messages / Chat | Messages and Chat messages you haven't read; orange when there are any |
++| Heard | Packets heard since power-up, and with the digipeater the packets it repeated |
++| Stations | The last stations heard, newest first, with how long ago. With the digipeater, an arrow marks a packet it repeated; the others are dim |
+ 
+-The status bar says TX APRS while the radio sends.
++To stop it, hold **Back** on that screen (or in Chat) and press **OK** at "Stop APRS mode?" (**Back** keeps it on),
++or set **APRS mode** to Off on the APRS page. Either way the digipeater goes off too.
+ 
+-To stop it, hold **Back** on that screen and press **OK** at "Stop digipeater?" (**Back** keeps it on), or set
+-**Digipeater** to Off on the APRS page (**OK**, then the APRS page as above).
++With APRS mode off and the radio not on the APRS frequency anyway, the APRS page, Messages and the message screen say
++"Not listening: APRS mode off": a reply would not be heard.
++
++## Digipeater mode
++
++With **Digipeater** set to Fill-in or Wide, the radio becomes a digipeater. The digipeater runs inside APRS mode
++(above): turning it on turns APRS mode on, and APRS mode's rules apply. It needs your callsign and an APRS frequency
++it may send on; until then the setting waits and the radio works as usual.
++
++- The radio listens in FM on the APRS frequency (12.5 kHz wide with APRS narrow set) and repeats the packets the
++  setting asks for. Your own beacons follow **Automatic beacons** as usual.
++- Refused changes say "Digipeater on: turn it off first", and PTT says "Digipeater on: PTT off".
++- Home shows APRS mode with a line "Digipeater Fill-in" or "Digipeater Wide", and the packets it repeated.
++- Setting **Digipeater** to Off stops repeating and leaves APRS mode on. Stopping APRS mode (hold **Back**, then
++  **OK**, or **APRS mode** Off) stops the digipeater too.
++- The setting is saved: after power off and on, the radio comes up as a digipeater.
+ 
+ ## Path
+ 
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index b93881d..e8a90d2 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -14,6 +14,7 @@
+ #include "aprs/aprs_host.h"
+ #include "aprs/aprs_beacon.h"
+ #include "aprs/aprs_fmt.h"
++#include "aprs/aprs_igate.h"	// aprs_digi_mode_t
+ #include "aprs/ax25.h"
+ #include "aprs/hdlc.h"
+ #include "aprs/kiss.h"
+@@ -2866,13 +2867,15 @@ static void test_digi_mode(void)
+ 	aprs_set_cfg(&c, now);
+ 	run(200);
+ 	CHECK(sm.view.digi && hw.rx_hz == APRS_HZ && hw.rx_bw == RADIO_BW_25K && board_mode_now == RADIO_MODE_FM);
++	aprs_get_cfg(&c);
++	CHECK(c.mode && sm.view.aprs_hold == (RADIO_HOLD_DIGI | RADIO_HOLD_MODE));	// the digipeater runs in APRS mode
+ 	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.rx_tone.type == TONE_NONE && sm.view.ch.tx_hz == APRS_HZ);
+ 	CHECK(aprs_rx_listening());	// receive runs there, whatever the receive setting
+ 	CHECK(sm.view.zone_pos == 0 && sm.view.channel_number == 1 && !sm.view.vfo && strcmp(sm.view.ch.name, "Home") == 0);
+ 	CHECK(!sm.view.temporary);	// the APRS frequency is no change of the channel's
+ 	aprs_view_t v;
+ 	aprs_get_view(&v);
+-	CHECK(v.digi_active);
++	CHECK(v.digi_active && v.mode_active && v.listening);
+ 	// Channel, VFO and mode changes are refused and counted; nothing retunes
+ 	uint8_t refused = sm.view.digi_refused;
+ 	req(RREQ_CH_STEP, 1);
+@@ -2916,11 +2919,13 @@ static void test_digi_mode(void)
+ 	run(300);
+ 	CHECK(sm.view.digi && hw.rx_hz == APRS_HZ && aprs_rx_listening());
+ 	req(RREQ_POWER, 1);
+-	// Off: the channel exactly as it was
++	// APRS mode off: the digipeater with it, the channel exactly as it was
+ 	aprs_get_cfg(&c);
+-	c.digi = 0;
++	c.mode = false;
+ 	c.narrow = false;
+ 	aprs_set_cfg(&c, now);
++	aprs_get_cfg(&c);
++	CHECK(!c.mode && c.digi == APRS_DIGI_OFF);
+ 	run(200);
+ 	CHECK(!sm.view.digi && hw.rx_hz == CH_HZ && hw.rx_bw == RADIO_BW_12K5 && !aprs_rx_listening());
+ 	CHECK(sm.view.ch.rx_hz == CH_HZ && sm.view.ch.tx_hz == CH_HZ + 600000u && sm.view.ch.bw == RADIO_BW_12K5);
+@@ -3080,77 +3085,159 @@ static void test_chat(void)
+ 	aprs_get_cfg(&c);
+ 	CHECK(strcmp(c.chat_group, "CQ") == 0);
+ }
++#endif
+ 
+-// The Chat screen holds the APRS frequency (docs/spec/aprs.md 9.2, 14), the digipeater's override: FM on the APRS
+-// frequency whatever the channel, receive on whatever its setting, channel changes and PTT refused (TXDENY_CHAT);
+-// closed, the channel exactly as it was. With digipeater mode on as well, closing Chat leaves the digipeater's hold
+-static void test_chat_hold(void)
++#if CONFIG_APRS_RX
++// APRS mode (docs/spec/aprs.md 9.2): the saved setting holds the radio on the APRS frequency in FM, 25 kHz, no tones,
++// whatever the channel (a narrow repeater with tones; a PACKET channel in the packet build). Receive runs there
++// whatever its setting; a direct message is heard, acked on the APRS frequency, and our own message's ack comes back;
++// PTT is denied (TXDENY_APRS), channel and VFO changes refused; a power cycle resumes it; off, the channel exactly as
++// it was. The digipeater lives inside it: on, it turns the mode on (TXDENY_DIGI then); the mode off turns it off
++static void aprs_mode_over(bool packet)
+ {
+ 	static const subtone_t t100 = { TONE_CTCSS, 1000 };
+-	fake_tap.caps = AUDIO_TAP_FM_RX;
++	fake_tap.caps = AUDIO_TAP_FM_RX;	// a receive path: the radio hears APRS
+ 	memset(&pcm, 0, sizeof(pcm));
+ 	reset();
+ 	retune_while_aprs = 0;
+ 	zone.count = 2;
+ 	zone.channels[1] = 2;
+-	chan.tx_hz = CH_HZ + 600000u;
+-	chan.bw = RADIO_BW_12K5;
+-	chan.rx_tone = chan.tx_tone = t100;
++	if (packet) {
++		chan.mode = RADIO_MODE_PACKET;	// the bench's case: a PACKET channel never hears APRS on its own
++		chan.color_code = 3;		// C4FSK 9600
++		chan.bw = RADIO_BW_12K5;
++	} else {
++		chan.tx_hz = CH_HZ + 600000u;	// a repeater, narrow, with a tone both ways
++		chan.bw = RADIO_BW_12K5;
++		chan.rx_tone = chan.tx_tone = t100;
++	}
+ 	settings_init();
+ 	radio_sm_init(&sm, now);
+ 	aprs_set_test_call("Q1TST");
+ 	aprs_cfg_t c;
+ 	aprs_get_cfg(&c);
+-	c.rx_on = false;
++	c.rx_on = false;	// receive off: APRS mode listens anyway
+ 	aprs_set_cfg(&c, now);
+-	run(200);
+-	CHECK(hw.rx_hz == CH_HZ && sm.view.aprs_hold == 0 && !aprs_rx_listening());
+-	aprs_chat_hold(true);
+-	run(200);
+-	CHECK(sm.view.aprs_hold == RADIO_HOLD_CHAT && !sm.view.digi && hw.rx_hz == APRS_HZ && hw.rx_bw == RADIO_BW_25K &&
+-	      board_mode_now == RADIO_MODE_FM && aprs_rx_listening());
++	run(300);
+ 	aprs_view_t v;
+ 	aprs_get_view(&v);
+-	CHECK(v.chat_hold && !v.digi_active);
++	CHECK(hw.rx_hz == CH_HZ && sm.view.aprs_hold == 0 && !v.listening && !v.mode_active);
++	// On: the APRS frequency in FM, receive running there
++	aprs_get_cfg(&c);
++	c.mode = true;
++	aprs_set_cfg(&c, now);
++	run(300);
++	CHECK(sm.view.aprs_hold == RADIO_HOLD_MODE && !sm.view.digi && hw.rx_hz == APRS_HZ && hw.rx_bw == RADIO_BW_25K);
++	CHECK(board_mode_now == RADIO_MODE_FM && sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.rx_tone.type == TONE_NONE);
++	CHECK(aprs_rx_listening() && aprs_rx_freq() == APRS_HZ && !sm.view.temporary);
++	aprs_get_view(&v);
++	CHECK(v.mode_active && !v.digi_active && v.listening && !v.pkt_ch);
++	CHECK(sm.view.zone_pos == 0 && sm.view.channel_number == 1 && !sm.view.vfo);
++	// A direct message: stored and acked, on the APRS frequency in AFSK
++	nframes = 0;
++	int starts = hw.starts;
++	rx_line("Q1ABC-9>APRS,WIDE1-1::Q1TST-7  :Are you there?{42");
++	CHECK(aprs_msg_count() == 1);
++	CHECK(wait_start(starts + 1, 5000) && hw.tx_hz == APRS_HZ);
++	wait_idle();
++	run(200);
++	CHECK(nframes == 1 && strstr(frames[0], "::Q1ABC-9  :ack42") != NULL);
++	CHECK(hw.rx_hz == APRS_HZ && sm.view.aprs_hold == RADIO_HOLD_MODE && aprs_rx_listening());
++	// Our own message: sent there, its ack heard there ends the retries
++	nframes = 0;
++	starts = hw.starts;
++	CHECK(aprs_send_message("Q1ABC-9", "Yes"));
++	CHECK(wait_start(starts + 1, 5000) && hw.tx_hz == APRS_HZ);
++	wait_idle();
++	char msgno[8] = "";
++	const char *brace = nframes > 0 ? strchr(frames[0], '{') : NULL;
++	CHECK(brace != NULL);
++	if (brace != NULL) {
++		strncpy(msgno, brace + 1, sizeof(msgno) - 1);
++	}
++	char ack[64];
++	snprintf(ack, sizeof ack, "Q1ABC-9>APRS::Q1TST-7  :ack%s", msgno);
++	rx_line(ack);
++	run(3u * RADIO_POLL_MS);
++	aprs_get_view(&v);
++	CHECK(v.msg_acked && !v.msg_pending);
++	// PTT denied, channel and VFO changes refused (counted); power is the radio's
+ 	uint8_t refused = sm.view.digi_refused;
+ 	req(RREQ_CH_STEP, 1);
+ 	req(RREQ_VFO, 1);
+ 	CHECK(sm.view.zone_pos == 0 && !sm.view.vfo && hw.rx_hz == APRS_HZ && sm.view.digi_refused == (uint8_t)(refused + 2u));
+ 	int tx = hw.tx_calls;
+ 	req(RREQ_PTT, 1);
+-	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_CHAT && hw.tx_calls == tx && !hw.keyed);
++	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_APRS && hw.tx_calls == tx && !hw.keyed);
+ 	req(RREQ_PTT, 0);
+ 	run(100);
+-	// A message to the group is heard there
+-	rx_line("Q1ABC-9>APRS::CQ       :heard while open");
+-	CHECK(aprs_chat_count() >= 1);
+-	// Closed: the channel exactly as it was
+-	aprs_chat_hold(false);
+-	run(200);
+-	CHECK(sm.view.aprs_hold == 0 && hw.rx_hz == CH_HZ && hw.rx_bw == RADIO_BW_12K5 && !aprs_rx_listening());
+-	CHECK(sm.view.ch.tx_hz == CH_HZ + 600000u && sm.view.ch.rx_tone.value == 1000 && !sm.view.temporary);
+-	CHECK(retune_while_aprs == 0);
+-	// Digipeater mode and Chat: both reasons; closing Chat leaves the digipeater on the APRS frequency
++	CHECK(sm.view.state == RS_IDLE && hw.rx_hz == APRS_HZ);
++	// Saved: a power cycle resumes it
++	settings_t st;
++	settings_read(&st);
++	CHECK((st.aprs_flags2 & SETTINGS_APRS2_MODE) != 0);
++	radio_sm_init(&sm, now);
++	reload_settings();
++	aprs_set_test_call("Q1TST");
++	run(300);
++	CHECK(sm.view.aprs_hold == RADIO_HOLD_MODE && hw.rx_hz == APRS_HZ && aprs_rx_listening());
++	// The digipeater on: APRS mode stays, the digipeater's PTT reason; off, the mode stays
+ 	aprs_get_cfg(&c);
+-	c.digi = 1;
++	c.digi = APRS_DIGI_FILL_IN;
+ 	aprs_set_cfg(&c, now);
+ 	run(200);
+-	aprs_chat_hold(true);
+-	run(200);
+-	CHECK(sm.view.aprs_hold == (RADIO_HOLD_DIGI | RADIO_HOLD_CHAT) && sm.view.digi && hw.rx_hz == APRS_HZ);
++	CHECK(sm.view.aprs_hold == (RADIO_HOLD_DIGI | RADIO_HOLD_MODE) && sm.view.digi && hw.rx_hz == APRS_HZ);
+ 	req(RREQ_PTT, 1);
+ 	CHECK(sm.view.tx_deny == TXDENY_DIGI);
+ 	req(RREQ_PTT, 0);
+ 	run(100);
+-	aprs_chat_hold(false);
++	aprs_get_cfg(&c);
++	c.digi = APRS_DIGI_OFF;
++	aprs_set_cfg(&c, now);
+ 	run(200);
+-	CHECK(sm.view.aprs_hold == RADIO_HOLD_DIGI && sm.view.digi && hw.rx_hz == APRS_HZ);
+-	c.digi = 0;
++	aprs_get_cfg(&c);
++	CHECK(c.mode && sm.view.aprs_hold == RADIO_HOLD_MODE && !sm.view.digi && hw.rx_hz == APRS_HZ);
++	// Off, with the digipeater on: both off, the channel exactly as it was
++	c.digi = APRS_DIGI_WIDE;
+ 	aprs_set_cfg(&c, now);
+ 	run(200);
+-	CHECK(sm.view.aprs_hold == 0 && hw.rx_hz == CH_HZ);
++	aprs_get_cfg(&c);
++	c.mode = false;
++	aprs_set_cfg(&c, now);
++	run(300);
++	aprs_get_cfg(&c);
++	CHECK(!c.mode && c.digi == APRS_DIGI_OFF);
++	settings_read(&st);
++	CHECK((st.aprs_flags2 & SETTINGS_APRS2_MODE) == 0 && ((st.aprs_misc >> 2) & 3u) == APRS_DIGI_OFF);
++	CHECK(sm.view.aprs_hold == 0 && hw.rx_hz == CH_HZ && hw.rx_bw == RADIO_BW_12K5 && sm.view.ch.mode == chan.mode);
++	CHECK(sm.view.ch.tx_hz == chan.tx_hz && sm.view.ch.rx_tone.value == chan.rx_tone.value && !sm.view.temporary);
++	CHECK(!aprs_rx_listening() || packet);	// a PACKET channel listens on its own frequency
++	aprs_get_view(&v);
++	CHECK(!v.listening && !v.mode_active);
++	CHECK(retune_while_aprs == 0);	// receive let go before the board left the APRS frequency
++	req(RREQ_CH_STEP, 1);
++	CHECK(hw.rx_hz == CH2_HZ && sm.view.zone_pos == 1);
++	// A record from before APRS mode with the digipeater on reads as the mode on
++	settings_t *w = settings_begin();
++	w->aprs_flags2 = (uint8_t)(w->aprs_flags2 & ~SETTINGS_APRS2_MODE);
++	w->aprs_misc = (uint8_t)((w->aprs_misc & ~0x0Cu) | (APRS_DIGI_WIDE << 2));
++	settings_end(now);
++	reload_settings();
++	run(100);	// the engine takes the reload on its next tick
++	aprs_get_cfg(&c);
++	CHECK(c.mode && c.digi == APRS_DIGI_WIDE);
++	c.mode = false;
++	aprs_set_cfg(&c, now);
+ 	fake_tap.caps = 0;
+ }
++
++static void test_aprs_mode(void)
++{
++	aprs_mode_over(false);
++#if CONFIG_PKT
++	aprs_mode_over(true);
++#endif
++}
+ #endif
+ 
+ int main(void)
+@@ -3168,7 +3255,9 @@ int main(void)
+ 	test_digi_mode();
+ #if CONFIG_APRS_CHAT
+ 	test_chat();
+-	test_chat_hold();
++#endif
++#if CONFIG_APRS_RX
++	test_aprs_mode();
+ #endif
+ 	printf("# aprsRadioTestPkt: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+ 	return failures != 0;
+@@ -3229,7 +3318,9 @@ int main(void)
+ #endif
+ #if CONFIG_APRS_CHAT
+ 	test_chat();
+-	test_chat_hold();
++#endif
++#if CONFIG_APRS_RX
++	test_aprs_mode();
+ #endif
+ 	printf("# aprsRadioTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+ 	return failures ? 1 : 0;
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 981b2f0..d69ef77 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -529,14 +529,15 @@ static struct {
+ 	bool no_speed, no_course, zero_motion, no_station_pos, same_age, empty_text, long_text;
+ 	bool reordered;		// a packet moves the second station to the front
+ 	bool no_pos;		// "aprs:nopos": no position of our own (no GPS fix, no fixed position)
++	bool listening;		// "aprs:listening": receive runs on the APRS frequency outside APRS mode (an FM channel
++				// there with receive on)
+ 	aprs_cfg_t cfg;
+ 	uint32_t sent;
+ #if CONFIG_APRS_CHAT
+-	// APRS Chat (core/ui/ui_aprs_chat.c): the engine's ring as a list, the hold its screen asks for, the last line sent
++	// APRS Chat (core/ui/ui_aprs_chat.c): the engine's ring as a list, the last line sent
+ 	aprs_chat_t chat[24];
+ 	uint8_t chat_n, chat_unread;
+ 	uint32_t chat_serial;
+-	bool chat_hold;
+ 	char chat_sent[68];
+ #endif
+ } aprs_sim;
+@@ -756,6 +757,7 @@ static void pkt_sim_monitor(void)
+ }
+ #endif
+ 
++static radio_view_t view;	// the radio core's view (below): the APRS hold is in it
+ bool ui_svc_aprs_view(aprs_view_t *v)
+ {
+ 	static const uint32_t hz[APRS_REGION_COUNT] = { 144390000, 144800000, 145175000, 144575000, 144640000, 144640000, 0 };
+@@ -775,16 +777,17 @@ bool ui_svc_aprs_view(aprs_view_t *v)
+ 	v->stations = 2;
+ 	v->messages = aprs_sim.message ? 1 : 0;
+ 	v->unread = aprs_sim.message && !aprs_sim.message_read ? 1 : 0;
+-	v->digi_active = !aprs_sim.no_call && aprs_sim.cfg.digi != 0;
++	v->digi_active = (view.aprs_hold & RADIO_HOLD_DIGI) != 0;
++	v->mode_active = (view.aprs_hold & RADIO_HOLD_MODE) != 0;
++	v->listening = v->mode_active || aprs_sim.listening;
+ #if CONFIG_APRS_CHAT
+ 	v->chat_count = aprs_sim.chat_n;
+ 	v->chat_unread = aprs_sim.chat_unread;
+ 	v->chat_serial = aprs_sim.chat_serial;
+-	v->chat_hold = aprs_sim.chat_hold;
+ #endif
+-	if (v->digi_active) {	// the digipeater's counts (its Home)
++	if (v->mode_active) {	// APRS mode's counts (its Home); the digipeater's
+ 		v->rx_frames = 12;
+-		v->digi_sent = 5;
++		v->digi_sent = v->digi_active ? 5 : 0;
+ 	}
+ 	return true;
+ }
+@@ -792,7 +795,13 @@ void ui_svc_aprs_cfg(aprs_cfg_t *c) { *c = aprs_sim.cfg; }
+ static void sim_digi(void);
+ void ui_svc_aprs_set_cfg(const aprs_cfg_t *c)
+ {
++	bool was_mode = aprs_sim.cfg.mode;
+ 	aprs_sim.cfg = *c;
++	// The engine's rule (aprs.c aprs_set_cfg): the digipeater inside APRS mode
++	if (was_mode && !c->mode)
++		aprs_sim.cfg.digi = 0;
++	else if (c->digi != 0)
++		aprs_sim.cfg.mode = true;
+ 	sim_digi();
+ }
+ #if CONFIG_APRS_CHAT
+@@ -829,24 +838,16 @@ bool ui_svc_aprs_chat_send(const char *text)
+ 	sim_chat_add("Q0SIM-7", text, true);
+ 	return true;
+ }
+-void ui_svc_aprs_chat_hold(bool on)
+-{
+-	on = on && !aprs_sim.off;
+-	if (on != aprs_sim.chat_hold) {
+-		aprs_sim.chat_hold = on;
+-		sim_digi();
+-	}
+-}
+ void ui_svc_aprs_chat_seen(void) { aprs_sim.chat_unread = 0; }
+ #endif
+-// The digipeater's log while it runs: three stations, two of them repeated
++// The stations heard in APRS mode: three, two of them repeated by the digipeater
+ uint8_t ui_svc_aprs_digi_log(aprs_digi_log_t *out, uint8_t max)
+ {
+ 	static const struct { const char *call; uint32_t ago_ms; bool repeated; } log[] = {
+ 		{ "Q1ABC-9", 20000, true }, { "Q2DEF-7", 95000, false }, { "Q3GHI-1", 300000, true },
+ 	};
+ 	uint8_t n = 0;
+-	if (aprs_sim.off || aprs_sim.no_call || aprs_sim.cfg.digi == 0)
++	if (aprs_sim.off || aprs_sim.no_call || !aprs_sim.cfg.mode)
+ 		return 0;
+ 	for (; n < max && n < sizeof log / sizeof log[0]; n++) {
+ 		memset(&out[n], 0, sizeof out[n]);
+@@ -1747,16 +1748,14 @@ void sim_worst(bool on)
+ 	}
+ }
+ 
+-// Digipeater mode as the radio core's (radio_sm.c digi_apply): the APRS frequency in FM over view.ch while the setting
+-// is on and APRS can send, the channel's own fields back when it goes off; channel changes and PTT refused
++// The APRS hold as the radio core's (radio_sm.c hold_apply): the APRS frequency in FM over view.ch while APRS mode is
++// on and APRS can send (the digipeater perhaps in it), the channel's own fields back when it goes off; channel changes
++// and PTT refused
+ static channel_t digi_saved_ch;
+ static void sim_digi(void)
+ {
+-	uint8_t why = !aprs_sim.off && !aprs_sim.no_call && aprs_sim.cfg.digi != 0 ? RADIO_HOLD_DIGI : 0u;
+-#if CONFIG_APRS_CHAT
+-	if (aprs_sim.chat_hold)
+-		why |= RADIO_HOLD_CHAT;	// the Chat screen open: it only listens, no callsign needed
+-#endif
++	bool mode = !aprs_sim.off && !aprs_sim.no_call && aprs_sim.cfg.mode;
++	uint8_t why = (uint8_t)((mode ? RADIO_HOLD_MODE : 0u) | (mode && aprs_sim.cfg.digi != 0 ? RADIO_HOLD_DIGI : 0u));
+ 	bool want = why != 0, on = view.aprs_hold != 0;
+ 	if (want && on) {
+ 		if (why != view.aprs_hold) {	// the reasons changed under the hold
+@@ -2049,7 +2048,7 @@ static void ptt(bool down)
+ 		to_selected();	// the radio core transmits on the selected channel
+ 		if (view.aprs_hold != 0) {
+ 			view.state = RS_TX_DENIED;	// as the radio core: no voice under the APRS hold
+-			view.tx_deny = view.digi ? TXDENY_DIGI : TXDENY_CHAT;
++			view.tx_deny = view.digi ? TXDENY_DIGI : TXDENY_APRS;
+ 			changed();
+ 			return;
+ 		}
+@@ -3547,8 +3546,9 @@ static bool check(const char *kv, char *err, size_t len)
+ 	else if (strcmp(key, "chat_sent") == 0) snprintf(got, sizeof got, "%.63s", aprs_sim.chat_sent);
+ 	else if (strcmp(key, "chat_count") == 0) snprintf(got, sizeof got, "%u", aprs_sim.chat_n);
+ 	else if (strcmp(key, "chat_unread") == 0) snprintf(got, sizeof got, "%u", aprs_sim.chat_unread);
+-	else if (strcmp(key, "chat_hold") == 0) snprintf(got, sizeof got, "%u", (view.aprs_hold & RADIO_HOLD_CHAT) != 0);
+ #endif
++	else if (strcmp(key, "aprs_mode") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.mode);
++	else if (strcmp(key, "aprs_hold") == 0) snprintf(got, sizeof got, "%u", view.aprs_hold);
+ #if CONFIG_DMR_ROAMING
+ 	else if (strcmp(key, "roam") == 0) snprintf(got, sizeof got, "%u", view.roam.state);	// RROAM_STATE_*
+ 	else if (strcmp(key, "roamzone") == 0) snprintf(got, sizeof got, "%u", view.roam.zone_on);
+@@ -4187,7 +4187,8 @@ static bool run_token(char *t, char *err, size_t len)
+ 	}
+ #endif
+ 	if (strcmp(t, "aprs") == 0 && arg != NULL) {	// aprs:off (not built), aprs:nocall, aprs:nopos, aprs:custom (a custom frequency set),
+-							// aprs:digi (the digipeater on: its Home)
++							// aprs:digi (the digipeater on, APRS mode with it), aprs:mode (APRS mode
++							// on: its Home), aprs:listening (receive on the APRS frequency; kept)
+ 		aprs_sim.off = strcmp(arg, "off") == 0;
+ 		aprs_sim.no_call = strcmp(arg, "nocall") == 0;
+ 		aprs_sim.message = strcmp(arg, "message") == 0;
+@@ -4211,9 +4212,17 @@ static bool run_token(char *t, char *err, size_t len)
+ 			aprs_sim.cfg.freq_hz = 144930000;
+ 		if (strcmp(arg, "digi") == 0) {
+ 			aprs_sim.cfg.digi = 2;		// the digipeater on (Wide), as after a power cycle
++			aprs_sim.cfg.mode = true;
++			sim_digi();
++			advance(200);
++		}
++		if (strcmp(arg, "mode") == 0) {
++			aprs_sim.cfg.mode = true;	// APRS mode on, as after a power cycle
+ 			sim_digi();
+ 			advance(200);
+ 		}
++		if (strcmp(arg, "listening") == 0)
++			aprs_sim.listening = true;
+ 		sim_digi();
+ 		return true;
+ 	}
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index fb76d03..0fdc14b 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1054,35 +1054,35 @@ static const flow_t flows[] = {
+ 	  "screen=home shows=TX_APRS shows=SENDING hides=144.390 hides=0:00 hides=left_of", 0, false },
+ 	{ "A APRS RF returns to the channel", "aprstx", "aprsend",
+ 	  "screen=home hides=TX_APRS hides=SENDING", 0, false },
+-	{ "A send position now", "", "ok 6 8 2", "aprs_sent=1 toast=Sending_position", 4, false },
+-	{ "A send without a callsign", "aprs:nocall", "ok 6 8 2", "aprs_sent=0 toast=Set_your_callsign", 4, false },
+-	{ "A beacons on", "", "ok 6 8 3", "aprs_auto=1 toast=Beacons_on", 4, false },
+-	{ "A beacons off again", "ok 6 8 3", "3", "aprs_auto=0 toast=Beacons_off", 1, false },
+-	{ "A next region", "", "ok 6 8 4", "aprs_region=1", 4, false },
++	{ "A send position now", "", "ok 6 8 3", "aprs_sent=1 toast=Sending_position", 4, false },
++	{ "A send without a callsign", "aprs:nocall", "ok 6 8 3", "aprs_sent=0 toast=Set_your_callsign", 4, false },
++	{ "A beacons on", "", "ok 6 8 4", "aprs_auto=1 toast=Beacons_on", 4, false },
++	{ "A beacons off again", "ok 6 8 4", "4", "aprs_auto=0 toast=Beacons_off", 1, false },
++	{ "A next region", "", "ok 6 8 5", "aprs_region=1", 4, false },
+ 	// Custom: the step after the last region opens a frequency entry on the row; the region stays until OK
+-	{ "A custom opens a frequency entry", "ok 6 8 4 4 4 4 4", "4", "aprs_region=5 hides=China shows=OK_set", 1, false },
+-	{ "A custom frequency typed", "ok 6 8 4 4 4 4 4 4", "1 4 5 5 7 ok",
++	{ "A custom opens a frequency entry", "ok 6 8 5 5 5 5 5", "5", "aprs_region=5 hides=China shows=OK_set", 1, false },
++	{ "A custom frequency typed", "ok 6 8 5 5 5 5 5 5", "1 4 5 5 7 ok",
+ 	  "aprs_region=6 aprs_freq=145570000 shows=145.570", 6, false },
+-	{ "A custom entry takes back a digit", "ok 6 8 4 4 4 4 4 4", "1 4 5 5 8 back 7 ok", "aprs_freq=145570000", 8, false },
+-	{ "A custom entry needs the MHz digits", "ok 6 8 4 4 4 4 4 4", "1 4 ok", "aprs_region=5 toast=Type_at_least", 3, false },
+-	{ "A custom entry, nothing typed, none set", "ok 6 8 4 4 4 4 4 4", "ok", "aprs_region=0", 1, false },
+-	{ "A custom entry, nothing typed, keeps the set one", "aprs:custom ok 6 8 4 4 4 4 4 4", "ok",
++	{ "A custom entry takes back a digit", "ok 6 8 5 5 5 5 5 5", "1 4 5 5 8 back 7 ok", "aprs_freq=145570000", 8, false },
++	{ "A custom entry needs the MHz digits", "ok 6 8 5 5 5 5 5 5", "1 4 ok", "aprs_region=5 toast=Type_at_least", 3, false },
++	{ "A custom entry, nothing typed, none set", "ok 6 8 5 5 5 5 5 5", "ok", "aprs_region=0", 1, false },
++	{ "A custom entry, nothing typed, keeps the set one", "aprs:custom ok 6 8 5 5 5 5 5 5", "ok",
+ 	  "aprs_region=6 aprs_freq=144930000", 1, false },
+-	{ "A custom entry: Back leaves it", "ok 6 8 4 4 4 4 4 4", "1 back back", "aprs_region=5 screen=aprs", 3, false },
+-	{ "A custom entry: Down leaves it", "ok 6 8 4 4 4 4 4 4", "1 4 down", "aprs_region=5 screen=aprs", 3, false },
+-	{ "A custom entry shows its hint", "ok 6 8 4 4 4 4 4", "4", "shows=OK_set", 1, false },
+-	{ "A custom entry keeps its digits over quick settings", "ok 6 8 4 4 4 4 4 4 1 4", "quick back 5 5 7 ok",
++	{ "A custom entry: Back leaves it", "ok 6 8 5 5 5 5 5 5", "1 back back", "aprs_region=5 screen=aprs", 3, false },
++	{ "A custom entry: Down leaves it", "ok 6 8 5 5 5 5 5 5", "1 4 down", "aprs_region=5 screen=aprs", 3, false },
++	{ "A custom entry shows its hint", "ok 6 8 5 5 5 5 5", "5", "shows=OK_set", 1, false },
++	{ "A custom entry keeps its digits over quick settings", "ok 6 8 5 5 5 5 5 5 1 4", "quick back 5 5 7 ok",
+ 	  "aprs_region=6 aprs_freq=145570000", 6, false },
+-	{ "A custom: the next step wraps", "aprs:custom ok 6 8 4 4 4 4 4 4 ok", "4", "aprs_region=0", 1, false },
+-	{ "A power as the channel", "ok 6 8", "down down down down", "shows=As_channel aprs_power=0", 4, false },
+-	{ "A power of its own", "", "ok 6 8 5", "aprs_power=1", 4, false },
+-	{ "A path shows the default", "ok 6 8", "down down down down down", "shows=WIDE1-1,WIDE2-1 aprs_path=2", 5, false },
+-	{ "A path: the next choice", "", "ok 6 8 6", "aprs_path=3 shows=WIDE2-1", 4, false },
+-	{ "A path: WIDE2-2 then none", "ok 6 8 6 6", "6", "aprs_path=0 shows=None", 1, false },
+-	{ "A path wraps to WIDE1-1", "ok 6 8 6 6 6", "6", "aprs_path=1", 1, false },
+-	{ "A interval", "", "ok 6 8 7", "aprs_interval=60", 4, false },
+-	{ "A SmartBeaconing", "", "ok 6 8 8", "aprs_smart=1", 4, false },
+-	{ "A send via DMR", "", "ok 6 8 9", "aprs_via=1", 4, false },
++	{ "A custom: the next step wraps", "aprs:custom ok 6 8 5 5 5 5 5 5 ok", "5", "aprs_region=0", 1, false },
++	{ "A power as the channel", "ok 6 8", "down down down down down", "shows=As_channel aprs_power=0", 5, false },
++	{ "A power of its own", "", "ok 6 8 6", "aprs_power=1", 4, false },
++	{ "A path shows the default", "ok 6 8", "down down down down down down", "shows=WIDE1-1,WIDE2-1 aprs_path=2", 6, false },
++	{ "A path: the next choice", "", "ok 6 8 7", "aprs_path=3 shows=WIDE2-1", 4, false },
++	{ "A path: WIDE2-2 then none", "ok 6 8 7 7", "7", "aprs_path=0 shows=None", 1, false },
++	{ "A path wraps to WIDE1-1", "ok 6 8 7 7 7", "7", "aprs_path=1", 1, false },
++	{ "A interval", "", "ok 6 8 8", "aprs_interval=60", 4, false },
++	{ "A SmartBeaconing", "", "ok 6 8 9", "aprs_smart=1", 4, false },
++	{ "A send via DMR", "", "ok 6 8 0", "aprs_via=1", 4, false },
+ 	// Settings > Location: what every position report sends (the position service; ui_position.c). The page opens on
+ 	// Answer GPS requests (no GPS here: the rows above are dimmed); the position rows follow it
+ 	{ "L position source", "ok 7 5 down", "ok", "pos_source=1 shows=GPS", 1, false },
+@@ -1113,44 +1113,80 @@ static const flow_t flows[] = {
+ 	{ "A KISS on USB", "ok 6 8", "up up up up up up ok", "aprs_kiss=1", 7, false },
+ 	// Digipeater: above Stations heard; OK steps off, fill-in, wide and wraps, a long OK steps back
+ 	{ "A digipeater shows Off", "ok 6 8", "up up up up", "focus=Digipeater shows=Off aprs_digi=0", 4, false },
+-	{ "A digipeater: fill-in", "ok 6 8 up up up up", "ok", "shows=Fill-in aprs_digi=1", 1, false },
++	{ "A digipeater: fill-in", "ok 6 8 up up up up", "ok", "shows=Fill-in aprs_digi=1 aprs_mode=1", 1, false },
+ 	{ "A digipeater: wide", "ok 6 8 up up up up ok", "ok", "shows=Wide aprs_digi=2", 1, false },
+ 	{ "A digipeater wraps to off", "ok 6 8 up up up up ok ok", "ok", "shows=Off aprs_digi=0", 1, false },
+ 	{ "A digipeater: long OK steps back", "ok 6 8 up up up up", "long:ok", "shows=Wide aprs_digi=2", 1, false },
+-	// Digipeater mode (aprs.md 9.2): Home is the digipeater's, on the APRS frequency in FM whatever the channel (3 COUNTY
+-	// DMR); channel changes and PTT say why not; long Back asks to stop it, OK stops it and the channel is back
+-	{ "A digipeater takes Home", "ok 6 8 up up up up ok", "long:back",
+-	  "screen=digipeater shows=Digipeater shows=Fill-in shows=144.39 shows=Heard_12 freq=144390000 mode=fm",
++	// The digipeater runs in APRS mode (aprs.md 9.2): Home is APRS mode's with the digipeater's kind and counts, on the
++	// APRS frequency in FM whatever the channel (3 COUNTY DMR); channel changes and PTT say why not; long Back asks to
++	// stop the mode, OK stops it and the digipeater, and the channel is back
++	{ "A digipeater takes Home", "ok 6 8 up up up up ok", "long:back wait:4000",
++	  "screen=aprs-mode shows=APRS_mode shows=Digipeater_Fill-in shows=144.39 freq=144390000 mode=fm", 1, false },
++	{ "A digipeater after a restart", "aprs:digi reboot", "", "screen=aprs-mode shows=Wide freq=144390000", 0, false },
++	{ "A digipeater: a channel key says why", "aprs:digi", "up", "toast=Digipeater_on screen=aprs-mode pos=3 freq=144390000",
+ 	  1, false },
+-	{ "A digipeater after a restart", "aprs:digi reboot", "", "screen=digipeater shows=Wide freq=144390000", 0, false },
+-	{ "A digipeater: a channel key says why", "aprs:digi", "up", "toast=Digipeater_on screen=digipeater pos=3 freq=144390000",
+-	  1, false },
+-	{ "A digipeater: digits don't open Find", "aprs:digi", "5", "toast=Digipeater_on screen=digipeater", 1, false },
++	{ "A digipeater: digits don't open Find", "aprs:digi", "5", "toast=Digipeater_on screen=aprs-mode", 1, false },
+ 	{ "A digipeater: the mode tile says why", "aprs:digi", "quick 4", "toast=Digipeater_on mode=fm", 2, false },
+ 	{ "A digipeater: a zone from the menu is refused", "aprs:digi", "ok 4 down ok",
+ 	  "toast=Digipeater_on zone=0 freq=144390000", 4, false },
+ 	{ "A digipeater: the VFO from the menu is refused", "aprs:digi", "ok 4 up ok", "toast=Digipeater_on vfo=0", 4,
+ 	  false },
+ 	{ "A digipeater: PTT refused", "aprs:digi", "pttdown", "shows=Digipeater_on:_PTT_off tx=0", 1, false },
+-	{ "A digipeater: long Back asks", "aprs:digi", "long:back", "screen=digi-stop shows=Stop_digipeater", 1, false },
+-	{ "A digipeater: Back keeps it", "aprs:digi", "long:back back", "screen=digipeater aprs_digi=2", 2, false },
++	{ "A digipeater: long Back asks", "aprs:digi", "long:back", "screen=aprs-stop shows=Stop_APRS_mode", 1, false },
++	{ "A digipeater: Back keeps it", "aprs:digi", "long:back back", "screen=aprs-mode aprs_digi=2", 2, false },
+ 	{ "A digipeater: OK stops it", "aprs:digi", "long:back ok",
+-	  "screen=home aprs_digi=0 freq=453625000 mode=dmr pos=3 toast=Digipeater_off", 2, false },
+-	{ "A digipeater: the APRS row stops it", "aprs:digi", "ok 6 8 up up up up ok long:back",
+-	  "screen=home aprs_digi=0 freq=453625000 mode=dmr", 9, false },
++	  "screen=home aprs_digi=0 aprs_mode=0 freq=453625000 mode=dmr pos=3 toast=APRS_mode_off", 2, false },
++	{ "A digipeater off from its row keeps APRS mode", "aprs:digi", "ok 6 8 up up up up ok long:back",
++	  "screen=aprs-mode aprs_digi=0 aprs_mode=1 hides=Repeated freq=144390000 mode=fm", 9, false },
++	// APRS mode (aprs.md 9.2): the second row. On, the radio holds the APRS frequency in FM whatever the channel and
++	// Home is the mode's; off, the channel exactly as it was, and the digipeater off with it
++	{ "A APRS mode row shows Off", "ok 6 8", "down", "focus=APRS_mode shows=Off aprs_mode=0", 1, false },
++	{ "A APRS mode on", "", "ok 6 8 2", "aprs_mode=1 aprs_hold=2 toast=APRS_mode_on freq=144390000 mode=fm", 4, false },
++	{ "A APRS mode without a callsign", "aprs:nocall", "ok 6 8 2", "aprs_mode=1 aprs_hold=0 toast=Set_your_callsign", 4,
++	  false },
++	{ "A APRS mode takes Home", "ok 6 8 2", "long:back wait:4000",
++	  "screen=aprs-mode shows=APRS_mode shows=144.39 shows=Messages_0 hides=Repeated hides=Digipeater "
++	  "freq=144390000 mode=fm", 1, false },
++	{ "A APRS mode: unread counts on its Home", "aprs:mode aprs:message chat:G4ABC-9,Hi", "back",
++	  "screen=aprs-mode shows=Messages_1 shows=Chat_1", 1, false },
++	{ "A APRS mode off restores the channel", "ok 6 8 2", "2",
++	  "aprs_mode=0 aprs_hold=0 toast=APRS_mode_off freq=453625000 mode=dmr pos=3", 1, false },
++	{ "A APRS mode off turns the digipeater off", "aprs:digi ok 6 8", "2", "aprs_mode=0 aprs_digi=0 freq=453625000", 1,
++	  false },
++	{ "A APRS mode after a restart", "aprs:mode reboot", "", "screen=aprs-mode freq=144390000 mode=fm", 0, false },
++	{ "A APRS mode: the strip says APRS on other screens", "aprs:mode", "ok 7", "screen=settings shows=APRS", 2, false },
++	{ "A APRS mode: a channel key says why", "aprs:mode", "up", "toast=APRS_mode_on screen=aprs-mode pos=3", 1, false },
++	{ "A APRS mode: PTT refused", "aprs:mode", "pttdown", "shows=APRS_mode:_PTT_off tx=0", 1, false },
++	{ "A APRS mode: long Back asks", "aprs:mode", "long:back", "screen=aprs-stop shows=Stop_APRS_mode", 1, false },
++	{ "A APRS mode: Back keeps it", "aprs:mode", "long:back back", "screen=aprs-mode aprs_mode=1", 2, false },
++	{ "A APRS mode: OK stops it", "aprs:mode", "long:back ok",
++	  "screen=home aprs_mode=0 freq=453625000 mode=dmr pos=3 toast=APRS_mode_off", 2, false },
++	// Not listening (APRS mode off, receive not on the APRS frequency): Compose, Messages and the APRS page say so
++	{ "A compose warns when not listening", "ok 2", "ok", "screen=compose shows=Not_listening", 1, false },
++	{ "A compose: no warning in APRS mode", "aprs:mode ok 2", "ok", "screen=compose hides=Not_listening", 1, false },
++	{ "A compose: no warning while listening", "aprs:listening ok 2", "ok", "screen=compose hides=Not_listening", 1,
++	  false },
++	{ "A messages warn when not listening", "", "ok 2", "screen=messages shows=Not_listening", 2, false },
++	{ "A APRS page says not listening", "", "ok 6 8", "screen=aprs shows=Not_listening", 3, false },
++	{ "A APRS page: listening in APRS mode", "aprs:mode", "ok 6 8", "screen=aprs hides=Not_listening", 3, false },
+ #if CONFIG_APRS_CHAT
+-	// APRS Chat (aprs.md 14): the first row; the radio holds the APRS frequency in FM while it is open, the channel
+-	// (3 COUNTY, DMR) back on leaving it. OK types a line and sends it to the group; the window follows new messages
++	// APRS Chat (aprs.md 14): the first row; opening it turns APRS mode on (the radio holds the APRS frequency in FM),
++	// Back leaves it with the mode on, long Back asks to stop the mode (and the digipeater): the channel (3 COUNTY, DMR)
++	// back. OK types a line and sends it to the group; the window follows new messages
+ 	{ "A chat row opens Chat", "", "ok 6 8 1",
+-	  "screen=chat shows=Chat shows=CQ shows=No_chat_yet chat_hold=1 freq=144390000 mode=fm", 4, false },
+-	{ "A chat: Back releases the frequency", "ok 6 8 1", "back", "screen=aprs chat_hold=0 freq=453625000 mode=dmr pos=3",
+-	  1, false },
+-	{ "A chat: Home releases the frequency", "ok 6 8 1", "long:back", "screen=home chat_hold=0 freq=453625000 mode=dmr",
+-	  1, false },
++	  "screen=chat shows=Chat shows=CQ shows=No_chat_yet aprs_mode=1 toast=APRS_mode_on freq=144390000 mode=fm", 4,
++	  false },
++	{ "A chat: Back keeps APRS mode", "ok 6 8 1", "back", "screen=aprs aprs_mode=1 freq=144390000 mode=fm", 1, false },
++	{ "A chat: Back then Home shows APRS mode", "ok 6 8 1", "back long:back", "screen=aprs-mode aprs_mode=1", 2, false },
++	{ "A chat: long Back asks to stop APRS mode", "ok 6 8 1", "long:back", "screen=aprs-stop shows=Stop_APRS_mode", 1,
++	  false },
++	{ "A chat: Back on the ask keeps it", "ok 6 8 1", "long:back back", "screen=chat aprs_mode=1", 2, false },
++	{ "A chat: the hard exit stops APRS mode and the digipeater", "aprs:digi ok 6 8 1", "long:back ok",
++	  "screen=home aprs_mode=0 aprs_digi=0 freq=453625000 mode=dmr pos=3 toast=APRS_mode_off", 2, false },
+ 	{ "A chat: a line typed and sent", "ok 6 8 1", "ok 4 4 wait:1100 4 4 4 ok",
+-	  "screen=chat chat_sent=HI chat_count=1 shows=Q0SIM-7 shows=HI chat_hold=1", 7, false },
++	  "screen=chat chat_sent=HI chat_count=1 shows=Q0SIM-7 shows=HI aprs_mode=1", 7, false },
+ 	{ "A chat: a digit opens the editor typed", "ok 6 8 1", "4", "screen=message-text showsraw=G_", 1, false },
+-	{ "A chat: Back in the editor cancels", "ok 6 8 1", "ok 4 back back", "screen=chat chat_count=0 chat_hold=1", 4,
++	{ "A chat: Back in the editor cancels", "ok 6 8 1", "ok 4 back back", "screen=chat chat_count=0 aprs_mode=1", 4,
+ 	  false },
+ 	{ "A chat: a message received", "ok 6 8 1", "chat:G4ABC-9,Hello_all_from_the_hill",
+ 	  "shows=G4ABC-9 shows=Hello_all banner=none chat_unread=0", 0, false },
+@@ -1160,7 +1196,7 @@ static const flow_t flows[] = {
+ 	  false },
+ 	{ "A chat: opened, nothing unread", "chat:G4ABC-9,Hi chat:M0XYZ,Yo", "ok 6 8 1 back", "chat_unread=0 hides=new", 5,
+ 	  false },
+-	{ "A chat: a channel key says why", "ok 6 8 1", "zone+", "toast=Chat_open screen=chat freq=144390000", 1, false },
++	{ "A chat: a channel key says why", "ok 6 8 1", "zone+", "toast=APRS_mode_on screen=chat freq=144390000", 1, false },
+ 	{ "A chat: PTT refused", "ok 6 8 1", "pttdown", "tx=0 screen=chat", 1, false },
+ 	{ "A chat: long OK replies direct", "chat:G4ABC-9,Hello ok 6 8 1", "long:ok", "screen=compose shows=G4ABC-9", 1,
+ 	  false },
+@@ -1209,7 +1245,7 @@ static const flow_t flows[] = {
+ 	  "screen=message shows=Newer", 1, false },
+ 	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
+ 	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
+-	{ "A not in this build", "aprs:off", "ok 6 8 3", "toast=APRS:_not aprs_auto=0", 4, false },
++	{ "A not in this build", "aprs:off", "ok 6 8 4", "toast=APRS:_not aprs_auto=0", 4, false },
+ 	// The crash log and its report (docs/spec/crash-log.md): Settings > Advanced > Crash log, after the restart
+ 	{ "C crash log from Advanced", "crash:on", "ok 7 up ok down down down " ADV_BELOW_DIAG "down ok", "screen=crash shows=Fault_3 shows=Crash_Log crash_seen=1",
+ 	  9 + ADV_BELOW_DIAG_N, false },
+@@ -1429,10 +1465,13 @@ static const flow_t flows_mono[] = {
+ // DM-1701 key map only: the top side key, long waits
+ static const flow_t flows_k[] = {
+ 	LONG_MESSAGE_FLOWS
+-	// Digipeater mode's Home on a 160 px display: the stations heard, the repeated ones with the arrow (aprs.md 9.2);
+-	// the side keys that tune elsewhere say why not
++	// APRS mode's Home on a 160 px display: the stations heard, with the digipeater the repeated ones with the arrow
++	// (aprs.md 9.2); the side keys that tune elsewhere say why not
+ 	{ "A digipeater lists the stations heard", "aprs:digi wait:2000", "",
+-	  "screen=digipeater shows=Q1ABC-9 shows=Q2DEF-7 shows=Repeated_5", 0, false },
++	  "screen=aprs-mode shows=Q1ABC-9 shows=Q2DEF-7 shows=Repeated_5", 0, false },
++	{ "A APRS mode lists the stations heard", "aprs:mode wait:2000", "",
++	  "screen=aprs-mode shows=APRS shows=144.39 shows=Messages_0 shows=Q1ABC-9 hides=Repeated", 0, false },
++	{ "A APRS mode: a zone key says why", "aprs:mode", "user4", "toast=APRS_mode_on zone=0", 1, false },
+ 	{ "A digipeater: a zone key says why", "aprs:digi", "user4", "toast=Digipeater_on zone=0", 1, false },
+ 	{ "A digipeater: the knob says why", "aprs:digi", "enc+", "toast=Digipeater_on pos=3", 1, false },
+ 	{ "A digipeater: SK2 held says why", "aprs:digi", "long:sk2", "toast=Digipeater_on dual=0", 1, false },
+diff --git a/tests/host/uiSim.c b/tests/host/uiSim.c
+index 82bac57..ba1781d 100644
+--- a/tests/host/uiSim.c
++++ b/tests/host/uiSim.c
+@@ -57,6 +57,10 @@ static const struct { const char *name, *script; } gallery[] = {
+ 	{ "rx_private", "rx:9995678,0,p" },
+ 	{ "tx", "pttdown" },
+ 	{ "tx_aprs", "aprstx" },
++	{ "aprs_mode", "aprs:mode chat:G4ABC-9,Hello wait:20000" },	// APRS mode's Home (aprs.md 9.2)
++	{ "aprs_mode_digi", "aprs:digi" },
++	{ "aprs_stop", "aprs:mode long:back" },
++	{ "compose_not_listening", "ok 2 ok" },
+ 	{ "tx_private", "5 6 3 ok wait:5000 pttdown" },
+ 	{ "tx_dtmf", "down pttdown dtmf:5551234#" },	// DTMF sent on FM (radio-features.md 3.7)
+ 	{ "banner_message", "msg:9991234,Meet_at_the_north_lot_in_15_minutes._Bring_the_spare_battery." },
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index a678e0c..35d4170 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -176,7 +176,9 @@ APRS_FIELDS = {name: i for i, name in enumerate(
+      "dmr_gps", "to_is", "power", "ambiguity", "mute", "modem", "modem_tmp",
+      # the Packet settings (DM32-packet)
+      "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid",
+-     "pkt_frack", "pkt_retry", "pkt_maxframe", "pkt_paclen", "pkt_busy"])}
++     "pkt_frack", "pkt_retry", "pkt_maxframe", "pkt_paclen", "pkt_busy",
++     # APRS mode (aprs.md 9.2): 0 turns the digipeater off too
++     "mode"])}
+ # The packet modems (CONFIG_PKT; NinoTNC's mode numbers): names for "aprs set modem|modem_tmp NAME"
+ APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3, "gfsk9600": 2, "c4fsk19200": 1}
+ APRS_REGIONS = {"na": 0, "eu": 1, "au": 2, "nz": 3, "jp": 4, "cn": 5, "custom": 6}
