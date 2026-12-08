@@ -16,7 +16,8 @@ T = $(B)/tree
 
 .PHONY: test clean
 test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail \
-		$(B)/test_g3ruh
+		$(B)/test_g3ruh $(B)/test_qpsk_channel
+	$(RUN) $(B)/test_qpsk_channel
 	$(RUN) $(B)/test_g3ruh
 	$(RUN) $(B)/test_link
 	$(RUN) $(B)/test_term
@@ -68,6 +69,24 @@ $(B)/test_g3ruh: test_g3ruh.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 $(B)/test_audio: test_audio.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 	$(CC) $(CFLAGS) -I$(T) -I$(T)/core -o $@ test_audio.c $(T)/core/pkt/pkt_gfsk.c $(T)/core/pkt/pkt_qpsk.c \
 		$(T)/core/pkt/pkt_il2p_rx.c $(T)/core/pkt/pkt_afsk_il2p.c $(T)/core/pkt/il2p.c $(APRS_SRC) -lm
+
+# QPSK 3600's receiver on simulated FM channels (flat, mic to speaker, the HR_C7000 capture's measured response) and
+# on real captures (tests/qpsk/). `make qpsk-sweep` prints frames decoded against CNR (N=50 a point; WAVDIR=dir also
+# writes each point's audio, for pdn-soundmodem's decoder: tools/qpsk_pdn.sh)
+QPSK_SRC = ../src/pkt/pkt_qpsk.c ../src/pkt/pkt_il2p_rx.c ../src/pkt/il2p.c
+$(B)/test_qpsk_channel: test_qpsk_channel.c qpsk/cap_bad_fir.h $(QPSK_SRC) $(PKT_H)
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -I. -o $@ test_qpsk_channel.c $(QPSK_SRC) -lm
+
+$(B)/qpsk_sweep: test_qpsk_channel.c qpsk/cap_bad_fir.h $(QPSK_SRC) $(PKT_H)
+	mkdir -p $(B)
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I../src/pkt -I. -o $@ test_qpsk_channel.c $(QPSK_SRC) -lm
+
+N ?= 50
+.PHONY: qpsk-sweep
+qpsk-sweep: $(B)/qpsk_sweep
+	$(if $(WAVDIR),mkdir -p $(WAVDIR))
+	$(B)/qpsk_sweep sweep $(N) $(WAVDIR)
 
 # Corpus decoder (tools/corpus_check.py): no sanitizers, it only reads audio
 $(B)/decode_raw: decode_raw.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
