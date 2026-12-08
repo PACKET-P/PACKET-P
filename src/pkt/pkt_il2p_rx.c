@@ -3,10 +3,19 @@
 
 #include <string.h>
 
+#include "pkt_cap.h"
+
 enum { HUNT, READ };
 
 // pkt_cap.c where it is built (a radio's bench build); weak: the host tests run without it
-void pkt_cap_trigger(void) __attribute__((weak));
+void pkt_cap_event(uint8_t why) __attribute__((weak));
+
+static void cap_event(uint8_t why)
+{
+	if (pkt_cap_event != NULL) {
+		pkt_cap_event(why);	// a bench capture of the live input up to here (pkt_cap.c)
+	}
+}
 
 void pkt_il2p_rx_init(pkt_il2p_rx_t *r, bool crc, pkt_frame_cb frame, void *ctx)
 {
@@ -41,8 +50,7 @@ static void got_byte(pkt_il2p_rx_t *r, uint8_t b)
 		int rest = il2p_header(r->buf, r->crc, &r->hdr);
 		if (rest < 0 || (size_t)rest + IL2P_HDR_ENC > sizeof(r->buf)) {
 			r->bad_headers++;
-			if (pkt_cap_trigger != NULL)
-				pkt_cap_trigger();
+			cap_event(PKT_CAP_WHY_BAD_HEADER);
 			r->state = HUNT;	// the sync was noise or the header is lost; hunt again from here
 			return;
 		}
@@ -57,12 +65,12 @@ static void got_byte(pkt_il2p_rx_t *r, uint8_t b)
 		r->sr = 0;	// the frame's own bits must not make the next sync
 		if (k < 0 || (size_t)k > PKT_AX25_MAX) {
 			r->bad_frames++;
-			if (pkt_cap_trigger != NULL)
-				pkt_cap_trigger();	// a bench capture of the live input up to here (pkt_cap.c, CONFIG_AIR_RAW)
+			cap_event(PKT_CAP_WHY_BAD_FRAME);
 			return;
 		}
 		r->frames++;
 		r->fixed += (uint32_t)fixed + r->hdr.fixed;
+		cap_event(PKT_CAP_WHY_GOOD);
 		if (r->frame != NULL) {
 			r->frame(ax25, (size_t)k, r->ctx);
 		}

@@ -120,8 +120,8 @@ int main(int argc, char **argv)
 		       (unsigned)h->bad_frames, (unsigned)g.pre_hits);
 		return 0;
 	}
+	const pkt_il2p_rx_t *il = mode == 1 ? &q.il2p : &g.il2p;	// QPSK's own IL2P layer, else the GFSK one's
 	printf("frames: %u (syncs %u bad headers %u bad frames %u fixed %u; air: syncs %u bad headers %u bad %u)\n",
-	       frames, g.il2p.syncs, g.il2p.bad_headers, g.il2p.bad_frames, g.il2p.fixed, a.syncs, a.bad_headers,
-	       a.bad_frames);
+	       frames, il->syncs, il->bad_headers, il->bad_frames, il->fixed, a.syncs, a.bad_headers, a.bad_frames);
 	return 0;
 }

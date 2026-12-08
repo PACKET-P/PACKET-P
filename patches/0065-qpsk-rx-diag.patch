@@ -1,0 +1,1053 @@
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+index 635f153..aea31fd 100644
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -381,12 +381,34 @@ static void dmr_disarm(void)
+ static bool afsk_tx_route(bool on);
+ static void aprs_listen_route(bool on);
+ 
++#if CONFIG_PKT_DIAG
++// DM32-packet's receive diagnostics (hrc_afsk_board_t.rx_regs): the FD6818's audio settings at a frame's sync, read
++// on the bus: 0x43 the bandwidth word, 0x2B the mode word (de-emphasis and low-pass in b10:8), 0x7E, 0x47, 0x48 (the FM
++// and DMR set-ups differ there)
++static uint8_t afsk_rx_regs(uint32_t *out, uint8_t max)
++{
++	static const uint8_t regs[] = { 0x43, 0x2B, 0x7E, 0x47, 0x48 };
++	uint8_t n = 0;
++	if (fd.bus == NULL) {
++		return 0;
++	}
++	while (n < max && n < sizeof(regs)) {
++		out[n] = rfbus_read(fd.bus, regs[n]);
++		n++;
++	}
++	return n;
++}
++#endif
++
+ // PCM amplitude per AFSK level step: 50 (nominal) = 450, about 3.2 kHz peak. The tones go out with the microphone on
+ // the DMR path (afsk_tx_route), where they come out much hotter than with it on the FM path, with mark about 4 dB
+ // under space. Bench, 25 kHz: 435 gave 3.1 kHz peak, 725 4.7 kHz; 1450 and up are limited near 5.2 kHz
+ static const hrc_afsk_board_t afsk_board = {
+ 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = 9,
+ 	.c4_shift = 16, .c4_hz_x10 = 287,	// as the air interface's (air_softtx.c)
++#if CONFIG_PKT_DIAG
++	.rx_regs = afsk_rx_regs,
++#endif
+ };
+ #endif
+ 
+diff --git a/config/features.mk b/config/features.mk
+index 9b4a7c5..16cfa96 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -351,6 +351,11 @@ CONFIG_AIR_RAW ?= n
+ # DM32-packet bench: debug link commands for the transmit waveform experiments (DL_CHIP_SOC_WAVE, DL_CHIP_SOFT_C4,
+ # the modulator registers in the register window) and the software modulator's extra figures. Off in images. Needs PKT
+ CONFIG_PKT_BENCH ?= n
++# DM32-packet diagnostics: the FM receivers' input captured losslessly in the board's scratch RAM (the parked codec's
++# window), frozen after a failed or a good frame (debug link CAP_ARM/CAP_READ), QPSK 3600's per-sync records (the
++# board's receive settings, the receiver's figures, the outcome) and its flat receive and transmit switches (debug
++# link aprs_set qpsk_rx_flat / qpsk_tx_flat, view section pkt_diag). Off in images. Needs PKT
++CONFIG_PKT_DIAG ?= n
+ # DM32-packet: 4800GI (GFSK 4800) sent by the software modulator keyed in FM, as 9600CI is, instead of the chip's
+ # physical layer (outer two levels through its DMR pulse). Off: not built, 4800GI stays on the chip. Needs PKT
+ CONFIG_PKT_GFSK_SOFT ?= n
+@@ -373,7 +378,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_GFSK_SOFT PKT_RX_WIDE MBE2400
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE MBE2400
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+@@ -445,6 +450,7 @@ $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,DMR),,x)),$(error CONF
+ $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,DEBUGLINK),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_DEBUGLINK=y))
+ $(if $(and $(call feature_on,APRS_CHAT),$(if $(call feature_on,APRS_RX),,x)),$(error CONFIG_APRS_CHAT=y needs CONFIG_APRS_RX=y))
+ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
++$(if $(and $(call feature_on,PKT_DIAG),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_DIAG=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_GFSK_SOFT),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_GFSK_SOFT=y needs CONFIG_PKT=y))
+ ifneq ($(call feature_on,DEBUGLINK),)
+   ifeq ($(call feature_on,HOSTLINK),)
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 9051470..4605fa8 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -382,6 +382,40 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms);
+ // debug link drains. On while asked for; costs the ring's static RAM only
+ void aprs_rx_tap(bool on, uint8_t shift);
+ uint16_t aprs_rx_tap_read(int8_t *buf, uint16_t max, uint32_t *lost);
++// QPSK 3600's receive diagnostics (DM32-packet, CONFIG_PKT_DIAG; otherwise the switches refuse and there are no
++// records): per IL2P sync on the FM audio, the board's receive settings (hal_afsk_t.rx_diag) and the receiver's own
++// figures, finished with the frame's outcome; and two RAM-only switches for the QPSK mode
++#define APRS_QDIAG_REGS		8
++#define APRS_QDIAG_BURSTS	6
++enum {
++	APRS_QDIAG_READING = 0,	// the frame is still being read
++	APRS_QDIAG_GOOD,
++	APRS_QDIAG_BAD_HEADER,
++	APRS_QDIAG_BAD_FRAME,
++	APRS_QDIAG_CUT,		// the receiver stopped (or was started again) before the frame's end
++};
++#define APRS_QDIAG_F_RX_FLAT	0x01u	// the receive band-pass was off (hal_afsk_t.rx_flat) at the sync
++#define APRS_QDIAG_F_TX_FLAT	0x02u	// flat transmit was set
++typedef struct {
++	uint32_t seq;		// the sync's number since the start (1 the first)
++	uint32_t ms;		// when it was found
++	uint32_t cap_at;	// pkt_cap_fed() then: its sample number in the capture (pkt_cap.h)
++	uint8_t result;		// APRS_QDIAG_*
++	uint8_t flags;		// APRS_QDIAG_F_*
++	uint8_t nregs;		// regs filled
++	uint16_t peak;		// the largest |sample| from the sync to the end
++	uint16_t fixed;		// IL2P's corrected bytes (a good frame)
++	uint16_t bytes;		// the frame's IL2P bytes (header and payload) as the header gave them
++	int32_t pwr, terr;	// the QPSK receiver's average symbol power and timing integrator at the sync
++	int32_t terr_end;	// its timing integrator at the end
++	uint32_t regs[APRS_QDIAG_REGS];	// the board's receive settings at the sync (hal_afsk_t.rx_diag)
++} aprs_qdiag_t;
++// which 0: the receive band-pass off while QPSK listens (hal_afsk_t.rx_flat); 1: QPSK sent flat (no band-pass, no
++// pre-emphasis: aprs_rf_job_t.flat). False: not built, or no such switch
++bool aprs_qdiag_set(uint8_t which, bool on);
++uint8_t aprs_qdiag_flags(void);		// APRS_QDIAG_F_* as set now
++// The records, newest first, up to max; *syncs the syncs seen since the start. Returns how many
++uint8_t aprs_qdiag_bursts(aprs_qdiag_t *out, uint8_t max, uint32_t *syncs);
+ #endif
+ // A decoded AX.25 frame (without the FCS): from the demodulator, or the tests
+ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 195724c..e812fd3 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -22,6 +22,7 @@
+ #include "pkt/pkt_g3ruh.h"
+ #include "pkt/pkt_qpsk.h"
+ #include "pkt/pkt_afsk_il2p.h"
++#include "pkt/pkt_cap.h"
+ #endif
+ 
+ #define TAIL_FLAGS	3
+@@ -1837,6 +1838,154 @@ static union {
+ } pkt_rx;
+ #endif
+ static uint8_t rx_modem = APRS_MODEM_AFSK;
++#if CONFIG_PKT_DIAG
++// QPSK 3600's receive diagnostics (aprs.h aprs_qdiag_*): a record per IL2P sync, written by the radio task, read by the
++// debug link's (records under the lock); the two switches
++static struct {
++	aprs_qdiag_t rec[APRS_QDIAG_BURSTS];
++	uint8_t head;		// the newest record
++	bool open;		// rec[head] is still being read
++	uint32_t syncs;
++	uint32_t bh, bf, fr, fx;	// the IL2P layer's counters at its sync
++	volatile bool rx_flat, tx_flat;
++	bool flat_on;		// the board's receive band-pass is off by our hand (hal_afsk_t.rx_flat(true) last)
++} qd;
++
++bool aprs_qdiag_set(uint8_t which, bool on)
++{
++	if (which == 0) {
++		qd.rx_flat = on;	// applied by the receive service's next poll
++		return true;
++	}
++	if (which == 1) {
++		qd.tx_flat = on;	// the next QPSK job
++		return true;
++	}
++	return false;
++}
++
++uint8_t aprs_qdiag_flags(void)
++{
++	return (uint8_t)((qd.rx_flat ? APRS_QDIAG_F_RX_FLAT : 0u) | (qd.tx_flat ? APRS_QDIAG_F_TX_FLAT : 0u));
++}
++
++uint8_t aprs_qdiag_bursts(aprs_qdiag_t *out, uint8_t max, uint32_t *syncs)
++{
++	LOCK();
++	*syncs = qd.syncs;
++	uint32_t have = qd.syncs < APRS_QDIAG_BURSTS ? qd.syncs : APRS_QDIAG_BURSTS;
++	uint8_t k = 0;
++	for (; k < max && k < have; k++) {
++		out[k] = qd.rec[(qd.head + APRS_QDIAG_BURSTS - k) % APRS_QDIAG_BURSTS];
++	}
++	UNLOCK();
++	return k;
++}
++
++// The open record finished (lock held)
++static void qd_end(uint8_t result)
++{
++	aprs_qdiag_t *r = &qd.rec[qd.head];
++	const pkt_il2p_rx_t *il = &pkt_rx.q.il2p;
++	r->result = result;
++	r->terr_end = pkt_rx.q.terr;
++	if (result == APRS_QDIAG_GOOD) {
++		r->fixed = (uint16_t)(il->fixed - qd.fx);
++	}
++	if (result != APRS_QDIAG_BAD_HEADER && result != APRS_QDIAG_CUT && il->need > IL2P_HDR_ENC) {
++		r->bytes = il->need;
++	}
++	qd.open = false;
++}
++
++// After a block through the QPSK receiver (radio task): the open record's outcome, or a new sync's snapshot. Frames are
++// longer than a block (a header alone is 33 ms), so a block holds at most one end and one sync
++static void qd_block(uint16_t peak, uint32_t now_ms)
++{
++	const pkt_il2p_rx_t *il = &pkt_rx.q.il2p;
++	if (qd.open) {
++		aprs_qdiag_t *r = &qd.rec[qd.head];
++		uint8_t res = il->frames != qd.fr ? APRS_QDIAG_GOOD : il->bad_frames != qd.bf ? APRS_QDIAG_BAD_FRAME :
++			      il->bad_headers != qd.bh ? APRS_QDIAG_BAD_HEADER : APRS_QDIAG_READING;
++		LOCK();
++		if (peak > r->peak) {
++			r->peak = peak;
++		}
++		if (res != APRS_QDIAG_READING) {
++			qd_end(res);
++		} else if (r->bytes == 0 && il->need > IL2P_HDR_ENC) {
++			r->bytes = il->need;	// the header decoded
++		}
++		UNLOCK();
++	}
++	if (qd.open || !pkt_il2p_rx_busy(il)) {
++		return;
++	}
++	// A sync in this block: the board's settings first, outside the lock (bus reads)
++	uint32_t regs[APRS_QDIAG_REGS];
++	uint8_t nr = 0;
++	if (board.afsk != NULL && board.afsk->rx_diag != NULL) {
++		nr = board.afsk->rx_diag(regs, APRS_QDIAG_REGS);
++		nr = nr > APRS_QDIAG_REGS ? APRS_QDIAG_REGS : nr;
++	}
++	LOCK();
++	qd.head = (uint8_t)((qd.head + 1u) % APRS_QDIAG_BURSTS);
++	aprs_qdiag_t *r = &qd.rec[qd.head];
++	memset(r, 0, sizeof(*r));
++	r->seq = ++qd.syncs;
++	r->ms = now_ms;
++	r->cap_at = pkt_cap_fed();	// the end of this block: the sync is up to a block earlier
++	r->flags = (uint8_t)((qd.flat_on ? APRS_QDIAG_F_RX_FLAT : 0u) | (qd.tx_flat ? APRS_QDIAG_F_TX_FLAT : 0u));
++	r->peak = peak;
++	r->pwr = pkt_rx.q.pwr;
++	r->terr = pkt_rx.q.terr;
++	r->nregs = nr;
++	memcpy(r->regs, regs, nr * sizeof(regs[0]));
++	qd.bh = il->bad_headers;
++	qd.bf = il->bad_frames;
++	qd.fr = il->frames;
++	qd.fx = il->fixed;
++	qd.open = true;
++	UNLOCK();
++}
++
++// The receive band-pass off while QPSK listens with the switch on, and back on once either stops (radio task, every
++// poll: a retune or a transmission's set-up puts the band-pass back; hal_afsk_t.rx_flat is idempotent)
++static void qd_flat(bool listening)
++{
++	const hal_afsk_t *h = board.afsk;
++	if (h == NULL || h->rx_flat == NULL) {
++		return;
++	}
++	if (listening && qd.rx_flat) {
++		h->rx_flat(true);
++		qd.flat_on = true;
++	} else if (qd.flat_on) {
++		h->rx_flat(false);
++		qd.flat_on = false;
++	}
++}
++#elif CONFIG_PKT
++bool aprs_qdiag_set(uint8_t which, bool on)
++{
++	(void)which;
++	(void)on;
++	return false;
++}
++
++uint8_t aprs_qdiag_flags(void)
++{
++	return 0;
++}
++
++uint8_t aprs_qdiag_bursts(aprs_qdiag_t *out, uint8_t max, uint32_t *syncs)
++{
++	(void)out;
++	(void)max;
++	*syncs = 0;
++	return 0;
++}
++#endif
+ #if CONFIG_PKT
+ // C4FSK and GFSK: heard on the baseband path (radio_sm.c: an air session or the receive tap), not this one
+ #define APRS_MODEM_AIR(m)	(pkt_mode_info(m) != NULL && pkt_mode_info(m)->path == PKT_PATH_BASEBAND)
+@@ -1897,16 +2046,24 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
+ 	if (tap_on) {
+ 		tap_put(s, n);
+ 	}
++	pkt_cap_feed(s, n);	// the bench capture (CONFIG_AIR_RAW, CONFIG_PKT_DIAG; else nothing): what the receivers get
+ #endif
++	uint16_t peak = 0;
+ 	for (size_t i = 0; i < n; i++) {
+ 		uint16_t m = (uint16_t)(s[i] < 0 ? -(int32_t)s[i] : s[i]);
+-		if (m > aprs_s.rx_peak) {
+-			aprs_s.rx_peak = m;
++		if (m > peak) {
++			peak = m;
+ 		}
+ 	}
++	if (peak > aprs_s.rx_peak) {
++		aprs_s.rx_peak = peak;
++	}
+ #if CONFIG_PKT
+ 	if (rx_modem == PKT_MODE_QPSK3600) {
+ 		pkt_qpsk_rx(&pkt_rx.q, s, n);
++#if CONFIG_PKT_DIAG
++		qd_block(peak, now_ms);
++#endif
+ 		return;
+ 	}
+ #endif
+@@ -1917,6 +2074,13 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
+ static void rx_modem_init(uint8_t m)
+ {
+ 	rx_modem = m;
++#if CONFIG_PKT_DIAG
++	if (qd.open) {
++		LOCK();
++		qd_end(APRS_QDIAG_CUT);	// before the receiver's counters start again
++		UNLOCK();
++	}
++#endif
+ #if CONFIG_PKT
+ 	if (m == PKT_MODE_QPSK3600) {
+ 		pkt_qpsk_rx_init(&pkt_rx.q, demod_frame, NULL);
+@@ -2014,6 +2178,9 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
+ 	if (!want) {
+ 		aprs_s.rx_retry_wait = false;	// a refusal's wait is for the try it followed, not a later one
+ 	}
++#if CONFIG_PKT_DIAG
++	qd_flat(aprs_s.rx_running && rx_modem == PKT_MODE_QPSK3600 && r->fm_rx);
++#endif
+ 	if (aprs_s.rx_running && own) {
+ 		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
+ 		uint16_t k;
+@@ -2241,6 +2408,9 @@ static bool take_pkt(aprs_rf_job_t *job, const route_t *rt)
+ 	} else {
+ 		pkt_qpsk_tx_start(&pcm_tx, aprs_s.tones, units, 0);
+ 		job->pcm = true;
++#if CONFIG_PKT_DIAG
++		job->flat = qd.tx_flat;	// the receive diagnostics' switch: no band-pass, no pre-emphasis
++#endif
+ 	}
+ 	aprs_s.v.rf_active = true;
+ 	aprs_changed();
+diff --git a/core/config.h b/core/config.h
+index c727e84..e128980 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -350,6 +350,11 @@
+ #ifndef CONFIG_PKT_BENCH
+ #define CONFIG_PKT_BENCH		0
+ #endif
++// DM32-packet receive diagnostics: the FM receivers' input captured in the board's scratch RAM, QPSK's per-sync records
++// and flat switches
++#ifndef CONFIG_PKT_DIAG
++#define CONFIG_PKT_DIAG			0
++#endif
+ // DM32-packet: 4800GI by the software modulator keyed in FM (as 9600CI), not the chip's physical layer; off by default
+ #ifndef CONFIG_PKT_GFSK_SOFT
+ #define CONFIG_PKT_GFSK_SOFT		0
+@@ -547,6 +552,9 @@
+ #if CONFIG_AIR_RAW && !CONFIG_AIR
+ #error "CONFIG_AIR_RAW needs CONFIG_P25 or CONFIG_NXDN (an air-framed mode)"
+ #endif
++#if CONFIG_PKT_DIAG && !CONFIG_PKT
++#error "CONFIG_PKT_DIAG needs CONFIG_PKT"
++#endif
+ #if CONFIG_AIR_RAW && !CONFIG_DEBUGLINK
+ #error "CONFIG_AIR_RAW needs CONFIG_DEBUGLINK"
+ #endif
+diff --git a/core/debuglink/debuglink.h b/core/debuglink/debuglink.h
+index d401e0d..40b1550 100644
+--- a/core/debuglink/debuglink.h
++++ b/core/debuglink/debuglink.h
+@@ -60,6 +60,7 @@ enum {
+ 	DL_VIEW_NXDN,		// NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c)
+ 	DL_VIEW_POWER,		// the power levels' drives and the DMR PA key-up (were in DL_VIEW_CORE until view version 6)
+ 	DL_VIEW_PKT,		// DM32-packet: the PACKET channel, the radio's own link, the receivers' counters (pkt.*)
++	DL_VIEW_PKT_DIAG,	// DM32-packet: the receive capture and QPSK's per-sync records (cap.*, qd.*; CONFIG_PKT_DIAG)
+ 	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
+ #if CONFIG_DEBUGLINK_DMRIP
+ 	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)
+@@ -161,7 +162,7 @@ void debuglink_view_dmr_ext(dl_text_t *t);
+ // The roam section (debuglink_view_roam.c); built without CONFIG_DMR_ROAMING it says "roam.built=0"
+ void debuglink_view_roam(const radio_view_t *v, dl_text_t *t);
+ // APRS (debuglink_aprs.c): the aprs section and the APRS command; without CONFIG_APRS "aprs.built=0" / unavailable
+-void debuglink_view_aprs(uint8_t part, dl_text_t *t);	// part 0: state and counters, 1: settings
++void debuglink_view_aprs(uint8_t part, dl_text_t *t);	// part 0: state and counters, 1: settings, 2 pkt, 3 pkt_diag
+ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+ // The position service (debuglink_position.c): the pos keys of the aprs sections, and its part of the APRS command
+ // (the position settings' fields, NMEA as from the host). True: the request was its own, *st the answer
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 623ae7a..10ea3bf 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -68,6 +68,41 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+ 		return;
+ 	}
+ #if CONFIG_PKT
++	if (part == 3) {
++		// DM32-packet's receive diagnostics: the capture (pkt_cap.h; offsets from its oldest sample, which is sample
++		// number cap.first since the arm), the switches, and QPSK's per-sync records, newest first, each
++		// seq,ms,result,flags,peak,bytes,fixed,pwr,terr,terr_end,cap_at,regs (result 0 reading, 1 good, 2 bad header,
++		// 3 bad frame, 4 cut; flags b0 receive flat, b1 transmit flat; regs hal_afsk_t.rx_diag's, hex, ':' between)
++		static const char *const cap_states[] = { "off", "running", "frozen", "after" };
++		static const char *const cap_whys[] = { "none", "bad", "bad_header", "bad_frame", "good", "full" };
++		pkt_cap_info_t ci;
++		pkt_cap_info(&ci);
++		uint32_t first = ci.fed - ci.have;
++		dl_text(t, "qd.built=%u\nqd.flags=%u\n", CONFIG_PKT_DIAG, aprs_qdiag_flags());
++		dl_text(t, "cap.state=%s\ncap.why=%s\ncap.mask=%u\ncap.size=%u\ncap.after=%u\ncap.fed=%u\ncap.first=%u\n"
++			"cap.trig=%d\n", cap_states[ci.state + 2], ci.why < 6u ? cap_whys[ci.why] : "?", ci.mask,
++			(unsigned)ci.size, (unsigned)ci.after, (unsigned)ci.fed, (unsigned)first,
++			ci.why == PKT_CAP_WHY_NONE || ci.why == PKT_CAP_WHY_FULL ? -1 : (int)(ci.trig - first));
++#if CONFIG_PKT_DIAG
++		static aprs_qdiag_t b[APRS_QDIAG_BURSTS];	// the debug link task only: off its stack
++		uint32_t syncs;
++		uint8_t nb = aprs_qdiag_bursts(b, APRS_QDIAG_BURSTS, &syncs);
++		dl_text(t, "qd.syncs=%u\n", (unsigned)syncs);
++		for (uint8_t i = 0; i < nb; i++) {
++			char line[160];	// one piece: a full reply drops the line whole
++			size_t at = dl_fmt(line, sizeof(line), "qd.b%u=%u,%u,%u,%u,%u,%u,%u,%ld,%ld,%ld,%u,", i,
++					   (unsigned)b[i].seq, (unsigned)b[i].ms, b[i].result, b[i].flags, b[i].peak,
++					   b[i].bytes, b[i].fixed, (long)b[i].pwr, (long)b[i].terr, (long)b[i].terr_end,
++					   (unsigned)b[i].cap_at);
++			for (uint8_t k = 0; k < b[i].nregs; k++) {
++				at += dl_fmt(line + at, sizeof(line) - at, k == 0 ? "%lx" : ":%lx",
++					     (unsigned long)b[i].regs[k]);
++			}
++			dl_text(t, "%s\n", line);
++		}
++#endif
++		return;
++	}
+ 	if (part == 2) {
+ 		// DM32-packet: its own section (the aprs one is full)
+ 	{
+@@ -299,6 +334,10 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+ 		}
+ 		c.pkt_busy_carrier = val != 0;
+ 		break;
++	case DL_APRS_F_QPSK_RX_FLAT:
++	case DL_APRS_F_QPSK_TX_FLAT:
++		return val <= 1u && aprs_qdiag_set((uint8_t)(field - DL_APRS_F_QPSK_RX_FLAT), val != 0) ? DL_ST_OK
++											    : DL_ST_BAD_ARG;
+ #endif
+ 	case DL_APRS_F_POWER:
+ 		if (val > board.power_count) {
+@@ -442,13 +481,34 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 		out[2] = (uint8_t)(k >> 8);
+ 		return 3u + k;
+ 	}
+-	case DL_APRS_OP_CAP_ARM:
+-		if (n >= 1u && a[0] == 1u) {
++	case DL_APRS_OP_CAP_ARM: {
++		uint8_t mode = n >= 1u ? a[0] : 0u;
++		if (mode > 3u) {
++			st = DL_ST_BAD_ARG;
++			break;
++		}
++#if CONFIG_PKT_DIAG
++		if (!pkt_cap_has_buffer()) {
++			// The board's scratch RAM (seconds of audio), taken at the first arm: it parks the stock codec until the
++			// next boot. A quarter of it is kept after the trigger
++			uint32_t bytes = 0;
++			void *p = board.system != NULL && board.system->scratch != NULL ?
++					  board.system->scratch(&bytes, pkt_cap_revoke) : NULL;
++			if (p == NULL || bytes < 2u * PKT_CAP_SAMPLES) {
++				st = DL_ST_UNAVAILABLE;
++				break;
++			}
++			pkt_cap_buffer((int16_t *)p, bytes / 2u, bytes / 8u);
++		}
++#endif
++		if (mode == 1u) {
+ 			pkt_cap_arm_once();	// one ring's worth, then frozen (the direct receive path's experiments)
+ 		} else {
+-			pkt_cap_arm();
++			pkt_cap_arm_on(mode == 2u ? PKT_CAP_ON_GOOD : mode == 3u ? (PKT_CAP_ON_GOOD | PKT_CAP_ON_BAD) :
++						    PKT_CAP_ON_BAD);
+ 		}
+ 		break;
++	}
+ 	case DL_APRS_OP_CAP_READ: {
+ 		if (n != 4) {
+ 			st = DL_ST_BAD_ARG;
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index b2b13b2..4dc5703 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -235,7 +235,9 @@ enum {
+ 	DL_APRS_OP_L2_ACCEPT,		// u8: incoming links on / off (RAM only)
+ 	DL_APRS_OP_MON,			// u8: the frame monitor on / off (the serial terminal's MONITOR, RAM only)
+ 	DL_APRS_OP_MON_READ,		// -> n u16, n bytes of monitor lines
+-	DL_APRS_OP_CAP_ARM,		// CONFIG_AIR_RAW: the live demodulator's input capture (pkt_cap.h) armed again
++	DL_APRS_OP_CAP_ARM,		// CONFIG_AIR_RAW, CONFIG_PKT_DIAG: the live demodulator's input capture (pkt_cap.h)
++					// armed again: [mode u8] 0 (or none) until a failed frame, 1 one ring's worth, 2 until a
++					// good IL2P frame, 3 until either (-> UNAVAILABLE: no ring; view section pkt_diag cap.*)
+ 	DL_APRS_OP_CAP_READ,		// offset u32 -> frozen u8, n u16, n int16 LE samples (from the oldest)
+ 	// CONFIG_APRS_CHAT (aprs.md 14; view keys aprs.chat_*)
+ 	DL_APRS_OP_CHAT_SEND,		// text: a line to the group (-> REFUSED: no callsign or frequency, bad text, queue full)
+@@ -291,6 +293,9 @@ enum {
+ 	DL_APRS_F_PKT_PACLEN,
+ 	DL_APRS_F_PKT_BUSY,		// the baseband modes' CSMA: 0 the decoder only, 1 the carrier too (saved)
+ 	DL_APRS_F_MODE,			// APRS mode 0 off, 1 Hold, 2 Scan (aprs.md 9.2, 9.3; 0 and 2 turn the digipeater off)
++	// CONFIG_PKT_DIAG (DM32-packet's QPSK receive diagnostics, RAM only; view section pkt_diag): 0/1
++	DL_APRS_F_QPSK_RX_FLAT,		// the receive band-pass off while QPSK 3600 listens (hal_afsk_t.rx_flat)
++	DL_APRS_F_QPSK_TX_FLAT,		// QPSK 3600 sent with no band-pass and no pre-emphasis (aprs_rf_job_t.flat)
+ };
+ 
+ // DL_CMD_SNMP operations (first payload byte; docs/spec/debuglink.md 3.17)
+diff --git a/core/debuglink/debuglink_view.c b/core/debuglink/debuglink_view.c
+index 606712a..9abd03d 100644
+--- a/core/debuglink/debuglink_view.c
++++ b/core/debuglink/debuglink_view.c
+@@ -608,7 +608,7 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
+ 						  "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
+ 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
+ 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
+-						  "t3_ra", "p25", "p25_trunk", "nxdn", "power", "pkt",
++						  "t3_ra", "p25", "p25_trunk", "nxdn", "power", "pkt", "pkt_diag",
+ #if CONFIG_DEBUGLINK_DMRIP
+ 						  "dmrip",
+ #endif
+@@ -768,6 +768,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
+ 			(unsigned)v->aprs_tail_max_us);
+ #endif
+ 		break;
++	case DL_VIEW_PKT_DIAG:
++		debuglink_view_aprs(3, t);
++		break;
+ 	case DL_VIEW_NXDN:
+ 		debuglink_view_nxdn(v, t);
+ 		break;
+diff --git a/core/hostlink/build_info.c b/core/hostlink/build_info.c
+index 32a6483..4774688 100644
+--- a/core/hostlink/build_info.c
++++ b/core/hostlink/build_info.c
+@@ -176,6 +176,9 @@ static const char features[] =
+ #if CONFIG_AIR_RAW
+ 	"AIR_RAW,"
+ #endif
++#if CONFIG_PKT_DIAG
++	"PKT_DIAG,"
++#endif
+ #if CONFIG_BCAST_FM
+ 	"BCAST_FM,"
+ #endif
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index 79d8af7..6b3d9e9 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -695,13 +695,16 @@ The state is in the `aprs` and `aprs_set` view sections.
+ | 2 STATUS | text | a status packet (`>text`); `DL_ST_REFUSED` as above |
+ | 3 MESSAGE | `CALL text` (addressee, one space, the text) | an APRS message with acks and retries; `DL_ST_BUSY` while one is still waiting |
+ | 4 TEST_CALL | callsign, 0-9 characters | a RAM-only callsign override for bench tests; empty = back to the radio name. Not saved |
+-| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc, 1 19200 C4FSK IL2Pc, 0 9600 GFSK AX.25 (G3RUH; the radio holds and shows it as 15, and takes 15 too, here and in 29 pkt_mode); 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30 (28 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0 off, 1 Hold, 2 Scan, `aprs.md` 9.2, 9.3: 0 and 2 turn the digipeater off, 20 digi set on turns the mode to Hold, and 2 with 13 kiss on reads back 1). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
++| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc, 1 19200 C4FSK IL2Pc, 0 9600 GFSK AX.25 (G3RUH; the radio holds and shows it as 15, and takes 15 too, here and in 29 pkt_mode); 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30 (28 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0 off, 1 Hold, 2 Scan, `aprs.md` 9.2, 9.3: 0 and 2 turn the digipeater off, 20 digi set on turns the mode to Hold, and 2 with 13 kiss on reads back 1), 41 qpsk_rx_flat and 42 qpsk_tx_flat (`CONFIG_PKT_DIAG`, DM32-packet's QPSK receive diagnostics, RAM only, 0/1: the receive band-pass off while QPSK 3600 listens, and QPSK 3600 sent with no band-pass and no pre-emphasis; bad argument in other builds). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
+ | 6 NMEA | an NMEA sentence | taken as a host position (`$GPRMC` / `$GPGGA` with a valid checksum). Answered by the position service; unavailable in a build without its host half |
+ | 18 CHAT_SEND | text | `CONFIG_APRS_CHAT` ([aprs.md](aprs.md) 14): a line to the Chat group, once, no message number; `DL_ST_REFUSED` without a callsign or frequency, for bad text (empty, over 67 characters, not printable ASCII) or a full transmit queue |
+ | 19 CHAT_READ | first u8 | the Chat ring from record `first` (0 the oldest): reply count u8 (records in the ring), first u8, n u8, then n records, each ours u8 (1: sent by us), age_s u32 LE, the sender NUL-terminated, the text NUL-terminated; as many as fit the reply (read on from first + n) |
+ | 20 CHAT_GROUP | text, 1-9 letters and digits | the Chat group, upper-cased and saved; bad argument otherwise |
+ 
+-Ops 7-17 are DM32-packet's packet bench and connected-mode ones (`debuglink_proto.h`).
++Ops 7-17 are DM32-packet's packet bench and connected-mode ones (`debuglink_proto.h`). Op 16 CAP_ARM takes a mode u8: 0 (or none)
++freezes the receive capture after a failed frame, 1 when one ring's worth is in, 2 after a good IL2P frame, 3 after
++either; a `CONFIG_PKT_DIAG` build takes the board's scratch RAM for it at the first arm and answers
++`DL_ST_UNAVAILABLE` without one. Its state and QPSK 3600's per-sync records are in the `pkt_diag` view section.
+ 
+ `rfoundry_debug.py aprs send | status TEXT | msg CALL TEXT | call [CALL] | set FIELD VALUE | nmea SENTENCE | chat TEXT |
+ chat-read | chat-group GROUP`; from Python `chat_send(text)`, `chat_read()` (a list of `ours age_s from text` dicts,
+diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
+index e062b8d..1ce4a67 100644
+--- a/hal/hal_afsk.h
++++ b/hal/hal_afsk.h
+@@ -67,6 +67,10 @@ typedef struct {
+ 	// Optional (NULL: none): the receive path's band-pass off (on = true) or back on, for a baseband mode heard on FM.
+ 	// Idempotent and cheap: the core calls it every poll, a retune or a transmission may have put the band-pass back
+ 	void (*rx_flat)(bool on);
++	// Optional (NULL: none; DM32-packet's receive diagnostics, CONFIG_PKT_DIAG): the receive path's settings now, for a
++	// snapshot at a frame's sync: up to max register values into regs, returning how many. Which registers, in which
++	// order, is the board's (its hardware page). Radio task; a few bus reads
++	uint8_t (*rx_diag)(uint32_t *regs, uint8_t max);
+ } hal_afsk_t;
+ 
+ #endif
+diff --git a/hal/hal_system.h b/hal/hal_system.h
+index 9fdbaec..ba950bb 100644
+--- a/hal/hal_system.h
++++ b/hal/hal_system.h
+@@ -103,6 +103,11 @@ typedef struct {
+ 	// application's base, a first stage included, to the end of the data's load copy). read() reads it: the support
+ 	// info's image hash (docs/spec/support-info.md 3)
+ 	void (*image)(uint32_t *addr, uint32_t *len);
++	// Optional (NULL: none; DM32-packet's receive diagnostics, CONFIG_PKT_DIAG): a large block of RAM no one else uses
++	// until the next boot (the HR_C7000 radios: the stock codec's window, the codec stopped for good). Word aligned;
++	// *size its bytes. revoke (may be NULL) is called, from any task, when the board needs it back (the RAM-monitor
++	// entry loads its stub there): the user stops writing to it at once and doesn't use it again
++	void *(*scratch)(uint32_t *size, void (*revoke)(void));
+ #if defined(CONFIG_STUB_ENTRY) && CONFIG_STUB_ENTRY
+ 	uint32_t stub_run_addr;		// last, so a file built without config.h sees the same layout before it
+ 	// Optional (NULL: any image): the loaded image may run here. The STM32 refuses one that doesn't feed the IWDG
+diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
+index 7792a85..e095674 100644
+--- a/platform/hrc7000/hrc_afsk.c
++++ b/platform/hrc7000/hrc_afsk.c
+@@ -267,6 +267,25 @@ static void rx_flat(bool on)
+ }
+ #endif
+ 
++#if CONFIG_PKT_DIAG && CONFIG_APRS_RX && CONFIG_DMR
++// The receive path's settings for a snapshot (hal_afsk_t.rx_diag): FM_BANDWIDTH (b6 the band-pass, b4 pre-emphasis,
++// b3:0 the wide steps), RF_MODE (b23:16 the AF gain), FM_DEV_COEF, then the board's (its RF chip)
++static uint8_t rx_diag(uint32_t *regs, uint8_t max)
++{
++	if (modem == NULL || max < 3u) {
++		return 0;
++	}
++	regs[0] = hrc7000_rd(modem, C7_FM_BANDWIDTH);
++	regs[1] = hrc7000_rd(modem, C7_RF_MODE);
++	regs[2] = hrc7000_rd(modem, C7_FM_DEV_COEF);
++	uint8_t n = 3;
++	if (hooks != NULL && hooks->rx_regs != NULL) {
++		n = (uint8_t)(n + hooks->rx_regs(regs + 3, (uint8_t)(max - 3u)));
++	}
++	return n;
++}
++#endif
++
+ const hal_afsk_t hrc_afsk = {
+ 	.tx_start = tx_start,
+ 	.tx_busy = tx_busy,
+@@ -286,6 +305,9 @@ const hal_afsk_t hrc_afsk = {
+ #if CONFIG_PKT
+ 	.rx_flat = rx_flat,
+ #endif
++#if CONFIG_PKT_DIAG
++	.rx_diag = rx_diag,
++#endif
+ #endif
+ };
+ #endif
+diff --git a/platform/hrc7000/hrc_afsk.h b/platform/hrc7000/hrc_afsk.h
+index 432c19c..5d0a8a0 100644
+--- a/platform/hrc7000/hrc_afsk.h
++++ b/platform/hrc7000/hrc_afsk.h
+@@ -23,6 +23,9 @@ typedef struct {
+ 	// 0 = none
+ 	uint8_t c4_shift;
+ 	uint16_t c4_hz_x10;
++	// DM32-packet's receive diagnostics (CONFIG_PKT_DIAG; hal_afsk_t.rx_diag): the board's own receive settings (its RF
++	// chip's registers) into out, up to max, returning how many; after the HR_C7000's three. May be NULL
++	uint8_t (*rx_regs)(uint32_t *out, uint8_t max);
+ } hrc_afsk_board_t;
+ 
+ #if CONFIG_APRS_AFSK
+diff --git a/platform/hrc7000/system.c b/platform/hrc7000/system.c
+index fb4b48a..0164dad 100644
+--- a/platform/hrc7000/system.c
++++ b/platform/hrc7000/system.c
+@@ -149,6 +149,10 @@ static bool reboot(uint8_t mode)
+ 	hrc_restart();
+ }
+ 
++#if CONFIG_PKT_DIAG
++static void (*scratch_revoke)(void);	// its user (DM32-packet's receive capture), told when the stub takes it
++#endif
++
+ #if CONFIG_STUB_ENTRY
+ // Runtime RAM-monitor entry (docs/spec/hardware-dm32.md 17.2): the stock-codec RAM window. A radio that hosts its
+ // codec runs it there, so the codec stops first (bench 2026-10-15: the upload overwrote the running codec and hung the
+@@ -157,6 +161,11 @@ static uint8_t *stub_region(uint32_t *size)
+ {
+ #if CONFIG_DMR
+ 	hrc_vocoder_park();
++#endif
++#if CONFIG_PKT_DIAG
++	if (scratch_revoke != NULL) {
++		scratch_revoke();	// the same window: its user stops first
++	}
+ #endif
+ 	*size = HRC_STUB_SIZE;
+ 	return (uint8_t *)(uintptr_t)HRC_STUB_BASE;
+@@ -208,6 +217,20 @@ static void image(uint32_t *addr, uint32_t *len)
+ }
+ #endif
+ 
++#if CONFIG_PKT_DIAG
++// DM32-packet's receive diagnostics: the stock codec's RAM window (above the image's RAM), the codec parked for good
++extern uint8_t __codec_run_lo[], __codec_run_hi[];
++static void *scratch(uint32_t *size, void (*revoke)(void))
++{
++	scratch_revoke = revoke;
++#if CONFIG_DMR
++	hrc_vocoder_park();
++#endif
++	*size = (uint32_t)(__codec_run_hi - __codec_run_lo);
++	return __codec_run_lo;
++}
++#endif
++
+ const hal_system_t hrc_system = {
+ 	.chip = chip,
+ 	.read = rd,
+@@ -230,4 +253,7 @@ const hal_system_t hrc_system = {
+ #if CONFIG_SUPPORT_INFO
+ 	.image = image,
+ #endif
++#if CONFIG_PKT_DIAG
++	.scratch = scratch,
++#endif
+ };
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 7710bd9..f69b5dd 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -471,6 +471,10 @@ TESTS   += aprsRadioTestPkt
+ PKTSRC  := $(wildcard $(CORE)/pkt/*.c) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c
+ aprsRadioTestPkt: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
+ 	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PKT=1 -DCONFIG_APRS_CHAT=1 -Wno-address -Wno-unused-function -o $@ $(APRSRT) $(PKTSRC) -lm
++# ... and with the receive diagnostics (CONFIG_PKT_DIAG: the capture fed from the QPSK path, its per-sync records)
++TESTS   += aprsRadioTestPktDiag
++aprsRadioTestPktDiag: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
++	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PKT=1 -DCONFIG_APRS_CHAT=1 -DCONFIG_PKT_DIAG=1 -Wno-address -Wno-unused-function -o $@ $(APRSRT) $(PKTSRC) -lm
+ # ... and with 4800GI on the software modulator (CONFIG_PKT_GFSK_SOFT)
+ TESTS   += aprsRadioTestPktGs
+ aprsRadioTestPktGs: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index d1d94a7..e61d689 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -28,6 +28,8 @@
+ #include "pkt/ax25_link.h"
+ #include "pkt/pkt_g3ruh.h"
+ #include "pkt/pkt_mode.h"
++#include "pkt/pkt_qpsk.h"
++#include "pkt/pkt_cap.h"
+ #endif
+ 
+ static int failures;
+@@ -3824,6 +3826,208 @@ static void test_aprs_scan(void)
+ }
+ #endif
+ 
++#if CONFIG_PKT_DIAG && CONFIG_APRS_RX
++// QPSK 3600's receive diagnostics (CONFIG_PKT_DIAG): the capture is fed the very samples the QPSK receiver gets and
++// freezes after a bad frame (or, armed so, a good one), each sync leaves a record with the board's settings and the
++// outcome, and the two switches reach the board: the receive band-pass off while QPSK listens, the transmitter flat
++static struct {
++	int flat_calls, pcm_starts;
++	bool flat, pcm_flat;
++} qdf;
++static void q_rx_flat(bool on)
++{
++	qdf.flat_calls++;
++	qdf.flat = on;
++}
++static uint8_t q_rx_diag(uint32_t *regs, uint8_t max)
++{
++	if (max < 2) {
++		return 0;
++	}
++	regs[0] = qdf.flat ? 0x00u : 0x40u;	// as the HR_C7000's FM_BANDWIDTH would read
++	regs[1] = 0x4048u;
++	return 2;
++}
++static bool q_pcm_start(size_t (*gen)(int16_t *out, size_t max, int16_t amp), uint8_t level, bool flat)
++{
++	(void)level;
++	if (!hw.keyed) {
++		return false;
++	}
++	qdf.pcm_starts++;
++	qdf.pcm_flat = flat;
++	int16_t sink[64];
++	size_t n, total = 0;
++	while ((n = gen(sink, 64, 1000)) != 0) {
++		total += n;
++	}
++	hw.afsk_busy = true;
++	hw.afsk_end_ms = now + (uint32_t)(total / 8u) + 1u;
++	return true;
++}
++
++// One frame as a QPSK burst into out (silence before and after): broken = 0 good, 1 its header, 2 its payload (both
++// beyond what IL2P's Reed-Solomon mends). Returns the samples
++static size_t qpsk_burst(int broken, int16_t *out, size_t max)
++{
++	const char *line = "Q1ABC-9>APRS,WIDE2-1:!4903.50N/07201.75W-QPSK diagnostics";
++	ax25_frame_t f;
++	uint8_t frame[AX25_FRAME_MAX];
++	CHECK(ax25_from_tnc2(line, strlen(line), &f));
++	f.dst.h = true;
++	size_t n = ax25_encode(&f, frame, sizeof(frame));
++	static uint8_t bytes[512];
++	const uint8_t *fp[1] = { frame };
++	size_t fl[1] = { n };
++	const unsigned pre = 45;	// 100 ms of preamble
++	size_t nb = pkt_il2p_burst(fp, fl, 1, PKT_QPSK_PREAMBLE, pre, 4, bytes, sizeof(bytes));
++	CHECK(nb > pre + 3u + IL2P_HDR_ENC + 30u);
++	size_t at = broken == 1 ? pre + 3u : pre + 3u + IL2P_HDR_ENC + 4u;
++	for (size_t i = 0; i < (broken == 1 ? 10u : 24u) && broken != 0; i++) {
++		bytes[at + i] ^= 0xA5u;
++	}
++	memset(out, 0, max * sizeof(out[0]));
++	pkt_qpsk_tx_t t;
++	pkt_qpsk_tx_start(&t, bytes, nb, 8000);
++	size_t k = pkt_qpsk_tx_pcm(&t, out + 1600, max - 6400);
++	return k + 6400;	// 200 ms of silence before, 600 ms after
++}
++
++// The board's receive path given s (n samples), run until it has all gone through
++static void qpsk_feed(const int16_t *s, size_t n)
++{
++	brx.s = s;
++	brx.n = n;
++	brx.pos = 0;
++	run(200);
++	CHECK(brx.pos == n);
++}
++
++static void test_packet_qpsk_diag(void)
++{
++	hal_afsk_t saved = fake_afsk;
++	fake_afsk = (hal_afsk_t){ .tx_start = a_tx_start, .tx_busy = a_tx_busy, .tx_stop = a_tx_stop,
++		.pcm_start = q_pcm_start, .rx_rate_hz = 8000, .rx_start = b_rx_start, .rx_read = b_rx_read,
++		.rx_stop = b_rx_stop, .rx_flat = q_rx_flat, .rx_diag = q_rx_diag };
++	memset(&brx, 0, sizeof(brx));
++	memset(&qdf, 0, sizeof(qdf));
++	reset();
++	strcpy(cp_name, "Q1TST");	// a callsign: a PACKET channel listens
++	aprs_set_test_call("Q1TST");
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	aprs_set_cfg(&c, now);
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = PKT_MODE_QPSK3600;
++	radio_sm_init(&sm, now);
++	run(1000);
++	CHECK(aprs_rx_listening() && brx.starts == 1);
++	CHECK(qdf.flat_calls == 0);	// the switch is off: the board's band-pass left alone
++
++	static int16_t good[16000], badf[16000], badh[16000];
++	size_t ng = qpsk_burst(0, good, 16000), nf = qpsk_burst(2, badf, 16000), nh = qpsk_burst(1, badh, 16000);
++	static int16_t ring[32768];
++	pkt_cap_buffer(ring, 32768, 4000);
++	pkt_cap_arm_on(PKT_CAP_ON_BAD);
++	pkt_cap_info_t ci;
++	pkt_cap_info(&ci);
++	CHECK(ci.state == -1 && ci.size == 32768 && ci.after == 4000 && ci.fed == 0);
++
++	// A good frame: decoded, a record, the capture still running
++	qpsk_feed(good, ng);
++	aprs_qdiag_t b[APRS_QDIAG_BURSTS];
++	uint32_t syncs;
++	uint8_t nb = aprs_qdiag_bursts(b, APRS_QDIAG_BURSTS, &syncs);
++	CHECK(nb == 1 && syncs == 1 && b[0].seq == 1 && b[0].result == APRS_QDIAG_GOOD && b[0].flags == 0);
++	CHECK(b[0].nregs == 2 && b[0].regs[0] == 0x40u && b[0].regs[1] == 0x4048u && b[0].bytes > IL2P_HDR_ENC);
++	CHECK(b[0].peak > 1000 && b[0].pwr > 1 && b[0].cap_at > 1600u && b[0].cap_at < ng);
++	pkt_cap_info(&ci);
++	CHECK(ci.state == -1 && ci.fed == ng && ci.why == PKT_CAP_WHY_NONE);
++
++	// A broken header: its record; the capture triggers and freezes 4000 samples later
++	qpsk_feed(badh, nh);
++	nb = aprs_qdiag_bursts(b, APRS_QDIAG_BURSTS, &syncs);
++	CHECK(nb == 2 && syncs == 2 && b[0].result == APRS_QDIAG_BAD_HEADER && b[1].result == APRS_QDIAG_GOOD);
++	pkt_cap_info(&ci);
++	CHECK(ci.why == PKT_CAP_WHY_BAD_HEADER && ci.state == 0 && ci.fed >= ci.trig + 4000u && ci.fed < ci.trig + 4064u);
++	CHECK(ci.trig > ng + 1600u && ci.trig < ng + nh && b[0].cap_at >= ng && b[0].cap_at < ci.trig);
++	// Lossless: every sample the receiver got, in order, up to the freeze
++	static int16_t back[32768];
++	uint32_t got = 0;
++	bool frozen = false;
++	uint16_t k;
++	while ((k = pkt_cap_read(got, back + got, 500, &frozen)) != 0) {
++		got += k;
++	}
++	CHECK(frozen && got == ci.fed && memcmp(back, good, ng * 2u) == 0 && memcmp(back + ng, badh, (got - ng) * 2u) == 0);
++
++	// A broken payload, armed for any frame: a bad frame freezes it
++	pkt_cap_arm_on(PKT_CAP_ON_BAD | PKT_CAP_ON_GOOD);
++	qpsk_feed(badf, nf);
++	nb = aprs_qdiag_bursts(b, APRS_QDIAG_BURSTS, &syncs);
++	CHECK(syncs == 3 && b[0].result == APRS_QDIAG_BAD_FRAME && b[0].bytes > IL2P_HDR_ENC);
++	pkt_cap_info(&ci);
++	CHECK(ci.why == PKT_CAP_WHY_BAD_FRAME && ci.state == 0);
++
++	// Armed for a good frame: a bad one passes, the next good one freezes it
++	pkt_cap_arm_on(PKT_CAP_ON_GOOD);
++	qpsk_feed(badf, nf);
++	pkt_cap_info(&ci);
++	CHECK(ci.state == -1 && ci.why == PKT_CAP_WHY_NONE && ci.fed == nf);
++	qpsk_feed(good, ng);
++	pkt_cap_info(&ci);
++	CHECK(ci.why == PKT_CAP_WHY_GOOD && ci.trig > nf && ci.trig < nf + ng && ci.state != -1);
++
++	// The receive switch: the band-pass off while QPSK listens (every poll), the sync's record says so; on again after
++	CHECK(aprs_qdiag_set(0, true) && aprs_qdiag_flags() == APRS_QDIAG_F_RX_FLAT);
++	run(100);
++	CHECK(qdf.flat && qdf.flat_calls >= 3);
++	qpsk_feed(good, ng);
++	nb = aprs_qdiag_bursts(b, APRS_QDIAG_BURSTS, &syncs);
++	CHECK(b[0].result == APRS_QDIAG_GOOD && (b[0].flags & APRS_QDIAG_F_RX_FLAT) != 0 && b[0].regs[0] == 0x00u);
++	CHECK(aprs_qdiag_set(0, false));
++	run(100);
++	int calls = qdf.flat_calls;
++	CHECK(!qdf.flat);
++	run(500);
++	CHECK(qdf.flat_calls == calls);	// once back, left alone
++	CHECK(!aprs_qdiag_set(2, true));
++
++	// The transmit switch: the next QPSK job is flat (no band-pass, no pre-emphasis)
++	CHECK(aprs_qdiag_set(1, true) && aprs_qdiag_flags() == APRS_QDIAG_F_TX_FLAT);
++	CHECK(aprs_qdiag_set(0, true));
++	aprs_l2_view_t lv;
++	aprs_l2_view(&lv);
++	aprs_l2_accept(true);
++	char sabm[40];
++	snprintf(sabm, sizeof sabm, "Q1ABC-2>%s:", lv.me);
++	ax25_frame_t f;
++	uint8_t buf[AX25_FRAME_MAX];
++	CHECK(ax25_from_tnc2(sabm, strlen(sabm), &f));
++	f.dst.h = true;
++	f.control = 0x3F;	// SABM, P: the UA answers it
++	size_t fl = ax25_encode(&f, buf, sizeof(buf)) - 1u;
++	aprs_rx_frame(buf, fl, now);
++	int i = 0;
++	while (qdf.pcm_starts == 0 && i++ < 3000) {
++		run(1);
++	}
++	CHECK(qdf.pcm_starts == 1 && qdf.pcm_flat && !qdf.flat);	// the receive band-pass back for the transmission
++	run(2000);
++	CHECK(!hw.keyed && qdf.flat);		// listening again: off again
++	aprs_l2_disconnect(now);
++	run(3000);
++	CHECK(aprs_qdiag_set(1, false) && aprs_qdiag_set(0, false));
++	run(100);
++	CHECK(!qdf.flat);
++	pkt_cap_revoke();
++	pkt_cap_arm();
++	pkt_cap_info(&ci);
++	CHECK(ci.state == -2 && ci.size == 0);	// no ring: never runs
++	fake_afsk = saved;
++}
++#endif
++
+ int main(void)
+ {
+ #if CONFIG_PKT
+@@ -3836,6 +4040,9 @@ int main(void)
+ 	test_packet_gfsk9600();
+ 	test_packet_c4fsk19200();
+ 	test_packet_g3ruh();
++#if CONFIG_PKT_DIAG && CONFIG_APRS_RX
++	test_packet_qpsk_diag();
++#endif
+ 	test_packet_stations();
+ 	test_digi_mode();
+ #if CONFIG_APRS_CHAT
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 48abbc2..f1ccd2f 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -178,7 +178,9 @@ APRS_FIELDS = {name: i for i, name in enumerate(
+      "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid",
+      "pkt_frack", "pkt_retry", "pkt_maxframe", "pkt_paclen", "pkt_busy",
+      # APRS mode (aprs.md 9.2, 9.3): 0 off, 1 Hold, 2 Scan (APRS_MODES); off and Scan turn the digipeater off
+-     "mode"])}
++     "mode",
++     # QPSK 3600's receive diagnostics (DM32-packet, CONFIG_PKT_DIAG=y images; RAM only): 0/1
++     "qpsk_rx_flat", "qpsk_tx_flat"])}
+ APRS_MODES = {"off": 0, "hold": 1, "scan": 2}
+ # The packet modems (CONFIG_PKT; NinoTNC's mode numbers): names for "aprs set modem|modem_tmp NAME"
+ APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3, "gfsk9600": 2, "c4fsk19200": 1,
+@@ -232,7 +234,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
+                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
+                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
+                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power",
+-                 "pkt", "dmrip"]	# pkt: DM32-packet
++                 "pkt", "pkt_diag", "dmrip"]	# pkt, pkt_diag: DM32-packet
+ 
+ OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
+     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
+@@ -1884,9 +1886,12 @@ class DebugLink:
+         n = struct.unpack_from("<H", r)[0]
+         return bytes(r[2:2 + n])
+ 
+-    def cap_arm(self, once=False):
+-        """Arm the live demodulator-input capture: until a failed header (default), or once: a full ring from now"""
+-        self.request(APRS, bytes([APRS_OP_CAP_ARM]) + (b"\x01" if once else b""))
++    def cap_arm(self, once=False, on="bad"):
++        """Arm the live demodulator-input capture: until a failed IL2P header or frame (on="bad", the default), the
++        next good IL2P frame (on="good") or either (on="any"); or once: a full ring from now. CONFIG_AIR_RAW or
++        CONFIG_PKT_DIAG images (the latter take the parked codec's RAM at the first arm: seconds of audio)"""
++        mode = 1 if once else {"bad": 0, "good": 2, "any": 3}[on]
++        self.request(APRS, bytes([APRS_OP_CAP_ARM, mode]))
+ 
+     def cap_read(self, off):
+         """(frozen, samples) from offset off (the oldest is 0)"""
+@@ -1894,6 +1899,52 @@ class DebugLink:
+         frozen, n = r[0], struct.unpack_from("<H", r, 1)[0]
+         return bool(frozen), list(struct.unpack_from(f"<{n}h", r, 3))
+ 
++    def cap_info(self):
++        """The capture's state (view section pkt_diag, cap.*): state off/running/after/frozen, why, size, after,
++        fed, first, trig (the trigger's offset from the oldest sample, -1 none)"""
++        kv = self.view_section("pkt_diag")[2]
++        return {k[4:]: (v if k in ("cap.state", "cap.why") else int(v)) for k, v in kv.items() if k.startswith("cap.")}
++
++    def cap_dump(self, timeout=None):
++        """Every sample the capture holds, oldest first, once it is frozen (waits up to timeout s; None: read now
++        whatever its state). Returns (info, samples)"""
++        t0 = time.monotonic()
++        while timeout is not None:
++            info = self.cap_info()
++            if info.get("state") == "frozen":
++                break
++            if time.monotonic() - t0 > timeout:
++                raise DebugLinkError(f"capture not frozen after {timeout} s: {info}")
++            time.sleep(0.5)
++        out = []
++        while True:
++            frozen, s = self.cap_read(len(out))
++            if not s:
++                break
++            out.extend(s)
++        return self.cap_info(), out
++
++    QDIAG_RESULTS = {0: "reading", 1: "good", 2: "bad_header", 3: "bad_frame", 4: "cut"}
++
++    def qdiag(self):
++        """QPSK 3600's receive diagnostics (CONFIG_PKT_DIAG): {"flags", "syncs", "bursts": [newest first, each a dict:
++        seq, ms, result, rx_flat, tx_flat, peak, bytes, fixed, pwr, terr, terr_end, cap_at, regs (ints)]}"""
++        kv = self.view_section("pkt_diag")[2]
++        out = {"built": int(kv.get("qd.built", 0)), "flags": int(kv.get("qd.flags", 0)),
++               "syncs": int(kv.get("qd.syncs", 0)), "bursts": []}
++        names = ["seq", "ms", "result", "flags", "peak", "bytes", "fixed", "pwr", "terr", "terr_end", "cap_at"]
++        for i in range(16):
++            v = kv.get(f"qd.b{i}")
++            if v is None:
++                break
++            f = v.split(",")
++            b = dict(zip(names, (int(x) for x in f[:len(names)])))
++            b["result"] = self.QDIAG_RESULTS.get(b["result"], b["result"])
++            b["rx_flat"], b["tx_flat"] = bool(b["flags"] & 1), bool(b["flags"] & 2)
++            b["regs"] = [int(x, 16) for x in f[len(names)].split(":")] if len(f) > len(names) and f[len(names)] else []
++            out["bursts"].append(b)
++        return out
++
+     def mon(self, on):
+         self.request(APRS, bytes([APRS_OP_MON, 1 if on else 0]))
+ 
