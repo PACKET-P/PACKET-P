@@ -1,0 +1,493 @@
+diff -ruN a/site/i18n/en.json b/site/i18n/en.json
+--- a/site/i18n/en.json	2026-12-07 23:42:50.116934402 +0000
++++ b/site/i18n/en.json	2026-12-07 23:05:04.839975669 +0000
+@@ -27,10 +27,10 @@
+  "footer.community_text": "Questions, help with your radio and news, on Facebook.",
+  "footer.issues_title": "Found a bug? Want your radio supported?",
+  "footer.issues_text": "Open an issue on GitHub.",
+- "home.title": "Multi-Mode Firmware for Digital Radios",
+- "home.headline": "RadioFoundry",
+- "home.lead": "Open-source multi-mode firmware for digital radios: DMR, P25, NXDN and FM. MIT licensed.",
+- "home.cta_flash": "Install",
++ "home.title": "Packet Radio Firmware for the Baofeng DM-32UV",
++ "home.headline": "Packet radio for the DM-32UV",
++ "home.lead": "Open-source firmware that turns the Baofeng DM-32UV into a packet radio: a built-in TNC, a terminal on the radio, and 9600 bit/s data in plain FM.",
++ "home.cta_flash": "Install the firmware",
+  "home.screens_title": "On the Radio",
+  "home.carousel": "carousel",
+  "home.screens_all": "View All Screenshots",
+@@ -1049,15 +1049,15 @@
+  "flash.net.offer": "Radio in USB network mode? Switch it to USB serial",
+  "flash.net.not_secure": "A tab opens on the radio's own page and closes again. Your browser may say that page is not secure: it is the radio on your USB cable, and nothing leaves the computer. If the browser asks, choose to continue.",
+  "home.cta_manual": "User Manual",
+- "home.codec": "Free forever. Installs on your radio directly from your browser, using any operating system; no software download required.",
++ "home.codec": "Installs from your browser on any operating system. Nothing to download.",
+  "home.f_voice": "Voice",
+- "home.f_voice_text": "DMR Tier II and III, P25 (conventional and trunked), NXDN, Analog FM, Airband AM, Broadcast FM, CTCSS/DCS, VOX, DTMF, Scan, VFO, Dual watch, Privacy, Roaming, Single-Frequency Repeater",
+- "home.f_data": "Data",
+- "home.f_data_text": "Text messages, wireless zone & channel sharing, talker alias, ARS, location (LRRP, DMR GPS, T/A, NMEA), emergency, call alert, radio check, ARP, ICMP ping, UDP",
+- "home.f_network": "Network",
+- "home.f_network_text": "USB-DMR IP Network, Web-based control, APRS TNC, MMDVM Hotspot, USRP, SNMP, TFTP, rigctld, and more",
++ "home.f_voice_text": "Analog FM and DMR, CTCSS/DCS, scan, VFO, dual watch",
++ "home.f_data": "Packet",
++ "home.f_data_text": "C4FSK 9600, GFSK 4800, QPSK 3600, AFSK 1200 and IL2P; AX.25 connected mode; APRS beacons",
++ "home.f_network": "TNC",
++ "home.f_network_text": "KISS over USB, with per-channel packet modes and SETHW mode switching",
+  "home.f_tools": "Tools",
+- "home.f_tools_text": "Web-based install / backup / codeplug editor, qdmr-compatible CPS, crash log, themes, large text / high contrast modes",
++ "home.f_tools_text": "Browser-based install, backup and codeplug editor with PACKET channels",
+  "radio.bands_am": "Air band AM 108-137 MHz",
+  "radio.bands_bcast": "Broadcast FM 87-108 MHz",
+  "flash.build.custom_card_text": "Select each feature individually.",
+@@ -2411,4 +2411,4 @@
+  "editor.sig.roll": "The chain as pitch over time, {ms} ms",
+  "editor.sig.no_audio": "No audio here",
+  "editor.sig.empty": "No steps: the standard sound"
+-}
++}
+\ No newline at end of file
+diff -ruN a/site/i18n/languages.json b/site/i18n/languages.json
+--- a/site/i18n/languages.json	2026-12-04 19:16:48.000000000 +0000
++++ b/site/i18n/languages.json	2026-12-07 23:05:04.828908858 +0000
+@@ -2,9 +2,11 @@
+   "_about": "Site languages. The default lives at the site root, every other under /<code>/. Add a language: copy en.json to <code>.json, translate what you can (missing keys fall back to the default), add it here: code (the URL prefix and <html lang>), name (in the language itself), dir (ltr or rtl), locale (og:locale).",
+   "default": "en",
+   "languages": [
+-    {"code": "en", "name": "English", "dir": "ltr", "locale": "en-US"},
+-    {"code": "es", "name": "Español", "dir": "ltr", "locale": "es-ES"},
+-    {"code": "it", "name": "Italiano", "dir": "ltr", "locale": "it-IT"},
+-    {"code": "zh", "name": "简体中文", "dir": "ltr", "locale": "zh-CN"}
++    {
++      "code": "en",
++      "name": "English",
++      "dir": "ltr",
++      "locale": "en-US"
++    }
+   ]
+-}
++}
+\ No newline at end of file
+diff -ruN a/site/rfoundrysite/build.py b/site/rfoundrysite/build.py
+--- a/site/rfoundrysite/build.py	2026-12-04 19:16:48.000000000 +0000
++++ b/site/rfoundrysite/build.py	2026-12-07 23:05:04.835748484 +0000
+@@ -114,6 +114,7 @@
+ 		self.boards, self.planned = repo.boards(list(self.fmap), vids)
+ 		# board.toml order: the first is the home page's radio
+ 		self.boards.sort(key=lambda b: (BOARD_ORDER[b["status"]], b["order"]))
++		self.boards = [b for b in self.boards if b["id"] == "dm32"]
+ 		self.flash = repo.flash_boards()
+ 		with open(repo.path("site", "data", "screens.json"), encoding="utf-8") as f:
+ 			self.screens = json.load(f)
+@@ -265,9 +266,8 @@
+ 		self.write(full, self.tpl.render("base", ctx, lang).replace("{{root}}", root).replace("{{home}}", root + prefix))
+ 
+ 	def nav(self, lang, home, current):
+-		items = [("radios", "radios/index.html"), ("features", "features/index.html"),
+-			 ("flash", "flash/index.html"), ("codeplug", "codeplug/index.html"), ("docs", "docs/index.html"),
+-			 ("screenshots", "screenshots/index.html"), ("tools", "tools/index.html"), ("support", "support/index.html")]
++		items = [("flash", "flash/index.html"), ("codeplug", "codeplug/index.html"), ("features", "features/index.html"),
++			 ("screenshots", "screenshots/index.html"), ("docs", "docs/index.html"), ("support", "support/index.html")]
+ 		return "".join('<a href="%s%s"%s>%s</a>' % (home, href, ' aria-current="page"' if key == current else "",
+ 							    html.escape(self.i18n.t(lang, "nav." + key)))
+ 			       for key, href in items)
+@@ -371,14 +371,9 @@
+ 		for lang in self.i18n.codes:
+ 			self.docs_assets(lang)
+ 			self.home(lang)
+-			self.radios_index(lang)
+-			for b in self.boards:
+-				self.radio_page(lang, b)
+ 			self.screenshots_page(lang)
+ 			self.features_page(lang)
+ 			self.flash_page(lang)
+-			self.tools_page(lang)
+-			self.satellite_tle_page(lang)
+ 			self.support_pages(lang)
+ 			self.codeplug_page(lang)
+ 			self.docs_pages(lang)
+@@ -839,6 +834,13 @@
+ 		return self.tpl.partial("error_reports", {}, lang) if self.sentry_dsn else ""
+ 
+ 	def docs_pages(self, lang):
++		body = ('<section class="wrap section page-head"><h1>Docs</h1><p class="lead">New documentation for the DM-32UV '
++			'packet firmware is being written. Until then, ask on GitHub.</p></section><section class="wrap section">'
++			'<div class="cards tools"><article class="card tool"><h2>Getting started</h2><p class="muted">Coming soon: '
++			'installing, your first packet channel, connecting a terminal.</p></article><article class="card tool"><h2>Packet modes</h2>'
++			'<p class="muted">Coming soon: C4FSK 9600, GFSK 4800, QPSK 3600, AFSK 1200 and IL2P.</p></article></div></section>')
++		self.page(lang, "docs/index.html", "Docs", body, "docs", nav="docs")
++		return
+ 		prefix = self.i18n.prefix(lang)
+ 		sections = []
+ 		for sec in docsmod.SECTIONS:
+diff -ruN a/site/static/css/bootstrap-look.css b/site/static/css/bootstrap-look.css
+--- a/site/static/css/bootstrap-look.css	1970-01-01 01:00:00.000000000 +0100
++++ b/site/static/css/bootstrap-look.css	2026-12-07 23:41:55.731864052 +0000
+@@ -0,0 +1,131 @@
++/* Mock: a Bootstrap 3 look (navbar-inverse, jumbotron, panels), light only */
++html:root:not(#x) {
++	color-scheme: light;
++	--font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
++	--font-size: 14px; --line: 1.42857;
++	--h1: 36px; --h2: 30px; --h3: 24px;
++	--bg: #fff; --surface: #fff; --surface-2: #f5f5f5; --text: #333; --muted: #777; --faint: #999;
++	--border: #ddd; --accent: #337ab7; --accent-text: #fff; --accent-soft: #e8f1f9; --link: #337ab7; --focus: #66afe9;
++	--code-bg: #f9f2f4; --radius: 4px; --radius-sm: 4px; --shadow: 0 1px 1px rgba(0,0,0,.05); --wrap: 1170px; --gutter: 15px;
++}
++body { font-family: var(--font-sans); font-size: 14px; line-height: 1.42857; color: #333; background: #fff; }
++h1, h2, h3, h4 { font-family: inherit; font-weight: 500; line-height: 1.1; color: inherit; letter-spacing: 0; }
++a { color: #337ab7; text-decoration: none; } a:hover { color: #23527c; text-decoration: underline; }
++.lead { font-size: 21px; font-weight: 400; color: #333; }
++/* navbar-inverse */
++.site-header { background: #222; border: 0; border-bottom: 1px solid #080808; min-height: 50px; }
++.header-row { min-height: 50px; gap: 0; }
++.brand { color: #fff !important; font-size: 18px; font-weight: 400; padding: 15px 15px 15px 0; text-decoration: none !important; }
++.brand b { color: #fff; font-weight: 700; } .brand img { filter: grayscale(1) brightness(1.8); }
++.site-nav { gap: 0; }
++.site-nav a { color: #9d9d9d; padding: 15px; border-radius: 0; font-weight: 400; line-height: 20px; }
++.site-nav a:hover { color: #fff; background: transparent; text-decoration: none; }
++.site-nav a[aria-current] { color: #fff; background: #080808; }
++.theme-toggle { display: none; }
++/* buttons */
++.btn { display: inline-block; padding: 6px 12px; font-size: 14px; font-weight: 400; line-height: 1.42857; border: 1px solid #ccc;
++	border-radius: 4px; background: #fff; color: #333; box-shadow: none; }
++.btn:hover { background: #e6e6e6; border-color: #adadad; color: #333; text-decoration: none; }
++.btn-primary { background: #337ab7; border-color: #2e6da4; color: #fff; }
++.btn-primary:hover { background: #286090; border-color: #204d74; color: #fff; filter: none; }
++.btn-lg { padding: 10px 16px; font-size: 18px; border-radius: 6px; }
++/* cards as panels */
++.card { border: 1px solid #ddd; border-radius: 4px; box-shadow: 0 1px 1px rgba(0,0,0,.05); padding: 15px; background: #fff; }
++.card:hover { transform: none; }
++.bs-panel { border: 1px solid #ddd; border-radius: 4px; box-shadow: 0 1px 1px rgba(0,0,0,.05); background: #fff; margin-bottom: 20px; }
++.panel-heading { padding: 10px 15px; background: #f5f5f5; border-bottom: 1px solid #ddd; border-radius: 3px 3px 0 0; }
++.panel-heading h3 { margin: 0; font-size: 16px; }
++.bs-panel-primary { border-color: #337ab7; } .bs-panel-primary > .panel-heading { background: #337ab7; color: #fff; border-color: #337ab7; }
++.panel-body { padding: 15px; } .panel-body p:last-child { margin-bottom: 0; }
++/* jumbotron */
++.jumbotron { background: #eee; padding: 48px 0; margin-bottom: 30px; }
++.jumbotron h1 { font-size: 63px; margin: 0 0 10px; }
++.jumbotron p { font-size: 21px; font-weight: 400; margin-bottom: 15px; }
++.jumbotron .hero-device img { max-height: 340px; }
++.jumbo-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 30px; align-items: center; }
++.row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; }
++.row4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
++.row3 h2 { font-size: 24px; margin: 0 0 10px; }
++.label { display: inline-block; padding: .2em .6em .3em; font-size: 75%; font-weight: 700; color: #fff; border-radius: .25em; vertical-align: middle; }
++.label-success { background: #5cb85c; } .label-info { background: #5bc0de; } .label-default { background: #777; }
++hr.sep { border: 0; border-top: 1px solid #eee; margin: 30px 0; }
++/* footer */
++.site-footer { background: #f5f5f5; border-top: 1px solid #e5e5e5; color: #777; }
++.help-card { border-radius: 4px; background: #fff; box-shadow: none; }
++.help-card:hover { transform: none; border-color: #337ab7; }
++.attribution { color: #777; font-size: 12px; }
++.carousel-slide img { border: 1px solid #ddd; border-radius: 4px; padding: 4px; background: #fff; }
++@media (max-width: 800px) { .jumbo-grid, .row3, .row4 { grid-template-columns: 1fr; } }
++.bs-panel:not(#x) { padding: 0; } .panel-heading h3 { font-weight: 500; }
++/* the installer's task picker as a panel holding a list group */
++.flasher .panel:has(> .choice-grid) { padding: 0; overflow: hidden; border: 1px solid #ddd; border-radius: 4px; box-shadow: 0 1px 1px rgba(0,0,0,.05); }
++.flasher .panel:has(> .choice-grid) > h2 { margin: 0; padding: 10px 15px; background: #f5f5f5; border-bottom: 1px solid #ddd; font-size: 16px; font-weight: 500; }
++.flasher .choice-grid { display: block; }
++.flasher .choice-grid > .choice { width: 100%; border: 0; border-bottom: 1px solid #ddd; border-radius: 0; padding: 12px 40px 12px 15px; background: #fff;
++	display: grid; grid-template-columns: 16rem 1fr; gap: 15px; align-items: baseline; }
++.flasher .choice-grid > .choice:last-child { border-bottom: 0; }
++.flasher .choice-grid > .choice:hover { background: #f5f5f5; }
++.flasher .choice-grid > .choice strong { color: #337ab7; font-size: 15px; font-weight: 600; }
++.flasher .choice-grid > .choice .small { margin: 0; font-size: 14px; color: #555; }
++.flasher .choice-grid > .choice::after { content: "›"; position: absolute; right: 15px; top: 50%; transform: translateY(-50%); font-size: 22px; color: #999; }
++@media (max-width: 700px) { .flasher .choice-grid > .choice { grid-template-columns: 1fr; gap: 2px; } }
++/* ---- codeplug editor: btn-toolbar / btn-group, dropdown-menu, nav-tabs, badges, table-striped ---- */
++.editor .ed-toolbar { gap: 10px; }
++.editor .ed-group { gap: 0; flex-wrap: nowrap; }
++.editor .ed-group > .btn, .editor .ed-group > details > summary.btn { border-radius: 0; margin-left: -1px; }
++.editor .ed-group > .btn:first-child, .editor .ed-group > :first-child > summary.btn { border-radius: 4px 0 0 4px; margin-left: 0; }
++.editor .ed-group > .btn:last-child, .editor .ed-group > details:last-child > summary.btn { border-radius: 0 4px 4px 0; }
++.editor .ed-group > .btn:only-child { border-radius: 4px; }
++.editor .ed-group > .btn:hover, .editor .ed-group > details > summary.btn:hover { position: relative; z-index: 1; }
++.editor .btn-quiet { border-color: #ccc; background: #fff; color: #333; }
++.editor .btn-quiet:hover { background: #e6e6e6; border-color: #adadad; }
++.editor .btn:disabled { opacity: .65; }
++.editor .ed-menu > summary::after { content: ""; display: inline-block; margin-left: 6px; vertical-align: middle;
++	border-top: 4px solid; border-left: 4px solid transparent; border-right: 4px solid transparent; }
++.editor .ed-menu-list { padding: 5px 0; gap: 0; background: #fff; border: 1px solid rgba(0,0,0,.15); border-radius: 4px;
++	box-shadow: 0 6px 12px rgba(0,0,0,.175); top: calc(100% + 2px); }
++.editor .ed-menu-list .btn { border: 0; border-radius: 0; padding: 4px 20px; background: none; color: #333; width: 100%; }
++.editor .ed-menu-list .btn:hover { background: #f5f5f5; color: #262626; }
++.editor .ed-status { color: #777; }
++.editor .ed-tabs { gap: 0; border-bottom: 1px solid #ddd; margin-top: 15px; }
++.editor .ed-tabs button { margin: 0 2px -1px 0; padding: 10px 15px; border: 1px solid transparent; border-radius: 4px 4px 0 0; color: #337ab7; line-height: 1.42857; }
++.editor .ed-tabs button:hover { background: #eee; border-color: #eee #eee #ddd; }
++.editor .ed-tabs button[aria-selected="true"] { color: #555; background: #fff; border-color: #ddd #ddd transparent; cursor: default; }
++.editor .ed-tabs button.has-errors { color: #a94442; }
++.editor .ed-count { min-width: 10px; padding: 3px 7px; font-size: 12px; font-weight: 700; line-height: 1; color: #fff; background: #777;
++	border-radius: 10px; margin-left: 6px; vertical-align: middle; text-align: center; }
++.editor .ed-tabs button[aria-selected="true"] .ed-count { background: #337ab7; }
++.editor .ed-tabs button.has-errors .ed-count { background: #d9534f; }
++.editor .ed-view { padding-top: 15px; }
++.editor .ed-actions { gap: 5px; }
++.editor .ed-actions .btn { padding: 5px 10px; font-size: 12px; line-height: 1.5; border-radius: 3px; }
++.editor .btn-danger { background: #d9534f; border-color: #d43f3a; color: #fff; }
++.editor .btn-danger:hover { background: #c9302c; border-color: #ac2925; color: #fff; }
++.editor .ed-filter { height: 30px; padding: 5px 10px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; background: #fff; color: #555;
++	box-shadow: inset 0 1px 1px rgba(0,0,0,.075); }
++.editor .ed-filter:focus { border-color: #66afe9; outline: 0; box-shadow: inset 0 1px 1px rgba(0,0,0,.075), 0 0 8px rgba(102,175,233,.6); }
++.editor .grid-wrap { border: 1px solid #ddd; border-radius: 4px; margin-top: 10px; }
++.editor table.grid { font-size: 13px; border-collapse: collapse; width: 100%; }
++.editor table.grid thead th { background: #f5f5f5; border-bottom: 2px solid #ddd; }
++.editor table.grid .grid-sort { color: #333; font-weight: 700; padding: 8px; }
++.editor table.grid td { padding: 6px 8px; border-top: 1px solid #ddd; }
++.editor table.grid tbody tr:nth-of-type(odd) td { background: #f9f9f9; }
++.editor table.grid tbody tr:hover td { background: #f5f5f5; }
++.editor table.grid tr.selected td { background: #d9edf7 !important; }
++/* ---- dialogs as Bootstrap modals, fields as form-control ---- */
++dialog.confirm:not(#x) { padding: 0 15px 15px; border: 1px solid rgba(0,0,0,.2); border-radius: 6px; box-shadow: 0 5px 15px rgba(0,0,0,.5); }
++dialog.confirm::backdrop { background: rgba(0,0,0,.5); }
++dialog.confirm:not(#x) > h2:first-child { margin: 0 -15px 15px; padding: 15px; border-bottom: 1px solid #e5e5e5; font-size: 18px; font-weight: 500; }
++dialog.confirm .confirm-actions { margin: 15px -15px 0; padding: 15px 15px 0; border-top: 1px solid #e5e5e5; }
++.form-grid .form-group:not(#x) { text-transform: none; letter-spacing: 0; font-size: 16px; color: #333; font-weight: 500;
++	padding-bottom: 5px; border-bottom: 1px solid #e5e5e5; margin-top: 10px; }
++.form-row label { font-weight: 700; font-size: 13px; color: #333; }
++.form-row input[type="text"]:not(#x), .form-row select:not(#x), .editor-dialog select:not(#x), .editor-dialog input[type="text"]:not(#x) {
++	height: 34px; padding: 6px 12px; font-size: 14px; color: #555; background: #fff; border: 1px solid #ccc; border-radius: 4px;
++	box-shadow: inset 0 1px 1px rgba(0,0,0,.075); width: 100%; min-width: 0; box-sizing: border-box; }
++.form-row input[type="text"]:focus, .form-row select:focus { border-color: #66afe9; outline: 0; box-shadow: inset 0 1px 1px rgba(0,0,0,.075), 0 0 8px rgba(102,175,233,.6); }
++.form-pair .form-row { min-width: 0; }
++.pair-tools { padding-bottom: 0; }
++.pair-tools .btn { height: 34px; padding: 6px 10px; }
++.editor-dialog .ts-control { min-height: 34px; border: 1px solid #ccc; border-radius: 4px; box-shadow: inset 0 1px 1px rgba(0,0,0,.075); padding: 6px 12px; }
++.form-check label:not(#x) { font-weight: 400; font-size: 14px; }
+diff -ruN a/site/templates/base.html b/site/templates/base.html
+--- a/site/templates/base.html	2026-12-04 19:16:48.000000000 +0000
++++ b/site/templates/base.html	2026-12-07 23:08:57.081155483 +0000
+@@ -4,11 +4,11 @@
+ <head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+-<title>{{ title }} · RadioFoundry</title>
++<title>{{ title }} · DM32 Packet</title>
+ <meta name="description" content="{{ description }}">
+ <meta property="og:type" content="website">
+-<meta property="og:site_name" content="RadioFoundry">
+-<meta property="og:title" content="{{ title }} · RadioFoundry">
++<meta property="og:site_name" content="DM32 Packet">
++<meta property="og:title" content="{{ title }} · DM32 Packet">
+ <meta property="og:description" content="{{ description }}">
+ <meta property="og:url" content="{{ url }}">
+ <meta property="og:locale" content="{{ og_locale }}">
+@@ -23,6 +23,7 @@
+ <link rel="apple-touch-icon" href="{{root}}static/img/apple-touch-icon.png?v={{ assets }}">
+ {{{ styles }}}<link rel="stylesheet" href="{{root}}static/css/tokens.css?v={{ assets }}">
+ <link rel="stylesheet" href="{{root}}static/css/site.css?v={{ assets }}">
++<link rel="stylesheet" href="{{root}}static/css/bootstrap-look.css?v={{ assets }}">
+ <script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+ </head>
+ <body class="page-{{ page_class }}" data-root="{{root}}" data-home="{{ home }}" data-gl-more="{{t glossary.more}}">
+@@ -31,7 +32,7 @@
+ 	<div class="wrap header-row">
+ 		<a class="brand" href="{{ home }}index.html">
+ 			<img src="{{root}}static/img/icon.svg?v={{ assets }}" alt="" width="28" height="28">
+-			<span>Radio<b>Foundry</b></span>
++			<span>DM32<b>Packet</b></span>
+ 		</a>
+ 		<button class="nav-toggle" aria-expanded="false" aria-controls="site-nav">{{t nav.menu}}</button>
+ 		<nav id="site-nav" class="site-nav" aria-label="{{t nav.label}}">{{{ nav }}}</nav>
+@@ -46,19 +47,15 @@
+ </main>
+ <footer class="site-footer">
+ 	<div class="wrap footer-help">
+-		<a class="help-card" href="{{ community }}" target="_blank" rel="noopener">
+-			<span class="icon icon-facebook help-card-icon" aria-hidden="true"></span>
+-			<span><strong>{{t footer.community_title}}</strong><span class="small muted">{{t footer.community_text}}</span></span>
+-		</a>
+ 		<a class="help-card" href="{{ repo }}/issues/new/choose" target="_blank" rel="noopener">
+ 			<span class="icon icon-github help-card-icon" aria-hidden="true"></span>
+-			<span><strong>{{t footer.issues_title}}</strong><span class="small muted">{{t footer.issues_text}}</span></span>
++			<span><strong>Found a bug or need help?</strong><span class="small muted">Open an issue on GitHub.</span></span>
+ 		</a>
+ 	</div>
+ 	{{{ footer }}}
+ 	<div class="wrap footer-row">
+-		<p>{{t footer.license}} · <a href="{{ repo }}">{{t footer.source}}</a> · <a href="{{ community }}" target="_blank" rel="noopener">{{t footer.community}}</a> · <a href="{{ home }}docs/index.html">{{t nav.docs}}</a></p>
+-		<p class="build-stamp">{{{ firmware_release }}} · <a href="{{ repo }}/commit/{{ git_full }}">{{ git_stamp }}</a> · <time datetime="{{ built_iso }}">{{ built_at }}</time></p>
++		<p>MIT licensed · <a href="{{ repo }}">Source code</a> · <a href="{{ home }}support/index.html">Support</a></p>
++		<p class="attribution">Built on <a href="https://github.com/radiofoundry/radiofoundry">RadioFoundry</a> by The RadioFoundry Authors, used under the MIT licence.</p>
+ 	</div>
+ </footer>
+ <script type="module" src="{{root}}static/js/site.js?v={{ assets }}"></script>
+diff -ruN a/site/templates/home.html b/site/templates/home.html
+--- a/site/templates/home.html	2026-12-04 19:16:48.000000000 +0000
++++ b/site/templates/home.html	2026-12-07 23:36:54.246630999 +0000
+@@ -1,46 +1,48 @@
+-<section class="hero">
+-	<div class="wrap hero-grid">
+-		<div class="hero-text">
+-			<h1>{{t home.headline}}</h1>
+-			<p class="lead">{{t home.lead}}</p>
+-			<div class="actions">
+-				<a class="btn btn-primary" href="{{home}}flash/index.html">{{t home.cta_flash}}</a>
+-				<a class="btn" href="{{home}}docs/user/index.html">{{t home.cta_manual}}</a>
+-			</div>
+-			<p class="small muted">{{t home.codec}}</p>
+-			<dl class="feature-rows">
+-				<div><dt>{{t home.f_voice}}</dt><dd>{{t home.f_voice_text}}</dd></div>
+-				<div><dt>{{t home.f_data}}</dt><dd>{{t home.f_data_text}}</dd></div>
+-				<div><dt>{{t home.f_network}}</dt><dd>{{t home.f_network_text}}</dd></div>
+-				<div><dt>{{t home.f_tools}}</dt><dd>{{t home.f_tools_text}}</dd></div>
+-			</dl>
+-			<p class="features-all"><a href="{{home}}features/index.html">{{t home.features_all}} →</a></p>
+-		</div>
+-		<figure class="hero-device">
+-			<img src="{{root}}static/img/radios/{{ flagship_id }}.svg" alt="{{ flagship_name }}">
+-		</figure>
++<div class="jumbotron">
++	<div class="wrap jumbo-grid">
++		<div>
++			<h1>DM32 Packet</h1>
++			<p>Open-source packet radio firmware for the Baofeng DM-32UV. A built-in TNC, a terminal on the radio, and 9600 bit/s data in plain FM.</p>
++			<p><a class="btn btn-primary btn-lg" href="{{home}}flash/index.html">Install the firmware &raquo;</a>
++			   <a class="btn btn-default btn-lg" href="{{home}}codeplug/index.html">Edit a codeplug</a></p>
++			<p class="small muted" style="font-size:14px">Installs from Chrome or Edge on any operating system. Nothing to download.
++			   <span class="label label-default">DM-32UV only</span></p>
++		</div>
++		<figure class="hero-device"><img src="{{root}}static/img/radios/{{ flagship_id }}.svg" alt="{{ flagship_name }}"></figure>
+ 	</div>
+-</section>
++</div>
+ 
+-<section class="wrap section">
+-	<div class="section-head">
+-		<h2>{{t home.screens_title}}</h2>
+-		<a href="{{home}}screenshots/index.html">{{t home.screens_all}} →</a>
++<div class="wrap">
++	<div class="row3">
++		<div>
++			<h2>Install</h2>
++			<p>Back up your radio, install the firmware and restore your channels from the browser over the programming cable. Your radio can always go back to stock.</p>
++			<p><a class="btn btn-default" href="{{home}}flash/index.html">Open the installer &raquo;</a></p>
++		</div>
++		<div>
++			<h2>Codeplug</h2>
++			<p>Edit channels, zones and contacts in the browser, including PACKET channels with their own packet mode. Import and export CSV.</p>
++			<p><a class="btn btn-default" href="{{home}}codeplug/index.html">Open the editor &raquo;</a></p>
++		</div>
++		<div>
++			<h2>Packet</h2>
++			<p>KISS TNC over USB, AX.25 connected mode with a terminal on the radio, APRS beacons, and per-channel packet modes.</p>
++			<p><a class="btn btn-default" href="{{home}}features/index.html">See features &raquo;</a></p>
++		</div>
+ 	</div>
++	<hr class="sep">
++	<div class="bs-panel">
++		<div class="panel-heading"><h3>On the radio</h3></div>
++		<div class="panel-body">
+ 	<div class="carousel" data-carousel>
+ 		<div class="carousel-track" role="region" aria-roledescription="{{t home.carousel}}" aria-label="{{t home.screens_title}}" tabindex="0">
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/240x320i10x5/home_dual_tx_b.png" alt="{{t screen.home_dual_tx_b}}" width="220" height="310" loading="lazy"><figcaption aria-hidden="true">{{t screen.home_dual_tx_b}}</figcaption></figure>
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/160x120i5/rx_group.png" alt="{{t screen.rx_group}}" width="150" height="120" loading="lazy"><figcaption aria-hidden="true">{{t screen.rx_group}}</figcaption></figure>
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/240x320i10x5/tools.png" alt="{{t screen.tools}}" width="220" height="310" loading="lazy"><figcaption aria-hidden="true">{{t screen.tools}}</figcaption></figure>
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/160x120i5/message_view.png" alt="{{t screen.message_view}}" width="150" height="120" loading="lazy"><figcaption aria-hidden="true">{{t screen.message_view}}</figcaption></figure>
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/160x120i5/zone_offer.png" alt="{{t screen.zone_offer}}" width="150" height="120" loading="lazy"><figcaption aria-hidden="true">{{t screen.zone_offer}}</figcaption></figure>
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/128x64/home_fm.png" alt="{{t screen.home_fm}}" width="128" height="64" loading="lazy"><figcaption aria-hidden="true">{{t screen.home_fm}}</figcaption></figure>
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/240x320i10x5/channel.png" alt="{{t screen.channel}}" width="220" height="310" loading="lazy"><figcaption aria-hidden="true">{{t screen.channel}}</figcaption></figure>
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/128x64/home_dual.png" alt="{{t screen.home_dual}}" width="128" height="64" loading="lazy"><figcaption aria-hidden="true">{{t screen.home_dual}}</figcaption></figure>
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/160x128/settings.png" alt="{{t screen.settings}}" width="160" height="128" loading="lazy"><figcaption aria-hidden="true">{{t screen.settings}}</figcaption></figure>
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/160x120i5/position.png" alt="{{t screen.position}}" width="150" height="120" loading="lazy"><figcaption aria-hidden="true">{{t screen.position}}</figcaption></figure>
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/240x320/quick_dmr.png" alt="{{t screen.quick_dmr}}" width="240" height="320" loading="lazy"><figcaption aria-hidden="true">{{t screen.quick_dmr}}</figcaption></figure>
+-			<figure class="carousel-slide"><img src="{{root}}static/img/screens/128x64/tx.png" alt="{{t screen.tx}}" width="128" height="64" loading="lazy"><figcaption aria-hidden="true">{{t screen.tx}}</figcaption></figure>
++			<figure class="carousel-slide"><img src="{{root}}static/img/mock/p1_home_packet.png" alt="Home, on a packet channel" width="240" height="320" loading="lazy"><figcaption aria-hidden="true">Home, on a packet channel</figcaption></figure>
++			<figure class="carousel-slide"><img src="{{root}}static/img/mock/p5_terminal_session.png" alt="Terminal: a connected session" width="240" height="320" loading="lazy"><figcaption aria-hidden="true">Terminal: a connected session</figcaption></figure>
++			<figure class="carousel-slide"><img src="{{root}}static/img/mock/p1_channel_packet.png" alt="Channel editor, Packet mode" width="240" height="320" loading="lazy"><figcaption aria-hidden="true">Channel editor, Packet mode</figcaption></figure>
++			<figure class="carousel-slide"><img src="{{root}}static/img/mock/p5_packet_menu.png" alt="Packet menu" width="240" height="320" loading="lazy"><figcaption aria-hidden="true">Packet menu</figcaption></figure>
++			<figure class="carousel-slide"><img src="{{root}}static/img/mock/p2_packet_settings.png" alt="Packet settings" width="240" height="320" loading="lazy"><figcaption aria-hidden="true">Packet settings</figcaption></figure>
++			<figure class="carousel-slide"><img src="{{root}}static/img/mock/p1_quick_packet.png" alt="Quick tiles" width="240" height="320" loading="lazy"><figcaption aria-hidden="true">Quick tiles</figcaption></figure>
++			<figure class="carousel-slide"><img src="{{root}}static/img/mock/p5_monitor.png" alt="Monitor" width="240" height="320" loading="lazy"><figcaption aria-hidden="true">Monitor</figcaption></figure>
+ 		</div>
+ 		<div class="carousel-controls" hidden>
+ 			<button class="carousel-prev" type="button" aria-label="{{t home.screens_prev}}">‹</button>
+@@ -48,31 +50,13 @@
+ 			<button class="carousel-next" type="button" aria-label="{{t home.screens_next}}">›</button>
+ 		</div>
+ 	</div>
+-</section>
+-
+-<section class="wrap section">
+-	<div class="section-head">
+-		<h2>{{t home.radios_title}}</h2>
+-		<a href="{{home}}radios/index.html">{{t home.radios_all}} →</a>
+-	</div>
+-	<div class="cards">{{{ cards }}}</div>
+-</section>
+-
+-<section class="wrap section">
+-	<div class="section-head">
+-		<h2>{{t home.dev_title}}</h2>
+-		<a href="{{home}}radios/index.html">{{t home.dev_all}} →</a>
+-	</div>
+-	<div class="dev-grid">
+-		<div class="card"><ul class="dev-list">{{{ dev_rows }}}</ul></div>
+-		{{{ request_card }}}
++		</div>
+ 	</div>
+-</section>
+-
+-<section class="wrap section">
+-	<div class="section-head">
+-		<h2>{{t home.variants_title}}</h2>
+-		<a href="{{home}}features/index.html">{{t home.variants_all}} →</a>
++	<h2 style="font-size:24px;margin:30px 0 15px">Packet modes</h2>
++	<div class="row4">
++		<div class="bs-panel bs-panel-primary"><div class="panel-heading"><h3>C4FSK 9600</h3></div><div class="panel-body"><p>Four-level FSK at 9600 bit/s, drawn in software and sent in plain FM.</p><p><span class="label label-success">Default</span></p></div></div>
++		<div class="bs-panel"><div class="panel-heading"><h3>GFSK 4800</h3></div><div class="panel-body"><p>Gaussian FSK at 4800 bit/s, compatible with NinoTNC mode 4.</p></div></div>
++		<div class="bs-panel"><div class="panel-heading"><h3>QPSK 3600</h3></div><div class="panel-body"><p>A narrower data mode for weaker paths.</p></div></div>
++		<div class="bs-panel"><div class="panel-heading"><h3>AFSK 1200 / IL2P</h3></div><div class="panel-body"><p>Bell 202 AX.25, plus IL2P with forward error correction.</p></div></div>
+ 	</div>
+-	<div class="cards variants">{{{ variants }}}</div>
+-</section>
++</div>
+diff -ruN a/site/templates/support.html b/site/templates/support.html
+--- a/site/templates/support.html	2026-12-04 19:16:48.000000000 +0000
++++ b/site/templates/support.html	2026-12-07 23:05:04.837927000 +0000
+@@ -1,37 +1,18 @@
+ <section class="wrap section page-head">
+-	<h1>{{t support.title}}</h1>
+-	<p class="lead">{{t support.lead}}</p>
++	<h1>Support</h1>
++	<p class="lead">Help with the DM-32UV packet firmware goes through GitHub issues.</p>
+ </section>
+ <section class="wrap section">
+ 	<div class="cards tools">
+ 		<article class="card tool">
+-			<h2><a href="{{home}}support/faq.html">{{t support.faq_title}}</a></h2>
+-			<p>{{t support.faq_text}}</p>
+-			<p><a class="btn" href="{{home}}support/faq.html">{{t support.faq_go}}</a></p>
++			<h2>Open an issue</h2>
++			<p>Say what you did, what you expected and what happened. Include the firmware version from Settings &gt; My radio &gt; About.</p>
++			<p><a class="btn btn-primary" href="{{ issues }}">Open an issue on GitHub</a></p>
+ 		</article>
+ 		<article class="card tool">
+-			<h2>{{t support.update_title}}</h2>
+-			<p>{{t support.update_text}}</p>
+-			<p><a class="btn" href="{{home}}flash/index.html">{{t support.update_go}}</a></p>
++			<h2>Update first</h2>
++			<p>Install the current release before you report a problem: it may already be fixed.</p>
++			<p><a class="btn" href="{{home}}flash/index.html">Install the current release</a></p>
+ 		</article>
+ 	</div>
+ </section>
+-<section class="wrap section" id="report">
+-	<h2>{{t support.bug_title}}</h2>
+-	<p>{{t support.bug_text}}</p>
+-	<div class="cards tools">
+-		<article class="card tool" id="download">
+-			<h3>{{t support.dl_title}}</h3>
+-			<p>{{t support.dl_text}}</p>
+-			<p><button class="btn" type="button" id="support-download">{{t support.dl_go}}</button></p>
+-			<div id="support-result" aria-live="polite"></div>
+-			<p class="small muted">{{t support.dl_privacy}}</p>
+-		</article>
+-		<article class="card tool" id="about">
+-			<h3>{{t support.about_title}}</h3>
+-			<p>{{t support.about_text}}</p>
+-			<figure><img src="{{root}}static/img/screens/160x120i5/about.png" alt="{{t screen.about}}" width="200" height="150" loading="lazy"><figcaption class="small muted">{{t support.about_caption}}</figcaption></figure>
+-		</article>
+-	</div>
+-	<p>{{t support.issue_text}} <a href="{{ issues }}">{{t support.issue_go}}</a></p>
+-</section>
