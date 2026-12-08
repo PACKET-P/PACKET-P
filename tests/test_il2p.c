@@ -133,7 +133,8 @@ static void test_round_trip(void)
 	for (int kind = 0; kind < 6; kind++) {
 		for (size_t ii = 0; ii < sizeof(infos) / sizeof(infos[0]); ii++) {
 			for (int mode = 0; mode < 4; mode++) {
-				bool max_fec = mode & 1, crc = mode & 2;
+				// Maximum FEC only: every sender uses it, and the receiver assumes it (il2p_header)
+				bool max_fec = true, crc = mode & 2;
 				uint8_t f[1100], enc[IL2P_ENC_MAX], out[IL2P_AX25_MAX];
 				size_t n = make_frame(f, kind, infos[ii]);
 				if (n > 1023 + 16) {
@@ -198,8 +199,8 @@ static const uint8_t spec_i_il2p[] = {0x26, 0x13, 0x6D, 0x02, 0x8C, 0xFE, 0xFB, 
 				      0xD0, 0x1D, 0x5A, 0x2B, 0x38};
 
 // The draft's examples leave the header's byte 0 bit 7 clear: v0.6 calls it reserved and always sends 16 parity
-// symbols a block. Earlier drafts and Dire Wolf mark that maximum FEC with the bit set, and so does il2p_encode() (and
-// il2p_header() reads a clear bit as the baseline FEC), so the expected header is the example's with that one bit set
+// symbols a block. Earlier drafts and Dire Wolf mark that maximum FEC with the bit set, and so does il2p_encode() (il2p_header()
+// ignores the bit and assumes maximum FEC, so the examples also decode as printed), so the expected header is the example's with that one bit set
 // (descrambled, set, scrambled, its two RS parity bytes again); the payload blocks and the CRC are the example's bytes
 // as printed.
 static void spec_vector(const char *name, const uint8_t *ax25, size_t n, const uint8_t *il2p, size_t e)
@@ -220,6 +221,9 @@ static void spec_vector(const char *name, const uint8_t *ax25, size_t n, const u
 	int fixed = -1;
 	int k = decode_all(want, e, true, out, &fixed);
 	CHECK(k == (int)n && memcmp(out, ax25, n) == 0 && fixed == 0, "spec %s: decodes -> %d", name, k);
+	// As printed (the reserved bit clear): the receiver ignores the bit and assumes maximum FEC
+	k = decode_all(il2p, e, true, out, &fixed);
+	CHECK(k == (int)n && memcmp(out, ax25, n) == 0 && fixed == 0, "spec %s: decodes as printed -> %d", name, k);
 	// With errors: one symbol in the header, one in the payload block (where there is one), one CRC bit
 	memcpy(enc, want, e);
 	enc[2] ^= 0xA5;

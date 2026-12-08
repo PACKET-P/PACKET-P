@@ -514,7 +514,10 @@ int il2p_header(const uint8_t enc[IL2P_HDR_ENC], bool crc, il2p_hdr_t *h)
 	il2p_descramble(b, h->hdr, IL2P_HDR_BYTES);
 	h->fixed = (uint8_t)fixed;
 	h->type1 = G_TYPE(h->hdr) != 0;
-	h->max_fec = G_FEC(h->hdr) != 0;
+	// Byte 0 bit 7 is reserved in the specification (draft v0.6): its examples, NinoTNC and pdn-soundmodem leave it
+	// clear and always send maximum FEC (16 parity symbols a block), while Dire Wolf and earlier drafts set it. Every
+	// sender uses maximum FEC now, so the bit is ignored on receive, as pdn-soundmodem does
+	h->max_fec = true;
 	h->payload = (uint16_t)G_COUNT(h->hdr);
 	if (!h->type1 && h->payload < 15u) {
 		return -1;	// a type 0 payload is a whole AX.25 frame
