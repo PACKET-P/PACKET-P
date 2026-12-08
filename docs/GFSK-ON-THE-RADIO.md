@@ -58,8 +58,9 @@ works here. RadioFoundry's own spec lists 9600-baud FSK as needing a flat path (
 
 ## What the radio does now (patch 0014)
 
-GFSK 4800 runs on the baseband path, as RadioFoundry's own P25 does (`modem-hrc7000.md` 10): transmit is an air
-interface session with `pkt_air_gfsk4800` (the PHY's outer symbols at 1.2 kHz), receive is the receive tap
+GFSK 4800 runs on the baseband path, as RadioFoundry's own P25 does (`modem-hrc7000.md` 10): transmit was an air
+interface session with `pkt_air_gfsk4800` (the PHY's outer symbols at 1.2 kHz; since 2026-12-08 DM32-packet builds
+with `CONFIG_PKT_GFSK_SOFT` and sends it from the software modulator keyed in FM, docs/C4FSK-SOFT-SHAPING.md), receive is the receive tap
 (`hrc_baseband`, the DMR-set-up copy) into `pkt_gfsk_rx`. RadioFoundry's soft modem decodes the same capture 3/3
 only when told the copy's gain (`tests/decode_air_s8.c`), which the DM-32's tap reports as unknown.
 

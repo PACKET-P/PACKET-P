@@ -1,8 +1,8 @@
 # 9600CI (and 4800GI) transmit: software pulse shaping
 
 The DM-32 draws its 9600 C4FSK signal in software rather than letting the HR_C7000 shape it. This note says why, how
-it works, how well it does, and how to switch back. 4800GI can be built to do the same (off by default; see its
-section near the end).
+it works, how well it does, and how to switch back. 4800GI does the same since 2026-12-08 (`CONFIG_PKT_GFSK_SOFT`, on in DM32-packet's
+build; see its section near the end).
 
 | Patch | What |
 |---|---|
@@ -134,9 +134,10 @@ With decoder busy detect on both ends as well (patch 0038, hat firmware 0.2.2), 
   d.air_soft("chip")    # the chip's DMR pulse (False works too)
   ```
 
-- 4800GI uses the chip's own path unless the image is built with `CONFIG_PKT_GFSK_SOFT=y` (below).
+- 4800GI uses the software modulator too in DM32-packet's build (`CONFIG_PKT_GFSK_SOFT=y`, below); an image built
+  without the switch sends it through the chip.
 
-## 4800GI (`CONFIG_PKT_GFSK_SOFT`, off by default)
+## 4800GI (`CONFIG_PKT_GFSK_SOFT`, on in DM32-packet's build since 2026-12-08)
 
 4800GI has the same problem: the chip sends it through its DMR transmit on the outer two levels, so it gets the
 root-raised-cosine pulse too. Built with `CONFIG_PKT_GFSK_SOFT=y`, a 4800GI job goes out the way 9600CI does, keyed in
@@ -144,6 +145,10 @@ FM by the software modulator, with NinoTNC's GFSK 4800 pulse: Gaussian BT 0.5 (N
 `gauss2fsk_4800.ini`) at ±1.2 kHz. The BT 0.5 table is only compiled in with the switch (324 bytes). Receive is
 unchanged. `hal_afsk_t.c4_start` takes the pulse's BT, so the job passes its profile's (60 for C4FSK, 50 for GFSK).
 Host test: aprsRadioTestPktGs (aprsRadioTest built with the switch on).
+
+Made the default on 2026-12-08: on an RTL-SDR the chip's 4800GI ran ±1777 Hz at the symbol instants (+48 % over
+NinoTNC's ±1200 Hz, baud/4) and 7.2 kHz occupied bandwidth; the software modulator ±1197 Hz and 5.2 kHz (frame
+only), with a clean eye once past its key-up ramp. Both decode 20/20 at the MMDVM_HS hat.
 
 ![4800GI as transmitted: eye diagram, FM levels and RF spectrum from an RTL-SDR](screens/eye_4800GI.png)
 

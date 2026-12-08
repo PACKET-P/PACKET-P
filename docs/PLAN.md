@@ -27,7 +27,7 @@ RadioFoundry like DM32-dstar and DM32-pocsag: a patch series plus our own source
 | NinoTNC | Mode | DM-32 path | Status |
 |---|---|---|---|
 | 3 / 19 | C4FSK 9600 IL2P+CRC (4800 sym/s 4FSK) | DMR baseband (hal_air provider) | air mode done: sim + pdn burst pass |
-| 4 / 20 | GFSK 4800 IL2P+CRC | DMR baseband: TX the PHY's outer symbols at 1.2 kHz (air session), RX pkt_gfsk on the flat copy (receive tap) | works on air vs the hat, 10/10 both ways (patch 0014); the FM path had failed (docs/GFSK-ON-THE-RADIO.md) |
+| 4 / 20 | GFSK 4800 IL2P+CRC | TX: the software modulator keyed in FM, Gaussian BT 0.5 at ±1.2 kHz (CONFIG_PKT_GFSK_SOFT, on in build.sh since 2026-12-08; before that the PHY's outer symbols, which the SDR measured at +48 % deviation and 7.2 kHz); RX pkt_gfsk on the flat copy (receive tap) | works on air vs the hat, 10/10 both ways (patch 0014), and 20/20 on the software modulator (build p71) |
 | 5 / 21 | QPSK 3600 IL2P+CRC (1800 Bd on 1650 Hz) | FM audio, voice settings | modem done: sim, pymodem, corpus pass |
 | 6 / 22 | AFSK 1200 AX.25 (APRS) | FM audio (RadioFoundry's own) | exists |
 | 7 / 23 | AFSK 1200 IL2P+CRC | FM audio | to do |
