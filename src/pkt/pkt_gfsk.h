@@ -39,11 +39,13 @@ void pkt_gfsk_tx_start(pkt_gfsk_tx_t *t, const uint8_t *bytes, size_t nbytes, in
 size_t pkt_gfsk_tx_pcm(pkt_gfsk_tx_t *t, int16_t *out, size_t max);
 
 typedef struct {
-	int16_t x[16];		// input history, the newest at x[xi]
+	int16_t x[32];		// input history, each sample twice (at xi and xi + 16): the newest at x[xi + 16], the
+				// taps' window always one run behind it
 	uint8_t xi;
 	uint8_t ups, taps;	// interpolation factor to 10 points a symbol, low-pass taps a phase
 	uint8_t levels;		// 2, or 4 (C4FSK 19200: dibits out, 01 +3, 00 +1, 10 -1, 11 -3)
-	int16_t lpf[48];	// ups x taps, Q15: a copy of the table (a radio without a data cache reads flash slowly)
+	int16_t lpf[48];	// taps x ups, Q15: phase ph's taps at ph x taps, in a row (from the table, which interleaves
+				// them: a radio without a data cache reads flash slowly)
 	int32_t hi, lo;		// envelope trackers, input counts x 256
 	int32_t lv[4];		// 4 levels: +3, +1, -1, -3 as decided (input counts x 256); lv[0] == lv[3]: not set yet
 	int32_t sv[2];		// 4 levels: the last two symbol samples (the equalizer decides one symbol late)

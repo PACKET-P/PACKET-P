@@ -69,12 +69,15 @@ host tests only, not yet checked on the radio. Add items below.
     state (43 KB) in the parked codec's window (hal_system_t.scratch, given back to the RAM-monitor entry). Carrier
     sense by the discriminator's quieting (the lead-in is silence). Radio to radio (one on a dummy load): one way
     11/11 each direction; connected mode 10/10 round trips with 40- and 200-byte messages, about one link retry per
-    round trip (to find: turnaround or collisions). Not tested against pdn on air (needs the SDR back).
-14. **The FSK tap receivers' CPU.** By the idle loop's rate against a monitor-on baseline (2026-12-08): listening
-    costs about 8 % in OFDM6K, 44-54 % in 19200CI and 9600GI (pkt_gfsk at 24 kHz: about 3000 cycles a sample, even
-    from SRAM at -O2: a 9-instruction MAC loop, 48 taps a sample, 4 points) and 68-75 % in the default 9600CI (the
-    soft modem). Worth a tighter polyphase loop (taps per phase contiguous, the history doubled, unrolled), x2
-    interpolation, or timing recovery at the symbol instants only; and the soft modem's sync search.
+    round trip: mostly T1 polls (FRACK 4 s against slow acknowledgements; only about 2 of 40 I frames were sent
+    again), link timing rather than the modem. Not tested against pdn on air (needs the SDR back).
+14. **The FSK tap receivers' CPU.** By the idle loop's rate against a monitor-on baseline (2026-12-08, p57, after
+    patch 0057's clock fix; the earlier 68-75 % for 9600CI was the stuck 24 kHz divider feeding the soft modem three
+    times the samples): listening costs about 43 % in 19200CI, 37 % in 9600GI, 28 % in 9600CI (the soft modem at 8 kHz),
+    15 % in 4800GI and 10 % in OFDM6K. pkt_gfsk at 24 kHz takes about 2100 cycles an input sample even from SRAM at
+    -O2 with contiguous taps (the CPU manages about one instruction in 4-5 cycles here: even OFDM's copy and carrier
+    sense cost about 80 cycles a sample). Cheap FSK receive needs fewer operations a sample: timing recovery at the
+    symbol instants only (interpolate there, a Gardner-style detector) instead of 4 filtered points a sample.
 
 Patch 0039 notes. Main menu: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
 (gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the

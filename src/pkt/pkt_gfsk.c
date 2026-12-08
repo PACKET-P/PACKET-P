@@ -62,15 +62,24 @@ size_t pkt_gfsk_tx_pcm(pkt_gfsk_tx_t *t, int16_t *out, size_t max)
 // taken out by a three-tap equalizer on the symbol samples. In 1/256
 #define C4_ISI		24
 
+// The table (tap j of phase ph at ph + ups x j) into the receiver's copy, each phase's taps in a row
+static void load_lpf(pkt_gfsk_rx_t *r, const int16_t *t)
+{
+	unsigned taps = 48u / r->ups;
+	for (unsigned ph = 0; ph < r->ups; ph++)
+		for (unsigned j = 0; j < taps; j++)
+			r->lpf[ph * taps + j] = t[ph + r->ups * j];
+}
+
 bool pkt_gfsk_rx_init_baud(pkt_gfsk_rx_t *r, uint32_t baud, pkt_frame_cb frame, void *ctx)
 {
 	memset(r, 0, sizeof(*r));
 	if (baud == PKT_GFSK_BAUD) {
 		r->ups = 6u;	// 8 kHz to 48 kHz
-		memcpy(r->lpf, lpf48, sizeof(r->lpf));
+		load_lpf(r, lpf48);
 	} else if (baud == PKT_GFSK9600_BAUD) {
 		r->ups = 4u;	// 24 kHz to 96 kHz
-		memcpy(r->lpf, lpf96, sizeof(r->lpf));
+		load_lpf(r, lpf96);
 	} else {
 		return false;
 	}
@@ -84,7 +93,7 @@ void pkt_gfsk_rx_init_c4(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx)
 {
 	(void)pkt_gfsk_rx_init_baud(r, PKT_GFSK9600_BAUD, frame, ctx);
 	r->levels = 4u;
-	memcpy(r->lpf, lpf96w, sizeof(r->lpf));
+	load_lpf(r, lpf96w);
 	pkt_il2p_rx_sync(&r->il2p, PKT_C4FSK_SYNC_WORD, 32u, 0xAAu, 2u);	// 16 symbols: two bits wrong, as the hat
 }
 
@@ -174,13 +183,22 @@ static PKT_HOT void point(pkt_gfsk_rx_t *r, int32_t v)
 
 PKT_HOT void pkt_gfsk_rx(pkt_gfsk_rx_t *r, const int16_t *s, size_t n)
 {
+	unsigned ups = r->ups, taps = r->taps;
 	for (size_t i = 0; i < n; i++) {
 		r->xi = (uint8_t)((r->xi + 1u) & 15u);
 		r->x[r->xi] = s[i];
-		for (unsigned ph = 0; ph < r->ups; ph++) {	// the interpolated points up to this input sample
+		r->x[r->xi + 16u] = s[i];
+		const int16_t *h = &r->x[r->xi + 16u], *c = r->lpf;
+		for (unsigned ph = 0; ph < ups; ph++, c += taps) {	// the interpolated points up to this input sample
 			int32_t acc = 0;
-			for (unsigned j = 0; j < r->taps; j++) {
-				acc += (int32_t)r->lpf[ph + r->ups * j] * r->x[(r->xi - j) & 15u];
+			if (taps == 12u) {	// x4 (9600 symbols/s): the loop unrolled
+				for (unsigned j = 0; j < 12u; j++) {
+					acc += (int32_t)c[j] * h[-(int)j];
+				}
+			} else {
+				for (unsigned j = 0; j < taps; j++) {
+					acc += (int32_t)c[j] * h[-(int)j];
+				}
 			}
 			point(r, acc >> 15);
 		}

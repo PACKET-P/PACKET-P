@@ -1,0 +1,15 @@
+diff --git a/drivers/modem/hrc7000/hrc7000.c b/drivers/modem/hrc7000/hrc7000.c
+index 32042c6..adefd5c 100644
+--- a/drivers/modem/hrc7000/hrc7000.c
++++ b/drivers/modem/hrc7000/hrc7000.c
+@@ -113,6 +113,10 @@ void hrc7000_set_rf_tx_lead(hrc7000_t *d, uint8_t lead)
+ 
+ void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db)
+ {
++	// The 32 kHz divider at its reset value: a faster receive copy (hrc7000_air_tap_start_at) changes it, and a restart
++	// that skips the tap's stop (the RAM-monitor entry's chip reset) keeps it, which left a later tap saving the fast
++	// value as the one to put back (DM32-packet, 2026-12-08: 9600CI's 8 kHz copy then ran at 24 kHz)
++	hrc7000_wr(d, C7_CLK_MGR, (hrc7000_rd(d, C7_CLK_MGR) & ~C7_CLK_MGR_32K_MASK) | (C7_CLK_MGR_32K_RESET << C7_CLK_MGR_32K_SHIFT));
+ 	hrc7000_wr(d, C7_FM_BANDWIDTH, 0x5F);
+ 	hrc7000_wr(d, C7_FM_DEV_COEF, 0x33500);
+ 
