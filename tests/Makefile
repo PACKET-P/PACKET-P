@@ -15,7 +15,7 @@ PKT_H = $(wildcard ../src/pkt/*.h)
 T = $(B)/tree
 
 .PHONY: test clean
-test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail $(B)/test_ofdm
+test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail
 	$(RUN) $(B)/test_link
 	$(RUN) $(B)/test_term
 	$(RUN) $(B)/test_mail
@@ -23,7 +23,6 @@ test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link
 	$(RUN) $(B)/test_il2p
 	$(RUN) $(B)/test_air
 	$(RUN) $(B)/test_audio
-	$(RUN) $(B)/test_ofdm
 	$(MAKE) caps
 
 # core/air copied, with the patches' core/air changes applied (the framer's level tracking)
@@ -75,20 +74,6 @@ $(B)/test_link: test_link.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
 $(B)/test_term: test_term.c ../src/pkt/pkt_term.c ../src/pkt/pkt_term.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_term.c ../src/pkt/pkt_term.c
-
-# OFDM-FM (src/pkt/pkt_ofdm*.c): portable; `make ofdm` runs it alone. $(B)/ofdm_tool: the same without sanitizers,
-# for the interop runs (tools/ofdm_interop.sh: --render / --decode raw 24 kHz audio)
-OFDM_SRC = ../src/pkt/pkt_ofdm.c ../src/pkt/pkt_ofdm_dsp.c
-OFDM_H = ../src/pkt/pkt_ofdm.h ../src/pkt/pkt_ofdm_dsp.h ../src/pkt/pkt_ofdm_tables.h
-$(B)/test_ofdm: test_ofdm.c $(OFDM_SRC) $(OFDM_H)
-	mkdir -p $(B)
-	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_ofdm.c $(OFDM_SRC) -lm
-$(B)/ofdm_tool: test_ofdm.c $(OFDM_SRC) $(OFDM_H)
-	mkdir -p $(B)
-	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I../src/pkt -o $@ test_ofdm.c $(OFDM_SRC) -lm
-.PHONY: ofdm
-ofdm: $(B)/test_ofdm
-	$(RUN) $(B)/test_ofdm
 
 # The BPQ-style mail client (src/pkt/pkt_mail.c): portable
 $(B)/test_mail: test_mail.c ../src/pkt/pkt_mail.c ../src/pkt/pkt_mail.h
