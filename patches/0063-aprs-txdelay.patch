@@ -1,0 +1,136 @@
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index eb9cbd4..1ce3301 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -59,7 +59,7 @@ WEAK void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon) { *l2 = 0; *mon = 0; }
+ #endif
+ 
+ enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD, AP_MUTE,
+-       AP_MODEM, AP_DIGI, AP_CHAT, AP_GROUP, AP_MODE, AP_COUNT };
++       AP_MODEM, AP_DIGI, AP_CHAT, AP_GROUP, AP_MODE, AP_TXDELAY, AP_COUNT };
+ 
+ // The rows this build shows, in order: the packet rows (SSID too) only with the AX.25 backend (CONFIG_APRS_AFSK),
+ // "Send via" only when there is a choice (both backends built)
+@@ -77,6 +77,7 @@ static const uint8_t rows[] = {
+ 	AP_MODEM,	// how packets go on air: beside the frequency they go on
+ #endif
+ 	AP_POWER, AP_PATH,
++	AP_TXDELAY,	// with the other transmit settings; APRS's own, apart from the Packet menu's (aprs.md 10)
+ #endif
+ 	AP_INTERVAL, AP_SMART,
+ #if CONFIG_APRS_AFSK && CONFIG_APRS_DMR
+@@ -304,7 +305,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
+ 		TRN(APRS_LABEL_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_MODEM, "Modem"),
+ 		TRN(APRS_LABEL_DIGIPEATER, "Digipeater"), TRN(APRS_TITLE_CHAT, "Chat"), TRN(APRS_LABEL_CHAT_GROUP, "Chat group"),
+-		TRN(APRS_LABEL_APRS_MODE, "APRS mode") };
++		TRN(APRS_LABEL_APRS_MODE, "APRS mode"), TRX(APRS_LABEL_TXDELAY, "TXDELAY") };
+ 	aprs_view_t v;
+ 	aprs_cfg_t c;
+ 	bool built = ui_svc_aprs_view(&v);
+@@ -363,6 +364,14 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 			sb_str(&b, tr(path_names[c.path < APRS_PATH_COUNT ? c.path : 0]));
+ 		}
+ 		break;
++	case AP_TXDELAY:
++		if (!rf_send()) {
++			it->flags |= UI_ITEM_DIM;	// RF packets only
++		} else {
++			sb_u32(&b, c.txdelay * 10u, 1);
++			sb_str(&b, " ms");
++		}
++		break;
+ 	case AP_SSID:
+ 		if (!rf_send()) {
+ 			it->flags |= UI_ITEM_DIM;	// RF packets only: DMR positions carry the network's SSID
+@@ -465,6 +474,21 @@ static void aprs_select(uint16_t i, bool hold)
+ 		}
+ 		c.path = (uint8_t)((c.path + 1u) % APRS_PATH_COUNT);	// none, then more hops; WIDE2-2 wraps to none
+ 		break;
++	case AP_TXDELAY: {
++		// 10 ms units, within the setting's 5-100. 250 ms or more for stations in APRS Scan: the receiver looks at
++		// the APRS frequency for 150 ms at a time (aprs.md 9.3). Hold steps back; a value between steps goes to the
++		// next one
++		static const uint8_t steps[] = { 5, 10, 15, 20, 25, 30, 40, 50, 70, 100 };
++		uint8_t n = (uint8_t)sizeof(steps), at = 0;
++		while (at < n && steps[at] < c.txdelay)
++			at++;
++		if (hold)
++			at = (uint8_t)(at == 0 ? n - 1u : at - 1u);
++		else
++			at = (uint8_t)(at < n && steps[at] == c.txdelay ? (at + 1u) % n : at % n);
++		c.txdelay = steps[at];
++		break;
++	}
+ 	case AP_SSID:
+ 		if (!rf_send()) {
+ 			return;
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index d527c84..777021d 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -593,7 +593,9 @@ typed frequency and Custom; OK with nothing typed keeps the custom frequency set
+ N America; Back takes back a digit, then leaves the entry with the region unchanged; another key leaves the entry
+ and does its own job. From Custom, OK wraps to N America), Power (As channel, then each of the board's levels), Path (the
+ digipeater path of RF packets: None, WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1, WIDE2-2; OK steps to the next and WIDE2-2
+-wraps to None), Interval (Off, 1, 2, 5, 10, 30 min), SmartBeaconing, Send via (AFSK, DMR, Both), KISS on USB,
++wraps to None), TXDELAY (`aprs_txdelay`, 50, 100, 150, 200, 250, 300 (the default), 400, 500, 700 ms, 1 s; OK steps on and
++wraps, a long OK steps back; a value between steps goes to the next; APRS frames only, the Packet menu's `pkt_txdelay`
++is the PACKET channel's; 250 ms or more lets a station in Scan, 9.3, catch the frame), Interval (Off, 1, 2, 5, 10, 30 min), SmartBeaconing, Send via (AFSK, DMR, Both), KISS on USB,
+ Chat group (`CONFIG_APRS_CHAT`: the group, OK opens the callsign editor on it; letters and digits, upper-cased, else
+ the toast "A group: letters and digits"), Digipeater (RX builds with the AX.25 backend: Off, Fill-in, Wide as section 9; OK steps on and wraps, a long OK steps
+ back; dimmed without an RF transmit path; from Off to on the toast "Digipeater on: Home shows it", back "Digipeater
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 443333b..8a55900 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -37,6 +37,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | Frequency | Your region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575, Japan 144.660, China 144.640 MHz, or Custom. Press OK to step through them. After China, the radio asks for a custom frequency: type the digits (145570 for 145.570 MHz) and press OK. Press OK without typing to keep the custom frequency you set before. Back takes back a digit, then cancels. You can also set the frequency in the Codeplug Editor's APRS table (TX MHz); the radio takes the new frequency at start-up and whenever a codeplug is written. The first time the radio reads a codeplug frequency, after installing or updating the firmware, the radio keeps its own frequency. To use the codeplug frequency, choose that frequency here |
+ | Power | As channel: APRS transmits at the radio's current power level. Or pick a level of its own, for example a low one for a nearby digipeater. Dimmed on radios that can't send APRS over the air |
+ | Path | How far digipeaters pass your packets on: None, WIDE1-1, WIDE1-1,WIDE2-1 (the default), WIDE2-1 or WIDE2-2. See Path below. Dimmed on radios that can't send APRS over the air |
++| TXDELAY | How long the radio sends flags before each APRS packet: 50 ms to 1 s, 300 ms by default. Stations in APRS scan (below) look at the APRS frequency for about 150 ms at a time, so keep it at 250 ms or more for them to hear you. APRS's own: the Packet menu's TXDELAY is for PACKET channels. **OK** steps up, holding **OK** steps down. Dimmed on radios that can't send APRS over the air |
+ | Interval | How often: Off, 1, 2, 5, 10 or 30 minutes |
+ | SmartBeaconing | More often when you move fast, at once after a turn, rarely when you stand still |
+ | Send via | AFSK (on FM), DMR, or both |
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index cd0b1bf..0cb1137 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -550,6 +550,7 @@ static void aprs_sim_reset(void)
+ 	aprs_sim.cfg.path = APRS_PATH_WIDE1_WIDE2;
+ 	aprs_sim.cfg.level = 50;
+ 	aprs_sim.cfg.modem = APRS_MODEM_AFSK;	// as aprs_cfg_default
++	aprs_sim.cfg.txdelay = APRS_TXDELAY_DEFAULT;
+ #if CONFIG_APRS_CHAT
+ 	strcpy(aprs_sim.cfg.chat_group, "CQ");
+ #endif
+@@ -3590,6 +3591,7 @@ static bool check(const char *kv, char *err, size_t len)
+ 	else if (strcmp(key, "aprs_hold") == 0) snprintf(got, sizeof got, "%u", view.aprs_hold);
+ 	else if (strcmp(key, "aprs_scan") == 0) snprintf(got, sizeof got, "%u", view.aprs_scan);
+ 	else if (strcmp(key, "aprs_kiss") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.kiss);
++	else if (strcmp(key, "aprs_txdelay") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.txdelay);
+ #if CONFIG_DMR_ROAMING
+ 	else if (strcmp(key, "roam") == 0) snprintf(got, sizeof got, "%u", view.roam.state);	// RROAM_STATE_*
+ 	else if (strcmp(key, "roamzone") == 0) snprintf(got, sizeof got, "%u", view.roam.zone_on);
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index d66f5b6..0641220 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1080,9 +1080,14 @@ static const flow_t flows[] = {
+ 	{ "A path: the next choice", "", "ok 6 8 7", "aprs_path=3 shows=WIDE2-1", 4, false },
+ 	{ "A path: WIDE2-2 then none", "ok 6 8 7 7", "7", "aprs_path=0 shows=None", 1, false },
+ 	{ "A path wraps to WIDE1-1", "ok 6 8 7 7 7", "7", "aprs_path=1", 1, false },
+-	{ "A interval", "", "ok 6 8 8", "aprs_interval=60", 4, false },
+-	{ "A SmartBeaconing", "", "ok 6 8 9", "aprs_smart=1", 4, false },
+-	{ "A send via DMR", "", "ok 6 8 0", "aprs_via=1", 4, false },
++	// TXDELAY: APRS's own, after Path; 300 ms by default; OK steps up, a long OK down, wrapping
++	{ "A TXDELAY shows the default", "ok 6 8", "down down down down down down down", "focus=TXDELAY shows=300_ms aprs_txdelay=30", 7, false },
++	{ "A TXDELAY: the next step", "", "ok 6 8 8", "aprs_txdelay=40 shows=400_ms", 4, false },
++	{ "A TXDELAY: long OK steps back", "ok 6 8 down down down down down down down", "long:ok", "aprs_txdelay=25 shows=250_ms", 1, false },
++	{ "A TXDELAY wraps 1 s to 50 ms", "ok 6 8 8 8 8 8", "8", "aprs_txdelay=5", 1, false },
++	{ "A interval", "", "ok 6 8 9", "aprs_interval=60", 4, false },
++	{ "A SmartBeaconing", "", "ok 6 8 0", "aprs_smart=1", 4, false },
++	{ "A send via DMR", "ok 6 8", "down down down down down down down down down down ok", "aprs_via=1", 11, false },
+ 	// Settings > Location: what every position report sends (the position service; ui_position.c). The page opens on
+ 	// Answer GPS requests (no GPS here: the rows above are dimmed); the position rows follow it
+ 	{ "L position source", "ok 7 5 down", "ok", "pos_source=1 shows=GPS", 1, false },
