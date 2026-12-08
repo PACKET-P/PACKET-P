@@ -18,7 +18,7 @@ CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_E
 CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n"
 
 tools/prepare.sh >/dev/null
-tar cz --exclude=.git -C build/rf . | $SSH 'rm -rf $FW && mkdir $FW && tar xz -C $FW'
+tar cz --exclude=.git -C build/rf . | $SSH "rm -rf $FW && mkdir $FW && tar xz -C $FW"
 $SSH "set -e
 git -C /root/freertos checkout -q $FREERTOS
 mkdir -p $FW/third_party && rm -rf $FW/third_party/FreeRTOS-Kernel
