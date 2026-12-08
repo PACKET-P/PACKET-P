@@ -1,6 +1,7 @@
 // Decode raw 8 kHz mono s16 (stdin) with one of our receivers and print each frame as SRC>DST:info.
-//   decode_raw gfsk|gfsk9600|qpsk|c4fsk|afsk|c4fsk19200|c4fsk19200sm < audio.s16 (8 kHz; gfsk9600 and c4fsk19200 at
-//   24 kHz: c4fsk19200 is the radio's 4-level pkt_gfsk receiver, c4fsk19200sm the soft modem)
+//   decode_raw gfsk|gfsk9600|g3ruh|qpsk|c4fsk|afsk|c4fsk19200|c4fsk19200sm < audio.s16 (8 kHz; gfsk9600, g3ruh and
+//   c4fsk19200 at 24 kHz: c4fsk19200 is the radio's 4-level pkt_gfsk receiver, c4fsk19200sm the soft modem; g3ruh is
+//   9600 GFSK AX.25, NinoTNC mode 0)
 // tools/corpus_check.py feeds it the reference recordings (pdn-soundmodem's NinoTNC and QtSoundModem corpus).
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,7 @@
 #include "core/air/air_softmodem.h"
 #include "core/pkt/pkt_air.h"
 #include "core/pkt/pkt_gfsk.h"
+#include "core/pkt/pkt_g3ruh.h"
 #include "core/pkt/pkt_qpsk.h"
 #include "core/pkt/pkt_afsk_il2p.h"
 #include "aprs/afsk.h"
@@ -67,12 +69,13 @@ int main(int argc, char **argv)
 	static pkt_air_rx_t a;
 	static air_softmodem_t sm;
 	if (argc != 2) {
-		fprintf(stderr, "usage: decode_raw gfsk|gfsk9600|qpsk|c4fsk|afsk < audio.s16\n");
+		fprintf(stderr, "usage: decode_raw gfsk|gfsk9600|g3ruh|qpsk|c4fsk|afsk|c4fsk19200|c4fsk19200sm < audio.s16\n");
 		return 2;
 	}
 	bool g96 = !strcmp(argv[1], "gfsk9600");
 	bool c19 = !strcmp(argv[1], "c4fsk19200"), c19sm = !strcmp(argv[1], "c4fsk19200sm");
-	int mode = !strcmp(argv[1], "gfsk") || g96 || c19 ? 0 : c19sm ? 2 : !strcmp(argv[1], "qpsk") ? 1 : !strcmp(argv[1], "c4fsk") ? 2 :
+	bool ruh = !strcmp(argv[1], "g3ruh");
+	int mode = !strcmp(argv[1], "gfsk") || g96 || c19 || ruh ? 0 : c19sm ? 2 : !strcmp(argv[1], "qpsk") ? 1 : !strcmp(argv[1], "c4fsk") ? 2 :
 		   !strcmp(argv[1], "afsk") ? 3 : -1;
 	static afsk_demod_t ad;
 	static pkt_afsk_il2p_rx_t ar;
@@ -86,6 +89,9 @@ int main(int argc, char **argv)
 	pkt_gfsk_rx_init_baud(&g, g96 ? PKT_GFSK9600_BAUD : PKT_GFSK_BAUD, on_frame, NULL);
 	if (c19) {
 		pkt_gfsk_rx_init_c4(&g, on_frame, NULL);
+	}
+	if (ruh) {
+		pkt_gfsk_rx_init_g3ruh(&g, on_frame, NULL);
 	}
 	pkt_qpsk_rx_init(&q, on_frame, NULL);
 	pkt_air_rx_init(&a, on_frame, NULL);
@@ -107,6 +113,12 @@ int main(int argc, char **argv)
 			air_softmodem_rx(&sm, buf, (uint16_t)k, t);
 		}
 		t += (uint32_t)((uint64_t)k * 1000000u / rate);
+	}
+	if (ruh) {
+		const pkt_g3ruh_rx_t *h = pkt_gfsk_g3ruh(&g);
+		printf("frames: %u (flag runs %u bad frames %u preamble flag pairs %u)\n", frames, (unsigned)h->syncs,
+		       (unsigned)h->bad_frames, (unsigned)g.pre_hits);
+		return 0;
 	}
 	printf("frames: %u (syncs %u bad headers %u bad frames %u fixed %u; air: syncs %u bad headers %u bad %u)\n",
 	       frames, g.il2p.syncs, g.il2p.bad_headers, g.il2p.bad_frames, g.il2p.fixed, a.syncs, a.bad_headers,

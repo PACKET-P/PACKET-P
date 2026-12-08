@@ -15,7 +15,9 @@ PKT_H = $(wildcard ../src/pkt/*.h)
 T = $(B)/tree
 
 .PHONY: test clean
-test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail
+test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail \
+		$(B)/test_g3ruh
+	$(RUN) $(B)/test_g3ruh
 	$(RUN) $(B)/test_link
 	$(RUN) $(B)/test_term
 	$(RUN) $(B)/test_mail
@@ -36,12 +38,15 @@ $(T)/.linked: $(AIR_PATCHES)
 	ln -sfn $(abspath $(RF))/core/dsp $(T)/core/dsp
 	touch $@
 
-# RadioFoundry's AFSK modem with patch 0001 (the raw bit hook), for AFSK 1200 IL2P
+# RadioFoundry's AFSK modem and HDLC framing with the patches' changes to them: 0001's raw bit hook (AFSK 1200 IL2P),
+# the G3RUH patch's frame minimum (U and S frames)
 APRS_SRC = $(T)/core/aprs/afsk.c $(T)/core/aprs/hdlc.c $(T)/core/aprs/ax25.c
-$(T)/core/aprs/.patched: ../patches/0001-afsk-raw-bit-hook.patch $(T)/.linked
+APRS_PATCHES = $(shell grep -l '^diff --git a/core/aprs/\(afsk\|hdlc\|ax25\)\.[ch] ' ../patches/*.patch)
+$(T)/core/aprs/.patched: $(APRS_PATCHES) $(T)/.linked
 	rm -rf $(T)/core/aprs && mkdir -p $(T)/core/aprs
 	cp $(RF)/core/aprs/afsk.[ch] $(RF)/core/aprs/hdlc.[ch] $(RF)/core/aprs/ax25.[ch] $(T)/core/aprs/
-	patch -s -p1 -d $(T) < ../patches/0001-afsk-raw-bit-hook.patch
+	for p in $(APRS_PATCHES); do awk '/^diff --git /{on = ($$0 ~ / a\/core\/aprs\/(afsk|hdlc|ax25)\.[ch] /)} on' $$p | \
+		patch -s -p1 -d $(T) || exit 1; done
 	touch $@
 
 # Copied, not linked: "../air/..." from a linked directory would resolve beside its real path
@@ -49,10 +54,16 @@ $(T)/core/pkt/.copied: $(wildcard ../src/pkt/*) $(T)/.linked
 	rm -rf $(T)/core/pkt && mkdir -p $(T)/core/pkt && cp ../src/pkt/* $(T)/core/pkt/
 	touch $@
 
-$(B)/test_air: test_air.c $(T)/core/pkt/.copied
-	$(CC) $(CFLAGS) -I$(T) -o $@ test_air.c $(T)/core/pkt/pkt_air.c $(T)/core/pkt/il2p.c $(T)/core/pkt/pkt_gfsk.c \
-		$(T)/core/pkt/pkt_il2p_rx.c \
+$(B)/test_air: test_air.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
+	$(CC) $(CFLAGS) -I$(T) -I$(T)/core -o $@ test_air.c $(T)/core/pkt/pkt_air.c $(T)/core/pkt/il2p.c \
+		$(T)/core/pkt/pkt_gfsk.c $(T)/core/pkt/pkt_il2p_rx.c $(T)/core/pkt/pkt_g3ruh.c \
+		$(T)/core/aprs/hdlc.c $(T)/core/aprs/ax25.c \
 		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c -lm
+
+# G3RUH (src/pkt/pkt_g3ruh.c): scrambler, NRZI, HDLC, bursts, and pdn-soundmodem's fsk9600 samples
+$(B)/test_g3ruh: test_g3ruh.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
+	$(CC) $(CFLAGS) -I$(T) -I$(T)/core -o $@ test_g3ruh.c $(T)/core/pkt/pkt_g3ruh.c $(T)/core/pkt/pkt_gfsk.c \
+		$(T)/core/pkt/pkt_il2p_rx.c $(T)/core/pkt/il2p.c $(T)/core/aprs/hdlc.c $(T)/core/aprs/ax25.c -lm
 
 $(B)/test_audio: test_audio.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 	$(CC) $(CFLAGS) -I$(T) -I$(T)/core -o $@ test_audio.c $(T)/core/pkt/pkt_gfsk.c $(T)/core/pkt/pkt_qpsk.c \
@@ -61,7 +72,7 @@ $(B)/test_audio: test_audio.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 # Corpus decoder (tools/corpus_check.py): no sanitizers, it only reads audio
 $(B)/decode_raw: decode_raw.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 	$(CC) -O2 -std=c11 -Wall -Wextra -Werror -I$(T) -I$(T)/core -o $@ decode_raw.c $(T)/core/pkt/pkt_gfsk.c \
-		$(T)/core/pkt/pkt_afsk_il2p.c $(APRS_SRC) \
+		$(T)/core/pkt/pkt_afsk_il2p.c $(APRS_SRC) $(T)/core/pkt/pkt_g3ruh.c \
 		$(T)/core/pkt/pkt_qpsk.c $(T)/core/pkt/pkt_il2p_rx.c $(T)/core/pkt/pkt_air.c $(T)/core/pkt/il2p.c \
 		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c
 

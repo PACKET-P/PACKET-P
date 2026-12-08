@@ -13,6 +13,7 @@
 #include "core/air/air_syms.h"
 #include "core/pkt/pkt_air.h"
 #include "core/pkt/pkt_gfsk.h"
+#include "core/pkt/pkt_g3ruh.h"
 
 static int fails, checks;
 static bool informational;	// a sweep whose shortfalls are printed, not counted
@@ -125,12 +126,27 @@ static void on_chunk(const air_chunk_t *c, void *ctx)
 }
 
 static bool lean;	// C4FSK 19200 through pkt_gfsk's 4-level receiver instead of the soft modem
+// 9600 GFSK through pkt_gfsk's 2-level receiver at 24 kHz, as the radio receives it: IL2P (mode 2, 9600GI) or G3RUH's
+// HDLC (mode 0, 9600G; its bursts from pkt_g3ruh_tx_build)
+static enum { R96_NONE, R96_IL2P, R96_G3RUH } r96;
 static uint8_t syms[SYMS_MAX / 4];
 
 static void run_rx(const air_mode_t *m, uint16_t counts_per_khz)
 {
 	static air_softmodem_t sm;
 	ngot = 0;
+	if (r96 != R96_NONE) {
+		static pkt_gfsk_rx_t g;
+		if (r96 == R96_G3RUH) {
+			pkt_gfsk_rx_init_g3ruh(&g, on_frame, NULL);
+		} else {
+			pkt_gfsk_rx_init_baud(&g, PKT_GFSK9600_BAUD, on_frame, NULL);
+		}
+		for (uint32_t at = 0; at < tap_n; at += 256) {
+			pkt_gfsk_rx(&g, tap + at, tap_n - at < 256 ? tap_n - at : 256);
+		}
+		return;
+	}
 	if (lean) {
 		static pkt_gfsk_rx_t g;
 		pkt_gfsk_rx_init_c4(&g, on_frame, NULL);
@@ -188,7 +204,8 @@ static unsigned burst(const air_mode_t *m, unsigned nf, double sigma, double ppm
 		fl[i] = aprs_frame(fr_data[i], 20 + rnd() % 250, (rnd() & 1) != 0);
 		fp[i] = fr_data[i];
 	}
-	size_t ns = pkt_air_tx_build(m, fp, fl, nf, 100, syms, sizeof(syms));
+	size_t ns = r96 == R96_G3RUH ? pkt_g3ruh_tx_build(fp, fl, nf, 100, syms, sizeof(syms))
+				     : pkt_air_tx_build(m, fp, fl, nf, 100, syms, sizeof(syms));
 	CHECK(ns > 0, "tx build");
 	modulate(&m->profile, syms, (uint32_t)ns, ppm, dev_scale);
 	sample_tap(hi_hz, 1000.0, sigma, invert, rnd() % (FS / tap_rate));
@@ -210,7 +227,8 @@ static unsigned burst(const air_mode_t *m, unsigned nf, double sigma, double ppm
 static void sweep(const air_mode_t *m, bool strict, double hi, double hi_narrow)
 {
 	printf("%s%s, %u Hz copy%s:\n", m->name, strict ? "" : " (informational)", (unsigned)tap_rate,
-	       lean ? ", pkt_gfsk 4-level" : "");
+	       lean ? ", pkt_gfsk 4-level" : r96 == R96_G3RUH ? ", G3RUH (AX.25 HDLC, NRZI, scrambled), pkt_gfsk"
+	       : r96 == R96_IL2P ? ", IL2P, pkt_gfsk" : "");
 	int f0 = fails;
 	informational = !strict;
 	// Clean, both polarities, scale known and unknown, a clock error, deviation off nominal
@@ -236,8 +254,9 @@ static void sweep(const air_mode_t *m, bool strict, double hi, double hi_narrow)
 	}
 	informational = was;
 	// Noise ladder: frames through, in counts of noise against 2500 counts of outer deviation (1000 a kHz)
-	static const double sig[] = {100, 200, 300, 400, 500, 600, 800};
-	for (unsigned s = 0; s < sizeof(sig) / sizeof(sig[0]); s++) {
+	static const double sig[] = {100, 200, 300, 400, 500, 600, 800, 1000, 1200};
+	unsigned nsig = r96 != R96_NONE ? 9u : 7u;	// the 9600 GFSK pair further, to where each gives out
+	for (unsigned s = 0; s < nsig; s++) {
 		unsigned tot = 0;
 		for (int t = 0; t < 10; t++) {
 			tot += burst(m, 1, sig[s], 20, 1, (t & 1) != 0, 1000, hi);
@@ -341,8 +360,77 @@ static void onair_frames(void)
 	}
 }
 
-int main(void)
+// Our G3RUH bursts through the channel model at 48 kHz (the card rate pdn-soundmodem decodes at) as WAV files for
+// its MultiDecode (tools/g3ruh_interop.sh): 10 distinct UI frames a file, one a burst, 300 ms of noise between
+static void put_le(FILE *f, uint32_t v, int n)
 {
+	for (int i = 0; i < n; i++) {
+		fputc((int)((v >> (8 * i)) & 0xFF), f);
+	}
+}
+
+static int g3ruh_wavs(const char *dir)
+{
+	static const double sig[] = {0, 200, 400, 600, 800, 1000, 1200};
+	static int16_t out[48000 * 40];
+	tap_rate = 48000;
+	for (size_t s = 0; s < sizeof(sig) / sizeof(sig[0]); s++) {
+		uint32_t n = 0;
+		for (int k = 0; k < 10; k++) {
+			uint8_t f[PKT_AX25_MAX];
+			call(f, "TEST", 0, false, true);
+			call(f + 7, "Q0DMR", k, true, false);
+			size_t fl = 14;
+			f[fl++] = 0x03;
+			f[fl++] = 0xF0;
+			fl += (size_t)sprintf((char *)f + fl, "DM-32 G3RUH #%02d sigma %.0f ", k, sig[s]);
+			while (fl < 16u + 40u + 15u * (size_t)k) {
+				f[fl] = (uint8_t)('A' + fl % 26u);
+				fl++;
+			}
+			const uint8_t *fp[1] = {f};
+			size_t ns = pkt_g3ruh_tx_build(fp, &fl, 1, 50, syms, sizeof(syms));
+			modulate(&pkt_air_gfsk9600.profile, syms, (uint32_t)ns, 0, 1.0);
+			sample_tap(6500, 1000.0, sig[s], (k & 1) != 0, rnd() % (FS / tap_rate));
+			for (uint32_t i = 0; i < tap_n && n < sizeof(out) / sizeof(out[0]); i++) {
+				out[n++] = tap[i];
+			}
+			for (uint32_t i = 0; i < 48000u * 3u / 10u && n < sizeof(out) / sizeof(out[0]); i++) {
+				double v = sig[s] * gauss();
+				out[n++] = (int16_t)lround(v);
+			}
+		}
+		char path[512];
+		snprintf(path, sizeof path, "%s/g3ruh-dm32-sigma%04.0f.wav", dir, sig[s]);
+		FILE *f = fopen(path, "wb");
+		if (f == NULL) {
+			return 1;
+		}
+		fwrite("RIFF", 1, 4, f);
+		put_le(f, 36u + 2u * n, 4);
+		fwrite("WAVEfmt ", 1, 8, f);
+		put_le(f, 16, 4);
+		put_le(f, 1, 2);
+		put_le(f, 1, 2);
+		put_le(f, 48000, 4);
+		put_le(f, 96000, 4);
+		put_le(f, 2, 2);
+		put_le(f, 16, 2);
+		fwrite("data", 1, 4, f);
+		put_le(f, 2u * n, 4);
+		fwrite(out, 2, n, f);
+		fclose(f);
+		printf("%s: 10 frames, sigma %.0f (SNR %.1f dB on the 3 kHz deviation)\n", path, sig[s],
+		       sig[s] > 0 ? 20 * log10(3000 / sig[s]) : 99.0);
+	}
+	return 0;
+}
+
+int main(int argc, char **argv)
+{
+	if (argc == 3 && strcmp(argv[1], "wav") == 0) {
+		return g3ruh_wavs(argv[2]);
+	}
 	onair_frames();
 	preamble_alternates(&pkt_air_c4fsk9600);
 	preamble_alternates(&pkt_air_gfsk4800);
@@ -363,6 +451,14 @@ int main(void)
 	sweep(&pkt_air_c4fsk19200, true, 6500, 6000);
 	noise_only(&pkt_air_c4fsk19200, 6500);
 	lean = false;
+	// 9600 GFSK as the radio receives it (pkt_gfsk at 24 kHz, its chain to about 6.5 kHz): G3RUH, the mode in hand,
+	// and mode 2's IL2P beside it for comparison (the same modulation and receiver)
+	r96 = R96_G3RUH;
+	sweep(&pkt_air_gfsk9600, true, 6500, 5500);
+	noise_only(&pkt_air_gfsk9600, 6500);
+	r96 = R96_IL2P;
+	sweep(&pkt_air_gfsk9600, false, 6500, 5500);
+	r96 = R96_NONE;
 	tap_rate = 8000;
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
 	return fails != 0;
