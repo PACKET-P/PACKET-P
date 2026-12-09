@@ -50,29 +50,30 @@ symbols in 35,722 on p73.
   QPSK it uses the I and Q clusters.
 - **Carrier offset:** includes the RTL-SDR's own frequency error.
 
-## 40 bursts per mode (2026-12-09, build p77)
+## 40 bursts per mode (2026-12-09, build p79)
 
-The same measurement with ten times the bursts: radio 1 on build p77 (main 7d723f0, the receive changes only; the
-transmit path as p73) sent 40 AX.25 connect attempts per mode, each mode recorded to its own file
+The same measurement with ten times the bursts: radio 1 on build p79 (main: the receive changes and no codec host;
+the transmit path as p73) sent 40 AX.25 connect attempts per mode, each mode recorded to its own file
 (`EYE_BURSTS=40 EYE_WINDOW_S=200 tools/eye_plots.py modeN.u8 "[(N, 1.0)]" OUTDIR`). Figures:
 `screens/eye40_<mode>.png`.
 
-| Mode | At the symbol instants | Peak deviation | Eye opening | 99% bandwidth (frame) |
-|---|---|---|---|---|
-| 1200A | tones 1180 / 2217 Hz | 2312 Hz (RF) | 11.4 | 5.2 kHz |
-| 1200AI | tones 1177 / 2218 Hz | 2035 Hz (RF) | 12.1 | 5.2 kHz |
-| 3600QI | EVM 35% | 1744 Hz (RF) | 2.9 | 5.2 kHz |
-| 4800GI | ±1182 Hz | 2096 Hz | 9.1 | 5.2 kHz |
-| 9600CI | ±2646 Hz, inner 0.34 of outer | 3542 Hz | 24.2 (worst adjacent pair 7.7) | 8.8 kHz |
-| 9600GI | ±2887 Hz | 4310 Hz | 12.8 | 10.2 kHz |
-| 19200CI | ±3418 Hz, inner 0.34 of outer | 4783 Hz | 16.5 (worst adjacent pair 6.0) | 11.5 kHz |
-| 9600G | ±2979 Hz | 4153 Hz | 14.5 | 10.8 kHz |
+| Mode | At the symbol instants | Peak deviation | Eye opening | 99% bandwidth (frame) | Carrier offset |
+|---|---|---|---|---|---|
+| 1200A | tones 1179 / 2216 Hz | 1634 Hz (RF) | 14.1 | 5.2 kHz | -124 Hz |
+| 1200AI | tones 1176 / 2219 Hz | 1665 Hz (RF) | 14.1 | 5.0 kHz | -130 Hz |
+| 3600QI | EVM 22% | 1150 Hz (RF) | 4.5 | 4.8 kHz | -130 Hz |
+| 4800GI | ±1198 Hz | 1427 Hz | 22.4 | 5.2 kHz | -129 Hz |
+| 9600CI | ±2648 Hz, inner 0.34 of outer | 2915 Hz | 64.9 (worst adjacent pair 20.7) | 8.8 kHz | -122 Hz |
+| 9600GI | ±2930 Hz | 3468 Hz | 20.7 | 10.5 kHz | -117 Hz |
+| 19200CI | ±3411 Hz, inner 0.34 of outer | 3827 Hz | 42.9 (worst adjacent pair 13.3) | 11.2 kHz | -120 Hz |
+| 9600G | ±2978 Hz | 3511 Hz | 19.7 | 10.2 kHz | -114 Hz |
 
-The levels, tones and bandwidths match the 4-burst figures; the eye openings are lower and the peaks higher because
-radio 1 reached the RTL-SDR about 15 dB weaker than in the first recording (each burst 35 dB above the noise floor,
-against 46-56 dB earlier the same day, at the same 500 mW: the radio or the antennas had been moved when its battery
-was changed). At that level noise puts about 1 % of symbols far from their level, spread evenly over every burst (per
-burst 6-31 of about 1,380 9600CI symbols and 8-31 of about 2,760 9600GI symbols), which a few hundred symbols of the
-first recording rarely showed and the opening (separation over the sum of the spreads) feels strongly. No burst stood
-out, so these show no transmitter fault; one burst in the 9600CI recording was the hat's (50 dB, its own offset) and
-was among the 40 used.
+Over 40 bursts the levels, tones, deviations and bandwidths agree with the 4-burst figures to within a few Hz, and
+the eye openings are close (the 4-level openings a little lower, as the extra symbols reach further into the noise):
+the transmitter is consistent burst to burst. Every burst's preamble and frame lengths came out the same (the odd
+preamble one symbol or one repeat longer is where the pattern break was found), with a 12 ms unmodulated tail on
+each.
+
+An earlier 40-burst recording (the same night, build p77) reached the RTL-SDR about 15 dB weaker, after the radio
+had been moved; the openings it gave (9600CI 24, 19200CI 16.5) reflected that noise, not the transmitter. This one
+was made with the radio back in place, the bursts about 50 dB above the noise.
