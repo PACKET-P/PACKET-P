@@ -123,18 +123,23 @@ $(B)/link_kiss_peer: link_kiss_peer.c ../src/pkt/ax25_link.c ../src/pkt/ax25_lin
 
 # The radio's own captures of C4FSK frames from an MMDVM_HS hat (debug link tap, 16-bit, 8 kHz), through air_softmodem
 # and air_framer as the radio runs them: each must decode the frames it holds. live_bad1 and live_bad2 are I frames
-# with P=1 the radio lost before the framer tracked the levels (two inner symbols read as outer ones, header RS failed)
+# with P=1 the radio lost before the framer tracked the levels (two inner symbols read as outer ones, header RS failed).
+# And each through pkt_gfsk's 4-level receiver at 8 kHz, 9600CI's tap receiver with CONFIG_PKT_C4_TAP (patch 0070)
 CAPS = live_bad0.s16:1 live_bad1.s16:1 live_bad2.s16:1 c4copy_frames.s8:4 c4copy_p1.s8:6
 $(B)/decode_air_s8: decode_air_s8.c $(T)/core/pkt/.copied
 	$(CC) -O2 -std=c11 -Wall -Wextra -Werror -I$(T) -o $@ decode_air_s8.c $(T)/core/pkt/pkt_air.c \
-		$(T)/core/pkt/il2p.c $(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c -lm
+		$(T)/core/pkt/il2p.c $(T)/core/pkt/pkt_gfsk.c $(T)/core/pkt/pkt_il2p_rx.c \
+		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c -lm
 
 .PHONY: caps
 caps: $(B)/decode_air_s8
 	@fail=0; for c in $(CAPS); do f=$${c%%:*}; want=$${c##*:}; \
 		got=$$($(B)/decode_air_s8 caps/$$f c4fsk 5500 | sed -n 's/^cpk=[0-9]*: \([0-9]*\) frames.*/\1/p'); \
 		if [ "$$got" -ge "$$want" ]; then echo "PASS caps/$$f: $$got frames"; \
-		else echo "FAIL caps/$$f: $$got frames, want $$want"; fail=1; fi; done; exit $$fail
+		else echo "FAIL caps/$$f: $$got frames, want $$want"; fail=1; fi; \
+		got=$$($(B)/decode_air_s8 caps/$$f c4tap | sed -n 's/^c4tap: \([0-9]*\) frames.*/\1/p'); \
+		if [ "$$got" -ge "$$want" ]; then echo "PASS caps/$$f (pkt_gfsk tap): $$got frames"; \
+		else echo "FAIL caps/$$f (pkt_gfsk tap): $$got frames, want $$want"; fail=1; fi; done; exit $$fail
 
 .PHONY: interop-bpq interop-mail
 interop-bpq: $(B)/link_kiss_peer

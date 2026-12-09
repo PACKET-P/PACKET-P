@@ -88,6 +88,13 @@ _Static_assert(PKT_GFSK_PH == LPF_PH, "pkt_gfsk.h's copy of the table's instants
 // receive chain flat to about 6 kHz: an alternating preamble arrives at 0.68 of a run of one level, (1 - 2a) / (1 + 2a)),
 // taken out by a three-tap equalizer on the symbol samples. In 1/256
 #define C4_ISI		24
+// C4FSK 9600 (4800 symbols/s) from the 8 kHz copy: BT 0.6 through the copy's ~3.4 kHz
+#ifndef C4_4800_LPF
+#define C4_4800_LPF	lpf8pw
+#endif
+#ifndef C4_ISI_4800
+#define C4_ISI_4800	0	// the equalizer off: best in the channel model (24 lost 1.5 dB)
+#endif
 
 // The table (LPF_PH instants a sample, each instant's taps in a row, newest sample's first) into the receiver's copy,
 // each instant's taps reversed: oldest sample's first (lpf_at)
@@ -131,8 +138,18 @@ void pkt_gfsk_rx_init_c4(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx)
 {
 	(void)pkt_gfsk_rx_init_baud(r, PKT_GFSK9600_BAUD, frame, ctx);
 	r->levels = 4u;
+	r->isi = C4_ISI;
 	load_lpf(r, lpf24pw, 12u);
 	pkt_il2p_rx_sync(&r->il2p, PKT_C4FSK_SYNC_WORD, 32u, 0xAAu, 2u);	// 16 symbols: two bits wrong, as the hat
+}
+
+void pkt_gfsk_rx_init_c4_4800(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx)
+{
+	(void)pkt_gfsk_rx_init_baud(r, PKT_GFSK_BAUD, frame, ctx);
+	r->levels = 4u;
+	r->isi = C4_ISI_4800;
+	load_lpf(r, C4_4800_LPF, 8u);
+	pkt_il2p_rx_sync(&r->il2p, PKT_C4FSK_SYNC_WORD, 32u, 0xAAu, 2u);
 }
 
 void pkt_gfsk_rx_init(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx)
@@ -196,7 +213,7 @@ static PKT_HOT void symbol(pkt_gfsk_rx_t *r)
 		int32_t *lv = r->lv;
 		// Equalize and decide the symbol before this one: its neighbours' shares taken out
 		int32_t prev = r->sv[1];
-		int32_t eq = prev - (((r->sv[0] + vs - 2 * mid) * C4_ISI) >> 8);	// under 2^30: 32 bits
+		int32_t eq = prev - (((r->sv[0] + vs - 2 * mid) * r->isi) >> 8);	// under 2^30: 32 bits
 		r->sv[0] = prev;
 		r->sv[1] = vs;
 		if (lv[0] == lv[3]) {

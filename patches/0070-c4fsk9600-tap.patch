@@ -1,0 +1,86 @@
+diff --git a/config/features.mk b/config/features.mk
+index 16cfa96..443f5c8 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -363,6 +363,10 @@ CONFIG_PKT_GFSK_SOFT ?= n
+ # an air mode): on the DM-32 the FD6818's wide-band filter, whose narrow mode clips 9600CI's outer symbols, and the
+ # AF gain doubled to match (docs/RX-DIRECT-PLAN.md). Off: the DMR set-up's narrow receive as before. Acts only with PKT
+ CONFIG_PKT_RX_WIDE ?= y
++# DM32-packet: 9600CI (C4FSK 9600) received on the receive tap by pkt_gfsk's 4-level receiver at 8 kHz, as 19200CI is,
++# instead of an air session's soft modem and framer (about an eighth of the CPU, DM32-packet docs/FSK-RX-CPU.md). Off:
++# the session as before. Needs PKT
++CONFIG_PKT_C4_TAP ?= n
+ # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
+ # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
+ # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
+@@ -378,7 +382,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE MBE2400
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP MBE2400
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+@@ -452,6 +456,7 @@ $(if $(and $(call feature_on,APRS_CHAT),$(if $(call feature_on,APRS_RX),,x)),$(e
+ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_DIAG),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_DIAG=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_GFSK_SOFT),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_GFSK_SOFT=y needs CONFIG_PKT=y))
++$(if $(and $(call feature_on,PKT_C4_TAP),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_C4_TAP=y needs CONFIG_PKT=y))
+ ifneq ($(call feature_on,DEBUGLINK),)
+   ifeq ($(call feature_on,HOSTLINK),)
+     $(error CONFIG_DEBUGLINK=y needs CONFIG_HOSTLINK=y)
+diff --git a/core/config.h b/core/config.h
+index e128980..8518b36 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -363,6 +363,10 @@
+ #ifndef CONFIG_PKT_RX_WIDE
+ #define CONFIG_PKT_RX_WIDE		1
+ #endif
++// DM32-packet: 9600CI received on the tap by pkt_gfsk (4 levels, 8 kHz) instead of an air session; off by default
++#ifndef CONFIG_PKT_C4_TAP
++#define CONFIG_PKT_C4_TAP		0
++#endif
+ // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
+ // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
+ // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 1b9cdf7..9cb584d 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6302,7 +6302,7 @@ static const air_mode_t *pkt_air_mode(uint8_t modem)
+ static bool pkt_tap_mode(uint8_t modem)
+ {
+ 	return modem == PKT_MODE_GFSK4800 || modem == PKT_MODE_GFSK9600 || modem == PKT_MODE_C4FSK19200 ||
+-	       modem == PKT_MODE_G3RUH;
++	       modem == PKT_MODE_G3RUH || (CONFIG_PKT_C4_TAP && modem == PKT_MODE_C4FSK9600);
+ }
+ 
+ static void pkt_frame(const uint8_t *ax25, size_t n, void *ctx)
+@@ -6357,7 +6357,8 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+ }
+ 
+ // Receive on the tap: GFSK 4800 at 8 kHz on the narrow receive (its +-1.2 kHz doesn't reach the narrow mode's clip);
+-// GFSK 9600 (IL2P or G3RUH) and C4FSK 19200 at 24 kHz (the board's faster copy) on the wide one
++// GFSK 9600 (IL2P or G3RUH) and C4FSK 19200 at 24 kHz (the board's faster copy) on the wide one; C4FSK 9600
++// (CONFIG_PKT_C4_TAP) at 8 kHz on the wide one, as its session had it
+ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+ {
+ 	const hal_baseband_t *bb = board.baseband;
+@@ -6373,12 +6374,14 @@ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+ 	}
+ 	if (modem == PKT_MODE_C4FSK19200) {
+ 		pkt_gfsk_rx_init_c4(&pkt_grx, pkt_frame, NULL);
++	} else if (modem == PKT_MODE_C4FSK9600) {
++		pkt_gfsk_rx_init_c4_4800(&pkt_grx, pkt_frame, NULL);
+ 	} else if (modem == PKT_MODE_G3RUH) {
+ 		pkt_gfsk_rx_init_g3ruh(&pkt_grx, pkt_frame, NULL);
+ 	} else {
+ 		pkt_gfsk_rx_init_baud(&pkt_grx, fast ? PKT_GFSK9600_BAUD : PKT_GFSK_BAUD, pkt_frame, NULL);
+ 	}
+-	pkt_board_dmr(sm, hz, fast && CONFIG_PKT_RX_WIDE != 0);
++	pkt_board_dmr(sm, hz, (fast || modem == PKT_MODE_C4FSK9600) && CONFIG_PKT_RX_WIDE != 0);
+ 	pkt_tap_on = fast ? bb->rx_start_at(rate) : bb->rx_start();
+ 	pkt_tap_modem = modem;
+ 	return pkt_tap_on;

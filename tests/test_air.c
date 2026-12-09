@@ -130,6 +130,7 @@ static bool lean;	// C4FSK 19200 through pkt_gfsk's 4-level receiver instead of 
 // HDLC (mode 0, 9600G; its bursts from pkt_g3ruh_tx_build)
 static enum { R96_NONE, R96_IL2P, R96_G3RUH } r96;
 static bool g48;	// 4800 GFSK through pkt_gfsk at 8 kHz (4800GI as the radio receives it), not the soft modem
+static bool c48;	// C4FSK 9600 through pkt_gfsk's 4-level receiver at 8 kHz (a candidate for 9600CI)
 static uint8_t syms[SYMS_MAX / 4];
 
 static void run_rx(const air_mode_t *m, uint16_t counts_per_khz)
@@ -148,10 +149,12 @@ static void run_rx(const air_mode_t *m, uint16_t counts_per_khz)
 		}
 		return;
 	}
-	if (lean || g48) {
+	if (lean || g48 || c48) {
 		static pkt_gfsk_rx_t g;
 		if (g48) {
 			pkt_gfsk_rx_init(&g, on_frame, NULL);
+		} else if (c48) {
+			pkt_gfsk_rx_init_c4_4800(&g, on_frame, NULL);
 		} else {
 			pkt_gfsk_rx_init_c4(&g, on_frame, NULL);
 		}
@@ -434,7 +437,7 @@ static int g3ruh_wavs(const char *dir)
 // --- Decode ladders (tools/fsk_ladder.sh): each mode on the radio's own receive path, frames decoded against SNR ---
 // The five FSK modes as the radio receives them: the 9600-baud pair and 19200CI through pkt_gfsk at 24 kHz, 4800GI
 // through pkt_gfsk at 8 kHz, 9600CI through the soft modem and framer at 8 kHz
-enum { K_G3RUH, K_IL2P96, K_C4_19200, K_C4_9600, K_GFSK4800 };
+enum { K_G3RUH, K_IL2P96, K_C4_19200, K_C4_9600, K_GFSK4800, K_C4_9600_TAP };
 static const struct {
 	const char *name;
 	const air_mode_t *m;
@@ -448,6 +451,8 @@ static const struct {
 	{ "19200CI", &pkt_air_c4fsk19200, 24000, 6500, K_C4_19200, "pdn-mode01-c4fsk19200-50ms-48k.wav" },
 	{ "9600CI", &pkt_air_c4fsk9600, 8000, 3400, K_C4_9600, "pdn-mode03-c4fsk9600-50ms-48k.wav" },
 	{ "4800GI", &pkt_air_gfsk4800, 8000, 3400, K_GFSK4800, "pdn-mode04-fsk4800-il2p-50ms-48k.wav" },
+	// Not a radio path (yet): C4FSK 9600 through pkt_gfsk's 4-level receiver at 8 kHz, beside the soft modem
+	{ "9600CIt", &pkt_air_c4fsk9600, 8000, 3400, K_C4_9600_TAP, "pdn-mode03-c4fsk9600-50ms-48k.wav" },
 };
 #define NLMODES (sizeof(lmodes) / sizeof(lmodes[0]))
 
@@ -457,6 +462,7 @@ static void lmode_set(unsigned i)
 	r96 = lmodes[i].kind == K_G3RUH ? R96_G3RUH : lmodes[i].kind == K_IL2P96 ? R96_IL2P : R96_NONE;
 	lean = lmodes[i].kind == K_C4_19200;
 	g48 = lmodes[i].kind == K_GFSK4800;
+	c48 = lmodes[i].kind == K_C4_9600_TAP;
 }
 
 static bool lmode_on(const char *sel, unsigned i)
@@ -472,7 +478,7 @@ static bool lmode_on(const char *sel, unsigned i)
 
 static void lmode_clear(void)
 {
-	lean = g48 = false;
+	lean = g48 = c48 = false;
 	r96 = R96_NONE;
 	tap_rate = 8000;
 }

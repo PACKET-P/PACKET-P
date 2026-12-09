@@ -50,6 +50,7 @@ typedef struct {
 	uint8_t xi;
 	uint8_t taps;		// low-pass taps an instant (12 at 24 kHz, 8 at 8 kHz)
 	uint8_t levels;		// 2, or 4 (C4FSK 19200: dibits out, 01 +3, 00 +1, 10 -1, 11 -3)
+	int8_t isi;		// 4 levels: each neighbour's share of a symbol's sample the equalizer takes out, 1/256
 	int16_t lpf[PKT_GFSK_PH * 12];	// the low-pass at PKT_GFSK_PH instants a sample, Q15, instant p's taps at p x taps,
 				// the oldest sample's first (copied from the table: a radio without a data cache reads flash slowly)
 	int32_t t;		// the next symbol instant, input samples (Q16) after the newest sample
@@ -83,6 +84,9 @@ bool pkt_gfsk_rx_init_baud(pkt_gfsk_rx_t *r, uint32_t baud, pkt_frame_cb frame, 
 // C4FSK 19200 (NinoTNC mode 1) from PKT_C4FSK19200_RATE: the same front end and clock recovery, sliced at four levels
 // against the tracked envelope (the outer levels its peaks), the C4FSK sync to the IL2P hunter
 void pkt_gfsk_rx_init_c4(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx);
+// C4FSK 9600 (NinoTNC mode 3, 4800 symbols/s) the same way from PKT_GFSK_RATE: the tap receiver 9600CI could use in
+// place of the air session's soft modem (docs/FSK-RX-CPU.md; the radio still uses the soft modem)
+void pkt_gfsk_rx_init_c4_4800(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx);
 void pkt_gfsk_rx(pkt_gfsk_rx_t *r, const int16_t *s, size_t n);
 // Channel busy by the decoder (a TNC's DCD): in a frame, or a preamble seen (pre_hits moved)
 static inline bool pkt_gfsk_rx_in_frame(const pkt_gfsk_rx_t *r)
