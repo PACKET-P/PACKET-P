@@ -19,7 +19,9 @@
 # ./get-image.sh. Each run has its own container, so runs can share a machine (/out holds the last build on it).
 set -eu
 cd "$(dirname "$0")/.."
-if [ -z "${DOCKER_HOST+x}" ] && [ -x tools/get-docker-host ]; then
+if [ -z "${DOCKER_HOST+x}" ] && [ -e tools/get-docker-host ]; then
+	[ -x tools/get-docker-host ] ||
+		{ echo "docker-run: tools/get-docker-host isn't executable: chmod +x tools/get-docker-host" >&2; exit 1; }
 	DOCKER_HOST=$(tools/get-docker-host) || { echo "docker-run: tools/get-docker-host failed" >&2; exit 1; }
 	if [ -n "$DOCKER_HOST" ]; then
 		export DOCKER_HOST

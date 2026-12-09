@@ -31,8 +31,8 @@ No `--recursive` is needed. The first run fetches RadioFoundry at the pinned com
 
 `tools/docker-run.sh`, and every step that uses it, picks the docker host in this order:
 1. `DOCKER_HOST` in your environment, if it is set. Set but empty (`DOCKER_HOST=`) means the local docker.
-2. Otherwise, what `tools/get-docker-host` prints, if that file exists and is executable. Empty output means the
-   local docker.
+2. Otherwise, what `tools/get-docker-host` prints, if that file exists. Empty output means the local docker. If the
+   file isn't executable, the run stops and says so.
 3. Otherwise, the local docker.
 
 With no hook and no `DOCKER_HOST` you need no set-up at all: everything runs on your machine's docker. When a run
