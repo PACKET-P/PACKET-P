@@ -1,0 +1,163 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index b593e07..07a3d6b 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -5827,6 +5827,11 @@ msgctxt "PACKET_ACTIVITY_HEARD"
+ msgid "Heard "
+ msgstr "Oído "
+ 
++#: core/ui/ui_screens.c
++msgctxt "APRS_ACTIVITY_HEARD"
++msgid "Heard "
++msgstr "Oído "
++
+ #: core/ui/ui_screens.c
+ msgctxt "APRS_ACTIVITY_LAST_MSG"
+ msgid "APRS: "
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 1ee91f9..e610b76 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -5827,6 +5827,11 @@ msgctxt "PACKET_ACTIVITY_HEARD"
+ msgid "Heard "
+ msgstr "Entendu "
+ 
++#: core/ui/ui_screens.c
++msgctxt "APRS_ACTIVITY_HEARD"
++msgid "Heard "
++msgstr "Entendu "
++
+ #: core/ui/ui_screens.c
+ msgctxt "APRS_ACTIVITY_LAST_MSG"
+ msgid "APRS: "
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index e22ae4e..cf0352a 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -5827,6 +5827,11 @@ msgctxt "PACKET_ACTIVITY_HEARD"
+ msgid "Heard "
+ msgstr "Sentito "
+ 
++#: core/ui/ui_screens.c
++msgctxt "APRS_ACTIVITY_HEARD"
++msgid "Heard "
++msgstr "Sentito "
++
+ #: core/ui/ui_screens.c
+ msgctxt "APRS_ACTIVITY_LAST_MSG"
+ msgid "APRS: "
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 0737b55..dfdae38 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -5829,6 +5829,11 @@ msgctxt "PACKET_ACTIVITY_HEARD"
+ msgid "Heard "
+ msgstr "听到 "
+ 
++#: core/ui/ui_screens.c
++msgctxt "APRS_ACTIVITY_HEARD"
++msgid "Heard "
++msgstr "听到 "
++
+ #: core/ui/ui_screens.c
+ msgctxt "APRS_ACTIVITY_LAST_MSG"
+ msgid "APRS: "
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 8edcb44..e4bcf0e 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -2421,13 +2421,20 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+ #endif
+ #if CONFIG_APRS_RX
+ 		{
++			// The newest of: an APRS message to us, a station the APRS receiver heard (a beacon, a status:
++			// heard on the APRS frequency, Scan's APRS leg included, where the channel's squelch never says
++			// who), the channel's last signal. A copy of the station is static: the ui task's stack is tight
++			static aprs_station_t act_station;
+ 			aprs_view_t aprs_v;
+-			if (ui_svc_aprs_view(&aprs_v) && aprs_v.last_msg_ms != 0 &&
+-			    (v->last_rx_ms == 0 || aprs_v.last_msg_ms + 2000u >= v->last_rx_ms)) {
+-				sb_str(&b, TR(APRS_ACTIVITY_LAST_MSG, "APRS: "));
+-				sb_str(&b, aprs_v.last_msg_from);
++			bool msg = ui_svc_aprs_view(&aprs_v) && aprs_v.last_msg_ms != 0;
++			bool heard = ui_svc_aprs_station(0, &act_station) && act_station.heard_ms != 0 &&
++				     (!msg || (int32_t)(act_station.heard_ms - aprs_v.last_msg_ms) > 2000);
++			uint32_t at = heard ? act_station.heard_ms : msg ? aprs_v.last_msg_ms : 0;
++			if (at != 0 && (v->last_rx_ms == 0 || at + 2000u >= v->last_rx_ms)) {
++				sb_str(&b, heard ? TR(APRS_ACTIVITY_HEARD, "Heard ") : TR(APRS_ACTIVITY_LAST_MSG, "APRS: "));
++				sb_str(&b, heard ? act_station.call : aprs_v.last_msg_from);
+ 				sb_str(&b, " ");
+-				sb_age(&b, s->now_ms - aprs_v.last_msg_ms);
++				sb_age(&b, s->now_ms - at);
+ 			} else if (v->last_rx_ms) {
+ 				sb_str(&b, TR(ACTIVITY_BODY_LAST, "Last activity "));
+ 				sb_age(&b, s->now_ms - v->last_rx_ms);
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index c0bc2c7..7e383cf 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -713,11 +713,14 @@ the last-seen serial in a static variable and fires only when it changes, so dup
+ additional events. The engine sets `msg_serial`, `last_msg_ms` and `last_msg_from` in `message_in` when a non-duplicate
+ message addressed to us is accepted (`CONFIG_APRS_RX`, guarded).
+ 
+-**Home screen last-activity (`CONFIG_APRS_RX`).** `draw_activity` reads `aprs_view_t.last_msg_ms` via
+-`ui_svc_aprs_view`. When `last_msg_ms` is non-zero and either `radio_view_t.last_rx_ms` is zero or
+-`last_msg_ms + 2000 >= last_rx_ms` (the APRS reception caused the squelch to close, within the squelch tail), the
+-activity line reads "APRS: <callsign> <age>" instead of the generic "Last activity Xm ago". The 2 s threshold
+-accounts for the FM squelch tail between packet decode and squelch close.
++**Home screen last-activity (`CONFIG_APRS_RX`).** `draw_activity` takes the newer of `aprs_view_t.last_msg_ms` (a
++message to us, `ui_svc_aprs_view`) and the newest heard station's `heard_ms` (`ui_svc_aprs_station(0)`: a beacon or
++status, Scan's APRS leg included, where the channel's squelch never names anyone); the station wins only when it is
++more than 2 s newer than the message. When that time is non-zero and either `radio_view_t.last_rx_ms` is zero or
++`time + 2000 >= last_rx_ms` (the APRS reception caused the squelch to close, within the squelch tail), the activity
++line reads "APRS: <callsign> <age>" for the message or "Heard <callsign> <age>" for the station, instead of the
++generic "Last activity Xm ago". The 2 s threshold accounts for the FM squelch tail between packet decode and squelch
++close. Flows: "A Home names the APRS station heard last", "A Home: a newer APRS message wins".
+ 
+ The rest (symbol, comment, digital destination, ambiguity, iGate, fixed altitude) is set over the
+ debug link (`rfoundry_debug.py aprs set`) and later by qdmr through the native codeplug.
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 6948dae..6ae6236 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -223,7 +223,8 @@ through a nearby iGate. They appear under the sender's callsign, and the acknowl
+ 
+ When a message arrives, a banner ("APRS message from &lt;callsign&gt;") appears on the home screen for about 8 seconds.
+ The home screen's last-activity area also shows the sender's callsign and how long ago the message came in, in place
+-of the usual "Last activity Xm ago".
++of the usual "Last activity Xm ago". Other stations' beacons show there too, as "Heard &lt;callsign&gt; 1m ago", for the
++station the radio heard last, unless a message to you came in after it.
+ 
+ - It listens only on the APRS frequency, in FM, and the tuned frequency must equal the APRS **Frequency** exactly.
+   On other FM channels nothing is decoded.
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 8464c12..6bd64e8 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -789,6 +789,10 @@ bool ui_svc_aprs_view(aprs_view_t *v)
+ 	v->stations = 2;
+ 	v->messages = aprs_sim.message ? 1 : 0;
+ 	v->unread = aprs_sim.message && !aprs_sim.message_read ? 1 : 0;
++	if (aprs_sim.message) {		// the newest message to us, for Home's activity line
++		v->last_msg_ms = aprs_sim.message_ms != 0 ? aprs_sim.message_ms : 1;
++		strcpy(v->last_msg_from, "Q4WAB-9");
++	}
+ 	v->digi_active = (view.aprs_hold & RADIO_HOLD_DIGI) != 0;
+ 	v->mode_active = (view.aprs_hold & RADIO_HOLD_MODE) != 0;
+ 	v->scan_active = !aprs_sim.no_call && aprs_sim.cfg.mode == APRS_MODE_SCAN;
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index e790fcf..933cd22 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1290,6 +1290,11 @@ static const flow_t flows[] = {
+ 	{ "A compose: a digit types the message", "chat:G4ABC-9,Hello ok 6 8 1 long:ok", "4",
+ 	  "screen=message-text showsraw=G_", 1, false },
+ 	{ "A new APRS message needs our callsign", "aprs:nocall ok 2", "", "hides=New_APRS_message", 0, false },
++	// Home's activity line names the newest APRS station heard (a beacon: the sim's stations are heard from a minute in),
++	// unless a message to us is newer
++	{ "A Home names the APRS station heard last", "up wait:61000", "", "screen=home shows=Heard_Q4WABC-15", 0, false },
++	{ "A Home: a newer APRS message wins", "up wait:61000 aprs:message wait:2500 back", "",
++	  "screen=home shows=APRS:_Q4WAB-9 hides=Heard_Q4WABC-15", 0, false },
+ 	{ "A received APRS message raises its banner", "aprsmsg:G4ABC-9,Meet_at_the_north_lot", "",
+ 	  "screen=home shows=APRS_message_from shows=G4ABC-9 shows=Meet_at_the_north_lot", 0, false },
+ 	{ "A received APRS message opens in Messages", "aprs:message ok 2 down", "ok", "screen=message shows=Hello_APRS", 1, false },
