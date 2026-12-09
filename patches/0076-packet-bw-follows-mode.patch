@@ -1,0 +1,839 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index c0aa58c..11e8e77 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -333,7 +333,6 @@ typedef struct {
+ 	bool pkt_ch;
+ 	uint8_t pkt_mode;		// its packet mode, a NinoTNC number (0: the packet setting's; NinoTNC's 0 is PKT_MODE_G3RUH)
+ 	uint32_t ch_rx_hz, ch_tx_hz;
+-	bool ch_narrow;
+ 	uint16_t ch_id;			// which one (0xFFFF: the VFO): a change ends a KISS SETHW override
+ #endif
+ } aprs_radio_t;
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index b3f979c..7847fa7 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -563,7 +563,6 @@ void aprs_ax25_channel(const aprs_radio_t *r)
+ 	aprs_s.ch_mode = r->pkt_mode;
+ 	aprs_s.ch_rx_hz = r->ch_rx_hz;
+ 	aprs_s.ch_tx_hz = r->ch_tx_hz != 0 ? r->ch_tx_hz : r->ch_rx_hz;
+-	aprs_s.ch_narrow = r->ch_narrow;
+ 	aprs_s.ch_id = r->ch_id;
+ 	aprs_s.v.pkt_ch = pkt;
+ 	aprs_s.v.pkt_mode = pkt ? modem_channel() : 0;
+@@ -2423,7 +2422,7 @@ static void route_head(route_t *r)
+ 	}
+ 	r->modem = r->ch ? modem_channel() : modem_aprs();
+ 	r->hz = r->ch ? aprs_s.ch_tx_hz : aprs_cfg_freq(&aprs_s.cfg);
+-	r->narrow = r->ch ? aprs_s.ch_narrow : aprs_s.cfg.narrow;
++	r->narrow = r->ch ? !pkt_mode_wide(r->modem) : aprs_s.cfg.narrow;	// a PACKET channel's width is its mode's
+ 	r->txdelay = r->ch ? aprs_s.cfg.pkt_txdelay : aprs_s.cfg.txdelay;
+ 	r->persist = r->ch ? aprs_s.cfg.pkt_persist : 0u;
+ 	r->slot_ms = r->ch ? (uint16_t)(aprs_s.cfg.pkt_slot * 10u) : 0u;
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index a4e6f7a..efcb9bf 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -87,7 +87,6 @@ typedef struct {
+ 	bool ch_pkt;			// aprs_radio_t.pkt_ch, and the rest of it (aprs_ax25_channel)
+ 	uint8_t ch_mode, ch_override;	// the channel's packet mode; a SETHW override (0: none)
+ 	uint32_t ch_rx_hz, ch_tx_hz;
+-	bool ch_narrow;
+ 	uint16_t ch_id;
+ 	uint32_t host_ms;	// the last KISS data frame from the host (0: none yet): a KISS session holds beacons
+ 	// Connected mode (DM32-packet phase 4): the radio's own AX.25 link, and what it received (and its events, as
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 17a1c56..9bbb075 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1389,12 +1389,26 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch);
+ static void t3_off(radio_sm_t *sm);
+ #endif
+ 
++// A PACKET channel's bandwidth is its packet mode's (pkt_mode_wide), whatever its record says: the receive filter and
++// AFSK's deviation follow the mode, and the screens show what is in use
++static void pkt_bw_follow(channel_t *c)
++{
++#if CONFIG_PKT
++	if (c->mode == RADIO_MODE_PACKET) {
++		c->bw = pkt_mode_wide(c->color_code) ? RADIO_BW_25K : RADIO_BW_12K5;
++	}
++#else
++	(void)c;
++#endif
++}
++
+ // A channel's own settings into the view, temporary changes dropped (P7)
+ static void load_channel(radio_sm_t *sm, const channel_t *ch)
+ {
+ 	hold_drop(sm);
+ 	sm->view.ch = *ch;
+ 	sm->view.ch.name[CODEPLUG_NAME_LEN] = '\0';
++	pkt_bw_follow(&sm->view.ch);
+ #if !CONFIG_SUBTONE
+ 	sm->view.ch.rx_tone = sm->view.ch.tx_tone = (subtone_t){ TONE_NONE, 0 };	// built without CTCSS / DCS
+ #endif
+@@ -6381,7 +6395,7 @@ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+ 	} else {
+ 		pkt_gfsk_rx_init_baud(&pkt_grx, fast ? PKT_GFSK9600_BAUD : PKT_GFSK_BAUD, pkt_frame, NULL);
+ 	}
+-	pkt_board_dmr(sm, hz, (fast || modem == PKT_MODE_C4FSK9600) && CONFIG_PKT_RX_WIDE != 0);
++	pkt_board_dmr(sm, hz, pkt_mode_wide(modem) && CONFIG_PKT_RX_WIDE != 0);
+ 	pkt_tap_on = fast ? bb->rx_start_at(rate) : bb->rx_start();
+ 	pkt_tap_modem = modem;
+ 	return pkt_tap_on;
+@@ -7019,7 +7033,6 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
+ 	r.pkt_mode = sm->view.ch.color_code;	// a channel's or the VFO's own (not a packet mode: the setting's)
+ 	r.ch_rx_hz = sm->view.ch.rx_hz;
+ 	r.ch_tx_hz = sm->view.ch.tx_hz;
+-	r.ch_narrow = sm->view.ch.bw == RADIO_BW_12K5;
+ 	r.ch_id = sm->view.vfo ? 0xFFFFu : sm->view.channel_number;
+ #endif
+ #if CONFIG_DMR
+@@ -8668,6 +8681,7 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
+ 	sm->vfo_ch.rx_tone = tones_valid(&rx) ? rx : (subtone_t){ TONE_NONE, 0 };
+ 	sm->vfo_ch.tx_tone = tones_valid(&tx) ? tx : (subtone_t){ TONE_NONE, 0 };
+ 	vfo_sfr_set(&sm->vfo_ch, v.sfr_a);
++	pkt_bw_follow(&sm->vfo_ch);
+ 	sm->vfo_seeded = true;
+ }
+ 
+@@ -9994,8 +10008,8 @@ static void split_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uin
+ 
+ static void bandwidth_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
+ {
+-	if (busy || (sm->view.ch.mode != RADIO_MODE_FM && sm->view.ch.mode != RADIO_MODE_PACKET) ||
+-	    (req->arg != RADIO_BW_12K5 && req->arg != RADIO_BW_25K) ||
++	// FM only: a PACKET channel's follows its packet mode (pkt_bw_follow)
++	if (busy || sm->view.ch.mode != RADIO_MODE_FM || (req->arg != RADIO_BW_12K5 && req->arg != RADIO_BW_25K) ||
+ 			req->arg == sm->view.ch.bw) {
+ 		return;
+ 	}
+@@ -10007,6 +10021,31 @@ static void bandwidth_request(radio_sm_t *sm, const radio_req_t *req, bool busy,
+ 	tune(sm, now_ms);
+ }
+ 
++#if CONFIG_PKT
++// A PACKET channel's packet mode (its color code field): a temporary change on a channel, the VFO's own in the VFO.
++// The packet service picks it up at its next poll (aprs_tick: the channel's mode)
++static void pkt_mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
++{
++	if (sm->view.ch.mode != RADIO_MODE_PACKET || req->arg < 0 || !pkt_mode_ok((uint8_t)req->arg) ||
++	    req->arg == sm->view.ch.color_code) {
++		return;
++	}
++	uint8_t bw = sm->view.ch.bw;
++	sm->view.ch.color_code = (uint8_t)req->arg;
++	pkt_bw_follow(&sm->view.ch);
++	if (sm->view.vfo) {
++		sm->vfo_ch.color_code = sm->view.ch.color_code;
++		sm->vfo_ch.bw = sm->view.ch.bw;
++	}
++	set_temporary(sm);
++	if (bw != sm->view.ch.bw && !busy) {
++		tune(sm, now_ms);	// the FM receive between packets takes the new width
++	} else {
++		changed(sm);
++	}
++}
++#endif
++
+ static void tone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
+ {
+ 	uint8_t which = (uint8_t)(((uint32_t)req->arg >> 24) & 3u);
+@@ -10070,24 +10109,6 @@ static void dmr_target_clear_request(radio_sm_t *sm)
+ 	changed(sm);
+ }
+ 
+-#if CONFIG_PKT
+-// A PACKET channel's packet mode (its color code field): a temporary change on a channel, the VFO's own in the VFO.
+-// The packet service picks it up at its next poll (aprs_tick: the channel's mode)
+-static void pkt_mode_request(radio_sm_t *sm, const radio_req_t *req)
+-{
+-	if (sm->view.ch.mode != RADIO_MODE_PACKET || req->arg < 0 || !pkt_mode_ok((uint8_t)req->arg) ||
+-	    req->arg == sm->view.ch.color_code) {
+-		return;
+-	}
+-	sm->view.ch.color_code = (uint8_t)req->arg;
+-	if (sm->view.vfo) {
+-		sm->vfo_ch.color_code = sm->view.ch.color_code;
+-	}
+-	set_temporary(sm);
+-	changed(sm);
+-}
+-#endif
+-
+ static void dmr_cc_request(radio_sm_t *sm, const radio_req_t *req, bool busy)
+ {
+ 	if (busy || sm->view.ch.mode != RADIO_MODE_DMR || req->arg < 0 || req->arg > 15 ||
+@@ -10156,8 +10177,10 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
+ 		sm->view.ch.color_code = aprs_pkt_mode_default();	// into PACKET with no packet mode yet: the default
+ 	}
+ #endif
++	pkt_bw_follow(&sm->view.ch);
+ 	split_dmr(sm);
+ 	if (sm->view.vfo) {
++		sm->vfo_ch.bw = sm->view.ch.bw;
+ 		sm->vfo_ch.mode = sm->view.ch.mode;	// the VFO's own mode, not a temporary change
+ 		sm->vfo_ch.timeslot = sm->view.ch.timeslot;
+ 		sm->vfo_ch.color_code = sm->view.ch.color_code;
+@@ -10424,6 +10447,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ 		sm->retune_due_ms = now_ms + RADIO_RETUNE_SETTLE_MS;
+ 		break;
+ 	case RREQ_BANDWIDTH: bandwidth_request(sm, req, busy, now_ms); break;
++#if CONFIG_PKT
++	case RREQ_PKT_MODE: pkt_mode_request(sm, req, busy, now_ms); break;	// FM-only builds too: outside CONFIG_DMR
++#endif
+ 	case RREQ_TONE: tone_request(sm, req, busy, now_ms); break;
+ #if CONFIG_DMR
+ 	case RREQ_REPLY_CANCEL:
+@@ -10442,9 +10468,6 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ 	case RREQ_VFO_SFR: vfo_sfr_request(sm, req, busy, now_ms); break;
+ #endif
+ 	case RREQ_MODE: mode_request(sm, req, busy, now_ms); break;
+-#if CONFIG_PKT
+-	case RREQ_PKT_MODE: pkt_mode_request(sm, req); break;
+-#endif
+ 	case RREQ_DMR_HEAR_ALL: set_hear_all_latch(sm, req->arg != 0); break;
+ 	case RREQ_DMR_FOCUS: dmr_focus_request(sm, req); break;
+ #if CONFIG_DMR_PRIVACY
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 79613a0..53aa0a4 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -522,6 +522,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
+ msgid "Not used here"
+ msgstr "No se usa aquí"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c
++msgctxt "WHY_WIDTH_SET_BY_PACKET_MODE"
++msgid "Width: set by the packet mode"
++msgstr "Ancho: lo fija el modo paquete"
++
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
+ msgid "Bandwidth 25 kHz"
+@@ -1002,7 +1007,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+ msgid "Digipeater"
+ msgstr "Digirrepetidor"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
++#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c core/ui/ui_menus.c
+ msgctxt "APRS_TITLE_CHAT"
+ msgid "Chat"
+ msgstr "Chat"
+@@ -1757,11 +1762,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
+ msgid "Channels: not in this build"
+ msgstr "Canales: no disponible"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_1_9_OPEN_BACK"
+-msgid "1-9 open  Back"
+-msgstr "1-9 abrir  Atrás"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_8_OPEN_BACK"
+ msgid "1-8 open  Back"
+@@ -1877,6 +1877,11 @@ msgctxt "TRUNK_TOAST_POLLING"
+ msgid "Polling "
+ msgstr "Consultando a "
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 abrir  Atrás"
++
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_HINT"
+ msgid "1-9 pick  PTT talk  Back"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 29c88d5..f76ea25 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -522,6 +522,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
+ msgid "Not used here"
+ msgstr "Non utilisé ici"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c
++msgctxt "WHY_WIDTH_SET_BY_PACKET_MODE"
++msgid "Width: set by the packet mode"
++msgstr "Largeur : fixée par le mode paquet"
++
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
+ msgid "Bandwidth 25 kHz"
+@@ -1002,7 +1007,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+ msgid "Digipeater"
+ msgstr "Digipéteur"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
++#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c core/ui/ui_menus.c
+ msgctxt "APRS_TITLE_CHAT"
+ msgid "Chat"
+ msgstr "Chat"
+@@ -1757,11 +1762,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
+ msgid "Channels: not in this build"
+ msgstr "Canaux non supportés"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_1_9_OPEN_BACK"
+-msgid "1-9 open  Back"
+-msgstr "1-9 ouvrir  Retour"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_8_OPEN_BACK"
+ msgid "1-8 open  Back"
+@@ -1877,6 +1877,11 @@ msgctxt "TRUNK_TOAST_POLLING"
+ msgid "Polling "
+ msgstr "Interrogation "
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 ouvrir  Retour"
++
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_HINT"
+ msgid "1-9 pick  PTT talk  Back"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index bb1fd4a..e4c2836 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -522,6 +522,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
+ msgid "Not used here"
+ msgstr "Non usato qui"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c
++msgctxt "WHY_WIDTH_SET_BY_PACKET_MODE"
++msgid "Width: set by the packet mode"
++msgstr "Banda: decisa dal modo pacchetto"
++
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
+ msgid "Bandwidth 25 kHz"
+@@ -1002,7 +1007,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+ msgid "Digipeater"
+ msgstr "Digipeater"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
++#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c core/ui/ui_menus.c
+ msgctxt "APRS_TITLE_CHAT"
+ msgid "Chat"
+ msgstr "Chat"
+@@ -1757,11 +1762,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
+ msgid "Channels: not in this build"
+ msgstr "Canali: non in questa build"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_1_9_OPEN_BACK"
+-msgid "1-9 open  Back"
+-msgstr "1-9 apri  Indietro"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_8_OPEN_BACK"
+ msgid "1-8 open  Back"
+@@ -1877,6 +1877,11 @@ msgctxt "TRUNK_TOAST_POLLING"
+ msgid "Polling "
+ msgstr "Interrogo "
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 apri  Indietro"
++
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_HINT"
+ msgid "1-9 pick  PTT talk  Back"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 5a18ebe..b5e10f3 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -524,6 +524,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
+ msgid "Not used here"
+ msgstr "此处未使用"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c
++msgctxt "WHY_WIDTH_SET_BY_PACKET_MODE"
++msgid "Width: set by the packet mode"
++msgstr "宽度：由分组模式决定"
++
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
+ msgid "Bandwidth 25 kHz"
+@@ -1004,7 +1009,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+ msgid "Digipeater"
+ msgstr "数字中继"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
++#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c core/ui/ui_menus.c
+ msgctxt "APRS_TITLE_CHAT"
+ msgid "Chat"
+ msgstr "聊天"
+@@ -1759,11 +1764,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
+ msgid "Channels: not in this build"
+ msgstr "信道：本版本无"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_1_9_OPEN_BACK"
+-msgid "1-9 open  Back"
+-msgstr "1-9 打开  返回"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_8_OPEN_BACK"
+ msgid "1-8 open  Back"
+@@ -1879,6 +1879,11 @@ msgctxt "TRUNK_TOAST_POLLING"
+ msgid "Polling "
+ msgstr "正在请求 "
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 打开  返回"
++
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_HINT"
+ msgid "1-9 pick  PTT talk  Back"
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index a658e51..c5baa2f 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1598,6 +1598,10 @@ static void quick_activate(int tile)
+ 	}
+ 	switch (kind) {
+ 	case QT_BANDWIDTH: {
++		if (CONFIG_PKT && view->ch.mode == RADIO_MODE_PACKET) {
++			ui_toast(TR(WHY_WIDTH_SET_BY_PACKET_MODE, "Width: set by the packet mode"));	// shown, not changed
++			break;
++		}
+ 		bool wide = view->ch.bw != RADIO_BW_25K;
+ 		radio_req_bandwidth(wide ? RADIO_BW_25K : RADIO_BW_12K5);
+ 		ui_toast(wide ? TR(QUICK_TOAST_BANDWIDTH_25_KHZ, "Bandwidth 25 kHz") :
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 3f54cec..85b4716 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -2891,6 +2891,15 @@ static const struct { uint8_t off, len, bit; } ced_fields[CE_ZONES] = {
+ // opened with restores it as stored (its system, its NAC or RAN), so a slip never costs a channel its mode
+ enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_PACKET, CED_KIND, CED_STEPS };
+ 
++#if CONFIG_PKT
++// A PACKET channel's bandwidth is its packet mode's (pkt_mode_wide): saved so, as the radio core uses it
++static void ced_pkt_bw(channel_t *c)
++{
++	if (c->mode == RADIO_MODE_PACKET)
++		c->bw = pkt_mode_wide(c->color_code) ? RADIO_BW_25K : RADIO_BW_12K5;
++}
++#endif
++
+ static uint8_t ced_step_of(const channel_t *ch)
+ {
+ 	if (ced_is_p25(ch))
+@@ -2951,6 +2960,7 @@ static void ced_step_set(channel_t *c, uint8_t s)
+ 		c->mode = RADIO_MODE_PACKET;
+ 		if (!pkt_mode_ok(c->color_code))
+ 			c->color_code = aprs_pkt_mode_default();	// a new PACKET channel: the Packet settings' mode
++		ced_pkt_bw(c);
+ 	}
+ #endif
+ #if CONFIG_P25
+@@ -3443,6 +3453,13 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
+ 		sb_str(&b, ch->rx_only ? TR(VALUE_YES, "Yes") : TR(VALUE_NO, "No"));
+ 		break;
+ 	case CE_BW:
++#if CONFIG_PKT
++		if (ch->mode == RADIO_MODE_PACKET) {
++			it->flags |= UI_ITEM_DIM;	// read only: the packet mode's (ced_pkt_bw)
++			sb_str(&b, pkt_mode_wide(ch->color_code) ? "25 kHz" : "12.5 kHz");
++			break;
++		}
++#endif
+ 		sb_str(&b, ch->bw == RADIO_BW_25K ? "25 kHz" : "12.5 kHz");
+ 		break;
+ 	case CE_RX_TONE:
+@@ -3974,9 +3991,18 @@ static void chinfo_select(uint16_t i, bool hold)
+ 				break;
+ 			}
+ 		}
++		ced_pkt_bw(c);
+ 		break;
+ #endif
+-	case CE_BW: c->bw = c->bw == RADIO_BW_25K ? RADIO_BW_12K5 : RADIO_BW_25K; break;
++	case CE_BW:
++#if CONFIG_PKT
++		if (c->mode == RADIO_MODE_PACKET) {
++			ui_toast(TR(WHY_WIDTH_SET_BY_PACKET_MODE, "Width: set by the packet mode"));
++			break;
++		}
++#endif
++		c->bw = c->bw == RADIO_BW_25K ? RADIO_BW_12K5 : RADIO_BW_25K;
++		break;
+ 	case CE_RX_TONE:
+ 	case CE_TX_TONE:
+ 		if (!CONFIG_SUBTONE) {
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 07be3c7..a9e5ace 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -432,6 +432,12 @@ there. Off, the channel comes back exactly as it was. Outside APRS mode the radi
+ happens to be FM on the APRS frequency with receive on; a PACKET channel never does (its receive is the channel's own
+ packet mode).
+ 
++A PACKET channel's bandwidth is its packet mode's, `pkt_mode_wide()`: 25 kHz for C4FSK 19200, GFSK 9600 (IL2P and
++G3RUH) and C4FSK 9600, 12.5 kHz for the rest. The radio core sets `channel_t.bw` from the mode when a channel or the VFO
++is loaded and when the mode changes. It refuses `RREQ_BANDWIDTH` on a PACKET channel. A frame queued for the channel
++keys at its own mode's width (a KISS SETHW override included). The channel editor, the Width tile and the site's
++codeplug editor show that width, read only. The site writes it to the record.
++
+ The reasons are `APRS_HOLD_*` = `RADIO_HOLD_*` bits:
+ 
+ | Reason | When the engine asks |
+diff --git a/docs/user/07-channels-zones-vfo.md b/docs/user/07-channels-zones-vfo.md
+index cf848b3..56edba0 100644
+--- a/docs/user/07-channels-zones-vfo.md
++++ b/docs/user/07-channels-zones-vfo.md
+@@ -145,6 +145,7 @@ Focus a row and press **OK**:
+ |---|---|
+ | Mode | steps to the next mode: FM, DMR, then P25 and NXDN on a radio that runs them. Stepping on comes back to the mode the channel had, with its settings as they were |
+ | Two choices (timeslot, bandwidth, RX only, scan, VOX, tone burst, direct mode, beeps, talker alias, battery saver) | switches to the other one |
++| Bandwidth on a PACKET channel | nothing: the row shows the width the packet mode needs, dimmed. 25 kHz for 19200CI, 9600GI, 9600G and 9600CI, 12.5 kHz for 4800GI, 3600QI, 1200AI and 1200A. Changing the packet mode changes it |
+ | Power, RX CTCSS/DCS, TX CTCSS/DCS, color code, TX time-out | opens a picker: turn the knob (or Up / Down) to the value, **OK** keeps it, **Back** cancels. Color code and time-out also take digits |
+ | RX CTCSS/DCS, TX CTCSS/DCS, typed | type a CTCSS tone with its tenths digit: **8 8 5** is 88.5, **1 3 1 8** is 131.8. Under 60 the digits are whole Hz: **6 7** is 67.0, **1 0 0** is 100.0. Start with **0** for a DCS code: **0 2 3** is D023N. **Back** takes the last digit back. For an inverted DCS code, turn the knob one step: each code's I follows its N (D023N, D023I, D025N) |
+ | Zones | opens every zone, marked "In" where the channel is. **OK** puts the channel in a zone or takes it out, saved at once. A new channel shows the row once saved |
+diff --git a/docs/user/08-fm.md b/docs/user/08-fm.md
+index e9c6673..012fa5a 100644
+--- a/docs/user/08-fm.md
++++ b/docs/user/08-fm.md
+@@ -19,7 +19,7 @@ Press **\*** on Home. The tiles are laid out like the keypad. A number key acts
+ | **5** | Monitor | Latches the squelch open, or closes it again. In the VFO this tile is TX freq ([Split](07-channels-zones-vfo.md#split-repeater-offset)) |
+ | **6** | VOX | Voice-operated transmit on or off |
+ | **7** | Dual | Dual watch on or off |
+-| **8** | Width | Bandwidth 12.5 or 25 kHz (also in the VFO) |
++| **8** | Width | Bandwidth 12.5 or 25 kHz (also in the VFO). On a PACKET channel it shows the packet mode's width and can't be changed |
+ | **9** | Bright | Opens the brightness editor |
+ | **0** | | Opens Settings |
+ 
+diff --git a/site/static/js/codeplug/csv.js b/site/static/js/codeplug/csv.js
+index 6ed60e8..c7ad17f 100644
+--- a/site/static/js/codeplug/csv.js
++++ b/site/static/js/codeplug/csv.js
+@@ -6,7 +6,7 @@
+ // their references cleared. A file may hold only some columns: the others keep their values. Problems come back as
+ // {row, column, code, params}, and the page words them.
+ 
+-import { PACKET_MODES } from "./packet.js";
++import { PACKET_MODES, packetFollow, packetModeOk } from "./packet.js";
+ import { parseFreq, parseTone, mhz } from "./fields.js";
+ import { LIMITS, POWER_NAMES, CALL_TYPES, validDtmf } from "./records.js";
+ import { newChannel, newContact, remove, assignNumbers } from "./model.js";
+@@ -317,7 +317,8 @@ export const TABLES = {
+ 				set: (r, s) => {
+ 					const v = s.trim();
+ 					if (!v) return;
+-					r.colorCode = asWord(PACKET_MODES, 3, 3, 7)(v);
++					r.colorCode = /^\d+$/.test(v) && packetModeOk(Number(v)) ? Number(v) : asWord(PACKET_MODES, 3)(v);
++					packetFollow(r);	// its width is the mode's, whatever the Bandwidth column said
+ 				} },
+ 			c("Timeslot", "timeslot", asInt(1, 2, 1), undefined, ["TS", "Time Slot", "Slot"]),
+ 			ref("TX Contact", "contact", "contacts", ["Contact"]),
+diff --git a/site/static/js/codeplug/packet.js b/site/static/js/codeplug/packet.js
+index 9273ed2..258a60a 100644
+--- a/site/static/js/codeplug/packet.js
++++ b/site/static/js/codeplug/packet.js
+@@ -1,5 +1,15 @@
+ // DM32-packet: PACKET channels (record mode byte 6, the packet mode in the color code nibble) and the packet modes the
+ // radio carries, by NinoTNC number (DM32-packet src/pkt/pkt_mode.c)
+ export const PACKET_MODE_BYTE = 6;
+-export const PACKET_MODES = { 3: "C4FSK 9600", 4: "GFSK 4800", 5: "QPSK 3600", 6: "AFSK 1200", 7: "AFSK 1200 IL2P" };
++export const PACKET_MODES = {
++	1: "C4FSK 19200", 2: "GFSK 9600 IL2P", 3: "C4FSK 9600", 4: "GFSK 4800", 5: "QPSK 3600", 6: "AFSK 1200", 7: "AFSK 1200 IL2P",
++	15: "GFSK 9600",	// G3RUH: NinoTNC's mode 0, held at 15 on the radio (pkt_mode.h)
++};
+ export const packetModeOk = (n) => Object.prototype.hasOwnProperty.call(PACKET_MODES, n);
++// A packet mode's channel width in kHz (pkt_mode_wide): 25 for the 9600 symbol/s modes and C4FSK 9600, 12.5 for the rest
++export const packetBw = (n) => ([1, 2, 3, 15].includes(n) ? 25 : 12.5);
++// A PACKET channel's width follows its packet mode, as the radio does: set on read, on write and on every change
++export const packetFollow = (r) => {
++	if (r.mode === "packet" && !r.kind) r.bw = packetBw(r.colorCode);
++	return r;
++};
+diff --git a/site/static/js/codeplug/records.js b/site/static/js/codeplug/records.js
+index 597e603..9df1be0 100644
+--- a/site/static/js/codeplug/records.js
++++ b/site/static/js/codeplug/records.js
+@@ -5,7 +5,7 @@
+ // field covers survive an edit. Addresses are image addresses (image.js). References between records (a channel's
+ // contact, a zone's channels) are 1-based numbers here; model.js turns them into objects.
+ 
+-import { PACKET_MODE_BYTE } from "./packet.js";
++import { PACKET_MODE_BYTE, packetBw } from "./packet.js";
+ import { EE, FL } from "./image.js";
+ import {
+ 	getFreq, putFreq, getBcdId, putBcdId, getTone, putTone, getName, putName, getCoord, coordBytes, u16, put16,
+@@ -73,7 +73,7 @@ export function decodeChannel(r) {
+ 		tot: r[0x1B] * 15,
+ 		rxTone: getTone(r, 0x20),
+ 		txTone: getTone(r, 0x22),
+-		bw: f4 & 0x02 ? 25 : 12.5,
++		bw: r[0x18] === PACKET_MODE_BYTE ? packetBw(r[0x2C] & 0x0F) : f4 & 0x02 ? 25 : 12.5,	// PACKET: its mode's
+ 		rxOnly: (f4 & 0x04) !== 0,
+ 		allSkip: (f4 & 0x10) !== 0,
+ 		zoneSkip: (f4 & 0x20) !== 0,
+@@ -113,7 +113,8 @@ export function encodeChannel(c, r) {
+ 	r[0x1B] = clamp(Math.ceil((c.tot || 0) / 15), 0, 255);
+ 	putTone(r, 0x20, c.rxTone);
+ 	putTone(r, 0x22, c.txTone);
+-	r[0x33] = (r[0x33] & ~0x76) | (c.bw === 25 ? 0x02 : 0) | (c.rxOnly ? 0x04 : 0) | (c.allSkip ? 0x10 : 0) |
++	const wide = c.mode === "packet" ? packetBw(c.colorCode) === 25 : c.bw === 25;	// a PACKET channel's: its mode's
++	r[0x33] = (r[0x33] & ~0x76) | (wide ? 0x02 : 0) | (c.rxOnly ? 0x04 : 0) | (c.allSkip ? 0x10 : 0) |
+ 		(c.zoneSkip ? 0x20 : 0) | (c.vox ? 0x40 : 0);
+ 	r[0x37] = clamp(c.squelch, 0, 21);
+ 	r[0x2C] = (r[0x2C] & 0xF0) | (c.colorCode & 0x0F);
+diff --git a/site/static/js/editor/views.js b/site/static/js/editor/views.js
+index 868893b..57e14a9 100644
+--- a/site/static/js/editor/views.js
++++ b/site/static/js/editor/views.js
+@@ -4,7 +4,7 @@
+ // membership editor for zones and RX group lists. Setters parse what was typed and return an error text, or
+ // nothing when the value was taken.
+ 
+-import { PACKET_MODES, packetModeOk } from "../codeplug/packet.js";
++import { PACKET_MODES, packetBw, packetFollow, packetModeOk } from "../codeplug/packet.js";
+ import { h, button } from "../flasher/dom.js";
+ import { parseFreq, parseTone, mhz, TONES } from "../codeplug/fields.js";
+ import { LIMITS, POWER_NAMES } from "../codeplug/records.js";
+@@ -81,9 +81,12 @@ function modeColumn(m, t, features) {
+ 		get: (r) => (r.kind ? `k${r.kind}` : r.mode),
+ 		set: (r, v) => {
+ 			if (v === (r.kind ? `k${r.kind}` : r.mode)) return;
++			const was = r.mode;
+ 			if (v.startsWith("k")) setKind(m, r, Number(v.slice(1)));
+ 			else setKind(m, r, 0, v);
+-			if (v === "packet" && !packetModeOk(r.colorCode)) r.colorCode = 3;	// a new PACKET channel: C4FSK 9600
++			// a new PACKET channel: C4FSK 9600 (a DMR color code would read as a packet mode: 1 is C4FSK 19200)
++			if (v === "packet" && (was !== "packet" || !packetModeOk(r.colorCode))) r.colorCode = 3;
++			packetFollow(r);
+ 		},
+ 	};
+ }
+@@ -208,7 +211,9 @@ export function columns(table, m, t, { features = null } = {}) {
+ 			}, { format: mhz, numeric: true })),
+ 			tx(own(col("txHz", "editor.col.tx", "text", txFreq(t), { format: mhz, numeric: true }))),
+ 			tx(col("power", "editor.col.power", "select", pick, { options: () => powerOptions(t) })),
+-			only("fm", col("bw", "editor.col.bw", "select", pick, { options: () => [[12.5, "12.5"], [25, "25"]] })),
++			// a PACKET channel's width is its packet mode's: shown, locked
++			((c) => ({ ...c, format: (v, r) => (r.mode === "packet" && !r.kind ? String(packetBw(r.colorCode)) : c.format(v, r)) }))(
++				only("fm", col("bw", "editor.col.bw", "select", pick, { options: () => [[12.5, "12.5"], [25, "25"]] }))),
+ 			only("fm", col("rxTone", "editor.col.rx_tone", "text", tone(t), { format: (v) => toneText(v, t), editValue: (v) => v, combo: toneCombo(t) })),
+ 			tx(only("fm", col("txTone", "editor.col.tx_tone", "text", tone(t), { format: (v) => toneText(v, t), editValue: (v) => v, combo: toneCombo(t) }))),
+ 			only("dmr", col("colorCode", "editor.col.cc", "select", pick, { options: () => [...Array(16).keys()].map((n) => [n, String(n)]) })),
+@@ -374,16 +379,21 @@ export function channelForm(m, t, { features = null } = {}) {
+ 		{ group: t("editor.form.mode_params"), show: (r) => !!r.kind },
+ 		...kindFields,
+ 		pkt({ group: t("editor.form.packet") }),
+-		pkt(sel("colorCode", "editor.col.packet_mode", () => Object.entries(PACKET_MODES).map(([n, name]) => [Number(n), name]))),
++		// the DMR color code's field too: each list writes it only for its own mode, or the hidden one would undo the other
++		pkt(sel("colorCode", "editor.col.packet_mode", () => Object.entries(PACKET_MODES).map(([n, name]) => [Number(n), name]),
++			{ set: (r, v) => r.mode === "packet" && (r.colorCode = v, packetFollow(r)) })),
+ 		fm({ group: t("editor.form.analog") }),
+-		fmPkt(sel("bw", "editor.col.bw", () => [[12.5, "12.5 kHz"], [25, "25 kHz"]])),
++		// a PACKET channel's width: its packet mode's, shown and locked
++		fmPkt(sel("bw", "editor.col.bw", (r) => (r.mode === "packet" ? [[packetBw(r.colorCode), `${packetBw(r.colorCode)} kHz`]] : [[12.5, "12.5 kHz"], [25, "25 kHz"]]), {
++			dynamicOptions: true, disabled: (r) => r.mode === "packet",
++			set: (r, v) => (r.mode === "packet" ? packetFollow(r) : (r.bw = v)) })),
+ 		fmPkt({ ...txt("rxTone", "editor.col.rx_tone", tone(t), (v) => v), combo: toneCombo(t) }),
+ 		fmPkt({ ...txt("txTone", "editor.col.tx_tone", tone(t), (v) => v), combo: toneCombo(t), disabled: noTx }),
+ 		fmPkt(sel("squelch", "editor.col.squelch", () => [[0, t("editor.squelch.default")], ...[...Array(21).keys()].map((n) => [n + 1, String(n + 1)])])),
+ 		fm({ ...chk("vox", "editor.col.vox"), disabled: noTx }),
+ 		fm({ ...chk("toneBurst", "editor.col.tone_burst"), disabled: noTx }),
+ 		dmr({ group: t("editor.form.digital") }),
+-		dmr(sel("colorCode", "editor.col.cc", () => [...Array(16).keys()].map((n) => [n, String(n)]))),
++		dmr(sel("colorCode", "editor.col.cc", () => [...Array(16).keys()].map((n) => [n, String(n)]), { set: (r, v) => r.mode !== "packet" && (r.colorCode = v) })),
+ 		dmr(sel("timeslot", "editor.col.ts", () => [[1, "1"], [2, "2"]])),
+ 		dmr(sel("contact", "editor.col.contact", () => refOptions(m.contacts, t))),
+ 		dmr(sel("rxList", "editor.col.rx_list", () => refOptions(m.rxLists, t))),
+diff --git a/site/tests/packet.test.mjs b/site/tests/packet.test.mjs
+index 5676d1d..481840e 100644
+--- a/site/tests/packet.test.mjs
++++ b/site/tests/packet.test.mjs
+@@ -53,3 +53,67 @@ test("channel form: PACKET is offered with no radio, on a packet build (PKT), an
+ 	assert.ok(!opts("FM,DMR", c).includes("packet"));
+ 	assert.ok(opts("FM,DMR", { ...c, mode: "packet" }).includes("packet"));
+ });
++
++test("a PACKET channel's width is its packet mode's: on read, on write, and locked in the form", async () => {
++	const r = new Uint8Array(RECORD);
++	// 9600CI on a record that says 12.5 kHz: read and written as 25
++	const c = newChannel({ name: "GB7PKT", rxHz: 144950000, txHz: 144950000, mode: "packet", colorCode: 3, bw: 12.5 });
++	encodeChannel(c, r);
++	assert.equal(r[0x33] & 0x02, 0x02);
++	assert.equal(decodeChannel(r).bw, 25);
++	r[0x33] &= ~0x02;
++	assert.equal(decodeChannel(r).bw, 25);
++	// AFSK 1200 on a record that says 25 kHz: 12.5
++	const a = newChannel({ name: "APRS", rxHz: 144800000, txHz: 144800000, mode: "packet", colorCode: 6, bw: 25 });
++	encodeChannel(a, r);
++	assert.equal(r[0x33] & 0x02, 0);
++	assert.equal(decodeChannel(r).bw, 12.5);
++	// FM keeps its own
++	const f = newChannel({ name: "FM", rxHz: 145500000, txHz: 145500000, mode: "fm", bw: 25 });
++	encodeChannel(f, r);
++	assert.equal(decodeChannel(r).bw, 25);
++
++	const { channelForm } = await import("../static/js/editor/views.js");
++	const t = (k) => k;
++	const m = empty();
++	const form = channelForm(m, t, {});
++	const bw = form.find((x) => x.key === "bw");
++	const p = { ...a, bw: 25 };
++	assert.deepEqual(bw.options(p).map(([v]) => v), [12.5]);
++	assert.equal(bw.disabled(p), true);
++	bw.set(p, 25);
++	assert.equal(p.bw, 12.5);
++	const fm = { ...f };
++	assert.deepEqual(bw.options(fm).map(([v]) => v), [12.5, 25]);
++	assert.equal(bw.disabled(fm), false);
++	bw.set(fm, 12.5);
++	assert.equal(fm.bw, 12.5);
++	// the packet mode's list moves the width; the DMR color code's (hidden) leaves a PACKET channel's mode alone
++	const [pm, cc] = form.filter((x) => x.key === "colorCode");
++	pm.set(p, 1);
++	assert.equal(p.colorCode, 1);
++	assert.equal(p.bw, 25);
++	cc.set(p, 6);
++	assert.equal(p.colorCode, 1);
++	// switched to PACKET from FM: C4FSK 9600, not the DMR color code read as a mode
++	const mode = form.find((x) => x.key === "mode");
++	const n = newChannel({ name: "New", rxHz: 145500000, txHz: 145500000, mode: "fm", colorCode: 1, bw: 12.5 });
++	mode.set(n, "packet");
++	assert.equal(n.colorCode, 3);
++	assert.equal(n.bw, 25);
++});
++
++test("the channel table shows a PACKET channel's width from its mode, locked", async () => {
++	const { columns } = await import("../static/js/editor/views.js");
++	const t = (k) => k;
++	const m = empty();
++	const bw = columns("channels", m, t).find((x) => x.key === "bw");
++	const p = newChannel({ name: "P", rxHz: 144950000, txHz: 144950000, mode: "packet", colorCode: 2, bw: 12.5 });
++	assert.equal(bw.format(p.bw, p), "25");
++	assert.equal(bw.readOnly(p), true);
++	const f = newChannel({ name: "F", rxHz: 145500000, txHz: 145500000, mode: "fm", bw: 25 });
++	assert.equal(bw.format(f.bw, f), "25");
++	assert.equal(bw.readOnly(f), false);
++	const d = newChannel({ name: "D", rxHz: 438500000, txHz: 438500000, mode: "dmr" });
++	assert.equal(bw.format(d.bw, d), "");
++});
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index a8c2cd1..7cba8d3 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -44,6 +44,7 @@ static int checks;
+ static struct {
+ 	uint32_t rx_hz;
+ 	radio_bw_t rx_bw;	// the last rx()'s bandwidth
++	radio_bw_t tx_bw;	// the last tx()'s
+ 	int tx_calls;
+ 	uint32_t tx_hz;
+ 	uint8_t tx_power;
+@@ -95,11 +96,11 @@ static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
+ }
+ static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
+ {
+-	(void)bw;
+ 	(void)t;
+ 	if (hw.tx_fail) {
+ 		return false;
+ 	}
++	hw.tx_bw = bw;
+ 	hw.tx_calls++;
+ 	hw.tx_hz = hz;
+ 	hw.tx_power = p;
+@@ -1516,6 +1517,68 @@ static void test_packet_rx_wide(void)
+ 	fake_tap.caps = 0;
+ }
+ 
++// A PACKET channel's width is its packet mode's, whatever its record says (pkt_mode_wide): in the view (the screens),
++// for the FM receive between packets and AFSK's keying. The Width request is refused there; a mode change moves it
++static void test_packet_bw_follows_mode(void)
++{
++	reset();
++	strcpy(cp_name, "Q1TST");	// a callsign: the link's frames go on the air
++	aprs_set_test_call("Q1TST");
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	aprs_set_cfg(&c, now);
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = PKT_MODE_AFSK1200;
++	chan.bw = RADIO_BW_25K;		// the record says wide: AFSK 1200 is narrow
++	radio_sm_init(&sm, now);
++	run(1000);
++	CHECK(sm.view.ch.bw == RADIO_BW_12K5 && (sm.view.temp & RADIO_TEMP_BW) == 0);
++	CHECK(board_mode_now == RADIO_MODE_FM && hw.rx_bw == RADIO_BW_12K5);
++	req(RREQ_BANDWIDTH, RADIO_BW_25K);
++	run(100);
++	CHECK(sm.view.ch.bw == RADIO_BW_12K5 && hw.rx_bw == RADIO_BW_12K5);
++	// AFSK keys at the mode's width (a UA to a SABM)
++	aprs_l2_view_t lv;
++	aprs_l2_view(&lv);
++	aprs_l2_accept(true);
++	char sabm[40];
++	snprintf(sabm, sizeof sabm, "Q1ABC-2>%s:", lv.me);
++	ax25_frame_t f;
++	uint8_t buf[AX25_FRAME_MAX];
++	CHECK(ax25_from_tnc2(sabm, strlen(sabm), &f));
++	f.dst.h = true;
++	f.control = 0x3F;
++	size_t fl = ax25_encode(&f, buf, sizeof(buf)) - 1u;
++	hw.tx_calls = 0;
++	aprs_rx_frame(buf, fl, now);
++	int i = 0;
++	while (hw.tx_calls == 0 && i++ < 3000)
++		run(1);
++	CHECK(hw.tx_calls == 1 && hw.tx_bw == RADIO_BW_12K5);
++	run(3000);
++	aprs_l2_disconnect(now);
++	run(3000);
++	// The Packet mode's quick tile (a temporary change): 1200 to 9600CI, wide
++	req(RREQ_PKT_MODE, PKT_MODE_C4FSK9600);
++	run(200);
++	CHECK(sm.view.ch.color_code == PKT_MODE_C4FSK9600 && sm.view.ch.bw == RADIO_BW_25K);
++	// A record saying narrow for a wide mode
++	chan.color_code = PKT_MODE_C4FSK19200;
++	chan.bw = RADIO_BW_12K5;
++	radio_sm_init(&sm, now);
++	run(500);
++	CHECK(sm.view.ch.bw == RADIO_BW_25K && (sm.view.temp & RADIO_TEMP_BW) == 0);
++	// FM keeps its own width, and the request
++	chan.mode = RADIO_MODE_FM;
++	radio_sm_init(&sm, now);
++	run(500);
++	CHECK(sm.view.ch.bw == RADIO_BW_12K5);
++	req(RREQ_BANDWIDTH, RADIO_BW_25K);
++	run(100);
++	CHECK(sm.view.ch.bw == RADIO_BW_25K && hw.rx_bw == RADIO_BW_25K);
++	chan.bw = RADIO_BW_25K;
++}
++
+ // The stations offered for a connect (aprs_pkt_stations): heard on the PACKET channel (RAM), connected to (saved with
+ // the settings, newest first), each once
+ // 9600CI keyed in plain FM by the software modulator (the switch's default): the job keys in FM with no sub-tone, hands
+@@ -3511,7 +3574,9 @@ static void aprs_mode_over(bool packet)
+ 	CHECK(!c.mode && c.digi == APRS_DIGI_OFF);
+ 	settings_read(&st);
+ 	CHECK((st.aprs_flags2 & SETTINGS_APRS2_MODE) == 0 && ((st.aprs_misc >> 2) & 3u) == APRS_DIGI_OFF);
+-	CHECK(sm.view.aprs_hold == 0 && hw.rx_hz == CH_HZ && hw.rx_bw == RADIO_BW_12K5 && sm.view.ch.mode == chan.mode);
++	// a PACKET channel (9600CI) receives at its mode's width, the repeater at its own
++	CHECK(sm.view.aprs_hold == 0 && hw.rx_hz == CH_HZ && hw.rx_bw == (packet ? RADIO_BW_25K : RADIO_BW_12K5) &&
++	      sm.view.ch.mode == chan.mode);
+ 	CHECK(sm.view.ch.tx_hz == chan.tx_hz && sm.view.ch.rx_tone.value == chan.rx_tone.value && !sm.view.temporary);
+ 	CHECK(!aprs_rx_listening() || packet);	// a PACKET channel listens on its own frequency
+ 	aprs_get_view(&v);
+@@ -4106,6 +4171,7 @@ int main(void)
+ 	// KISS frame from the host opens one, which holds beacons and the digipeater
+ 	test_packet_carrier_led();
+ 	test_packet_rx_wide();
++	test_packet_bw_follows_mode();
+ 	test_packet_fm_c4();
+ 	test_packet_fm_gfsk();
+ 	test_packet_gfsk9600();

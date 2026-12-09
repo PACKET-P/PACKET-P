@@ -74,6 +74,14 @@ static inline bool pkt_mode_ok(uint8_t mode)
 	const pkt_mode_info_t *m = pkt_mode_info(mode);
 	return m != NULL && m->path != PKT_PATH_NONE;
 }
+// Whether the mode needs a 25 kHz channel: the 9600 symbol/s modes and C4FSK 9600, whose outer deviation the narrow
+// receive filter clips (docs/RX-DIRECT-PLAN.md). GFSK 4800, QPSK 3600 and AFSK 1200 fit 12.5 kHz. A PACKET channel's
+// bandwidth is this, whatever its record says
+static inline bool pkt_mode_wide(uint8_t mode)
+{
+	return mode == PKT_MODE_C4FSK19200 || mode == PKT_MODE_GFSK9600 || mode == PKT_MODE_C4FSK9600 ||
+	       mode == PKT_MODE_G3RUH;
+}
 
 typedef enum {
 	PKT_SETHW_NOT_OURS,	// another SETHW (RadioFoundry's tags): leave it to them
