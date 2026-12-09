@@ -148,3 +148,10 @@ Connected sessions with the node (10 command / reply round trips, tests in the s
   frames), 0-5 link retries; on the soft modem, same build: 23/23 decoded, no retries, three sessions of three. So
   build.sh keeps 9600CI on the soft modem (CONFIG_PKT_C4_TAP off) until the tap receiver catches the hat's syncs;
   captures of the hat's 9600CI on the tap (12, 9 decoded live) are being looked at.
+
+Update (p78, main b599871 + c4tap-sync): the tap receiver's missed syncs were open-squelch noise before a burst
+leaving the tracked outer levels far above the signal (reproduced with test_air's LADDER_LEAD); out of a frame the
+envelope now falls at 1/128 a symbol. On air against the hat: 9600CI on the tap 23/23 hat frames decoded, no link
+retries, three sessions of three; 19200CI, 9600GI, 9600G and 4800GI 23/23 too. build.sh turns CONFIG_PKT_C4_TAP on
+again. Listening CPU on p78 (one run; the measure moves about +-4 points between runs): 9600GI 15.4 %, 9600G 12.6 %,
+19200CI 15.1 %, 4800GI 11.2 %, 9600CI 12.3 %.
