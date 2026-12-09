@@ -1,0 +1,162 @@
+diff --git a/Makefile b/Makefile
+index 78a757d..a489d44 100644
+--- a/Makefile
++++ b/Makefile
+@@ -452,6 +452,7 @@ $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
+ 	$(CC) $(LDFLAGS) -o $@ $(OBJ) -lm
+ $(TARGET).bin: $(TARGET).elf
+ 	$(OBJCOPY) -O binary $(addprefix -j ,$(BIN_SECTIONS)) $< $@
++	$(BIN_CHECK)
+ 	@echo "image $@: $$(wc -c < $@ | tr -d ' ') bytes, version $(RFOUNDRY_VERSION)$(if $(RFOUNDRY_RELEASE), ($(RFOUNDRY_RELEASE)))"
+ 
+ # A first stage in front of the application (boot/), for a board that sets BOOT_STAGE
+diff --git a/platform/hrc7000/common.ld b/platform/hrc7000/common.ld
+index e3d092e..f50cb53 100644
+--- a/platform/hrc7000/common.ld
++++ b/platform/hrc7000/common.ld
+@@ -7,7 +7,7 @@
+  * ORIGIN(FLASH) (board.mk APP_BASE, after the first stage when there is one), then the codec slot __codec_slot ..
+  * __codec_slot_end: the stock codec code and tables are merged there on the user's machine and never linked into.
+  *
+- * SRAM: one region for RadioFoundry from ORIGIN(RAM) (the vector table, .ramfunc: interrupt entry and the modem slot engine, the
++ * SRAM: one region for RadioFoundry from ORIGIN(RAM) (the vector table, .ramfunc: interrupt entry, the RTOS tick and the modem slot engine, the
+  * zeroed .ram_lo state the core marks RFOUNDRY_CPU_RAM and the interrupt stack, then data, bss, and the RTOS heap last
+  * with the start-up stack in its top), and above it the codec window __codec_run_lo .. __codec_run_hi: the slot's code is copied there at
+  * boot and its address words moved. No DMA on these radios, so any of it can hold any buffer. The modem SRAM window
+@@ -38,7 +38,9 @@ SECTIONS
+ 	.text :
+ 	{
+ 		KEEP(*(.entry))	/* crt0: the loader, or the first stage, jumps to the first byte */
+-		*(EXCLUDE_FILE(*hrc7000_dmr.o *hrc7000_bs.o *dmr_glue.o) .text EXCLUDE_FILE(*hrc7000_dmr.o *hrc7000_bs.o *dmr_glue.o) .text.*)
++		*(EXCLUDE_FILE(*hrc7000_dmr.o *hrc7000_bs.o *dmr_glue.o *FreeRTOS-Kernel/tasks.o *core/app/watchdog.o
++			*core/crash/crash.o) .text EXCLUDE_FILE(*hrc7000_dmr.o *hrc7000_bs.o *dmr_glue.o *FreeRTOS-Kernel/tasks.o
++			*core/app/watchdog.o *core/crash/crash.o) .text.*)
+ 		*(.flashfunc .flashfunc.*)	/* HRC_FLASHFUNC: task-side code in the files placed in RAM below */
+ 		/* ... and the engine's set-up, start and stop: task-side, once per mode change; matched here before .ramfunc */
+ 		*hrc7000_dmr.o(.text.hrc7000_dmr_init .text.hrc7000_dmr_run .text.hrc7000_dmr_halt)
+@@ -65,11 +67,29 @@ SECTIONS
+ 		*hrc7000_dmr.o(.text .text.*)	/* the slot engine: every modem interrupt runs it (modem-hrc7000.md 9 #15) */
+ 		*hrc7000_bs.o(.text .text.*)	/* ... and the split duplex BS outbound in its place */
+ 		*dmr_glue.o(.text .text.*)
++		/* The RTOS tick, every millisecond with interrupts off: an instruction cache miss in it waits for the XIP
++		 * flash and held the other interrupts off for tens of microseconds. The platform's part is HRC_RAMFUNC (port.c,
++		 * time.c, irq.c, watchdog.c); the kernel's and the core's are named here, with the context switch a tick's yield
++		 * runs on the way out, and their files kept out of .text above. Their failure paths (crash_assert, the hang and
++		 * overflow captures) stay in flash: they run once, before a restart */
++		*FreeRTOS-Kernel/tasks.o(.text.xTaskIncrementTick .text.prvResetNextTaskUnblockTime .text.vTaskSwitchContext)
++		*core/app/watchdog.o(.text.watchdog_tick .text.watchdog_hung .text.watchdog_stalled)
++		*core/crash/crash.o(.text.crash_alive)
+ 		. = ALIGN(4);
+ 		__ramfunc_end = .;
+ 	} >RAM AT>FLASH
+ 	__ramfunc_load = LOADADDR(.ramfunc);
+ 
++	/* The rest of those files, in flash after .ramfunc's copy: written after .ramfunc, which takes its sections first.
++	 * platform.mk's BIN_SECTIONS lists it: an output section left out of the .bin is a hole of zeros there */
++	.text_rest :
++	{
++		*FreeRTOS-Kernel/tasks.o(.text .text.*)
++		*core/app/watchdog.o(.text .text.*)
++		*core/crash/crash.o(.text .text.*)
++		. = ALIGN(4);
++	} >FLASH
++
+ 	.ram_lo (NOLOAD) :
+ 	{
+ 		. = ALIGN(8);
+diff --git a/platform/hrc7000/freertos/port.c b/platform/hrc7000/freertos/port.c
+index 8229a6a..12e9c1a 100644
+--- a/platform/hrc7000/freertos/port.c
++++ b/platform/hrc7000/freertos/port.c
+@@ -102,8 +102,9 @@ void vPortExitCritical(void)
+ 
+ // Timer 1 handler (registered by hrc_tick_start). The hang check runs here, not in the tick hook: xTaskResumeAll also
+ // calls the hook, from a task, for ticks that came while the scheduler was suspended, and the check needs the frame
+-// the interrupt entry saved
+-void vPortTickHandler(void)
++// the interrupt entry saved. In RAM with the rest of the tick (common.ld): a fetch from the XIP flash in it held off
++// every other interrupt
++HRC_RAMFUNC void vPortTickHandler(void)
+ {
+ 	hrc_timer_ack(TIMER_TICK);
+ #if CONFIG_WATCHDOG && CONFIG_CRASH_LOG
+diff --git a/platform/hrc7000/irq.c b/platform/hrc7000/irq.c
+index 0b67ff1..ab98618 100644
+--- a/platform/hrc7000/irq.c
++++ b/platform/hrc7000/irq.c
+@@ -167,8 +167,9 @@ void hal_crash_hang(uint8_t kind, uint32_t ms)
+ }
+ #endif
+ 
+-// The interrupt stack (irq_stack.h): the tick checks its canary, the debug link reads its high water mark
+-void hrc_irq_stack_check(void)
++// The interrupt stack (irq_stack.h): the tick checks its canary (in RAM with the rest of the tick, common.ld), the
++// debug link reads its high water mark
++HRC_RAMFUNC void hrc_irq_stack_check(void)
+ {
+ 	if (!irq_stack_canary_ok(__irq_stack_bottom)) {
+ 		// From the tick hook: the tick interrupt alone on this stack, or a task catching up on ticks. Either way
+diff --git a/platform/hrc7000/platform.mk b/platform/hrc7000/platform.mk
+index 2f1c8ba..d70114c 100644
+--- a/platform/hrc7000/platform.mk
++++ b/platform/hrc7000/platform.mk
+@@ -46,4 +46,10 @@ PLATFORM_3P_SRC := $(RTOS)/tasks.c $(RTOS)/queue.c $(RTOS)/list.c $(RTOS)/timers
+ 
+ # Our own start-up (crt0.S) and syscalls; newlib for memcpy / snprintf and friends
+ LDSPECS := -nostartfiles --specs=nosys.specs -Wl,--no-warn-rwx-segments
+-BIN_SECTIONS := .text .rodata .ramfunc .data
++# The .bin: every section with contents, in load order. .text_rest (common.ld: the flash rest of the files whose tick
++# functions are in .ramfunc) must be here: left out, objcopy fills its place with zeros and the image stops at its
++# first call into it (crash_init, from app_start). BIN_CHECK fails the build if a section is missing: objcopy without
++# -j writes them all
++BIN_SECTIONS := .text .rodata .ramfunc .text_rest .data
++BIN_CHECK = $(OBJCOPY) -O binary $< $@.all && if cmp -s $@ $@.all; then rm -f $@.all; else \
++	rm -f $@ $@.all; echo "$@: the ELF has a section with contents that BIN_SECTIONS leaves out"; exit 1; fi
+diff --git a/platform/hrc7000/time.c b/platform/hrc7000/time.c
+index 5b41c8a..5f15957 100644
+--- a/platform/hrc7000/time.c
++++ b/platform/hrc7000/time.c
+@@ -22,8 +22,10 @@ static uint32_t last;		// the cycle count at the last read
+ static uint32_t now_us, us_cycles;	// microseconds, and the cycles past the last one
+ static uint32_t now_ms, ms_us;	// milliseconds, and the microseconds past the last one
+ 
+-// Folds the cycles since the last call in (interrupts off: any task or interrupt may read the clock)
+-static void fold(void)
++// Folds the cycles since the last call in (interrupts off: any task or interrupt may read the clock). In RAM, with
++// hal_millis and the tick hook: the RTOS tick runs them every millisecond (common.ld). The divisions are the CPU's
++// divu, not library calls
++static HRC_RAMFUNC void fold(void)
+ {
+ 	uint32_t psr = hrc_irq_save();
+ 	uint32_t now = hrc_cycles();
+@@ -58,7 +60,7 @@ uint32_t hrc_micros(void)
+ 	return now_us;
+ }
+ 
+-uint32_t hal_millis(void)
++HRC_RAMFUNC uint32_t hal_millis(void)
+ {
+ 	fold();
+ 	return now_ms;
+@@ -133,7 +135,7 @@ void hrc_timer_stop(uint8_t n)
+ 	hrc_timer_ack(n);
+ }
+ 
+-void vApplicationTickHook(void)
++HRC_RAMFUNC void vApplicationTickHook(void)
+ {
+ 	fold();
+ 	hrc_irq_stack_check();
+diff --git a/platform/hrc7000/watchdog.c b/platform/hrc7000/watchdog.c
+index f402503..9e203d1 100644
+--- a/platform/hrc7000/watchdog.c
++++ b/platform/hrc7000/watchdog.c
+@@ -100,7 +100,7 @@ HRC_RAMFUNC void hrc_watchdog_stretch(void)
+ 	WDT_LOCK = 0;
+ }
+ 
+-uint32_t hal_watchdog_timeout_ms(void)
++HRC_RAMFUNC uint32_t hal_watchdog_timeout_ms(void)	// every tick (watchdog_tick): in RAM, common.ld
+ {
+ 	return running && !test ? WDT_TIMEOUT_MS : 0;
+ }
