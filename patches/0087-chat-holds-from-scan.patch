@@ -1,0 +1,89 @@
+diff --git a/core/ui/ui_aprs_chat.c b/core/ui/ui_aprs_chat.c
+index 7839d39..001648f 100644
+--- a/core/ui/ui_aprs_chat.c
++++ b/core/ui/ui_aprs_chat.c
+@@ -229,15 +229,16 @@ static bool chat_key(const input_event_t *ev)
+ 	return false;
+ }
+ 
+-// Opened: APRS mode on (Hold) if it was off, so the radio hears the group whatever the channel (aprs.md 14); in Scan
+-// it stays in Scan. It stays on when Chat is left with Back; the mode's own exit (long Back) turns it off
++// Opened: APRS mode to Hold if it was off or in Scan, so the radio hears the whole group whatever the channel (aprs.md
++// 14): Scan hears only on its APRS leg and would miss lines (user, 2026-12-09). It stays in Hold when Chat is left with
++// Back; the mode's own exit (long Back) turns it off
+ static void chat_enter(void)
+ {
+ 	chat_first = 0;
+ 	chat_follow = true;
+ 	aprs_cfg_t c;
+ 	ui_svc_aprs_cfg(&c);
+-	if (c.mode == APRS_MODE_OFF) {
++	if (c.mode == APRS_MODE_OFF || c.mode == APRS_MODE_SCAN) {
+ 		c.mode = APRS_MODE_HOLD;
+ 		ui_svc_aprs_set_cfg(&c);
+ 		ui_toast(TR(APRS_TOAST_MODE_ON_CHAT, "APRS mode on"));
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 1b434af..84f03e4 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -591,7 +591,7 @@ A voice call on the FM leg holds it (and its wait) for as long as it lasts: fram
+ 
+ **The UI** (section 10): Home stays the channel's, with a line for Scan; the status strip's pill reads `SCAN` while
+ idle, `RX APRS` while receiving on the APRS leg; the APRS page's "APRS mode" row steps Off, Scan, Hold. Chat opened in
+-Scan stays in Scan; its hard exit turns the mode off.
++Scan turns the mode to Hold, as from Off; its hard exit turns the mode off.
+ 
+ Host tests: `aprsRadioTest`, `aprsRadioTestPkt*` and `aprsRadioTestPktNoDual` (built without `CONFIG_DUAL_WATCH`)
+ `test_aprs_scan`: the hops and their timing, receive started and let go once a hop and never with the board off the
+@@ -695,7 +695,7 @@ hard exit). The APRS page's KISS row turned on in Scan toasts "KISS on: APRS mod
+ row Off to Scan, Scan to Hold, Hold to Off, long OK back to Hold, KISS on skipping Scan, KISS and the digipeater moving
+ Scan to Hold; Home in Scan with its line and the `SCAN` pill, on the APRS leg, its unread counts, paused on a DMR
+ channel, a channel change allowed, back on an FM channel resuming, long Back keeping it, after a restart, the row
+-stopping it; Chat opened in Scan staying in Scan and its hard exit turning the mode off; no "Not listening" on Compose
++stopping it; Chat opened in Scan turning it to Hold, Back keeping Hold, and its hard exit turning the mode off; no "Not listening" on Compose
+ and the APRS page in Scan. Gallery: `aprs_scan` (Home in Scan, unread counts), `aprs_scan_paused`.
+ 
+ **Not listening.** `ui_aprs_listen_warning` gives "Not listening: APRS mode off" while APRS mode is off (never in Hold
+@@ -848,8 +848,8 @@ drew, `aprs_chat_seen`), `chat_serial` (bumped on every record, ours too) are in
+ oldest; a locked copy, `aprs_chat_t`).
+ 
+ **Listening.** APRS receive runs only on the APRS frequency in FM. Opening the Chat screen turns APRS mode to Hold
+-(9.2) if it is off ("APRS mode on"), so the radio holds the APRS frequency whatever the channel; opened in Scan (9.3)
+-it stays in Scan and hears the group on the APRS leg. A short Back leaves Chat with the mode as it is: the user can
++(9.2) if it is off or in Scan (9.3) ("APRS mode on"), so the radio holds the APRS frequency whatever the channel and
++hears every line of the group (Scan hears them only on its APRS leg). A short Back leaves Chat with the mode as it is: the user can
+ send a message or change a setting and keep collecting. Long Back in Chat is the hard exit: "Stop APRS mode?", whose
+ OK turns the mode off (Hold or Scan) and the digipeater with it, and the radio goes back to the channel (from Scan:
+ plain listening on it). While the mode is on, Chat collects on every screen (in Scan, while on the APRS leg); with it
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 6d56f61..3304510 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -93,8 +93,8 @@ How it works on air:
+   The APRS page's Chat row counts the messages you haven't seen.
+ - The radio keeps about the last 12 to 60 messages, fewer when they are long. They are gone after power off.
+ 
+-Opening Chat sets APRS mode to Hold if it is off (the toast says "APRS mode on"), so the radio hears the group
+-whatever channel you picked. Opened in Scan, it stays in Scan: the group is heard while the radio listens to the APRS
++Opening Chat sets APRS mode to Hold if it is off or in Scan (the toast says "APRS mode on"), so the radio hears the
++whole group whatever channel you picked; in Scan it would only hear the lines sent while it listens to the APRS
+ frequency. **Back** leaves Chat and keeps APRS mode as it is: write a direct message or change a setting, and Chat
+ keeps collecting. To end it, hold **Back** in Chat and press **OK** at "Stop APRS mode?": APRS mode and the
+ digipeater go off and the radio is back on your channel as it was. **Back** at the question keeps it on.
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 551f5c1..e790fcf 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1229,9 +1229,10 @@ static const flow_t flows[] = {
+ 	  "screen=chat chat_sent=HI chat_count=1 shows=Q0SIM-7 shows=HI aprs_mode=1", 7, false },
+ 	{ "A chat: a digit opens the editor typed", "ok 6 8 1", "4", "screen=message-text showsraw=G_", 1, false },
+ 	// Chat opened in Scan stays in Scan; its hard exit turns the mode off
+-	{ "A chat in APRS scan stays in Scan", "up aprs:scan", "ok 6 8 1", "screen=chat aprs_mode=2 hides=APRS_mode_on", 4,
++	{ "A chat in APRS scan turns to Hold", "up aprs:scan", "ok 6 8 1", "screen=chat aprs_mode=1 toast=APRS_mode_on", 4,
+ 	  false },
+-	{ "A chat: the hard exit stops APRS scan", "up aprs:scan ok 6 8 1", "long:back ok",
++	{ "A chat from Scan: Back keeps Hold", "up aprs:scan ok 6 8 1", "back", "screen=aprs aprs_mode=1", 1, false },
++	{ "A chat: the hard exit after Scan stops APRS mode", "up aprs:scan ok 6 8 1", "long:back ok",
+ 	  "screen=home aprs_mode=0 aprs_scan=0 toast=APRS_mode_off", 2, false },
+ 	{ "A chat: Back in the editor cancels", "ok 6 8 1", "ok 4 back back", "screen=chat chat_count=0 aprs_mode=1", 4,
+ 	  false },
