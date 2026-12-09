@@ -1,0 +1,108 @@
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 0deeb7d..2de660c 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -3313,17 +3313,23 @@ void ui_draw_banner(const ui_state_t *s)
+ 	int y = L->hint_y - h;
+ 	int top = overlay_top(y);	// the box grows up to a gap between lines; its text stays at the bottom
+ 	color_t edge = bn->warn ? ui_col.warn : ui_col.focus;
++	// A message received (DMR or APRS) stands out: its title on a band of the highlight color in the highlight's own
++	// text color (focus_fg: legible on it in every theme and highlight color); the text stays as every banner's, on the
++	// hint background, clear of the edge
++	bool loud = !bn->warn && (bn->kind == UI_BANNER_MESSAGE || bn->kind == UI_BANNER_APRS_MESSAGE);
+ 	if (gfx_bpp() == 1) {
+ 		// inverse video box (wireframe 128x64)
+ 		gfx_fill(0, top, w, L->hint_y - top, ui_col.fg);
+ 	} else {
+ 		gfx_fill(0, top, w, L->hint_y - top, ui_col.hint_bg);
++		if (loud)
++			gfx_fill(0, top, w, y + pad + nt * f->h - top, ui_col.focus);
+ 		gfx_rect(0, top, w, L->hint_y - top, edge);
+ 	}
+ 	color_t fg = gfx_bpp() == 1 ? ui_col.bg : ui_col.fg;
+ 	int ty = y + pad;
+ 	for (int i = 0; i < nt; i++, ty += f->h)
+-		gfx_text(f, 2, ty, title[i], gfx_bpp() == 1 ? fg : bn->warn ? ui_col.warn : ui_col.fg);
++		gfx_text(f, 2, ty, title[i], gfx_bpp() == 1 ? fg : loud ? ui_col.focus_fg : bn->warn ? ui_col.warn : ui_col.fg);
+ 	for (int i = 0; i < nx; i++, ty += f->h)
+ 		gfx_text(f, 2, ty, text[i], fg);
+ 	const char *act = (bn->kind == UI_BANNER_MESSAGE || bn->kind == UI_BANNER_ZONE_OFFER || bn->kind == UI_BANNER_APRS_MESSAGE ||
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index dea4ed1..dfb1df4 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -64,6 +64,7 @@
+ //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
+ //   color:<name>        the highlight color (sim_color_find); strip:on|off  the filled status bar (Settings > Display)
+ //   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast, night)
++//   aprsmsg:<from>,<text>  an APRS message to us arrives (_ = space), with its banner
+ //   splash              draw the boot screen (put it last: nothing redraws over it)
+ //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
+ //   shot:<name>         save the screen (sim_set_shot_dir)
+@@ -4207,6 +4208,29 @@ static bool run_token(char *t, char *err, size_t len)
+ 		return true;
+ 	}
+ #endif
++#if CONFIG_APRS_RX
++	if (strcmp(t, "aprsmsg") == 0 && arg != NULL) {	// aprsmsg:<from>,<text> (_ = space): an APRS message to us
++							// arrives, with its banner (aprs:message: the inbox only)
++		char from[16], text[68];
++		const char *comma = strchr(arg, ',');
++		if (comma == NULL)
++			return false;
++		snprintf(from, sizeof from, "%.*s", (int)(comma - arg), arg);
++		snprintf(text, sizeof text, "%s", comma + 1);
++		for (char *p = text; *p; p++)
++			if (*p == '_')
++				*p = ' ';
++		aprs_sim.message = true;
++		ui_event_t ev;
++		memset(&ev, 0, sizeof ev);
++		ev.kind = UI_EV_APRS_MESSAGE;
++		snprintf(ev.name, sizeof ev.name, "%s", from);
++		snprintf(ev.text, sizeof ev.text, "%.39s", text);
++		ui_notify(&ev);
++		advance(200);
++		return true;
++	}
++#endif
+ #if CONFIG_APRS_CHAT
+ 	if (strcmp(t, "chat") == 0 && arg != NULL) {	// chat:<from>,<text> (_ = space): a message to the group arrives;
+ 							// chat:me,<text> one of ours; chat:fill five stations and ours
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 378a12d..493f28c 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1289,6 +1289,8 @@ static const flow_t flows[] = {
+ 	{ "A compose: a digit types the message", "chat:G4ABC-9,Hello ok 6 8 1 long:ok", "4",
+ 	  "screen=message-text showsraw=G_", 1, false },
+ 	{ "A new APRS message needs our callsign", "aprs:nocall ok 2", "", "hides=New_APRS_message", 0, false },
++	{ "A received APRS message raises its banner", "aprsmsg:G4ABC-9,Meet_at_the_north_lot", "",
++	  "screen=home shows=APRS_message_from shows=G4ABC-9 shows=Meet_at_the_north_lot", 0, false },
+ 	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
+ 	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
+ 	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
+diff --git a/tests/host/uiSim.c b/tests/host/uiSim.c
+index 0d93064..d2ae0b8 100644
+--- a/tests/host/uiSim.c
++++ b/tests/host/uiSim.c
+@@ -67,6 +67,9 @@ static const struct { const char *name, *script; } gallery[] = {
+ 	{ "tx_dtmf", "down pttdown dtmf:5551234#" },	// DTMF sent on FM (radio-features.md 3.7)
+ 	{ "banner_message", "msg:9991234,Meet_at_the_north_lot_in_15_minutes._Bring_the_spare_battery." },
+ 	{ "banner_call_alert", "alert:9995678" },
++#if CONFIG_APRS_RX
++	{ "banner_aprs_message", "aprsmsg:G4ABC-9,Meet_at_the_north_lot_in_15_minutes." },
++#endif
+ 	{ "banner_radio_check", "call:9991234,91,g wait:11000 ctx 4 wait:1000" },
+ 	{ "message_view", "msg:9991234,Meet_at_the_north_lot_in_15_minutes._Bring_the_spare_battery. ctx" },
+ 	// a text the message screen shortens: Full message, and the whole text on its own page
+@@ -321,6 +324,9 @@ static const struct { const char *name, *script; } worst_screens[] = {
+ 	{ "w_aprs_chat_empty", "ok 6 8 1" },
+ 	{ "w_aprs_chat_compose", "ok 6 8 1 ok 9 9 9 9" },
+ 	{ "w_banner_chat", "chat:QD9ABC-15," LONG_MSG },
++#endif
++#if CONFIG_APRS_RX
++	{ "w_banner_aprs_message", "aprsmsg:QD9ABC-15," LONG_MSG },
+ #endif
+ 	{ "w_fixed_position", "ok 7 5 down down ok 1 3 3 7 4 9 0 ok 2 8 4 3 8 8 0 down ok wait:3000" },
+ 	{ "w_fixed_position_edit", "ok 7 5 down down ok 1 3 3 7" },
