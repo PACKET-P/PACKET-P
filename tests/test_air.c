@@ -130,6 +130,7 @@ static bool lean;	// C4FSK 19200 through pkt_gfsk's 4-level receiver instead of 
 // HDLC (mode 0, 9600G; its bursts from pkt_g3ruh_tx_build)
 static enum { R96_NONE, R96_IL2P, R96_G3RUH } r96;
 static bool g48;	// 4800 GFSK through pkt_gfsk at 8 kHz (4800GI as the radio receives it), not the soft modem
+static uint32_t lsyncs, lbadh, lbadf;	// pkt_gfsk's 4-level IL2P counters, summed (the ladders' LADDER_STATS)
 static bool c48;	// C4FSK 9600 through pkt_gfsk's 4-level receiver at 8 kHz (a candidate for 9600CI)
 static uint8_t syms[SYMS_MAX / 4];
 
@@ -161,6 +162,9 @@ static void run_rx(const air_mode_t *m, uint16_t counts_per_khz)
 		for (uint32_t at = 0; at < tap_n; at += 256) {
 			pkt_gfsk_rx(&g, tap + at, tap_n - at < 256 ? tap_n - at : 256);
 		}
+		lsyncs += g.il2p.syncs;
+		lbadh += g.il2p.bad_headers;
+		lbadf += g.il2p.bad_frames;
 		return;
 	}
 	pkt_air_rx_init(&prx, on_frame, NULL);
@@ -621,6 +625,7 @@ static int pdn_ladder(const char *dir, unsigned n, const char *sel)
 			rs = 0xBEEFu + (uint32_t)snr * 7919u;
 			double sigma = pk / pow(10.0, snr / 20.0);
 			unsigned tot = 0;
+			lsyncs = lbadh = lbadf = 0;
 			for (unsigned t = 0; t < n; t++) {
 				for (uint32_t k = 0; k < m; k++) {
 					double v = y[k] * pk / peak + sigma * gauss();
@@ -631,6 +636,9 @@ static int pdn_ladder(const char *dir, unsigned n, const char *sel)
 				tot += ngot;
 			}
 			printf(" %3u", tot);
+			if (getenv("LADDER_STATS") != NULL) {
+				printf("(s%u h%u f%u)", (unsigned)lsyncs, (unsigned)lbadh, (unsigned)lbadf);
+			}
 			fflush(stdout);
 		}
 		printf("\n");

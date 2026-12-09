@@ -6,10 +6,10 @@
     sits (p + 0.5) / LPF_PH of a sample after sample T/2 back (T the taps), tap j weighing the sample j back from the
     newest; each row sums to 32768 (Q15, unity gain)
   lpf24p: the same for GFSK 9600 from a 24 kHz copy: 5280 Hz = 0.55 baud, 0.5 ms (12 samples)
-  lpf24pw: with an 8 kHz cut, for C4FSK 19200 (9600 symbols/s, 4 levels: a narrower filter closes the inner eye with
-    its own ISI)
-  lpf8pw: with a 4 kHz cut from 8 kHz (no filtering past the copy's own: an interpolator only), for C4FSK 9600 (4800
-    symbols/s, 4 levels)
+  lpf24pw: with a 6.5 kHz cut, for C4FSK 19200 (9600 symbols/s, 4 levels: the adaptive equalizer taking up the ISI
+    a narrower filter leaves)
+  lpf8pw: with a 3.2 kHz cut from 8 kHz, for C4FSK 9600 (4800 symbols/s, 4 levels: wider than 4800GI's, the adaptive
+    equalizer taking up its ISI)
   (The responses of the x6 / x4 interpolators these replace, 48 taps at 48 or 96 kHz, evaluated only where wanted)
   qpsk_rrc: root raised cosine, roll-off 0.3, 6 symbols, QPSK_RES points a symbol (8000/1800 = 40/9 samples a
     symbol: sample n sits at n*9/40 symbols, exact), Q14, peak 16384
@@ -52,8 +52,8 @@ def lpf_ph(taps, ups, fc, fs_up):
     return rows
 lp8 = lpf_ph(8, 6, 2640, 48000)
 lp24 = lpf_ph(12, 4, 5280, 96000)
-lp24w = lpf_ph(12, 4, 8000, 96000)
-lp8w = lpf_ph(8, 6, 4000, 48000)
+lp24w = lpf_ph(12, 4, 6500, 96000)
+lp8w = lpf_ph(8, 6, 3200, 48000)
 
 def arr(name, ctype, a, per=12):
     out = ["static const %s %s[%d] = {" % (ctype, name, len(a))]
@@ -75,6 +75,7 @@ print()
 print(arr("lpf24pw", "int16_t", lp24w))
 print()
 print(arr("lpf8pw", "int16_t", lp8w, 8))
+print()
 QRES = 40
 ALPHA = 0.3
 QSPAN = 6

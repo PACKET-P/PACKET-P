@@ -43,6 +43,10 @@ size_t pkt_gfsk_tx_pcm(pkt_gfsk_tx_t *t, int16_t *out, size_t max);
 // The receive low-pass's instants a sample (pkt_tables.h's LPF_PH): the timing's resolution, 1/20 symbol at 9600 from
 // 24 kHz, 1/13 at 4800 from 8 kHz (16 decoded no better in simulation, docs/FSK-RX-CPU.md)
 #define PKT_GFSK_PH		8
+// The 4-level symbol equalizer's taps (odd, 3 or more)
+#ifndef PKT_GFSK_EQ_TAPS
+#define PKT_GFSK_EQ_TAPS	5
+#endif
 
 typedef struct {
 	int16_t x[32];		// input history, each sample twice (at xi and xi + 16): the newest at x[xi + 16], the
@@ -50,7 +54,7 @@ typedef struct {
 	uint8_t xi;
 	uint8_t taps;		// low-pass taps an instant (12 at 24 kHz, 8 at 8 kHz)
 	uint8_t levels;		// 2, or 4 (C4FSK 19200: dibits out, 01 +3, 00 +1, 10 -1, 11 -3)
-	int8_t isi;		// 4 levels: each neighbour's share of a symbol's sample the equalizer takes out, 1/256
+	uint8_t eq_mu;		// 4 levels: the equalizer's LMS step in a frame (2^-mu); 0: fixed taps
 	int16_t lpf[PKT_GFSK_PH * 12];	// the low-pass at PKT_GFSK_PH instants a sample, Q15, instant p's taps at p x taps,
 				// the oldest sample's first (copied from the table: a radio without a data cache reads flash slowly)
 	int32_t t;		// the next symbol instant, input samples (Q16) after the newest sample
@@ -58,7 +62,11 @@ typedef struct {
 	int32_t kh, kl;		// the timing loop's gains hunting and in a frame (Q8 of a timing error to Q16 samples)
 	int32_t hi, lo;		// envelope trackers, input counts x 256
 	int32_t lv[4];		// 4 levels: +3, +1, -1, -3 as decided (input counts x 256); lv[0] == lv[3]: not set yet
-	int32_t sv[2];		// 4 levels: the last two symbol samples (the equalizer decides one symbol late)
+	int16_t hs[32];		// 4 levels: the last symbol samples (input counts), the newest at hi_at; the equalizer
+				// decides PKT_GFSK_EQ_TAPS / 2 symbols late, and is taught on a sync's 16 symbols
+	uint8_t hi_at;
+	int32_t ew[PKT_GFSK_EQ_TAPS];	// ... and its taps, Q14 (the centre one unused: one)
+	int32_t ew0;		// ... the next-door taps' start
 	int32_t yp;		// the last symbol instant's filtered sample (input counts x 256)
 	int32_t ia;		// 2^20 / the signal's amplitude (input counts), for the timing error's scale
 	uint32_t bits;
