@@ -1,0 +1,515 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 07a3d6b..54aa08d 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -777,6 +777,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
+ msgid "Moved to "
+ msgstr "Movido a "
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_PERSON"
++msgid "Person"
++msgstr "Persona"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_CAR"
++msgid "Car"
++msgstr "Coche"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_VAN"
++msgid "Van"
++msgstr "Furgoneta"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_TRUCK"
++msgid "Truck"
++msgstr "Camión"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_MOTORCYCLE"
++msgid "Motorcycle"
++msgstr "Moto"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_BICYCLE"
++msgid "Bicycle"
++msgstr "Bicicleta"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_RV"
++msgid "RV"
++msgstr "Autocaravana"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_BOAT"
++msgid "Boat"
++msgstr "Barco"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_SAILBOAT"
++msgid "Sailboat"
++msgstr "Velero"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_HOUSE"
++msgid "House"
++msgstr "Casa"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_PORTABLE"
++msgid "Portable"
++msgstr "Portátil"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "VALUE_1_MIN"
+ msgid "1 min"
+@@ -1022,6 +1077,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
+ msgid "APRS mode"
+ msgstr "Modo APRS"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_SYMBOL"
++msgid "Symbol"
++msgstr "Símbolo"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1177,11 +1237,6 @@ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+ msgstr "Rumbo"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_SYMBOL"
+-msgid "Symbol"
+-msgstr "Símbolo"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index e610b76..d2bfa32 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -777,6 +777,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
+ msgid "Moved to "
+ msgstr "Déplacé vers "
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_PERSON"
++msgid "Person"
++msgstr "Personne"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_CAR"
++msgid "Car"
++msgstr "Voiture"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_VAN"
++msgid "Van"
++msgstr "Fourgon"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_TRUCK"
++msgid "Truck"
++msgstr "Camion"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_MOTORCYCLE"
++msgid "Motorcycle"
++msgstr "Moto"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_BICYCLE"
++msgid "Bicycle"
++msgstr "Vélo"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_RV"
++msgid "RV"
++msgstr "Camping-car"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_BOAT"
++msgid "Boat"
++msgstr "Bateau"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_SAILBOAT"
++msgid "Sailboat"
++msgstr "Voilier"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_HOUSE"
++msgid "House"
++msgstr "Maison"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_PORTABLE"
++msgid "Portable"
++msgstr "Portable"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "VALUE_1_MIN"
+ msgid "1 min"
+@@ -1022,6 +1077,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
+ msgid "APRS mode"
+ msgstr "Mode APRS"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_SYMBOL"
++msgid "Symbol"
++msgstr "Symbole"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1177,11 +1237,6 @@ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+ msgstr "Source"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_SYMBOL"
+-msgid "Symbol"
+-msgstr "Symbole"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index cf0352a..a2a90a1 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -777,6 +777,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
+ msgid "Moved to "
+ msgstr "Spostato in "
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_PERSON"
++msgid "Person"
++msgstr "Persona"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_CAR"
++msgid "Car"
++msgstr "Auto"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_VAN"
++msgid "Van"
++msgstr "Furgone"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_TRUCK"
++msgid "Truck"
++msgstr "Camion"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_MOTORCYCLE"
++msgid "Motorcycle"
++msgstr "Moto"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_BICYCLE"
++msgid "Bicycle"
++msgstr "Bicicletta"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_RV"
++msgid "RV"
++msgstr "Camper"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_BOAT"
++msgid "Boat"
++msgstr "Barca"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_SAILBOAT"
++msgid "Sailboat"
++msgstr "Barca a vela"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_HOUSE"
++msgid "House"
++msgstr "Casa"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_PORTABLE"
++msgid "Portable"
++msgstr "Portatile"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "VALUE_1_MIN"
+ msgid "1 min"
+@@ -1022,6 +1077,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
+ msgid "APRS mode"
+ msgstr "Modo APRS"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_SYMBOL"
++msgid "Symbol"
++msgstr "Simbolo"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1177,11 +1237,6 @@ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+ msgstr "Rotta"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_SYMBOL"
+-msgid "Symbol"
+-msgstr "Simbolo"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index dfdae38..59498ab 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -779,6 +779,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
+ msgid "Moved to "
+ msgstr "已移至 "
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_PERSON"
++msgid "Person"
++msgstr "人"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_CAR"
++msgid "Car"
++msgstr "汽车"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_VAN"
++msgid "Van"
++msgstr "厢式车"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_TRUCK"
++msgid "Truck"
++msgstr "卡车"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_MOTORCYCLE"
++msgid "Motorcycle"
++msgstr "摩托车"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_BICYCLE"
++msgid "Bicycle"
++msgstr "自行车"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_RV"
++msgid "RV"
++msgstr "房车"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_BOAT"
++msgid "Boat"
++msgstr "船"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_SAILBOAT"
++msgid "Sailboat"
++msgstr "帆船"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_HOUSE"
++msgid "House"
++msgstr "住宅"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SYMBOL_PORTABLE"
++msgid "Portable"
++msgstr "便携"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "VALUE_1_MIN"
+ msgid "1 min"
+@@ -1024,6 +1079,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
+ msgid "APRS mode"
+ msgstr "APRS模式"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_SYMBOL"
++msgid "Symbol"
++msgstr "标志"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1179,11 +1239,6 @@ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+ msgstr "移动方位"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_SYMBOL"
+-msgid "Symbol"
+-msgstr "标志"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index b6fa9fb..ba014dd 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -60,7 +60,7 @@ WEAK void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon) { *l2 = 0; *mon = 0; }
+ #endif
+ 
+ enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD, AP_MUTE,
+-       AP_MODEM, AP_DIGI, AP_CHAT, AP_GROUP, AP_MODE, AP_TXDELAY, AP_COUNT };
++       AP_MODEM, AP_DIGI, AP_CHAT, AP_GROUP, AP_MODE, AP_TXDELAY, AP_SYMBOL, AP_COUNT };
+ 
+ // The rows this build shows, in order: the packet rows (SSID too) only with the AX.25 backend (CONFIG_APRS_AFSK),
+ // "Send via" only when there is a choice (both backends built)
+@@ -84,6 +84,8 @@ static const uint8_t rows[] = {
+ #if CONFIG_APRS_AFSK && CONFIG_APRS_DMR
+ 	AP_VIA,
+ #endif
++	AP_SYMBOL,	// with the beacon settings, past the rows with digits: the rows above keep theirs, those below
++			// their place from the end
+ 	AP_KISS,
+ #if CONFIG_APRS_CHAT
+ 	AP_GROUP,	// above the digipeater: Up from the top reaches the rows below it in the same presses
+@@ -101,6 +103,30 @@ static const uint8_t rows[] = {
+ 	AP_SSID,	// set once: last
+ #endif
+ };
++
++// The Symbol row's choices (APRS 1.01 primary table, aprs.md 10): the station types people beacon as, the person
++// (the default, aprs.c) first. A symbol set another way (debug link, codeplug) shows as its two characters
++static const struct {
++	char table, code;
++	tr_id_t name;
++} aprs_symbols[] = {
++	{ '/', '[', TRN(APRS_SYMBOL_PERSON, "Person") }, { '/', '>', TRN(APRS_SYMBOL_CAR, "Car") },
++	{ '/', 'v', TRN(APRS_SYMBOL_VAN, "Van") }, { '/', 'k', TRN(APRS_SYMBOL_TRUCK, "Truck") },
++	{ '/', '<', TRN(APRS_SYMBOL_MOTORCYCLE, "Motorcycle") }, { '/', 'b', TRN(APRS_SYMBOL_BICYCLE, "Bicycle") },
++	{ '/', 'R', TRN(APRS_SYMBOL_RV, "RV") }, { '/', 's', TRN(APRS_SYMBOL_BOAT, "Boat") },
++	{ '/', 'Y', TRN(APRS_SYMBOL_SAILBOAT, "Sailboat") }, { '/', '-', TRN(APRS_SYMBOL_HOUSE, "House") },
++	{ '/', ';', TRN(APRS_SYMBOL_PORTABLE, "Portable") },
++};
++#define N_SYMBOLS	((uint8_t)(sizeof aprs_symbols / sizeof aprs_symbols[0]))
++
++// The choice the configured symbol is, or N_SYMBOLS for one not in the list
++static uint8_t symbol_index(const aprs_cfg_t *c)
++{
++	uint8_t k = 0;
++	while (k < N_SYMBOLS && (aprs_symbols[k].table != c->sym_table || aprs_symbols[k].code != c->sym_code))
++		k++;
++	return k;
++}
+ #define N_ROWS	((uint16_t)(sizeof(rows) / sizeof(rows[0])))
+ 
+ // Beacons go out on RF only: no DMR backend, or the setting says so
+@@ -306,7 +332,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
+ 		TRN(APRS_LABEL_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_MODEM, "Modem"),
+ 		TRN(APRS_LABEL_DIGIPEATER, "Digipeater"), TRN(APRS_TITLE_CHAT, "Chat"), TRN(APRS_LABEL_CHAT_GROUP, "Chat group"),
+-		TRN(APRS_LABEL_APRS_MODE, "APRS mode"), TRX(APRS_LABEL_TXDELAY, "TXDELAY") };
++		TRN(APRS_LABEL_APRS_MODE, "APRS mode"), TRX(APRS_LABEL_TXDELAY, "TXDELAY"), TRN(APRS_LABEL_SYMBOL, "Symbol") };
+ 	aprs_view_t v;
+ 	aprs_cfg_t c;
+ 	bool built = ui_svc_aprs_view(&v);
+@@ -390,6 +416,17 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 	}
+ #endif
+ 	case AP_KISS: sb_str(&b, c.kiss ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
++	case AP_SYMBOL: {
++		// "Person /[": the name, then the two characters other stations' maps go by
++		uint8_t k = symbol_index(&c);
++		if (k < N_SYMBOLS) {
++			sb_str(&b, tr(aprs_symbols[k].name));
++			sb_chr(&b, ' ');
++		}
++		sb_chr(&b, c.sym_table);
++		sb_chr(&b, c.sym_code);
++		break;
++	}
+ 	case AP_MUTE: sb_str(&b, c.mute ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
+ 	case AP_MODE:
+ 		if (!rf_send()) {
+@@ -524,6 +561,14 @@ static void aprs_select(uint16_t i, bool hold)
+ 		}
+ 		break;
+ 	case AP_MUTE: c.mute = !c.mute; break;
++	case AP_SYMBOL: {
++		// The next choice (hold: the one before); from a symbol not in the list, the first
++		uint8_t k = symbol_index(&c);
++		k = k >= N_SYMBOLS ? 0 : (uint8_t)((k + (hold ? N_SYMBOLS - 1u : 1u)) % N_SYMBOLS);
++		c.sym_table = aprs_symbols[k].table;
++		c.sym_code = aprs_symbols[k].code;
++		break;
++	}
+ 	case AP_MODE: {
+ 		if (!rf_send()) {
+ 			return;
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 7e383cf..61f0884 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -722,7 +722,13 @@ line reads "APRS: <callsign> <age>" for the message or "Heard <callsign> <age>"
+ generic "Last activity Xm ago". The 2 s threshold accounts for the FM squelch tail between packet decode and squelch
+ close. Flows: "A Home names the APRS station heard last", "A Home: a newer APRS message wins".
+ 
+-The rest (symbol, comment, digital destination, ambiguity, iGate, fixed altitude) is set over the
++**Symbol.** The APRS page's Symbol row (after SmartBeaconing and Send via, past the rows with digits) steps through
++the common primary-table symbols with OK, long OK back: Person `/[` (the default, `aprs_cfg_default`), Car `/>`, Van
++`/v`, Truck `/k`, Motorcycle `/<`, Bicycle `/b`, RV `/R`, Boat `/s`, Sailboat `/Y`, House `/-`, Portable `/;`. It shows
++the name and the two characters; a symbol set another way (debug link, codeplug) shows as its two characters, and OK
++goes to the first choice. Flows: "A symbol: ...".
++
++The rest (comment, digital destination, ambiguity, iGate, fixed altitude) is set over the
+ debug link (`rfoundry_debug.py aprs set`) and later by qdmr through the native codeplug.
+ 
+ ## 11. Settings
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 6ae6236..a301876 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -41,6 +41,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | Interval | How often: Off, 1, 2, 5, 10 or 30 minutes |
+ | SmartBeaconing | More often when you move fast, at once after a turn, rarely when you stand still |
+ | Send via | AFSK (on FM), DMR, or both |
++| Symbol | How your position shows on other stations' maps: Person (the default), Car, Van, Truck, Motorcycle, Bicycle, RV, Boat, Sailboat, House or Portable, with its APRS code (Person is `/[`). **OK** steps on, holding **OK** steps back |
+ | KISS on USB | The radio works as a KISS TNC for APRS programs on the computer |
+ | Chat group | The group Chat sends to and shows: CQ by default. Press **OK**, type 1 to 9 letters and digits (ALL and QST are other common groups), press **OK** |
+ | Digipeater | Pass on other stations' packets (radios that can receive APRS): Off (the default), Fill-in (only packets asking for WIDE1-1, for filling a gap near you) or Wide (WIDE1-1 and WIDE2-1 or WIDE2-2). Fill-in or Wide sets APRS mode to Hold too, from Scan as well: the digipeater runs inside Hold (see Digipeater mode below). Off leaves APRS mode on. It adds its callsign to the path and sends each packet once. **OK** steps on, holding **OK** steps back. Dimmed on radios that can't send APRS over the air |
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 6bd64e8..4afb9c1 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -554,6 +554,8 @@ static void aprs_sim_reset(void)
+ 	aprs_sim.cfg.txdelay = APRS_TXDELAY_DEFAULT;
+ #if CONFIG_APRS_CHAT
+ 	strcpy(aprs_sim.cfg.chat_group, "CQ");
++	aprs_sim.cfg.sym_table = '/';		// the person, as aprs_cfg_default
++	aprs_sim.cfg.sym_code = '[';
+ #endif
+ #if CONFIG_PKT
+ 	aprs_sim.cfg.kiss = true;		// the Packet settings' defaults (DM32-packet aprs.c)
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 933cd22..92e09ae 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1118,6 +1118,11 @@ static const flow_t flows[] = {
+ 	{ "A KISS on USB", "ok 6 8", "up up up up up up ok", "aprs_kiss=1", 7, false },
+ 	// Digipeater: above Stations heard; OK steps off, fill-in, wide and wraps, a long OK steps back
+ 	{ "A digipeater shows Off", "ok 6 8", "up up up up", "focus=Digipeater shows=Off aprs_digi=0", 4, false },
++	// The Symbol row (aprs.md 10): the person by default, OK steps through the common symbols, long OK back
++	{ "A symbol: the person by default", "ok 6 8 up up up up up up up", "", "focus=Symbol shows=Person_/[", 0, false },
++	{ "A symbol: OK steps to the car", "ok 6 8 up up up up up up up", "ok", "focus=Symbol shows=Car_/>", 1, false },
++	{ "A symbol: long OK wraps back", "ok 6 8 up up up up up up up", "long:ok", "focus=Symbol shows=Portable_/;", 1,
++	  false },
+ 	{ "A digipeater: fill-in", "ok 6 8 up up up up", "ok", "shows=Fill-in aprs_digi=1 aprs_mode=1", 1, false },
+ 	{ "A digipeater: wide", "ok 6 8 up up up up ok", "ok", "shows=Wide aprs_digi=2", 1, false },
+ 	{ "A digipeater wraps to off", "ok 6 8 up up up up ok ok", "ok", "shows=Off aprs_digi=0", 1, false },
