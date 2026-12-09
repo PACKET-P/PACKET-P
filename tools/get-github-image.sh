@@ -5,15 +5,17 @@
 #   tools/get-github-image.sh                CI's image of your current commit (pushed, and its CI run finished)
 #   tools/get-github-image.sh COMMIT         CI's image of that commit (7 to 40 hex digits)
 #   tools/get-github-image.sh BRANCH         CI's image from the branch's newest successful run (main, a pull request's branch)
+#   tools/get-github-image.sh pr/NUMBER      CI's image of that pull request (its newest successful run)
 #   tools/get-github-image.sh vX.Y.Z[bN]     that release
 #   tools/get-github-image.sh latest         the newest release, betas included
 # A CI image needs the GitHub CLI, logged in (gh auth login: GitHub only serves artifacts to a signed-in user); a
 # release needs only curl. Releases are checked against their SHA256SUMS. PACKETP_REPO=owner/name for a fork.
+# A pull request's CI builds the merge of the branch into main, so its image's version is that merge commit.
 set -eu
 cd "$(dirname "$0")/.."
 REPO=${PACKETP_REPO:-PACKET-P/PACKET-P}
 WHAT=${1:-HEAD}
-[ $# -le 1 ] || { echo "usage: tools/get-github-image.sh [COMMIT | BRANCH | vX.Y.Z | latest]" >&2; exit 2; }
+[ $# -le 1 ] || { echo "usage: tools/get-github-image.sh [COMMIT | BRANCH | pr/NUMBER | vX.Y.Z | latest]" >&2; exit 2; }
 case $WHAT in *[!A-Za-z0-9._/-]*) echo "get-github-image: $WHAT: a commit, branch, tag or latest" >&2; exit 2 ;; esac
 
 release() {
@@ -50,6 +52,14 @@ for a in r["assets"]:
 ci() {
 	command -v gh >/dev/null 2>&1 || { echo "get-github-image: CI images need the GitHub CLI (gh), logged in" >&2; exit 1; }
 	gh auth status >/dev/null 2>&1 || { echo "get-github-image: gh isn't logged in (gh auth login)" >&2; exit 1; }
+	case $1 in
+	pr/*)
+		N=${1#pr/}
+		case $N in "" | *[!0-9]*) echo "get-github-image: $1: pr/ and a pull request number" >&2; exit 2 ;; esac
+		B=$(gh pr view "$N" -R "$REPO" --json headRefName -q .headRefName) || exit 1
+		set -- "$B"
+		;;
+	esac
 	if [ "$1" = HEAD ] || printf '%s' "$1" | grep -qE '^[0-9a-f]{7,40}$'; then
 		SHA=$(git rev-parse --verify -q "$1^{commit}") || { echo "get-github-image: $1: not a commit here (git fetch?)" >&2; exit 1; }
 		[ "$1" != HEAD ] || git diff --quiet HEAD -- || echo "get-github-image: note: your tree has uncommitted changes; this is CI's image of $SHA" >&2
@@ -65,14 +75,15 @@ ci() {
 	SHA=${RUN#* }
 	DIR=build/download/$(echo "$SHA" | cut -c1-8)
 	rm -rf "./$DIR"
-	gh run download "$ID" -R "$REPO" -n "packetp-dm32-$SHA" -D "$DIR"
-	BIN=$DIR/rfoundry_dm32_packet.bin
+	# the artifact is named for the commit CI built: the pushed commit, or a pull request's merge commit
+	gh run download "$ID" -R "$REPO" -p "packetp-dm32-*" -D "$DIR"
+	BIN=$(find "$DIR" -name rfoundry_dm32_packet.bin | head -n 1)
 }
 
 case $WHAT in
 latest | v[0-9]*) release "$WHAT" ;;
 *) ci "$WHAT" ;;
 esac
-[ -f "$BIN" ] || { echo "get-github-image: downloaded to $DIR, but no image in it" >&2; exit 1; }
+[ -n "$BIN" ] && [ -f "$BIN" ] || { echo "get-github-image: downloaded to $DIR, but no image in it" >&2; exit 1; }
 ls -l "$DIR"
 echo "get-github-image: flash it with  ./flash.sh PORT $BIN"

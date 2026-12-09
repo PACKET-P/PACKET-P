@@ -147,6 +147,7 @@ It prints the image's version. You need it only to flash or inspect the image on
 tools/get-github-image.sh                # CI's image of your current commit (once its CI run has finished)
 tools/get-github-image.sh 1a2b3c4d       # CI's image of that commit
 tools/get-github-image.sh main           # CI's image from the branch's newest successful run
+tools/get-github-image.sh pr/12          # CI's image of pull request 12
 tools/get-github-image.sh v0.1.0b1       # that release
 tools/get-github-image.sh latest         # the newest release, betas included
 ```
@@ -157,6 +158,19 @@ tools/get-github-image.sh latest         # the newest release, betas included
   <https://packet-p.github.io/> also installs releases straight from the browser.
 
 It ends by printing the `./flash.sh` command for the image. `PACKETP_REPO=owner/name` fetches from a fork.
+
+### An image of a branch or pull request
+
+There are two ways to get one:
+- **Build it yourself:** `git switch BRANCH` (or `gh pr checkout 12`), then `./build.sh` and `./get-image.sh`. The
+  image carries that commit's stamp.
+- **Take CI's:** every push to a pull request builds an image, so `tools/get-github-image.sh pr/12` (or the branch's
+  name) downloads the newest one. CI builds the pull request merged into main, so the image's version is that merge
+  commit, and its build source says `pr`. A branch without a pull request gets no CI image.
+
+Then flash it with `./flash.sh PORT build/download/<commit>/rfoundry_dm32_packet.bin`, or in the web flasher: under
+"build it yourself", the "Firmware file (.bin)" picker installs your own file. The website can't build a branch
+itself, as it has no build service.
 
 ## 5. Flash
 

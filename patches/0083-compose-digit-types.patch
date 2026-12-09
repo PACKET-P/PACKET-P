@@ -1,0 +1,80 @@
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 0d34207..49b8373 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -690,11 +690,33 @@ static const char *compose_body(void)
+ 	return compose_aprs() ? ui_aprs_listen_warning() : NULL;
+ }
+ 
++#if CONFIG_APRS_AFSK
++static bool text_key_fn(const input_event_t *ev);
++
++// An APRS message: a digit key starts typing, its press the first letter (4 once: "G"), as in the packet Terminal and
++// Chat: the message's text, or its callsign while it has none
++static bool compose_key(const input_event_t *ev)
++{
++	if (!compose_aprs() || ev->action < ACT_DIGIT_0 || ev->action > ACT_DIGIT_9 ||
++	    (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG))
++		return false;
++	if (aprs_to[0] == '\0')
++		ui_text_open_to(aprs_to, sizeof(aprs_to) - 1u);
++	else
++		ui_text_open_message(true);
++	(void)text_key_fn(ev);
++	return true;
++}
++#endif
++
+ static const ui_scr_def_t compose_screen = {
+ 	.name = "compose", .flags = SF_LIST | SF_FIELD, .prefix = TRN(MSG_TITLE_TO, "To"),
+ 	.hint = TRN(MSG_HINT_COMPOSE, "OK send  Back"),
+ 	.count = compose_count, .item = compose_item, .select = compose_select, .title = compose_title, .enter = compose_enter,
+ 	.body = compose_body,
++#if CONFIG_APRS_AFSK
++	.key = compose_key,
++#endif
+ };
+ 
+ // ======================= Contacts (type to find) =======================
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index a9e5ace..41742bb 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -125,7 +125,8 @@ with the DMR backend alone.
+   reporting the message as acknowledged.
+ - Messages > New APRS message appears when APRS is built and our callsign is set. A station in Stations heard has a
+   Message action that fills its callsign. The composer asks for an AX.25 callsign with optional SSID, then sends a
+-  localized preset or typed text through `aprs_send_message`. Presets fold accented letters to printable ASCII; typed
++  localized preset or typed text through `aprs_send_message`. A digit key on the composer starts typing, its press the
++  first letter, as in Chat: the callsign while there is none, else the text. Presets fold accented letters to printable ASCII; typed
+   text holds at most 67 characters. The callsign editor holds at most nine characters (six for the call, a hyphen and
+   up to two for the SSID). Received APRS messages appear in Messages; replies use APRS. DMR replies use DMR, and
+   Settings > Connections > Message format selects only a DMR encoding. A new outgoing APRS message replaces one still
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index fbce581..b83d145 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -44,7 +44,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | KISS on USB | The radio works as a KISS TNC for APRS programs on the computer |
+ | Chat group | The group Chat sends to and shows: CQ by default. Press **OK**, type 1 to 9 letters and digits (ALL and QST are other common groups), press **OK** |
+ | Digipeater | Pass on other stations' packets (radios that can receive APRS): Off (the default), Fill-in (only packets asking for WIDE1-1, for filling a gap near you) or Wide (WIDE1-1 and WIDE2-1 or WIDE2-2). Fill-in or Wide sets APRS mode to Hold too, from Scan as well: the digipeater runs inside Hold (see Digipeater mode below). Off leaves APRS mode on. It adds its callsign to the path and sends each packet once. **OK** steps on, holding **OK** steps back. Dimmed on radios that can't send APRS over the air |
+-| Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign |
++| Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign. On the message screen, start typing with the digit keys to write the callsign (while there is none) or the text |
+ | SSID | The number after your callsign (`N0ABC-9`): 0 to 15, 7 by default. **OK** steps up, holding **OK** steps down; 0 sends the callsign alone. See SSID below. Dimmed on radios that can't send APRS over the air |
+ 
+ A firmware built with only one way to send APRS shows only the rows for it. With APRS over DMR only there is no
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 0641220..cf8b3cd 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1279,6 +1279,10 @@ static const flow_t flows[] = {
+ 	{ "A station Message fills its callsign", "ok 6 8 up up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
+ 	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
+ 	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },
++	// A digit types, as in the Terminal and Chat: the callsign while there is none, then the message's text
++	{ "A compose: a digit types the callsign", "ok 2 ok", "4", "screen=aprs-to showsraw=G_", 1, false },
++	{ "A compose: a digit types the message", "chat:G4ABC-9,Hello ok 6 8 1 long:ok", "4",
++	  "screen=message-text showsraw=G_", 1, false },
+ 	{ "A new APRS message needs our callsign", "aprs:nocall ok 2", "", "hides=New_APRS_message", 0, false },
+ 	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
+ 	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },

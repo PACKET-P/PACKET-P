@@ -6,12 +6,12 @@
 Each radio sends only the frame buffer rows that changed (SCREENSHOT format 4, CONFIG_SCREEN_STREAM; RadioFoundry
 docs/spec/debuglink.md 3.3). A copy is shown only when it holds one whole frame: a pass of replies that began and ended
 at the same generation. The radios go side by side, scaled by a whole number (nearest neighbor), to a preview window
-(ffplay), a video file (ffmpeg) and/or a PNG per new frame.
+(Tk, redrawn only when a frame arrives), a video file (ffmpeg) and/or a PNG per new frame.
 
   tools/screencap.py --port /dev/ttyUSB0 --port /dev/ttyUSB1 --preview --record demo.mp4
   tools/screencap.py --port /dev/ttyUSB0 --png-dir shots --duration 30 --stats
 
-Needs numpy, and Pillow for --png-dir and --label. A port is anything rfoundry_debug.DebugLink opens (a serial device,
+Needs numpy and pyserial; Pillow (with ImageTk) for --preview, --png-dir and --label; ffmpeg for --record. A port is anything rfoundry_debug.DebugLink opens (a serial device,
 or socket://host:port for an emulator's UART).
 """
 import argparse
@@ -55,6 +55,8 @@ class Radio(threading.Thread):
         self.shown = 0              # frames shown
         self.running = True
         self.stats = dict(bytes=0, replies=0, drawing=0, dirty=0, forced=0, errors=0)
+        self.rtt = []               # request round trips (s) since the last stats line
+        self.pass_s = []            # from the first reply with rows to the frame shown (s), the same
         self.geom = None
         self.back = None
         self.palette = None
@@ -62,13 +64,15 @@ class Radio(threading.Thread):
     def run(self):
         link = None
         restart = True
-        gen0, rows, dirty, first = None, 0, 0, True
+        gen0, rows, dirty, first, t_rows = None, 0, 0, True, None
         while self.running:
             try:
                 if link is None:
                     link = R.DebugLink(self.port, timeout=0.5)
+                t = time.monotonic()
                 _, r = link.request(R.SCREENSHOT, struct.pack("<IB", REQ_RESTART if restart else 0, SHOT_ROWS),
                                     busy_wait=0)
+                self.rtt.append(time.monotonic() - t)
             except (R.DebugLinkError, OSError) as e:
                 self.stats["errors"] += 1
                 if self.stats["errors"] <= 3 or self.stats["errors"] % 50 == 0:
@@ -106,6 +110,8 @@ class Radio(threading.Thread):
                     self.back[y * self.stride:(y + k) * self.stride] = blk
                     pos += 5 + ln
                     rows += k
+                if nrec and t_rows is None:
+                    t_rows = t
             except (ValueError, IndexError, struct.error) as e:
                 print(f"{self.label}: bad record ({e}): reading every row again", file=sys.stderr)
                 self.stats["errors"] += 1
@@ -113,7 +119,7 @@ class Radio(threading.Thread):
                 continue
             if fl & F_DRAWING:
                 self.stats["drawing"] += 1
-                time.sleep(0.02)
+                time.sleep(0.005)
                 continue
             if gen0 is None:
                 gen0 = gen
@@ -121,9 +127,12 @@ class Radio(threading.Thread):
                 continue
             # The end of a pass
             if gen == gen0:
-                if rows or first:
+                if t_rows is not None or first:     # rows came since the last frame shown (this pass or before)
                     self.show()
                     first = False
+                    if t_rows is not None:
+                        self.pass_s.append(time.monotonic() - t_rows)
+                    t_rows = None
                 dirty = 0
             else:
                 self.stats["dirty"] += 1
@@ -131,7 +140,7 @@ class Radio(threading.Thread):
                 if dirty >= DIRTY_MAX:      # a screen that never settles: show it anyway
                     self.stats["forced"] += 1
                     self.show()
-                    dirty = 0
+                    dirty, t_rows = 0, None
             changed = rows > 0
             gen0, rows = None, 0
             if not changed:
@@ -189,34 +198,97 @@ class Radio(threading.Thread):
             return self.image
 
 
-def compose(radios, scale, labels, font):
-    """The radios side by side, each scaled, with a gap and an optional label under each"""
-    gap = 8 * scale
-    imgs = []
-    for rd in radios:
-        img = rd.latest()
-        if img is None:
-            img = np.zeros((320, 240, 3), dtype=np.uint8)
-        imgs.append(img.repeat(scale, axis=0).repeat(scale, axis=1))
-    lab_h = (12 * scale) if labels else 0
-    H = max(i.shape[0] for i in imgs) + 2 * gap + lab_h
-    W = sum(i.shape[1] for i in imgs) + gap * (len(imgs) + 1)
-    H, W = H + (H & 1), W + (W & 1)            # even, for yuv420p
-    canvas = np.zeros((H, W, 3), dtype=np.uint8)
-    x = gap
-    for i in imgs:
-        canvas[gap:gap + i.shape[0], x:x + i.shape[1]] = i
-        x += i.shape[1] + gap
-    if labels:
-        from PIL import Image, ImageDraw
-        pic = Image.fromarray(canvas)
-        d = ImageDraw.Draw(pic)
-        x = gap
-        for rd, i in zip(radios, imgs):
-            d.text((x, gap + i.shape[0] + 2 * scale), rd.label, fill=(200, 200, 200), font=font)
-            x += i.shape[1] + gap
-        canvas = np.asarray(pic)
-    return canvas
+GAP = 8                     # pixels between and around the radios, at the panel's own size
+LABEL_H = 14                # the label strip under each radio, the same
+
+
+class Composite:
+    """The radios side by side at the panel's own size (scaled later, in C: Pillow for the preview, ffmpeg for the
+    recording), with a label under each. Rebuilt only when a radio has shown a new frame."""
+
+    def __init__(self, radios, labels):
+        self.radios, self.labels = radios, labels
+        self.seen = None
+        self.img = None
+        self.lock = threading.Lock()
+        self.font = None
+        if labels:
+            from PIL import ImageFont
+            try:
+                self.font = ImageFont.load_default(size=11)
+            except TypeError:           # Pillow before 10.1: the bitmap font
+                self.font = ImageFont.load_default()
+
+    def get(self):
+        """(image, changed): the composite as (H, W, 3) uint8, and whether it changed since the last call"""
+        with self.lock:
+            seen = tuple(rd.shown for rd in self.radios)
+            if seen == self.seen and self.img is not None:
+                return self.img, False
+            self.seen = seen
+            imgs = [rd.latest() for rd in self.radios]
+            imgs = [i if i is not None else np.zeros((320, 240, 3), dtype=np.uint8) for i in imgs]
+            lab_h = LABEL_H if self.labels else 0
+            H = max(i.shape[0] for i in imgs) + 2 * GAP + lab_h
+            W = sum(i.shape[1] for i in imgs) + GAP * (len(imgs) + 1)
+            H, W = H + (H & 1), W + (W & 1)            # even, for yuv420p
+            canvas = np.zeros((H, W, 3), dtype=np.uint8)
+            x = GAP
+            for i in imgs:
+                canvas[GAP:GAP + i.shape[0], x:x + i.shape[1]] = i
+                x += i.shape[1] + GAP
+            if self.labels:
+                from PIL import Image, ImageDraw
+                pic = Image.fromarray(canvas)
+                d = ImageDraw.Draw(pic)
+                x = GAP
+                for rd, i in zip(self.radios, imgs):
+                    d.text((x, GAP + i.shape[0] + 2), rd.label, fill=(200, 200, 200), font=self.font)
+                    x += i.shape[1] + GAP
+                canvas = np.asarray(pic)
+            self.img = canvas
+            return canvas, True
+
+
+def record(comp, path, scale, fps, stop):
+    """Feed ffmpeg the composite at a constant frame rate, at the panel's own size: it scales (nearest neighbor)"""
+    img, _ = comp.get()
+    H, W = img.shape[:2]
+    p = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pixel_format", "rgb24",
+                          "-video_size", f"{W}x{H}", "-framerate", str(fps), "-i", "-",
+                          "-vf", f"scale=iw*{scale}:ih*{scale}:flags=neighbor", "-c:v", "libx264", "-preset",
+                          "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", path], stdin=subprocess.PIPE)
+    tick, nxt = 1.0 / fps, time.monotonic()
+    data = img.tobytes()
+    try:
+        while not stop.is_set():
+            img, changed = comp.get()
+            if changed:
+                if img.shape[:2] != (H, W):
+                    print("record: the composite changed size; stopping the recording", file=sys.stderr)
+                    break
+                data = img.tobytes()
+            p.stdin.write(data)
+            nxt += tick
+            time.sleep(max(0.0, nxt - time.monotonic()))
+    except (BrokenPipeError, OSError) as e:
+        print(f"record: {e}", file=sys.stderr)
+    try:
+        p.stdin.close()
+    except OSError:
+        pass
+    p.wait()
+
+
+def stats_line(rd, t0):
+    s = rd.stats
+    rtt, rd.rtt = rd.rtt, []
+    ps, rd.pass_s = rd.pass_s, []
+    ms = lambda v: f"{1000 * sum(v) / len(v):.0f}" if v else "-"
+    mx = lambda v: f"{1000 * max(v):.0f}" if v else "-"
+    return (f"{rd.label}: shown {rd.shown}, {s['bytes'] / (time.monotonic() - t0):.0f} B/s, replies {s['replies']}, "
+            f"round trip {ms(rtt)} ms (max {mx(rtt)}), changes {ms(ps)} ms to show (max {mx(ps)}), drawing "
+            f"{s['drawing']}, unsettled {s['dirty']}, forced {s['forced']}, errors {s['errors']}")
 
 
 def main():
@@ -224,13 +296,13 @@ def main():
     ap.add_argument("--port", action="append", required=True, help="a radio's debug link (repeat for more radios)")
     ap.add_argument("--label", action="append", default=[], help="a name for each radio, in --port order")
     ap.add_argument("--scale", type=int, default=3, help="whole-number scale (default 3: 720x960 a radio)")
-    ap.add_argument("--fps", type=float, default=30.0, help="output frame rate (default 30)")
-    ap.add_argument("--poll-ms", type=int, default=80, help="idle poll interval (default 80 ms)")
-    ap.add_argument("--preview", action="store_true", help="show the composite in an ffplay window")
+    ap.add_argument("--fps", type=float, default=30.0, help="the recording's frame rate (default 30)")
+    ap.add_argument("--poll-ms", type=int, default=25, help="idle poll interval (default 25 ms)")
+    ap.add_argument("--preview", action="store_true", help="show the radios in a window (Tk)")
     ap.add_argument("--record", metavar="FILE", help="write the composite to a video file with ffmpeg")
     ap.add_argument("--png-dir", metavar="DIR", help="save each radio's new frames as PNGs (scaled)")
     ap.add_argument("--duration", type=float, help="stop after this many seconds")
-    ap.add_argument("--stats", action="store_true", help="print link and frame counts every 5 s")
+    ap.add_argument("--stats", action="store_true", help="print link and timing counts every 5 s")
     a = ap.parse_args()
     if a.png_dir:
         os.makedirs(a.png_dir, exist_ok=True)
@@ -238,62 +310,59 @@ def main():
     radios = [Radio(p, l, a.poll_ms / 1000.0, a.png_dir, a.scale) for p, l in zip(a.port, labels)]
     for rd in radios:
         rd.start()
-
-    font = None
-    if a.label:
-        from PIL import ImageFont
-        try:
-            font = ImageFont.load_default(size=10 * a.scale)
-        except TypeError:
-            font = ImageFont.load_default()
-    sinks = []
-    if a.preview or a.record:
-        H, W = compose(radios, a.scale, bool(a.label), font).shape[:2]
-        raw = ["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{W}x{H}", "-framerate", str(a.fps)]
-        if a.record:
-            sinks.append(subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y"] + raw + ["-i", "-", "-c:v", "libx264",
-                                          "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", a.record],
-                                          stdin=subprocess.PIPE))
-        if a.preview:
-            sinks.append(subprocess.Popen(["ffplay", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay",
-                                           "-framedrop", "-window_title", "screencap"] + raw + ["-"],
-                                          stdin=subprocess.PIPE))
+    comp = Composite(radios, bool(a.label))
+    stop = threading.Event()
+    rec = None
+    if a.record:
+        rec = threading.Thread(target=record, args=(comp, a.record, a.scale, a.fps, stop), daemon=True)
+        rec.start()
     t0 = time.monotonic()
-    tick, next_stats = 1.0 / a.fps, t0 + 5
-    nxt = t0
+    state = {"next_stats": t0 + 5}
+
+    def housekeeping():
+        """True while the capture should go on"""
+        now = time.monotonic()
+        if a.stats and now >= state["next_stats"]:
+            state["next_stats"] += 5
+            for rd in radios:
+                print(stats_line(rd, t0), file=sys.stderr)
+        return not stop.is_set() and not (a.duration and now - t0 >= a.duration)
+
     try:
-        while True:
-            now = time.monotonic()
-            if a.duration and now - t0 >= a.duration:
-                break
-            if sinks:
-                frame = compose(radios, a.scale, bool(a.label), font).tobytes()
-                for s in list(sinks):
-                    try:
-                        s.stdin.write(frame)
-                    except (BrokenPipeError, OSError):
-                        sinks.remove(s)     # the preview window was closed: the recording goes on
-                nxt += tick
-                time.sleep(max(0.0, nxt - time.monotonic()))
-            else:
-                time.sleep(0.1)
-            if a.stats and time.monotonic() >= next_stats:
-                next_stats += 5
-                for rd in radios:
-                    s = rd.stats
-                    print(f"{rd.label}: shown {rd.shown}, {s['bytes'] / (time.monotonic() - t0):.0f} B/s, replies "
-                          f"{s['replies']}, drawing {s['drawing']}, unsettled {s['dirty']}, forced {s['forced']}, "
-                          f"errors {s['errors']}", file=sys.stderr)
+        if a.preview:
+            import tkinter as tk
+            from PIL import Image, ImageTk
+            root = tk.Tk()
+            root.title("screencap")
+            root.configure(background="black")
+            view = tk.Label(root, borderwidth=0, background="black")
+            view.pack()
+            root.protocol("WM_DELETE_WINDOW", stop.set)
+
+            def update():
+                img, changed = comp.get()
+                if changed:     # only a new whole frame is drawn: nothing queues, so nothing lags
+                    h, w = img.shape[:2]
+                    big = Image.fromarray(img).resize((w * a.scale, h * a.scale), getattr(Image, "Resampling", Image).NEAREST)
+                    view.photo = ImageTk.PhotoImage(big)
+                    view.configure(image=view.photo)
+                if housekeeping():
+                    root.after(5, update)
+                else:
+                    root.quit()
+            root.after(0, update)
+            root.mainloop()
+            root.destroy()
+        else:
+            while housekeeping():
+                time.sleep(0.05)
     except KeyboardInterrupt:
         pass
+    stop.set()
     for rd in radios:
         rd.running = False
-    for s in sinks:
-        try:
-            s.stdin.close()
-        except OSError:
-            pass
-        s.wait()
+    if rec is not None:
+        rec.join()
     for rd in radios:
         rd.join(timeout=2)
         s = rd.stats

@@ -1,0 +1,289 @@
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 804982c..f360cef 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -518,7 +518,7 @@ static const ui_scr_def_t actions_screen = {
+ 	.count = act_count, .item = act_item, .select = act_select, .target = act_target, .title = act_title,
+ };
+ 
+-// ======================= Message composer (canned first) =======================
++// ======================= Message composer (Write... first, then the canned texts) =======================
+ 
+ static const tr_id_t canned[] = { TRN(MSG_BODY_CANNED_OK, "OK"), TRN(MSG_BODY_CANNED_ON_MY_WAY, "On my way"),
+ 	TRN(MSG_BODY_CANNED_CALL_ME, "Call me"), TRN(MSG_BODY_CANNED_CANT_TALK, "Can't talk now") };
+@@ -607,14 +607,15 @@ static void compose_item(uint16_t i, ui_item_t *it)
+ 		}
+ 		i--;
+ 	}
+-	if (i < CANNED_N) {
++	// Write... first, then the canned texts (user, 2026-12-09), then the APRS switches
++	if (i == 0) {
++		str_copy(it->label, sizeof it->label, TR(MSG_ROW_WRITE, "Write..."));
++	} else if (i <= CANNED_N) {
+ 		sbuf_t b;
+ 		sb_init(&b, it->label, sizeof it->label);
+ 		sb_chr(&b, '"');
+-		sb_str(&b, tr(canned[i]));
++		sb_str(&b, tr(canned[i - 1u]));
+ 		sb_chr(&b, '"');
+-	} else if (i == CANNED_N) {
+-		str_copy(it->label, sizeof it->label, TR(MSG_ROW_WRITE, "Write..."));
+ 	} else if (i == CANNED_N + 1u) {
+ 		str_copy(it->label, sizeof it->label, TR(MSG_LABEL_REQUEST_ACK, TEXT_ALT_OPEN "Request acknowledgment" TEXT_ALT_NEXT "Request ack" TEXT_ALT_CLOSE));
+ 		str_copy(it->value, sizeof it->value, tr((aprs_message_flags & APRS_MSG_ACK) ? TRN(VALUE_ON, "On") :
+@@ -682,14 +683,12 @@ static void compose_select(uint16_t i, bool hold)
+ 		}
+ 		i--;
+ 	}
+-	if (i < CANNED_N) {
+-		bool aprs = compose_aprs();
+-		send_text(tr(canned[i]), aprs, -1);
+-	}
+-	else if (i == CANNED_N) {
++	if (i == 0) {
+ #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+ 		ui_text_open_message(compose_aprs());
+-	#endif
++#endif
++	} else if (i <= CANNED_N) {
++		send_text(tr(canned[i - 1u]), compose_aprs(), -1);
+ 	} else if (compose_aprs()) {
+ 		aprs_message_flags ^= i == CANNED_N + 1u ? APRS_MSG_ACK : APRS_MSG_POSITION;
+ 	}
+@@ -978,9 +977,16 @@ static bool aprs_new_available(void)
+ #endif
+ }
+ 
++// New APRS message is the first row where it is offered (user, 2026-12-09), the messages after it: the row a message
++// starts at
++static uint16_t msgs_first(void)
++{
++	return aprs_new_available() ? 1u : 0u;
++}
++
+ static uint16_t msgs_count(void)
+ {
+-	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
++	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + msgs_first();
+ }
+ 
+ // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
+@@ -1014,15 +1020,14 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
+ 
+ static void msgs_item(uint16_t i, ui_item_t *it)
+ {
+-	uint16_t dmr_count = ui_svc_msg_count();
+-	uint16_t aprs_count = ui_svc_aprs_msg_count();
+-	if (aprs_new_available() && i == dmr_count + aprs_count) {
++	uint16_t first = msgs_first();
++	if (i < first) {
+ 		str_copy(it->label, sizeof it->label, TR(MSG_ROW_NEW_APRS, "New APRS message"));
+ 		return;
+ 	}
+ 	bool aprs;
+ 	uint16_t index;
+-	if (!msg_row(i, &aprs, &index))
++	if (!msg_row(i - first, &aprs, &index))
+ 		return;
+ 	if (aprs) {
+ 		aprs_msg_t m;
+@@ -1061,12 +1066,13 @@ static void msgs_item(uint16_t i, ui_item_t *it)
+ static void msgs_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
+-	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
++	uint16_t first = msgs_first();
++	if (i < first)
+ 		ui_aprs_compose("");
+ 	else {
+ 		bool aprs;
+ 		uint16_t index;
+-		if (msg_row(i, &aprs, &index))
++		if (msg_row(i - first, &aprs, &index))
+ 			ui_push(SCR_MESSAGE, aprs ? (uint16_t)(MSG_APRS_ARG | index) : index);
+ 	}
+ }
+@@ -1086,7 +1092,8 @@ static void msgs_context(uint16_t i)
+ {
+ 	bool aprs;
+ 	uint16_t index;
+-	if (!msg_row(i, &aprs, &index))
++	uint16_t first = msgs_first();
++	if (i < first || !msg_row(i - first, &aprs, &index))
+ 		return;
+ 	if (aprs) {
+ 		aprs_msg_t m;
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index dea5fe4..1b434af 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -123,16 +123,17 @@ with the DMR backend alone.
+   or fixed source. Its text counts toward the 67-character limit; a message that cannot fit is refused.
+   The send API accepts printable ASCII text and rejects control bytes. An incoming `rej` stops retries without
+   reporting the message as acknowledged.
+-- Messages > New APRS message appears when APRS is built and our callsign is set. A station in Stations heard has a
+-  Message action that fills its callsign. The composer asks for an AX.25 callsign with optional SSID, then sends a
+-  localized preset or typed text through `aprs_send_message`. A digit key on the composer starts typing, its press the
+-  first letter, as in Chat: the callsign while there is none, else the text. While the callsign is empty the composer
+-  offers up to ten stations below it, each once: those messaged last (`aprs_msg_recent`), then the senders of the
+-  messages in Messages, then the stations heard in Chat (not our own lines), each group newest first. Presets fold accented letters to printable ASCII; typed
+-  text holds at most 67 characters. The callsign editor holds at most nine characters (six for the call, a hyphen and
+-  up to two for the SSID). Received APRS messages appear in Messages; replies use APRS. DMR replies use DMR, and
+-  Settings > Connections > Message format selects only a DMR encoding. A new outgoing APRS message replaces one still
+-  awaiting acknowledgment. `aprs_send_message` refuses a message when the RF path is blocked.
++- Messages > New APRS message, the list's first row, appears when APRS is built and our callsign is set. A station in
++  Stations heard has a Message action that fills its callsign. The composer asks for an AX.25 callsign with optional
++  SSID, then sends a localized preset or typed text through `aprs_send_message` (Write... is the first of those rows,
++  the presets after it). A digit key on the composer starts typing, its press the first letter, as in Chat: the callsign
++  while there is none, else the text. While the callsign is empty the composer offers up to ten stations below it, each
++  once: those messaged last (`aprs_msg_recent`), then the senders of the messages in Messages, then the stations heard
++  in Chat (not our own lines), each group newest first. Presets fold accented letters to printable ASCII; typed text
++  holds at most 67 characters. The callsign editor holds at most nine characters (six for the call, a hyphen and up to
++  two for the SSID). Received APRS messages appear in Messages; replies use APRS. DMR replies use DMR, and Settings >
++  Connections > Message format selects only a DMR encoding. A new outgoing APRS message replaces one still awaiting
++  acknowledgment. `aprs_send_message` refuses a message when the RF path is blocked.
+ - Path: none, WIDE1-1, WIDE1-1,WIDE2-1 (the default), WIDE2-1, WIDE2-2. Set on the APRS page (section 10), over the
+   debug link, or in the codeplug's APRS record (section 11).
+ 
+diff --git a/docs/user/10-messages-and-signaling.md b/docs/user/10-messages-and-signaling.md
+index 367b944..81c0835 100644
+--- a/docs/user/10-messages-and-signaling.md
++++ b/docs/user/10-messages-and-signaling.md
+@@ -49,7 +49,8 @@ The radio keeps DMR and APRS messages in memory. They are lost when the radio tu
+ 
+ 1. Open the actions for the person or talkgroup. Press **#** on Home for the last caller, or **#** on a contact.
+ 2. Press **3** (Message).
+-3. Pick a preset ("OK", "On my way", "Call me" or "Can't talk now"), or choose **Write...** to type your own text.
++3. Choose **Write...** (the first row) to type your own text, or pick a preset ("OK", "On my way", "Call me" or
++   "Can't talk now").
+    Press **OK** to send. Presets are sent in the radio's language (Settings > Display > Language).
+ 
+ <img src="../ux/screens/160x120i5/compose.png" width="200" alt="The message composer">
+@@ -71,11 +72,11 @@ delete. A DMR message can hold up to 143 characters. Messages you send aren't st
+ 
+ ### Sending over APRS
+ 
+-1. Open **Messages > New APRS message** when APRS is built and your callsign is set. You can also open **Stations heard**,
++1. Open **Messages > New APRS message** (the first row) when APRS is built and your callsign is set. You can also open **Stations heard**,
+    select a station and choose **Message** to fill its callsign.
+ 2. Select **To callsign** and enter the recipient's callsign, with an optional
+    SSID (for example, `K1ABC-9`). Press **OK** to keep it.
+-3. Choose **Request acknowledgment** and **Include position** if needed, then pick a preset or **Write...** and press
++3. Choose **Request acknowledgment** and **Include position** if needed, then choose **Write...** or a preset and press
+    **OK** to send. Both choices apply only to this message. APRS messages hold up to 67 characters. Presets use the
+    radio's language; accented letters are sent without accents to keep the AX.25 text printable. The radio queues
+    the APRS message on the configured FM frequency. "Sending to ..." means queued, not delivered.
+diff --git a/tests/hil/test_ui.py b/tests/hil/test_ui.py
+index 4a34137..e81d532 100644
+--- a/tests/hil/test_ui.py
++++ b/tests/hil/test_ui.py
+@@ -785,6 +785,12 @@ def test_delete_message(home, request, pytestconfig):
+     r.press("2")
+     if as_int(wait_screen(r, "messages").get("ui.focus")) != 0:
+         skip("state", "the first Messages row is not selected")
++    # New APRS message is the first row where it is offered (APRS sending built, our callsign set): the newest
++    # message is the row after it
++    a = r.view(["aprs"])
++    if a.get("aprs.afsk_built") == "1" and a.get("aprs.call", ""):
++        r.press("down")
++        r.wait_for(lambda v: as_int(v.get("ui.focus")) == 1, sections=("link",), what="the newest message's row")
+     r.press("ok")
+     s = wait_screen(r, "message")
+     last = as_int(s.get("ui.count")) - 1     # Delete is the last row: a long message has Full message first
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 493f28c..551f5c1 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -48,13 +48,13 @@ typedef struct {
+ // A text the message screen shortens: Full message first, a page that scrolls to its end. For the displays that
+ // shorten it (240x320 shows all 143 characters, and so no Full message)
+ #define LONG_MESSAGE_FLOWS \
+-	{ "7 long message offers Full message", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok", "", \
++	{ "7 long message offers Full message", "msg:9991234," LONG_TEXT " wait:9000 ok 2 down ok", "", \
+ 	  "screen=message focus=Full_message", 0, false }, \
+-	{ "7 Full message scrolls to the end", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok", \
++	{ "7 Full message scrolls to the end", "msg:9991234," LONG_TEXT " wait:9000 ok 2 down ok", \
+ 	  "ok down down down down down down down down down down", "screen=message-read shows=LAST", 11, false }, \
+-	{ "7 Full message goes back to the replies", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "back", \
++	{ "7 Full message goes back to the replies", "msg:9991234," LONG_TEXT " wait:9000 ok 2 down ok ok", "back", \
+ 	  "screen=message focus=Full_message", 1, false }, \
+-	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "ptt", \
++	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 down ok ok", "ptt", \
+ 	  "txid=9991234 txpriv=1", 1, false },
+ #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
+ 
+@@ -307,21 +307,21 @@ static const flow_t flows[] = {
+ 	  "ok 3 down down ptt", "txid=91", 5, false },
+ 	{ "5 private call by name", "", "5 6 3 ptt", "txid=9991234 txpriv=1", 4, false },
+ 	{ "5 private call by ID", "", "9 9 9 9 9 9 9 down ptt", "txid=9999999 txpriv=1", 9, false },
+-	{ "6 canned reply to last caller", CALLER, "ctx 3 ok", "sent=1 text=OK", 4, false },
+-	{ "6 canned to contact by name", "", "5 6 3 ctx 3 ok", "sent=1 text=OK", 6, false },
+-	{ "6 custom message opens editor", "", "5 6 3 ctx 3 down down down down ok",
+-	  "screen=message-text", 10, false },
+-	{ "6 custom message sends typed text", "", "5 6 3 ctx 3 down down down down ok 4 4 wait:1100 4 4 4 ok",
+-	  "sent=1 text=HI screen=home", 16, false },
++	{ "6 canned reply to last caller", CALLER, "ctx 3 down ok", "sent=1 text=OK", 5, false },
++	{ "6 canned to contact by name", "", "5 6 3 ctx 3 down ok", "sent=1 text=OK", 7, false },
++	{ "6 custom message opens editor", "", "5 6 3 ctx 3 ok",
++	  "screen=message-text", 6, false },
++	{ "6 custom message sends typed text", "", "5 6 3 ctx 3 ok 4 4 wait:1100 4 4 4 ok",
++	  "sent=1 text=HI screen=home", 12, false },
+ #if CONFIG_LANG_ES
+-	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down ok",
+-	  "sent=1 text=En_camino", 7, false },
++	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down down ok",
++	  "sent=1 text=En_camino", 8, false },
+ 	{ "21 text entry in the selected language", "ok 7 2 up ok down ok long:back", "ok 5 ok ok",
+ 	  "screen=text shows=Nombre", 4, false },
+ #endif
+ 	{ "7 read message, banner up", "msg:9991234,Meet_at_the_north_lot", "ctx", "screen=message", 1, false },
+-	{ "7 read message later", "msg:9991234,Meet_at_the_north_lot wait:9000", "ok 2 ok", "screen=message", 3, false },
+-	{ "7 short message has no Full message", "msg:9991234,Meet_at_the_north_lot wait:9000 ok 2 ok", "",
++	{ "7 read message later", "msg:9991234,Meet_at_the_north_lot wait:9000", "ok 2 down ok", "screen=message", 4, false },
++	{ "7 short message has no Full message", "msg:9991234,Meet_at_the_north_lot wait:9000 ok 2 down ok", "",
+ 	  "focus=Reply hides=Full_message", 0, false },
+ #if CONFIG_ZONE_SHARE
+ 	// An offer's banner has no timer: it waits for #, BACK or the offer's end (zone-share.md 5.2)
+@@ -625,7 +625,7 @@ static const flow_t flows[] = {
+ 	{ "21 discard goes back to Channels", "ok 5 ok down down down down down down down down ok back", "down ok", "screen=channels", 2, false },
+ 	{ "21 the name opens text entry", "ok 5 ok", "ok", "screen=text", 1, false },
+ 	{ "21 text entry counts the characters", "ok 5 ok", "ok", "screen=text shows=10/16 hides=010", 1, false },
+-	{ "21 a long message wraps", "5 6 3 ctx 3 down down down down ok ctx",
++	{ "21 a long message wraps", "5 6 3 ctx 3 ok ctx",
+ 	  "1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1",
+ 	  "screen=message-text shows=31/143 hides=1234567890123456789012345678901", 31, false },
+ 	// Back deletes in text entry, and leaves once the field is empty (principles 4's one exception)
+@@ -1284,24 +1284,24 @@ static const flow_t flows[] = {
+ 	// The To list offers the stations messaged before, then those messages came from, then those heard in Chat, once each
+ 	{ "A compose offers Chat stations, each once", "chat:G4ABC-9,Hi chat:G4ABC-9,Again chat:M0XYZ,Yo ok 2", "ok down",
+ 	  "screen=compose focus=M0XYZ count=3", 2, false },
+-	{ "A compose offers a message's sender before Chat's", "aprs:message chat:G4ABC-9,Hi ok 2 down", "ok down",
++	{ "A compose offers a message's sender before Chat's", "aprs:message chat:G4ABC-9,Hi ok 2", "ok down",
+ 	  "screen=compose focus=Q4WAB-9 count=3", 2, false },
+ 	{ "A compose: a digit types the message", "chat:G4ABC-9,Hello ok 6 8 1 long:ok", "4",
+ 	  "screen=message-text showsraw=G_", 1, false },
+ 	{ "A new APRS message needs our callsign", "aprs:nocall ok 2", "", "hides=New_APRS_message", 0, false },
+ 	{ "A received APRS message raises its banner", "aprsmsg:G4ABC-9,Meet_at_the_north_lot", "",
+ 	  "screen=home shows=APRS_message_from shows=G4ABC-9 shows=Meet_at_the_north_lot", 0, false },
+-	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
+-	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
+-	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
++	{ "A received APRS message opens in Messages", "aprs:message ok 2 down", "ok", "screen=message shows=Hello_APRS", 1, false },
++	{ "A received APRS message replies over APRS", "aprs:message ok 2 down ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
++	{ "A received APRS message opens a typed reply", "aprs:message ok 2 down ok", "ctx",
+ 	  "screen=compose shows=Q4WAB-9", 1, false },
+-	{ "A DMR message context uses its sender", "msg:9991234,Hi wait:9000 ok 2 ok", "ctx 3 ok",
+-	  "sent=1 txid=9991234 text=OK", 3, false },
+-	{ "A newer APRS message sorts before DMR", "msg:9991234,Older wait:9000 aprs:message ok 2", "ok",
++	{ "A DMR message context uses its sender", "msg:9991234,Hi wait:9000 ok 2 down ok", "ctx 3 down ok",
++	  "sent=1 txid=9991234 text=OK", 4, false },
++	{ "A newer APRS message sorts before DMR", "msg:9991234,Older wait:9000 aprs:message ok 2 down", "ok",
+ 	  "screen=message shows=Hello_APRS", 1, false },
+-	{ "A newer DMR message sorts before APRS", "aprs:message wait:1100 msg:9991234,Newer wait:9000 ok 2", "ok",
++	{ "A newer DMR message sorts before APRS", "aprs:message wait:1100 msg:9991234,Newer wait:9000 ok 2 down", "ok",
+ 	  "screen=message shows=Newer", 1, false },
+-	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
++	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 down ok msg:9991234,Newer wait:9000", "ok",
+ 	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
+ 	{ "A not in this build", "aprs:off", "ok 6 8 4", "toast=APRS:_not aprs_auto=0", 4, false },
+ 	// The crash log and its report (docs/spec/crash-log.md): Settings > Advanced > Crash log, after the restart

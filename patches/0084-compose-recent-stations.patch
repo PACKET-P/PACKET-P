@@ -1,0 +1,136 @@
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 49b8373..804982c 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -536,11 +536,43 @@ static void ui_text_open_to(char *target, uint8_t max);
+ static void ui_text_open_message(bool aprs);
+ #endif
+ static bool compose_aprs(void) { return aprs_composing; }
+-#if CONFIG_PKT
+-// The stations messaged last (aprs_msg_recent), read as the screen opens: offered below "To callsign" while it is
+-// empty (user, 2026-12-09: no contacts, recent ones instead)
+-static char compose_recent[APRS_MSG_RECENT][10];
++#if CONFIG_APRS_AFSK
++// The stations to offer below "To callsign" while it is empty, read as the screen opens (user, 2026-12-09: no contacts,
++// recent ones instead): those messaged last (aprs_msg_recent), then those messages came from (the inbox), then those
++// heard in Chat, each newest first, each station once
++#define COMPOSE_PICK_MAX	10u
++static char compose_recent[COMPOSE_PICK_MAX][10];
+ static uint8_t compose_recent_n;
++
++static void compose_pick_add(const char *call)
++{
++	if (call[0] == '\0' || compose_recent_n >= COMPOSE_PICK_MAX)
++		return;
++	for (uint8_t i = 0; i < compose_recent_n; i++)
++		if (strcmp(compose_recent[i], call) == 0)
++			return;
++	str_copy(compose_recent[compose_recent_n++], sizeof compose_recent[0], call);
++}
++
++static void compose_pick_read(void)
++{
++	compose_recent_n = 0;
++#if CONFIG_PKT
++	char sent[APRS_MSG_RECENT][10];	// aprs_msg_recent: kept in the settings by the packet build
++	uint8_t n = ui_svc_aprs_msg_recent(sent, APRS_MSG_RECENT);
++	for (uint8_t i = 0; i < n; i++)
++		compose_pick_add(sent[i]);
++#endif
++	aprs_msg_t m;
++	for (uint8_t i = 0; i < ui_svc_aprs_msg_count() && ui_svc_aprs_msg(i, &m, false); i++)	// 0: the newest
++		compose_pick_add(m.from);
++#if CONFIG_APRS_CHAT
++	aprs_chat_t c;
++	for (uint8_t i = ui_svc_aprs_chat_count(); i-- > 0;)	// the ring's 0 is the oldest
++		if (ui_svc_aprs_chat_get(i, &c) && !c.ours)
++			compose_pick_add(c.from);
++#endif
++}
+ static bool compose_picking(void) { return compose_aprs() && aprs_to[0] == '\0' && compose_recent_n != 0; }
+ #endif
+ 
+@@ -552,7 +584,7 @@ void ui_aprs_compose(const char *call)
+ 
+ static uint16_t compose_count(void)
+ {
+-#if CONFIG_PKT
++#if CONFIG_APRS_AFSK
+ 	if (compose_picking())
+ 		return 1u + compose_recent_n;
+ #endif
+@@ -561,7 +593,7 @@ static uint16_t compose_count(void)
+ 
+ static void compose_item(uint16_t i, ui_item_t *it)
+ {
+-#if CONFIG_PKT
++#if CONFIG_APRS_AFSK
+ 	if (compose_picking() && i > 0) {
+ 		str_copy(it->label, sizeof it->label, compose_recent[i - 1u]);
+ 		return;
+@@ -632,7 +664,7 @@ static void send_text(const char *text, bool aprs, int reply_index)
+ static void compose_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
+-#if CONFIG_PKT
++#if CONFIG_APRS_AFSK
+ 	if (compose_picking() && i > 0) {
+ 		// A recent station: the message is to it, and the screen turns into the message choices from the top
+ 		str_copy(aprs_to, sizeof aprs_to, compose_recent[i - 1u]);
+@@ -679,8 +711,10 @@ static void compose_enter(void)
+ 	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
+ 	aprs_compose_to[0] = 0;
+ 	aprs_message_flags = APRS_MSG_ACK;
+-#if CONFIG_PKT
+-	compose_recent_n = compose_aprs() ? ui_svc_aprs_msg_recent(compose_recent, APRS_MSG_RECENT) : 0u;
++#if CONFIG_APRS_AFSK
++	compose_recent_n = 0;
++	if (compose_aprs())
++		compose_pick_read();
+ #endif
+ }
+ 
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 41742bb..dea5fe4 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -126,7 +126,9 @@ with the DMR backend alone.
+ - Messages > New APRS message appears when APRS is built and our callsign is set. A station in Stations heard has a
+   Message action that fills its callsign. The composer asks for an AX.25 callsign with optional SSID, then sends a
+   localized preset or typed text through `aprs_send_message`. A digit key on the composer starts typing, its press the
+-  first letter, as in Chat: the callsign while there is none, else the text. Presets fold accented letters to printable ASCII; typed
++  first letter, as in Chat: the callsign while there is none, else the text. While the callsign is empty the composer
++  offers up to ten stations below it, each once: those messaged last (`aprs_msg_recent`), then the senders of the
++  messages in Messages, then the stations heard in Chat (not our own lines), each group newest first. Presets fold accented letters to printable ASCII; typed
+   text holds at most 67 characters. The callsign editor holds at most nine characters (six for the call, a hyphen and
+   up to two for the SSID). Received APRS messages appear in Messages; replies use APRS. DMR replies use DMR, and
+   Settings > Connections > Message format selects only a DMR encoding. A new outgoing APRS message replaces one still
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index b83d145..6d56f61 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -44,7 +44,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | KISS on USB | The radio works as a KISS TNC for APRS programs on the computer |
+ | Chat group | The group Chat sends to and shows: CQ by default. Press **OK**, type 1 to 9 letters and digits (ALL and QST are other common groups), press **OK** |
+ | Digipeater | Pass on other stations' packets (radios that can receive APRS): Off (the default), Fill-in (only packets asking for WIDE1-1, for filling a gap near you) or Wide (WIDE1-1 and WIDE2-1 or WIDE2-2). Fill-in or Wide sets APRS mode to Hold too, from Scan as well: the digipeater runs inside Hold (see Digipeater mode below). Off leaves APRS mode on. It adds its callsign to the path and sends each packet once. **OK** steps on, holding **OK** steps back. Dimmed on radios that can't send APRS over the air |
+-| Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign. On the message screen, start typing with the digit keys to write the callsign (while there is none) or the text |
++| Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign. On the message screen, start typing with the digit keys to write the callsign (while there is none) or the text. Below an empty callsign it lists the stations you messaged last, then those whose messages are in Messages, then those heard in Chat, to pick one |
+ | SSID | The number after your callsign (`N0ABC-9`): 0 to 15, 7 by default. **OK** steps up, holding **OK** steps down; 0 sends the callsign alone. See SSID below. Dimmed on radios that can't send APRS over the air |
+ 
+ A firmware built with only one way to send APRS shows only the rows for it. With APRS over DMR only there is no
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index cf8b3cd..378a12d 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1281,6 +1281,11 @@ static const flow_t flows[] = {
+ 	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },
+ 	// A digit types, as in the Terminal and Chat: the callsign while there is none, then the message's text
+ 	{ "A compose: a digit types the callsign", "ok 2 ok", "4", "screen=aprs-to showsraw=G_", 1, false },
++	// The To list offers the stations messaged before, then those messages came from, then those heard in Chat, once each
++	{ "A compose offers Chat stations, each once", "chat:G4ABC-9,Hi chat:G4ABC-9,Again chat:M0XYZ,Yo ok 2", "ok down",
++	  "screen=compose focus=M0XYZ count=3", 2, false },
++	{ "A compose offers a message's sender before Chat's", "aprs:message chat:G4ABC-9,Hi ok 2 down", "ok down",
++	  "screen=compose focus=Q4WAB-9 count=3", 2, false },
+ 	{ "A compose: a digit types the message", "chat:G4ABC-9,Hello ok 6 8 1 long:ok", "4",
+ 	  "screen=message-text showsraw=G_", 1, false },
+ 	{ "A new APRS message needs our callsign", "aprs:nocall ok 2", "", "hides=New_APRS_message", 0, false },
