@@ -80,7 +80,12 @@ host tests only, not yet checked on the radio. Add items below.
     CPU), then taken out at the user's request (reverts of be90cb8 and 292cd85; the code stays in git history). The
     adaptive M0LTE.OfdmFm LDPC experiment is on branch `ofdm-experiment` (docs/ADAPTIVE-OFDM-LDPC.md there): only QPSK
     could decode in real time on this CPU.
-14. **The FSK tap receivers' CPU.** By the idle loop's rate against a monitor-on baseline (2026-12-08, p57, after
+14. *(done in simulation on branch fsk-cpu, 2026-12-09; on the radio to measure)* **The FSK tap receivers' CPU.**
+    pkt_gfsk now filters only at the symbol instants (and half a symbol back where the symbol moved, for Gardner's
+    timing), pkt_qpsk's design: CK803S instructions a sample listening 9600GI 682 -> 120, 9600G 672 -> 129, 19200CI
+    814 -> 186, 4800GI 817 -> 158; decode ladders 1-2 dB better; RAM +360 B, flash +772 B (docs/FSK-RX-CPU.md).
+    9600CI on the tap (patch 0070, CONFIG_PKT_C4_TAP, off): 257 against the soft modem's 2092, but needs an adaptive
+    equalizer first. Before: by the idle loop's rate against a monitor-on baseline (2026-12-08, p57, after
     patch 0057's clock fix; the earlier 68-75 % for 9600CI was the stuck 24 kHz divider feeding the soft modem three
     times the samples): listening costs about 43 % in 19200CI, 37 % in 9600GI, 28 % in 9600CI (the soft modem at 8 kHz)
     and 15 % in 4800GI. pkt_gfsk at 24 kHz takes about 2100 cycles an input sample even from SRAM at -O2 with

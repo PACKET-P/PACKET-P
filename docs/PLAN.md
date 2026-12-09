@@ -62,8 +62,9 @@ N9600A-sim, QtSoundModem)
   tests/test_air.c runs them through RadioFoundry's air_softmodem + air_framer at 8 kHz.
 - `src/pkt/pkt_il2p_rx.[ch]`: bit-stream IL2P hunter/deframer (either polarity, 1 bit sync tolerance) and the burst
   builder for the bit modems.
-- `src/pkt/pkt_gfsk.[ch]`: GFSK 4800 at 8 kHz: exact-grid Gaussian TX; RX x6 interpolating low-pass to 10 points a
-  symbol, envelope-midpoint slicer, Dire Wolf style DPLL.
+- `src/pkt/pkt_gfsk.[ch]`: GFSK 4800 at 8 kHz: exact-grid Gaussian TX; RX (also 9600 and 19200CI at 24 kHz) the
+  low-pass evaluated only at the symbol instants from an 8-instant table, Gardner timing, envelope-midpoint slicer
+  (docs/FSK-RX-CPU.md; before 2026-12-09: x6 / x4 to 10 points a symbol and a Dire Wolf style DPLL).
 - `src/pkt/pkt_qpsk.[ch]`: QPSK 3600 at 8 kHz: exact 1/40-symbol grid (40/9 samples a symbol) for RRC 0.3 TX and the
   RX matched filter evaluated only at Gardner's two instants a symbol; differential decisions; fast acquisition
   loop while hunting, slow once a frame is in hand.
