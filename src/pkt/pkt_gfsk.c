@@ -105,7 +105,10 @@ _Static_assert(PKT_GFSK_PH == LPF_PH, "pkt_gfsk.h's copy of the table's instants
 // neighbour's share `isi` (1/256) taken out; adaptive with LMS steps of 2^-mu in a frame (mu 0: fixed)
 #define EQ_N		PKT_GFSK_EQ_TAPS
 #define EQ_D		(EQ_N / 2u)
-#define EQ_WMAX		8192	// Q14: half
+#ifndef PKT_GFSK_EQ_WMAX
+#define PKT_GFSK_EQ_WMAX	8192	// Q14: half
+#endif
+#define EQ_WMAX		PKT_GFSK_EQ_WMAX
 #define EQ_RING		32	// symbol samples kept: the sync and the taps' span
 #ifndef PKT_GFSK_EQ_SYNC_PASSES
 #define PKT_GFSK_EQ_SYNC_PASSES	3
@@ -128,6 +131,17 @@ _Static_assert(PKT_GFSK_PH == LPF_PH, "pkt_gfsk.h's copy of the table's instants
 static inline int32_t clamp16(int32_t v)
 {
 	return v > 16383 ? 16383 : v < -16383 ? -16383 : v;
+}
+
+// x (input counts) in amplitudes, Q12: limited to four amplitudes first, so the product with ia (2^20 / the
+// amplitude) stays within 2^22 whatever the level. A copy near full scale has amplitudes past 16383 counts: limiting
+// x to a fixed 16383 instead (as before) cut the timing loop's gain to under half on a hot tap and lost G3RUH frames
+// on air (docs/FSK-RX-CPU.md)
+static inline int32_t norm_a(const pkt_gfsk_rx_t *r, int32_t x)
+{
+	int32_t l = 4 * r->ac;
+	x = x > l ? l : x < -l ? -l : x;
+	return clamp16((x * r->ia) >> 8);
 }
 
 // d / 2^s rounded toward zero both ways (below)
@@ -168,10 +182,10 @@ static __attribute__((noinline)) void eq_sync_train(pkt_gfsk_rx_t *r, int32_t mi
 					eq += (r->ew[j] * xs[j]) >> 6;
 				}
 			}
-			int32_t en = clamp16((((*lv - eq) >> 8) * r->ia) >> 8);
+			int32_t en = norm_a(r, (*lv - eq) >> 8);
 			for (unsigned j = 0; j < EQ_N; j++) {
 				if (j != EQ_D) {
-					int32_t w = r->ew[j] + ((en * clamp16((xs[j] * r->ia) >> 8)) >> (10u + EQ_SYNC_MU));
+					int32_t w = r->ew[j] + ((en * norm_a(r, xs[j])) >> (10u + EQ_SYNC_MU));
 					r->ew[j] = w > EQ_WMAX ? EQ_WMAX : w < -EQ_WMAX ? -EQ_WMAX : w;
 				}
 			}
@@ -199,6 +213,7 @@ static void set_rate(pkt_gfsk_rx_t *r, uint32_t rate, uint32_t baud)
 	r->kl = (int32_t)((int64_t)r->sps * PKT_GFSK_G_LOCK / TE_SYM);
 	r->t = r->sps;
 	r->ia = 1 << 15;
+	r->ac = 32;
 }
 
 bool pkt_gfsk_rx_init_baud(pkt_gfsk_rx_t *r, uint32_t baud, pkt_frame_cb frame, void *ctx)
@@ -317,18 +332,18 @@ static PKT_HOT void symbol(pkt_gfsk_rx_t *r)
 		// and wanders. Out of a frame they drift back to their start, slowly (a key-up's next frame keeps them)
 		unsigned mu = pkt_il2p_rx_busy(&r->il2p) ? r->eq_mu : 0u;
 		if (mu != 0u) {
-			int32_t en = clamp16((((lv[d] - eq) >> 8) * r->ia) >> 8);
+			int32_t en = norm_a(r, (lv[d] - eq) >> 8);
 			for (unsigned j = 0; j < EQ_N; j++) {
 				if (j != EQ_D) {
-					int32_t w = r->ew[j] + ((en * clamp16((xs[j] * r->ia) >> 8)) >> (10u + mu));
+					int32_t w = r->ew[j] + ((en * norm_a(r, xs[j])) >> (10u + mu));
 					r->ew[j] = w > EQ_WMAX ? EQ_WMAX : w < -EQ_WMAX ? -EQ_WMAX : w;
 				}
 			}
 		} else if (r->eq_mu != 0u) {
 			for (unsigned j = 0; j < EQ_N; j++) {
 				int32_t w0 = j == EQ_D - 1u || j == EQ_D + 1u ? r->ew0 : 0;
-				int32_t d = w0 - r->ew[j];
-				r->ew[j] += toward(d, EQ_LEAK) + (d > 0) - (d < 0);	// at least a step: it does arrive
+				int32_t dw = w0 - r->ew[j];
+				r->ew[j] += toward(dw, EQ_LEAK) + (dw > 0) - (dw < 0);	// at least a step: it does arrive
 			}
 		}
 		lv[d] += toward(eq - lv[d], 4);
@@ -374,15 +389,18 @@ static PKT_HOT void symbol(pkt_gfsk_rx_t *r)
 	// The amplitude's scale for the timing error, now and then (a division)
 	if ((r->bits & 7u) == 0u) {
 		int32_t a = amp >> 8;
-		r->ia = (1 << 20) / (a < 32 ? 32 : a > 16383 ? 16383 : a);
+		r->ac = a < 32 ? 32 : a > 32767 ? 32767 : a;
+		r->ia = (1 << 20) / r->ac;
 	}
-	// Gardner, where the symbol moved (the instant half a symbol back sits on the move): positive when the instants
-	// are early. Only then is that instant filtered at all; with no move it says nothing
+	// Gardner (the instant half a symbol back sits on a move): positive when the instants are early. Skipped only
+	// where the two symbol samples are within 1/16 of an amplitude of each other (a run: it says nothing there).
+	// Gated at half an amplitude instead, as before, a clean alternating preamble sampled on its crossings (both
+	// samples near the middle) never reached the loop, which stayed there: a capture's frames lost
 	int32_t dy = (yp - vs) >> 8;
-	if (dy > (amp >> 9) || -dy > (amp >> 9)) {
+	if (dy > (amp >> 12) || -dy > (amp >> 12)) {
 		int32_t ym = lpf_at(r, r->t - r->sps / 2) - (mid >> 8);
 		// Both in amplitudes (Q12), their product Q12 of the amplitude squared: 32 bits throughout
-		int32_t u = clamp16((clamp16(ym) * r->ia) >> 8), v = clamp16((clamp16(dy) * r->ia) >> 8);
+		int32_t u = norm_a(r, ym), v = norm_a(r, dy);
 		int32_t te = (u * v) >> 12;
 		te = te > TE_SYM ? TE_SYM : te < -TE_SYM ? -TE_SYM : te;
 		int32_t step = (te * (pkt_gfsk_rx_in_frame(r) ? r->kl : r->kh)) >> 8;

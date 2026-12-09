@@ -69,6 +69,7 @@ typedef struct {
 	int32_t ew0;		// ... the next-door taps' start
 	int32_t yp;		// the last symbol instant's filtered sample (input counts x 256)
 	int32_t ia;		// 2^20 / the signal's amplitude (input counts), for the timing error's scale
+	int32_t ac;		// ... the amplitude (input counts, 32 to 32767)
 	uint32_t bits;
 	uint32_t pre_sh;	// the last 32 bits, for the preamble (0x55 / 0xAA)
 	uint32_t pre_hits;	// preambles recognised (channel busy: someone keyed up)

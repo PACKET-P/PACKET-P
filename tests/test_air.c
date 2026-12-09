@@ -47,6 +47,7 @@ static uint32_t wave_n;
 static int16_t tap[WAVE_MAX / 15 + 16];
 static uint32_t tap_n;
 static uint32_t tap_rate = 8000;	// the copy's rate for sample_tap and run_rx
+static double tap_cpk = 1000;	// the copy's counts a kHz in burst() (the ladder's LADDER_CPK: a hot tap clips)
 
 // Gaussian frequency pulse (BT), DC gain osr
 static void make_pulse(double *h, int osr, double bt)
@@ -220,7 +221,7 @@ static unsigned burst(const air_mode_t *m, unsigned nf, double sigma, double ppm
 				     : pkt_air_tx_build(m, fp, fl, nf, 100, syms, sizeof(syms));
 	CHECK(ns > 0, "tx build");
 	modulate(&m->profile, syms, (uint32_t)ns, ppm, dev_scale);
-	sample_tap(hi_hz, 1000.0, sigma, invert, rnd() % (FS / tap_rate));
+	sample_tap(hi_hz, tap_cpk, sigma * tap_cpk / 1000.0, invert, rnd() % (FS / tap_rate));
 	run_rx(m, cpk_known);
 	unsigned ok = 0;
 	for (unsigned i = 0; i < nf; i++) {
@@ -284,6 +285,23 @@ static void sweep(const air_mode_t *m, bool strict, double hi, double hi_narrow)
 		fails = f0;
 	}
 	informational = false;
+}
+
+// The radio's 24 kHz tap runs hot: on air (2026-12-09) the hat's 9600 G3RUH sat near +-19,000 counts with its peaks
+// clipping, and a receiver that limited its timing error's terms to a fixed 16,383 counts lost the loop's gain there
+// and about one G3RUH frame in ten even without noise (IL2P's RS hid it). G3RUH (no FEC) at 6,500 counts a kHz, 300
+// ppm, little noise: every frame
+static void hot_tap(void)
+{
+	informational = false;
+	tap_cpk = 6500;
+	unsigned ok = 0;
+	for (int t = 0; t < 20; t++) {
+		ok += burst(&pkt_air_gfsk9600, 1, 100, 300, 1, (t & 1) != 0, 1000, 6500);
+	}
+	tap_cpk = 1000;
+	printf("  hot tap (6500 counts a kHz, peaks clipping, 300 ppm): %u of 20\n", ok);
+	CHECK(ok == 20, "hot tap: %u of 20", ok);
 }
 
 static void noise_only(const air_mode_t *m, double hi)
@@ -483,6 +501,7 @@ static bool lmode_on(const char *sel, unsigned i)
 static void lmode_clear(void)
 {
 	lean = g48 = c48 = false;
+	tap_cpk = 1000;
 	r96 = R96_NONE;
 	tap_rate = 8000;
 }
@@ -492,6 +511,10 @@ static void lmode_clear(void)
 static int ladder(unsigned n, const char *sel)
 {
 	informational = true;
+	// LADDER_CPK: the copy's counts a kHz (1000; a hot tap such as the radio's 9600 copy is near 6000, its peaks
+	// clipping); LADDER_PPM: the transmitter's clock error (20)
+	double ppm = getenv("LADDER_PPM") != NULL ? atof(getenv("LADDER_PPM")) : 20;
+	tap_cpk = getenv("LADDER_CPK") != NULL ? atof(getenv("LADDER_CPK")) : 1000;
 	printf("channel model: frames decoded of %u a point, by SNR (dB) on the outer deviation\n", n);
 	printf("%-8s", "SNR");
 	for (int snr = 26; snr >= 4; snr--) {
@@ -510,7 +533,7 @@ static int ladder(unsigned n, const char *sel)
 			double sigma = lmodes[i].m->profile.dev_outer_hz / pow(10.0, snr / 20.0);
 			unsigned tot = 0;
 			for (unsigned t = 0; t < n; t++) {
-				tot += burst(lmodes[i].m, 1, sigma, 20, 1, (t & 1) != 0, 1000, lmodes[i].hi);
+				tot += burst(lmodes[i].m, 1, sigma, ppm, 1, (t & 1) != 0, 1000, lmodes[i].hi);
 			}
 			printf(" %3u", tot);
 			fflush(stdout);
@@ -683,6 +706,7 @@ int main(int argc, char **argv)
 	r96 = R96_G3RUH;
 	sweep(&pkt_air_gfsk9600, true, 6500, 5500);
 	noise_only(&pkt_air_gfsk9600, 6500);
+	hot_tap();
 	r96 = R96_IL2P;
 	sweep(&pkt_air_gfsk9600, false, 6500, 5500);
 	r96 = R96_NONE;
