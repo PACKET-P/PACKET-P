@@ -383,9 +383,9 @@ and bearing (RadioFoundry already computes those for APRS stations).
 
 ## Testing throughout
 
-- Host tests on the VM (`tools/vm.sh`), RadioFoundry host tests on the patched tree (aprsTest, aprsRadioTest,
+- Host tests (`tools/docker-run.sh tools/ci.sh`), RadioFoundry host tests on the patched tree (aprsTest, aprsRadioTest,
   radioCoreTest, settingsTest; uiSim screenshots at 240x320 for new screens).
-- DM32EMU two-radio runs on the VM for UI flows and KISS.
+- DM32EMU two-radio runs (`tools/extended.sh emu`) for UI flows and KISS.
 - On air: the bench of docs/TURNAROUND.md (the DM-32 against the MMDVM_HS hat and the RP2350 node).
 
 ## Suggested order

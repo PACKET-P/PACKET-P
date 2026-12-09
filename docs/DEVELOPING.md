@@ -31,7 +31,7 @@ and the browser flasher), is built from its own repository,
   modes through RadioFoundry's soft modem and framer, interop with pdn-soundmodem's samples, the AX.25 link and the
   mail client against LinBPQ (`tests/bpq`), and CPU counts on the CK803S in QEMU (`tests/csky/run.sh`).
 - `splash/`: the boot screen logo; `tools/gen_logo.py` makes `core/ui/splash_logo.h` (patches 0015 and 0068).
-- `tools/`: `prepare.sh`, `build-image.sh`, `mkpatch.sh`, `ci.sh`, `package-release.py` and `vm.sh` (below);
+- `tools/`: `prepare.sh`, `build-image.sh`, `mkpatch.sh`, `ci.sh`, `docker-run.sh`, `flash.sh`, `package-release.py` (below);
   `fetch-refs.sh` clones `ref/`; on-air and bench tools
   (`l2_bpq_air_test.py`, `pkt_channel_test.py`, `qpsk_cap.py`, `eye_plots.py`, `g3ruh_interop.sh` and others, each
   described at its top).
@@ -40,7 +40,7 @@ and the browser flasher), is built from its own repository,
   them at the commits used. This project is not clean-room: GPL references may be read, and anything taken from
   them is listed in `docs/BORROWED.md`.
 - `.github/workflows/`: `ci.yml` (every push and pull request), `release.yml` (a tag) and `extended.yml` (by hand),
-  below; `ci/build-tools.sh` builds the extended tests' tools.
+  below; `ci/build-tools.sh` builds the extended tests' tools, `ci/Dockerfile` the development container.
 - `build/` (not committed): `build/rf`, `build/rf-pin`, the RadioFoundry and FreeRTOS clones (`build/upstream`),
   images (`build/pNN/`), captures and backups.
 
@@ -60,17 +60,19 @@ and the browser flasher), is built from its own repository,
    are in it. It stamps the image with this repository's commit (`-dirty` for uncommitted changes) and the
    RadioFoundry base, which About and the debug link's VERSION show (`product=packetp`, `base=`, `git=`); a tag's
    build adds `RELEASE=v0.1.0`.
-   `./build.sh` does `prepare.sh` here and `build-image.sh` on a build machine over ssh (`BUILD_HOST=user@host`, or
-   the maintainer's VM in `../research/vm`) and copies the image back; `FWDIR=/root/other ./build.sh` uses another
-   directory so two builds can share the machine.
+   `./build.sh` runs `prepare.sh` and `build-image.sh` in the development container (`tools/docker-run.sh`, below)
+   and copies the image back.
 4. `tools/ci.sh [STEP...]` runs what CI runs: `checks` (no datasheets, no GPL/AGPL-derived code, SPDX headers, patch
    numbers), `prepare`, `refs` (`ref/pymodem` and `ref/pdn-soundmodem`), `packet-tests` (`make -C tests test
    RF=../build/rf-pin`), `rf-tests` (RadioFoundry's host tests the patches touch) and `image`. It needs git, make, patch, a C
-   compiler, Python 3 and zlib's headers, and docker or `csky-elf-gcc` for the image. `tools/vm.sh 'make -C tests
-   test'` runs the packet tests on the VM (`VMDIR` likewise). The UI simulator (`build/rf/tests/host`,
+   compiler, Python 3 and zlib's headers, and docker or `csky-elf-gcc` for the image. The UI simulator (`build/rf/tests/host`,
    `make uiSimPkt`) draws screens for `docs/screens/`: see `CONNECTED-PACKET-PLAN.md`.
 
-Heavy builds, tests and signal analysis run on the VM, not the workstation.
+### The development container
+
+`tools/docker-run.sh 'COMMAND'` runs a command in a fresh container with a copy of the tree, on the local docker or a
+build machine over ssh (`tools/get-docker-host`). [BUILDING.md](BUILDING.md) has the whole round: test, build, test
+the image, get it, flash it.
 
 ## CI and releases
 
@@ -91,11 +93,4 @@ Heavy builds, tests and signal analysis run on the VM, not the workstation.
 
 ## Flashing a radio
 
-On a radio already running PACKET/P (or RadioFoundry), from `build/rf`:
-
-    python3 stub/stubtool.py PORT --rfoundry-enter --write-app ../pNN/rfoundry_dm32_packet.bin
-    python3 stub/stubtool.py PORT --attach --board dm32 --boot reset
-
-Recovery, if an image doesn't start: hold PTT and SK1 while powering on (update mode, the green LED; pull the
-battery first if the firmware keeps the power latched), then
-`tools/serial_loader.py --model dm32 IMAGE --port PORT --yes` from `build/rf`.
+`tools/flash.sh PORT [IMAGE]`, and recovery: [BUILDING.md](BUILDING.md#5-flash).

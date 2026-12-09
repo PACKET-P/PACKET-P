@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
+# Where tools/docker-run.sh (and so build.sh) runs its containers. Copy this to tools/get-docker-host (git ignores it),
+# make it executable and edit it for your set-up:
+#   cp tools/get-docker-host.example tools/get-docker-host && chmod +x tools/get-docker-host
+# It prints a DOCKER_HOST value, or nothing for the local docker. A DOCKER_HOST already in the environment wins and
+# this isn't run. It may do anything first (start a cloud machine, look up its address, check it's up); exit non-zero
+# to stop the run with your message.
+#
+# Docker reaches an ssh:// host with your ssh configuration, so give the machine a Host entry in ~/.ssh/config (its
+# address, user and key) and print that name here:
+#   Host build-box
+#       HostName 203.0.113.7
+#       User root
+#       IdentityFile ~/.ssh/build-box
+# The user needs to be able to run docker there, and your docker client must be recent enough for that daemon.
+
+# The local docker:
+echo ""
+# Another machine over ssh:
+# echo "ssh://build-box"

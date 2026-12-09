@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
-# Sourced by tools/prepare.sh, tools/vm.sh, tools/build-image.sh and build.sh, from the repository's top directory.
+# Sourced by tools/prepare.sh and tools/build-image.sh, from the repository's top directory.
 # The RadioFoundry commit PACKET/P is built on (docs/UPSTREAM-STRATEGY.md), where it comes from, and PACKET/P's own
 # version stamp.
 #
@@ -56,7 +56,7 @@ freertos_into() {
 	git -C "$_d" archive "$_commit" | tar x -C "$2"
 }
 
-# PACKET/P's version stamp, unless the caller set it (build.sh passes it to the VM, which has no git):
+# PACKET/P's version stamp, unless the caller set it (for a copy of the tree without its git history):
 # PACKETP_GIT, this repository's commit (8 digits) with -dirty when what goes into the image (src/, patches/, the
 # build scripts) differs from it, and PACKETP_GIT_TIME, the commit's time (a dirty tree's: now)
 packetp_version() {

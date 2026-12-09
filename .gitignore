@@ -9,3 +9,5 @@ __pycache__/
 *.pyc
 # Release packaging output (tools/package-release.py)
 /dist/
+# Your docker host for tools/docker-run.sh (from tools/get-docker-host.example), never committed
+/tools/get-docker-host

@@ -264,18 +264,22 @@ worktrees, as now.
    `release_version.py` taking `vMAJOR.MINOR.PATCH[bN]`, `RFOUNDRY_BASE` in About ("Base:") and VERSION (`base=`,
    with `product=packetp`); About's firmware line says PACKET/P.
 2. **Done:** `tools/build-image.sh` (the CONFIG line and make, here or in the toolchain image) and `tools/ci.sh`
-   (steps, not `--quick`). `build.sh` is the ssh wrapper. `tools/prepare.sh` fetches RadioFoundry and FreeRTOS at the
+   (steps, not `--quick`). `build.sh` runs it in the development container (`tools/docker-run.sh`). `tools/prepare.sh` fetches RadioFoundry and FreeRTOS at the
    pin when no local clone has it (`tools/pin.sh`), so the build needs nothing outside the repository.
 3. **Done except pushing:** LICENSE, SPDX headers (REUSE.toml for data), the licence rule (BORROWED.md, a CI check),
    `.github/workflows/ci.yml`. Checked in a clean ubuntu:24.04 container on the VM: checks, prepare (from GitHub),
    refs, packet tests and the RadioFoundry host tests pass.
 4. **Done:** RadioFoundry submodule (UPSTREAM-STRATEGY decision 1): CI, `prepare.sh` and the release read the pin
    from it.
-   **Parked (user, 2026-12-09):** the maintainer-only tooling that reaches outside the repository: `build.sh` and
-   `tools/vm.sh` (the build VM in `../research/vm`; `build.sh` takes `BUILD_HOST`), and the on-air bench scripts
-   (`tools/l2_bpq_air_test.py`, `tools/pkt_channel_test.py`: the hat's control library in `../PACKET-HS-7021/tools`).
-   They stay as they are for now; how to handle them is undecided. The VM-only test tools (DM32EMU, XuanTie QEMU,
-   LinBPQ) go to the git host's runners as tier 2 (item 7), as decided.
+   **Done (2026-12-09): no build VM in the repository.** `tools/vm.sh` is gone; `tools/docker-run.sh` runs any command
+   in a development container (`ci/Dockerfile`: the toolchain image plus the test dependencies) with a copy of the
+   tree, on the local docker or on `DOCKER_HOST` (`ssh://host`, from the environment or the git-ignored hook `tools/get-docker-host`).
+   `build.sh` is built on it; `tools/flash.sh` flashes; docs/BUILDING.md walks through the round. A build machine's address and key live in the user's ssh configuration, written by
+   whatever creates the machine, outside this repository. The test scripts default to `build/ci-tools` (QEMU, DM32EMU,
+   LinBPQ from `ci/build-tools.sh`) and `build/rf`; the pdn-soundmodem scripts take `PDN=`; `l2_bpq_air_test.py`
+   takes `BPQ_HOST` (an ssh host name) for LinBPQ.
+   **Still parked (user, 2026-12-09):** the on-air bench scripts' use of the hat's control library in
+   `../PACKET-HS-7021/tools` (`tools/l2_bpq_air_test.py`, `tools/pkt_channel_test.py`).
 5. `tools/hil.py` from the existing scripts; move the scratchpad scripts in.
 6. **Release workflow done** (`.github/workflows/release.yml`, `tools/package-release.py`: a tag's tests, image,
    packetp-dm32 files and a draft release; publishing pings the site with `SITE_DISPATCH_TOKEN`). Packaging checked on

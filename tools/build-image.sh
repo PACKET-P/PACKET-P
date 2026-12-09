@@ -3,10 +3,10 @@
 # Copyright (c) 2026 The PACKET/P Authors
 # Build the DM-32UV image from build/rf (tools/prepare.sh, run first) with PACKET/P's configuration and version stamp.
 # Uses csky-elf-gcc when it is on PATH, otherwise RadioFoundry's toolchain image through docker. CI runs this; build.sh
-# runs it on the build VM. Result: build/rfoundry_dm32_packet.{bin,elf,map}
+# runs it in tools/docker-run.sh's container. Result: build/rfoundry_dm32_packet.{bin,elf,map}
 #   tools/build-image.sh [RELEASE=v0.1.0] [extra make variables]
 # A tag's build passes RELEASE= (tools/release_version.py's names: v0.1.0, v0.1.0b1), which the splash, About and the
-# debug link's release= show. PACKETP_GIT and PACKETP_GIT_TIME may be set by the caller (build.sh: the VM has no git).
+# debug link's release= show. PACKETP_GIT and PACKETP_GIT_TIME may be set by the caller (tools/pin.sh).
 set -eu
 cd "$(dirname "$0")/.."
 . tools/pin.sh
