@@ -14,6 +14,7 @@ and the browser flasher), is built from its own repository,
 - `docs/TODO.md`: the work list. Plans and write-ups beside it:
   - `CONNECTED-PACKET-PLAN.md`: connected packet, the TNC behaviour, mail (phases and what each patch did);
   - `UPSTREAM-STRATEGY.md`: how the RadioFoundry pin and the patch series are kept;
+  - `RELEASE-AND-TEST-PLAN.md`: CI tiers (host tests, emulators, the hardware bench) and how releases are cut;
   - `BORROWED.md`: code and facts taken from the references, and their licences;
   - `GFSK-ON-THE-RADIO.md`, `C4FSK-SOFT-SHAPING.md`, `QPSK-RECEIVER.md`, `RX-DIRECT-PLAN.md`: how the modes work on
     this radio; `TURNAROUND.md`: transmit-to-receive turnaround against an MMDVM_HS hat; `EYE-DIAGRAMS.md`: each
