@@ -19,8 +19,10 @@ SSH="ssh -i $VM/key -o UserKnownHostsFile=$VM/kh -o BatchMode=yes root@$HOST"
 # 9600CI stays on the air session's soft modem: ./build.sh CONFIG_PKT_C4_TAP=y receives it on the tap by pkt_gfsk
 # instead (patch 0072: an eighth of the instructions, but its fixed equalizer doesn't suit every transmitter's pulse
 # yet, docs/FSK-RX-CPU.md)
+# No codec host (patch 0073): DMR voice off, the stock codec's 83 KB RAM window given back to the image (75 KB of it
+# usable: the top 8 KB is the flashing stub's load span); DMR data, APRS over DMR and the packet modes unchanged
 CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_ES=n CONFIG_DUAL_WATCH=n CONFIG_STUB_ENTRY=y \
-CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n CONFIG_PKT_GFSK_SOFT=y"
+CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n CONFIG_PKT_GFSK_SOFT=y CONFIG_CODEC_HOST=n"
 
 tools/prepare.sh >/dev/null
 tar cz --exclude=.git -C build/rf . | $SSH "rm -rf $FW && mkdir $FW && tar xz -C $FW"
