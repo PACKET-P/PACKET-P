@@ -87,6 +87,17 @@ host tests only, not yet checked on the radio. Add items below.
     contiguous taps (the CPU manages about one instruction in 4-5 cycles here). Cheap FSK receive needs fewer
     operations a sample: timing recovery at the symbol instants only (interpolate there, a Gardner-style detector) instead of 4 filtered points a sample.
 
+15. **Packet detector: record, then try every decoder** (user, 2026-12-09). A mode that records a burst heard on the
+    channel (the receive copy: the 24 kHz baseband tap and the FM audio) and runs it through every receiver the radio
+    has (9600G, 9600GI, 19200CI, 9600CI, 4800GI, 3600QI, 1200AI, 1200A), then shows which ones decoded it and the
+    frame: for finding out what an unknown station is sending, like pdn-soundmodem's MultiDecode does on a recording.
+    To plan: where the recording lives (RAM is short: a second of 24 kHz 16-bit samples is 48 KB, so a short capture,
+    8-bit samples, or replay from the modem SRAM / the codec window), whether the receivers can run faster than real
+    time on the CK803S (the FSK ones cost 15-43 % of the CPU live), the screen, and a debug-link command to fetch the
+    capture.
+16. **NET/ROM and INP3 node** (user, 2026-12-09; not immediately). Notes, M0LTE's code, RAM estimates and options in
+    docs/NETROM-PLAN.md.
+
 Patch 0039 notes. Main menu: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
 (gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the
 baseband modes from the decoders' DCD, held 250 ms (0039 also used the signal strength, -114 dBm or more; with an
