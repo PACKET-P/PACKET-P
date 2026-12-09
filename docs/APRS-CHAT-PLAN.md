@@ -40,7 +40,7 @@ that group as a conversation (callsign, message below), each callsign in its own
 
 ## The window
 
-- **Location:** APRS page, new first row "Chat"; also the main menu's APRS entry if there's room. Title "Chat CQ"
+- **Location:** the main menu's 3 (user, 2026-12-09; it was the APRS page's first row). Title "Chat CQ"
   (the group).
 - **Layout:** each message is a block, oldest at the top, newest at the bottom, following new messages unless
   the user has scrolled up (as the packet Terminal does: `pt_follow`).
