@@ -1,15 +1,21 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
-# build/rf: RadioFoundry at the pin as a git repo (commit "pin"), each patches/*.patch applied as a commit, then
-# src/pkt copied in as core/pkt (uncommitted: it is ours, not a patch). Edit build/rf, then tools/mkpatch.sh NAME.
+# build/rf: RadioFoundry at the pin (tools/pin.sh) as a git repo (commit "pin", with FreeRTOS-Kernel at the pin's
+# submodule commit), each patches/*.patch applied as a commit, then src/pkt copied in as core/pkt (uncommitted: it is
+# ours, not a patch). Edit build/rf, then tools/mkpatch.sh NAME. Also build/rf-pin: the pin's hal/ and core/ unpatched,
+# which the packet tests build against (make -C tests RF=../build/rf-pin).
+# RadioFoundry comes from $RFOUNDRY_SRC, ../RadioFoundry or a clone in build/upstream (tools/pin.sh rf_repo).
 set -eu
 cd "$(dirname "$0")/.."
-PIN=${PIN:-352a320e}
-rm -rf build/rf && mkdir -p build/rf
-git -C ../RadioFoundry archive $PIN | tar x -C build/rf
-# Submodules come out as empty directories, which the Makefile refuses; only FreeRTOS is used (filled on the VM)
+. tools/pin.sh
+RF=$(rf_repo)
+rm -rf build/rf build/rf-pin && mkdir -p build/rf build/rf-pin
+git -C "$RF" archive "$RF_PIN" | tar x -C build/rf
+git -C "$RF" archive "$RF_PIN" hal core | tar x -C build/rf-pin
+# Submodules come out as empty directories, which the Makefile refuses; only FreeRTOS is used
 find build/rf/third_party -mindepth 1 -maxdepth 1 -type d -empty ! -name FreeRTOS-Kernel -delete
+freertos_into "$RF" build/rf/third_party/FreeRTOS-Kernel
 cd build/rf
 git init -q && git add -A && git -c user.name=b -c user.email=b@b commit -qm pin
 for p in ../../patches/*.patch; do

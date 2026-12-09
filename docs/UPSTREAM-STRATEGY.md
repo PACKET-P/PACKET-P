@@ -9,7 +9,8 @@ Goal: take upstream **fixes**, not upstream features. Features come in only when
 ## Where we start
 
 - DM32-packet is RadioFoundry pinned at `352a320e` (2026-12-04), plus our patch series (`patches/0001`–`0033`) and
-  `src/pkt`. `tools/prepare.sh` builds `build/rf` from `../RadioFoundry` at `$PIN`.
+  `src/pkt`. `tools/prepare.sh` builds `build/rf` at `RF_PIN` (`tools/pin.sh`), from `../RadioFoundry` or a
+  clone of github.com/RadioFoundry/RadioFoundry in `build/upstream`; a re-pin is a one-line change there.
 - Upstream main moves fast: about 180 commits in the 2.5 weeks to 2026-12-05. It has no release tags and no stable
   branch, so nothing upstream is "fixes only".
 - Our patches touch about 73 upstream files. Upstream fixes often touch the same files (`core/ui/ui_app.c`,

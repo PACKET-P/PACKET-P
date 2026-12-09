@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
 # Clone the reference projects the tests and docs use into ref/ (not committed), each at the commit this work used.
-#   tools/fetch-refs.sh
+#   tools/fetch-refs.sh [NAME...]    all of them, or only those named (CI: pymodem pdn-soundmodem, what the tests read)
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p ref
+want=" $* "
 while read -r name url rev; do
 	[ -n "$name" ] || continue
+	[ $# -eq 0 ] || case $want in *" $name "*) ;; *) continue ;; esac
 	if [ ! -d "ref/$name/.git" ]; then
 		git clone -q "$url" "ref/$name"
 	fi
