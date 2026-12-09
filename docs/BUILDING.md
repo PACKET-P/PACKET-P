@@ -29,7 +29,16 @@ No `--recursive` is needed. The first run fetches RadioFoundry at the pinned com
 
 ### Where the containers run
 
-By default `tools/docker-run.sh` uses your local docker. To use another machine, such as a bigger box or a cloud VM:
+`tools/docker-run.sh`, and every step that uses it, picks the docker host in this order:
+1. `DOCKER_HOST` in your environment, if it is set. Set but empty (`DOCKER_HOST=`) means the local docker.
+2. Otherwise, what `tools/get-docker-host` prints, if that file exists and is executable. Empty output means the
+   local docker.
+3. Otherwise, the local docker.
+
+With no hook and no `DOCKER_HOST` you need no set-up at all: everything runs on your machine's docker. When a run
+uses another machine, it starts by printing `docker-run: docker on ...`.
+
+To use another machine, such as a bigger box or a cloud VM:
 
 1. Give the machine a `Host` entry in `~/.ssh/config` with its address, user and key, for example
    `Host build-box`. The user there must be able to run docker.
@@ -41,13 +50,15 @@ By default `tools/docker-run.sh` uses your local docker. To use another machine,
    ```
 
    Git ignores `tools/get-docker-host`, so your machine's details stay out of the repository. The hook runs before
-   every container run and can do more than print a name: start the machine, look up its address, or refuse with a
-   message when it isn't running.
+   every container run and can do more than print a name: start the machine, look up its address, or exit non-zero
+   with a message to stop the run when the machine isn't up.
 3. Check it: `tools/docker-run.sh 'uname -a'` should print the build machine's kernel.
 
-A `DOCKER_HOST` set in your environment takes priority over the hook, and `DOCKER_HOST=` with an empty value means
-the local docker. Your docker client must be recent enough for the daemon: docker 29 refuses clients older than
-API 1.44 (docker 24 is too old).
+To go back to the local docker, delete `tools/get-docker-host`, or run a single step locally with
+`DOCKER_HOST= ./build.sh`.
+
+Your docker client must be recent enough for the daemon: docker 29 refuses clients older than API 1.44 (docker 24 is
+too old).
 
 ## 1. Test
 
