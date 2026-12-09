@@ -86,7 +86,9 @@ host tests only, not yet checked on the radio. Add items below.
     CPU), then taken out at the user's request (reverts of be90cb8 and 292cd85; the code stays in git history). The
     adaptive M0LTE.OfdmFm LDPC experiment is on branch `ofdm-experiment` (docs/ADAPTIVE-OFDM-LDPC.md there): only QPSK
     could decode in real time on this CPU.
-14. *(done in simulation on branch fsk-cpu, 2026-12-09; on the radio to measure)* **The FSK tap receivers' CPU.**
+14. *(done; on the radio p76: 9600GI 30.5 -> 8.3 %, 9600G 33.8 -> 11.2 %, 19200CI 47.0 -> 14.4 %, 4800GI 15.8 ->
+    8.0 %; branch adaptive-eq: the G3RUH loss on a hot tap fixed, an adaptive 4-level equalizer, 9600CI on the tap by
+    default, docs/ADAPTIVE-EQ.md)* **The FSK tap receivers' CPU.**
     pkt_gfsk now filters only at the symbol instants (and half a symbol back where the symbol moved, for Gardner's
     timing), pkt_qpsk's design: CK803S instructions a sample listening 9600GI 682 -> 120, 9600G 672 -> 129, 19200CI
     814 -> 186, 4800GI 817 -> 158; decode ladders 1-2 dB better; RAM +360 B, flash +772 B (docs/FSK-RX-CPU.md).

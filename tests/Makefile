@@ -124,7 +124,12 @@ $(B)/link_kiss_peer: link_kiss_peer.c ../src/pkt/ax25_link.c ../src/pkt/ax25_lin
 # The radio's own captures of C4FSK frames from an MMDVM_HS hat (debug link tap, 16-bit, 8 kHz), through air_softmodem
 # and air_framer as the radio runs them: each must decode the frames it holds. live_bad1 and live_bad2 are I frames
 # with P=1 the radio lost before the framer tracked the levels (two inner symbols read as outer ones, header RS failed).
-# And each through pkt_gfsk's 4-level receiver at 8 kHz, 9600CI's tap receiver with CONFIG_PKT_C4_TAP (patch 0072)
+# And each through pkt_gfsk's 4-level receiver at 8 kHz, 9600CI's tap receiver with CONFIG_PKT_C4_TAP (patch 0072).
+# g3ruh_hat.s16: the hat's 9600 G3RUH (a NODES frame) as radio 1's 24 kHz tap gave it (image p76diag, 2026-12-09),
+# hot (+-19,000 counts, peaks clipping): the receiver of 0f47458 lost it (its timing error limited at 16,383 counts).
+# c4tap_noise.s16: radio 1's 8 kHz tap (p77diagtap) with the squelch open and no transmission in it (none of the 12
+# 9600CI captures of 2026-12-09 holds a burst: the one-shot ring runs from its arm, not around a frame): no frames
+# from either receiver
 CAPS = live_bad0.s16:1 live_bad1.s16:1 live_bad2.s16:1 c4copy_frames.s8:4 c4copy_p1.s8:6
 $(B)/decode_air_s8: decode_air_s8.c $(T)/core/pkt/.copied
 	$(CC) -O2 -std=c11 -Wall -Wextra -Werror -I$(T) -o $@ decode_air_s8.c $(T)/core/pkt/pkt_air.c \
@@ -132,7 +137,14 @@ $(B)/decode_air_s8: decode_air_s8.c $(T)/core/pkt/.copied
 		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c -lm
 
 .PHONY: caps
-caps: $(B)/decode_air_s8
+caps: $(B)/decode_air_s8 $(B)/decode_raw
+	@got=$$($(B)/decode_raw g3ruh < caps/g3ruh_hat.s16 | sed -n 's/^frames: \([0-9]*\).*/\1/p'); \
+	if [ "$$got" -ge 1 ]; then echo "PASS caps/g3ruh_hat.s16: $$got frames"; \
+	else echo "FAIL caps/g3ruh_hat.s16: $$got frames, want 1"; exit 1; fi
+	@a=$$($(B)/decode_air_s8 caps/c4tap_noise.s16 c4tap | sed -n 's/^c4tap: \([0-9]*\) frames.*/\1/p'); \
+	b=$$($(B)/decode_air_s8 caps/c4tap_noise.s16 c4fsk 0 | sed -n 's/^cpk=0: \([0-9]*\) frames.*/\1/p'); \
+	if [ "$$a$$b" = 00 ]; then echo "PASS caps/c4tap_noise.s16: no frames from open-squelch noise"; \
+	else echo "FAIL caps/c4tap_noise.s16: $$a (tap) and $$b (soft modem) frames from noise"; exit 1; fi
 	@fail=0; for c in $(CAPS); do f=$${c%%:*}; want=$${c##*:}; \
 		got=$$($(B)/decode_air_s8 caps/$$f c4fsk 5500 | sed -n 's/^cpk=[0-9]*: \([0-9]*\) frames.*/\1/p'); \
 		if [ "$$got" -ge "$$want" ]; then echo "PASS caps/$$f: $$got frames"; \

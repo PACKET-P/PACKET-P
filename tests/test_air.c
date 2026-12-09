@@ -47,6 +47,9 @@ static uint32_t wave_n;
 static int16_t tap[WAVE_MAX / 15 + 16];
 static uint32_t tap_n;
 static uint32_t tap_rate = 8000;	// the copy's rate for sample_tap and run_rx
+static uint16_t pre_ms = 100;	// burst(): the preamble (LADDER_PRE)
+static double lead_noise;	// burst(): open-squelch noise before the key-up, sigma in outer levels (LADDER_LEAD)
+static double tap_cpk = 1000;	// the copy's counts a kHz in burst() (the ladder's LADDER_CPK: a hot tap clips)
 
 // Gaussian frequency pulse (BT), DC gain osr
 static void make_pulse(double *h, int osr, double bt)
@@ -130,6 +133,7 @@ static bool lean;	// C4FSK 19200 through pkt_gfsk's 4-level receiver instead of 
 // HDLC (mode 0, 9600G; its bursts from pkt_g3ruh_tx_build)
 static enum { R96_NONE, R96_IL2P, R96_G3RUH } r96;
 static bool g48;	// 4800 GFSK through pkt_gfsk at 8 kHz (4800GI as the radio receives it), not the soft modem
+static uint32_t lsyncs, lbadh, lbadf;	// pkt_gfsk's 4-level IL2P counters, summed (the ladders' LADDER_STATS)
 static bool c48;	// C4FSK 9600 through pkt_gfsk's 4-level receiver at 8 kHz (a candidate for 9600CI)
 static uint8_t syms[SYMS_MAX / 4];
 
@@ -161,6 +165,9 @@ static void run_rx(const air_mode_t *m, uint16_t counts_per_khz)
 		for (uint32_t at = 0; at < tap_n; at += 256) {
 			pkt_gfsk_rx(&g, tap + at, tap_n - at < 256 ? tap_n - at : 256);
 		}
+		lsyncs += g.il2p.syncs;
+		lbadh += g.il2p.bad_headers;
+		lbadf += g.il2p.bad_frames;
 		return;
 	}
 	pkt_air_rx_init(&prx, on_frame, NULL);
@@ -212,11 +219,21 @@ static unsigned burst(const air_mode_t *m, unsigned nf, double sigma, double ppm
 		fl[i] = aprs_frame(fr_data[i], 20 + rnd() % 250, (rnd() & 1) != 0);
 		fp[i] = fr_data[i];
 	}
-	size_t ns = r96 == R96_G3RUH ? pkt_g3ruh_tx_build(fp, fl, nf, 100, syms, sizeof(syms))
-				     : pkt_air_tx_build(m, fp, fl, nf, 100, syms, sizeof(syms));
+	size_t ns = r96 == R96_G3RUH ? pkt_g3ruh_tx_build(fp, fl, nf, pre_ms, syms, sizeof(syms))
+				     : pkt_air_tx_build(m, fp, fl, nf, pre_ms, syms, sizeof(syms));
 	CHECK(ns > 0, "tx build");
 	modulate(&m->profile, syms, (uint32_t)ns, ppm, dev_scale);
-	sample_tap(hi_hz, 1000.0, sigma, invert, rnd() % (FS / tap_rate));
+	sample_tap(hi_hz, tap_cpk, sigma * tap_cpk / 1000.0, invert, rnd() % (FS / tap_rate));
+	if (lead_noise > 0) {
+		// No carrier before the burst: an FM receiver's open-squelch noise, far hotter than the signal, until the
+		// transmitter keys up (the lead's first 90 %: the carrier's own short quiet before its preamble stays)
+		uint32_t end = (uint32_t)((uint64_t)LEAD * tap_rate / FS) * 9u / 10u;
+		double s = lead_noise * m->profile.dev_outer_hz * tap_cpk / 1000.0;
+		for (uint32_t i = 0; i < end && i < tap_n; i++) {
+			double v = tap[i] + s * gauss();
+			tap[i] = (int16_t)lround(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+		}
+	}
 	run_rx(m, cpk_known);
 	unsigned ok = 0;
 	for (unsigned i = 0; i < nf; i++) {
@@ -280,6 +297,53 @@ static void sweep(const air_mode_t *m, bool strict, double hi, double hi_narrow)
 		fails = f0;
 	}
 	informational = false;
+}
+
+// The radio's 24 kHz tap runs hot: on air (2026-12-09) the hat's 9600 G3RUH sat near +-19,000 counts with its peaks
+// clipping, and a receiver that limited its timing error's terms to a fixed 16,383 counts lost the loop's gain there
+// and about one G3RUH frame in ten even without noise (IL2P's RS hid it). G3RUH (no FEC) at 6,500 counts a kHz, 300
+// ppm, little noise: every frame
+static void hot_tap(void)
+{
+	informational = false;
+	tap_cpk = 6500;
+	unsigned ok = 0;
+	for (int t = 0; t < 20; t++) {
+		ok += burst(&pkt_air_gfsk9600, 1, 100, 300, 1, (t & 1) != 0, 1000, 6500);
+	}
+	tap_cpk = 1000;
+	printf("  hot tap (6500 counts a kHz, peaks clipping, 300 ppm): %u of 20\n", ok);
+	CHECK(ok == 20, "hot tap: %u of 20", ok);
+}
+
+// An open squelch before the key-up: FM noise twice the outer level, then a 30 ms preamble. The 4-level receivers'
+// levels, tracked from decisions through the noise, stayed above the signal and no sync was found (9600CI on the tap
+// against the hat on air, 2026-12-09: about one frame in three missed); out of a frame they now follow the envelope.
+// C4FSK 9600 on the tap and 19200CI, 10 bursts each: every frame
+static void squelch_lead(void)
+{
+	static const struct { const char *name; const air_mode_t *m; uint32_t rate; double hi; bool c48, lean; } ms[] = {
+		{ "C4FSK 9600 on the tap", &pkt_air_c4fsk9600, 8000, 3400, true, false },
+		{ "C4FSK 19200", &pkt_air_c4fsk19200, 24000, 6500, false, true },
+	};
+	informational = false;
+	for (size_t i = 0; i < sizeof(ms) / sizeof(ms[0]); i++) {
+		tap_rate = ms[i].rate;
+		c48 = ms[i].c48;
+		lean = ms[i].lean;
+		lead_noise = 2;
+		pre_ms = 30;
+		unsigned ok = 0;
+		for (int t = 0; t < 10; t++) {
+			ok += burst(ms[i].m, 1, 100, 20, 1, (t & 1) != 0, 1000, ms[i].hi);
+		}
+		lead_noise = 0;
+		pre_ms = 100;
+		c48 = lean = false;
+		printf("  %s after open-squelch noise, 30 ms preamble: %u of 10\n", ms[i].name, ok);
+		CHECK(ok == 10, "%s after squelch noise: %u of 10", ms[i].name, ok);
+	}
+	tap_rate = 8000;
 }
 
 static void noise_only(const air_mode_t *m, double hi)
@@ -479,6 +543,9 @@ static bool lmode_on(const char *sel, unsigned i)
 static void lmode_clear(void)
 {
 	lean = g48 = c48 = false;
+	tap_cpk = 1000;
+	lead_noise = 0;
+	pre_ms = 100;
 	r96 = R96_NONE;
 	tap_rate = 8000;
 }
@@ -488,6 +555,13 @@ static void lmode_clear(void)
 static int ladder(unsigned n, const char *sel)
 {
 	informational = true;
+	// LADDER_CPK: the copy's counts a kHz (1000; a hot tap such as the radio's 9600 copy is near 6000, its peaks
+	// clipping); LADDER_PPM: the transmitter's clock error (20)
+	double ppm = getenv("LADDER_PPM") != NULL ? atof(getenv("LADDER_PPM")) : 20;
+	tap_cpk = getenv("LADDER_CPK") != NULL ? atof(getenv("LADDER_CPK")) : 1000;
+	// LADDER_LEAD: open-squelch noise before each burst (sigma in outer levels); LADDER_PRE: the preamble (ms)
+	lead_noise = getenv("LADDER_LEAD") != NULL ? atof(getenv("LADDER_LEAD")) : 0;
+	pre_ms = getenv("LADDER_PRE") != NULL ? (uint16_t)atoi(getenv("LADDER_PRE")) : 100;
 	printf("channel model: frames decoded of %u a point, by SNR (dB) on the outer deviation\n", n);
 	printf("%-8s", "SNR");
 	for (int snr = 26; snr >= 4; snr--) {
@@ -506,7 +580,7 @@ static int ladder(unsigned n, const char *sel)
 			double sigma = lmodes[i].m->profile.dev_outer_hz / pow(10.0, snr / 20.0);
 			unsigned tot = 0;
 			for (unsigned t = 0; t < n; t++) {
-				tot += burst(lmodes[i].m, 1, sigma, 20, 1, (t & 1) != 0, 1000, lmodes[i].hi);
+				tot += burst(lmodes[i].m, 1, sigma, ppm, 1, (t & 1) != 0, 1000, lmodes[i].hi);
 			}
 			printf(" %3u", tot);
 			fflush(stdout);
@@ -621,6 +695,7 @@ static int pdn_ladder(const char *dir, unsigned n, const char *sel)
 			rs = 0xBEEFu + (uint32_t)snr * 7919u;
 			double sigma = pk / pow(10.0, snr / 20.0);
 			unsigned tot = 0;
+			lsyncs = lbadh = lbadf = 0;
 			for (unsigned t = 0; t < n; t++) {
 				for (uint32_t k = 0; k < m; k++) {
 					double v = y[k] * pk / peak + sigma * gauss();
@@ -631,6 +706,9 @@ static int pdn_ladder(const char *dir, unsigned n, const char *sel)
 				tot += ngot;
 			}
 			printf(" %3u", tot);
+			if (getenv("LADDER_STATS") != NULL) {
+				printf("(s%u h%u f%u)", (unsigned)lsyncs, (unsigned)lbadh, (unsigned)lbadf);
+			}
 			fflush(stdout);
 		}
 		printf("\n");
@@ -675,10 +753,12 @@ int main(int argc, char **argv)
 	r96 = R96_G3RUH;
 	sweep(&pkt_air_gfsk9600, true, 6500, 5500);
 	noise_only(&pkt_air_gfsk9600, 6500);
+	hot_tap();
 	r96 = R96_IL2P;
 	sweep(&pkt_air_gfsk9600, false, 6500, 5500);
 	r96 = R96_NONE;
 	tap_rate = 8000;
+	squelch_lead();
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
 	return fails != 0;
 }

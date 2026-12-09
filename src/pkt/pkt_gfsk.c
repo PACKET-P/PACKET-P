@@ -84,17 +84,118 @@ _Static_assert(PKT_GFSK_PH == LPF_PH, "pkt_gfsk.h's copy of the table's instants
 #ifndef PKT_GFSK_ENV_ATT
 #define PKT_GFSK_ENV_ATT	3
 #endif
-// C4FSK 19200: the share of each neighbour symbol in a symbol's sample (Gaussian BT 0.6 at 9600 symbols/s through a
-// receive chain flat to about 6 kHz: an alternating preamble arrives at 0.68 of a run of one level, (1 - 2a) / (1 + 2a)),
-// taken out by a three-tap equalizer on the symbol samples. In 1/256
-#define C4_ISI		24
-// C4FSK 9600 (4800 symbols/s) from the 8 kHz copy: BT 0.6 through the copy's ~3.4 kHz
+// The 4-level modes' low-pass and the equalizer's start (each neighbour's share taken out, 1/256). The adaptive
+// equalizer takes up the ISI, so the low-pass can cut noise harder than the fixed 3-tap one allowed (19200CI had an
+// 8 kHz cut and 24/256; 4800 symbols/s no filter past the copy's): 6.5 kHz for 9600 symbols/s, 3.2 kHz for 4800,
+// both from no ISI taken out (docs/ADAPTIVE-EQ.md)
+#ifndef C4_ISI
+#define C4_ISI		0
+#endif
+#ifndef C4_ISI_4800
+#define C4_ISI_4800	0
+#endif
+#ifndef C4_HUNT_DECAY
+#define C4_HUNT_DECAY	7	// 1/128 a symbol (1/32 sagged on the preamble, 1/256 not gone after a short one)
+#endif
+#ifndef C4_19200_LPF
+#define C4_19200_LPF	lpf24pw
+#endif
 #ifndef C4_4800_LPF
 #define C4_4800_LPF	lpf8pw
 #endif
-#ifndef C4_ISI_4800
-#define C4_ISI_4800	0	// the equalizer off: best in the channel model (24 lost 1.5 dB)
+
+// The 4-level equalizer: EQ_N taps on the symbol samples, the decision EQ_D symbols late, from a start of each
+// neighbour's share `isi` (1/256) taken out; adaptive with LMS steps of 2^-mu in a frame (mu 0: fixed)
+#define EQ_N		PKT_GFSK_EQ_TAPS
+#define EQ_D		(EQ_N / 2u)
+#ifndef PKT_GFSK_EQ_WMAX
+#define PKT_GFSK_EQ_WMAX	8192	// Q14: half
 #endif
+#define EQ_WMAX		PKT_GFSK_EQ_WMAX
+#define EQ_RING		32	// symbol samples kept: the sync and the taps' span
+#ifndef PKT_GFSK_EQ_SYNC_PASSES
+#define PKT_GFSK_EQ_SYNC_PASSES	3
+#endif
+#define EQ_SYNC_PASSES	PKT_GFSK_EQ_SYNC_PASSES
+#ifndef PKT_GFSK_EQ_SYNC_MU
+#define PKT_GFSK_EQ_SYNC_MU	4
+#endif
+#define EQ_SYNC_MU	PKT_GFSK_EQ_SYNC_MU
+#ifndef PKT_GFSK_EQ_LEAK
+#define PKT_GFSK_EQ_LEAK	9	// out of a frame, the taps 2^-9 of the way back to their start a symbol
+#endif
+#define EQ_LEAK		PKT_GFSK_EQ_LEAK
+#ifndef PKT_GFSK_EQ_MU
+#define PKT_GFSK_EQ_MU	6	// C4FSK 9600
+#endif
+#ifndef PKT_GFSK_EQ_MU19
+#define PKT_GFSK_EQ_MU19	6	// C4FSK 19200
+#endif
+static inline int32_t clamp16(int32_t v)
+{
+	return v > 16383 ? 16383 : v < -16383 ? -16383 : v;
+}
+
+// x (input counts) in amplitudes, Q12: limited to four amplitudes first, so the product with ia (2^20 / the
+// amplitude) stays within 2^22 whatever the level. A copy near full scale has amplitudes past 16383 counts: limiting
+// x to a fixed 16383 instead (as before) cut the timing loop's gain to under half on a hot tap and lost G3RUH frames
+// on air (docs/FSK-RX-CPU.md)
+static inline int32_t norm_a(const pkt_gfsk_rx_t *r, int32_t x)
+{
+	int32_t l = 4 * r->ac;
+	x = x > l ? l : x < -l ? -l : x;
+	return clamp16((x * r->ia) >> 8);
+}
+
+// d / 2^s rounded toward zero both ways (below)
+static inline int32_t toward(int32_t d, unsigned s);
+
+static void eq_init(pkt_gfsk_rx_t *r, int isi, unsigned mu)
+{
+	memset(r->ew, 0, sizeof(r->ew));
+	r->ew[EQ_D - 1u] = r->ew[EQ_D + 1u] = r->ew0 = -isi * 64;
+	r->eq_mu = (uint8_t)mu;
+}
+
+// The equalizer's inputs for the symbol `back` + EQ_D symbols before the newest: the EQ_N samples around it from
+// the middle, input counts, the newest first
+static inline void eq_x(const pkt_gfsk_rx_t *r, unsigned back, int32_t mid, int32_t *xs)
+{
+	int32_t m = mid >> 8;
+	for (unsigned j = 0; j < EQ_N; j++) {
+		xs[j] = r->hs[(r->hi_at - back - j) & (EQ_RING - 1u)] - m;
+	}
+}
+
+// A sync just taken: the taps taught on its 16 known symbols (all outer, not alternating: what the preamble can't
+// show them) before the header that follows is decided, the outer levels with them. Passes over the sync, oldest
+// symbol first, with the known levels as the targets (data-aided LMS); an inverted channel's sync is upside down
+static __attribute__((noinline)) void eq_sync_train(pkt_gfsk_rx_t *r, int32_t mid)
+{
+	bool inv = r->il2p.inv != 0u;
+	for (unsigned p = 0; p < EQ_SYNC_PASSES; p++) {
+		for (unsigned i = 0; i < 16u; i++) {
+			bool up = ((PKT_C4FSK_SYNC_WORD >> (30u - 2u * i)) & 3u) == 1u;	// 01 +3, 11 -3
+			int32_t *lv = &r->lv[up != inv ? 0 : 3];
+			int32_t xs[EQ_N];
+			eq_x(r, 15u - i, mid, xs);
+			int32_t eq = mid + xs[EQ_D] * 256;
+			for (unsigned j = 0; j < EQ_N; j++) {
+				if (j != EQ_D) {
+					eq += (r->ew[j] * xs[j]) >> 6;
+				}
+			}
+			int32_t en = norm_a(r, (*lv - eq) >> 8);
+			for (unsigned j = 0; j < EQ_N; j++) {
+				if (j != EQ_D) {
+					int32_t w = r->ew[j] + ((en * norm_a(r, xs[j])) >> (10u + EQ_SYNC_MU));
+					r->ew[j] = w > EQ_WMAX ? EQ_WMAX : w < -EQ_WMAX ? -EQ_WMAX : w;
+				}
+			}
+			*lv += toward(eq - *lv, 3);
+		}
+	}
+}
 
 // The table (LPF_PH instants a sample, each instant's taps in a row, newest sample's first) into the receiver's copy,
 // each instant's taps reversed: oldest sample's first (lpf_at)
@@ -115,6 +216,7 @@ static void set_rate(pkt_gfsk_rx_t *r, uint32_t rate, uint32_t baud)
 	r->kl = (int32_t)((int64_t)r->sps * PKT_GFSK_G_LOCK / TE_SYM);
 	r->t = r->sps;
 	r->ia = 1 << 15;
+	r->ac = 32;
 }
 
 bool pkt_gfsk_rx_init_baud(pkt_gfsk_rx_t *r, uint32_t baud, pkt_frame_cb frame, void *ctx)
@@ -138,8 +240,8 @@ void pkt_gfsk_rx_init_c4(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx)
 {
 	(void)pkt_gfsk_rx_init_baud(r, PKT_GFSK9600_BAUD, frame, ctx);
 	r->levels = 4u;
-	r->isi = C4_ISI;
-	load_lpf(r, lpf24pw, 12u);
+	eq_init(r, C4_ISI, PKT_GFSK_EQ_MU19);
+	load_lpf(r, C4_19200_LPF, 12u);
 	pkt_il2p_rx_sync(&r->il2p, PKT_C4FSK_SYNC_WORD, 32u, 0xAAu, 2u);	// 16 symbols: two bits wrong, as the hat
 }
 
@@ -147,7 +249,7 @@ void pkt_gfsk_rx_init_c4_4800(pkt_gfsk_rx_t *r, pkt_frame_cb frame, void *ctx)
 {
 	(void)pkt_gfsk_rx_init_baud(r, PKT_GFSK_BAUD, frame, ctx);
 	r->levels = 4u;
-	r->isi = C4_ISI_4800;
+	eq_init(r, C4_ISI_4800, PKT_GFSK_EQ_MU);
 	load_lpf(r, C4_4800_LPF, 8u);
 	pkt_il2p_rx_sync(&r->il2p, PKT_C4FSK_SYNC_WORD, 32u, 0xAAu, 2u);
 }
@@ -183,18 +285,21 @@ static PKT_HOT int32_t lpf_at(const pkt_gfsk_rx_t *r, int32_t at)
 	return acc >> 15;
 }
 
-static inline int32_t clamp16(int32_t v)
-{
-	return v > 16383 ? 16383 : v < -16383 ? -16383 : v;
-}
 
 static PKT_HOT void symbol(pkt_gfsk_rx_t *r)
 {
 	int32_t y = lpf_at(r, r->t);
 	int32_t vs = y * 256;	// x 256: room for the slow decay's steps at a weak signal (a few hundred counts)
 	// The envelope from the symbol instants: up quickly, down slowly (as the 10-point trackers did over a symbol)
-	r->hi += (vs > r->hi) ? toward(vs - r->hi, PKT_GFSK_ENV_ATT) : toward((vs - r->hi) * 5, 11);
-	r->lo += (vs < r->lo) ? toward(vs - r->lo, PKT_GFSK_ENV_ATT) : toward((vs - r->lo) * 5, 11);
+	// 4 levels while hunting decay quickly (C4_HUNT_DECAY): an open squelch's noise before a key-up is far hotter than
+	// the signal, and at the 2-level rate the envelope still sat above the preamble when the sync came
+	if (r->levels == 4u && !pkt_il2p_rx_busy(&r->il2p)) {
+		r->hi += (vs > r->hi) ? toward(vs - r->hi, PKT_GFSK_ENV_ATT) : toward(vs - r->hi, C4_HUNT_DECAY);
+		r->lo += (vs < r->lo) ? toward(vs - r->lo, PKT_GFSK_ENV_ATT) : toward(vs - r->lo, C4_HUNT_DECAY);
+	} else {
+		r->hi += (vs > r->hi) ? toward(vs - r->hi, PKT_GFSK_ENV_ATT) : toward((vs - r->hi) * 5, 11);
+		r->lo += (vs < r->lo) ? toward(vs - r->lo, PKT_GFSK_ENV_ATT) : toward((vs - r->lo) * 5, 11);
+	}
 	int32_t mid = r->hi / 2 + r->lo / 2, amp = r->hi / 2 - r->lo / 2;
 	if (r->levels == 4u && r->lv[0] != r->lv[3]) {
 		mid = r->lv[1] / 2 + r->lv[2] / 2;	// the levels' own middle: an offset or a squashed side doesn't move it
@@ -211,19 +316,54 @@ static PKT_HOT void symbol(pkt_gfsk_rx_t *r)
 		// to a fifth to a half of its side's outer distance, so a preamble (all outer, a tone at half the symbol rate
 		// that comes through well below the outer level) can't drag the inner ones with it
 		int32_t *lv = r->lv;
-		// Equalize and decide the symbol before this one: its neighbours' shares taken out
-		int32_t prev = r->sv[1];
-		int32_t eq = prev - (((r->sv[0] + vs - 2 * mid) * r->isi) >> 8);	// under 2^30: 32 bits
-		r->sv[0] = prev;
-		r->sv[1] = vs;
+		// Equalize and decide the symbol EQ_D before this one: its neighbours' shares taken out by the taps (the
+		// centre tap fixed at one: the levels' tracking below holds the scale and offset, the taps only the ISI)
+		r->hi_at = (uint8_t)((r->hi_at + 1u) & (EQ_RING - 1u));
+		r->hs[r->hi_at] = (int16_t)(y > 32767 ? 32767 : y < -32767 ? -32767 : y);
+		int32_t xs[EQ_N];	// the samples from the middle, input counts
+		eq_x(r, 0u, mid, xs);
+		int32_t eq = mid + xs[EQ_D] * 256;
+		for (unsigned j = 0; j < EQ_N; j++) {
+			if (j != EQ_D) {
+				eq += (r->ew[j] * xs[j]) >> 6;	// Q14 taps x counts to x 256: under 2^28
+			}
+		}
+		int32_t o = r->hi / 2 - r->lo / 2, me = r->hi / 2 + r->lo / 2;
 		if (lv[0] == lv[3]) {
-			int32_t o = r->hi / 2 - r->lo / 2;
-			lv[0] = mid + o;
-			lv[1] = mid + o / 3;
-			lv[2] = mid - o / 3;
-			lv[3] = mid - o;
+			lv[0] = me + o;
+			lv[1] = me + o / 3;
+			lv[2] = me - o / 3;
+			lv[3] = me - o;
+		} else if (!pkt_il2p_rx_busy(&r->il2p)) {
+			// Out of a frame the outer levels are kept within the envelope (quick to fall while hunting, above):
+			// after an open squelch's noise the levels tracked from decisions stayed above the signal, every outer
+			// symbol read as an inner one (never pulling them down) and no sync was found (the hat's 9600CI on the
+			// tap on air, 2026-12-09: about a frame in three missed). Setting them from the envelope outright lost
+			// 1 dB on pdn-soundmodem's pulse
+			lv[0] = lv[0] > me + o ? me + o : lv[0];
+			lv[3] = lv[3] < me - o ? me - o : lv[3];
 		}
 		unsigned d = eq > mid ? (eq > lv[0] / 2 + lv[1] / 2 ? 0u : 1u) : (eq > lv[2] / 2 + lv[3] / 2 ? 2u : 3u);
+		// Decision-directed LMS on the side taps, normalized by the amplitude (ia): the error from the decided level.
+		// Only in a frame (after its sync): on noise between bursts the taps would walk anywhere, and on the
+		// preamble (outer symbols alternating) only their sum is seen, which trades against the tracked outer level
+		// and wanders. Out of a frame they drift back to their start, slowly (a key-up's next frame keeps them)
+		unsigned mu = pkt_il2p_rx_busy(&r->il2p) ? r->eq_mu : 0u;
+		if (mu != 0u) {
+			int32_t en = norm_a(r, (lv[d] - eq) >> 8);
+			for (unsigned j = 0; j < EQ_N; j++) {
+				if (j != EQ_D) {
+					int32_t w = r->ew[j] + ((en * norm_a(r, xs[j])) >> (10u + mu));
+					r->ew[j] = w > EQ_WMAX ? EQ_WMAX : w < -EQ_WMAX ? -EQ_WMAX : w;
+				}
+			}
+		} else if (r->eq_mu != 0u) {
+			for (unsigned j = 0; j < EQ_N; j++) {
+				int32_t w0 = j == EQ_D - 1u || j == EQ_D + 1u ? r->ew0 : 0;
+				int32_t dw = w0 - r->ew[j];
+				r->ew[j] += toward(dw, EQ_LEAK) + (dw > 0) - (dw < 0);	// at least a step: it does arrive
+			}
+		}
 		lv[d] += toward(eq - lv[d], 4);
 		int32_t c = lv[0] / 2 + lv[3] / 2, op = lv[0] - c, on = c - lv[3];
 		if (op < 1 || on < 1) {
@@ -239,8 +379,12 @@ static PKT_HOT void symbol(pkt_gfsk_rx_t *r)
 		extern void pkt_gfsk_debug(int32_t vs, int32_t mid, int32_t third);
 		pkt_gfsk_debug(eq, mid, (int32_t)d);
 #endif
+		bool busy = pkt_il2p_rx_busy(&r->il2p);
 		pkt_il2p_rx_bit(&r->il2p, d >= 2u ? 1u : 0u);	// the sign: 0 above the middle (01, 00), 1 below (10, 11)
 		pkt_il2p_rx_bit(&r->il2p, d == 0u || d == 3u ? 1u : 0u);	// outer: 01 +3, 11 -3; inner 00 +1, 10 -1
+		if (!busy && pkt_il2p_rx_busy(&r->il2p) && r->eq_mu != 0u) {
+			eq_sync_train(r, mid);
+		}
 	} else if (r->sink != NULL) {
 		unsigned f = r->sink(r->sink_mem, b ? 1u : 0u);	// G3RUH: its flags are the preamble
 		r->sink_busy = (f & PKT_GFSK_SINK_BUSY) != 0;
@@ -263,15 +407,18 @@ static PKT_HOT void symbol(pkt_gfsk_rx_t *r)
 	// The amplitude's scale for the timing error, now and then (a division)
 	if ((r->bits & 7u) == 0u) {
 		int32_t a = amp >> 8;
-		r->ia = (1 << 20) / (a < 32 ? 32 : a > 16383 ? 16383 : a);
+		r->ac = a < 32 ? 32 : a > 32767 ? 32767 : a;
+		r->ia = (1 << 20) / r->ac;
 	}
-	// Gardner, where the symbol moved (the instant half a symbol back sits on the move): positive when the instants
-	// are early. Only then is that instant filtered at all; with no move it says nothing
+	// Gardner (the instant half a symbol back sits on a move): positive when the instants are early. Skipped only
+	// where the two symbol samples are within 1/16 of an amplitude of each other (a run: it says nothing there).
+	// Gated at half an amplitude instead, as before, a clean alternating preamble sampled on its crossings (both
+	// samples near the middle) never reached the loop, which stayed there: a capture's frames lost
 	int32_t dy = (yp - vs) >> 8;
-	if (dy > (amp >> 9) || -dy > (amp >> 9)) {
+	if (dy > (amp >> 12) || -dy > (amp >> 12)) {
 		int32_t ym = lpf_at(r, r->t - r->sps / 2) - (mid >> 8);
 		// Both in amplitudes (Q12), their product Q12 of the amplitude squared: 32 bits throughout
-		int32_t u = clamp16((clamp16(ym) * r->ia) >> 8), v = clamp16((clamp16(dy) * r->ia) >> 8);
+		int32_t u = norm_a(r, ym), v = norm_a(r, dy);
 		int32_t te = (u * v) >> 12;
 		te = te > TE_SYM ? TE_SYM : te < -TE_SYM ? -TE_SYM : te;
 		int32_t step = (te * (pkt_gfsk_rx_in_frame(r) ? r->kl : r->kh)) >> 8;

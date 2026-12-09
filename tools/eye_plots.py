@@ -14,7 +14,8 @@ the file), inline or in a file, e.g. "[(6, 3.5), (7, 25.5), (5, 47.6)]". Each
 mode's bursts must fall within about 20 s of its start (and before the next
 mark). The radio is driven from the host while recording: set the mode and send
 a few frames (for example AX.25 connect attempts) with the scripts in tools/
-over the debug link. The first 4 bursts after each mark are used.
+over the debug link. The first 4 bursts after each mark are used (EYE_BURSTS=N for more,
+EYE_WINDOW_S for a longer stretch per mode; EYE_BUILD and EYE_DATE go in the figure's subtitle).
 
 Writes OUTDIR/eye_<shortname>.png per mode and prints a table of the numbers.
 
@@ -64,8 +65,6 @@ DEC = 8
 FS2 = FS // DEC        # 128 kHz
 F_RF = 438.800
 
-TITLE2 = ("Transmitted by a DM-32UV (PACKET/P build p73) at 500 mW on 438.800 MHz; "
-          "received with an RTL-SDR at 1.024 MS/s, FM-demodulated in software; 4 bursts, 2026-12-09")
 
 # NinoTNC mode: (short name, long name, kind, symbol rate, levels)
 MODES = {
@@ -81,7 +80,11 @@ MODES = {
 
 SKIP_START = 0.040
 SKIP_END = 0.005
-NBURSTS = 4            # the first 4 bursts after each mark
+NBURSTS = int(os.environ.get("EYE_BURSTS", "4"))         # the first N bursts after each mark
+WINDOW_S = float(os.environ.get("EYE_WINDOW_S", "21"))    # a mode's bursts within this many seconds of its mark
+TITLE2 = ("Transmitted by a DM-32UV (PACKET/P build %s) at 500 mW on 438.800 MHz; "
+          "received with an RTL-SDR at 1.024 MS/s, FM-demodulated in software; %d bursts, %s"
+          % (os.environ.get("EYE_BUILD", "p73"), NBURSTS, os.environ.get("EYE_DATE", "2026-12-09")))
 
 
 # ---------------------------------------------------------------- filters
@@ -576,7 +579,7 @@ def main():
     bursts = find_bursts(bb)
     rows = []
     for i, (mode, t0) in enumerate(marks):
-        t1 = min(t0 + 21.0, marks[i + 1][1] if i + 1 < len(marks) else 1e9)
+        t1 = min(t0 + WINDOW_S, marks[i + 1][1] if i + 1 < len(marks) else 1e9)
         sel = [(s, e) for s, e in bursts if t0 * FS2 <= s < t1 * FS2][:NBURSTS]
         segs = [(s + int(SKIP_START * FS2), e - int(SKIP_END * FS2)) for s, e in sel]
         info = MODES[mode]
