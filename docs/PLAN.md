@@ -181,7 +181,7 @@ The user's direction for the next phase. The phased plan, with what exists today
   Emulators (VM only, user): DM32EMU (MIT, /root/DM32EMU) boots the image to the FM home screen; UI/KISS smoke test
   in progress. dm32uv-qemu recipe in ../research/dm32qemu (no modem data path).
 
-- 2026-12-06 night: transmit-to-receive turnaround (HS-packet tools/turnaround.py, hat CTURN; settings and method in docs/TURNAROUND.md). Radio hearing the
+- 2026-12-06 night: transmit-to-receive turnaround (PACKET-HS-7021 tools/turnaround.py, hat CTURN; settings and method in docs/TURNAROUND.md). Radio hearing the
   hat N ms after the radio's own carrier dropped, 10 frames each:
   - hat preamble at its 8-byte floor: GFSK 10/10 at 70 ms and up, 7/10 at 50, 0-2/10 at 40 and under; C4FSK 10/10
     at 500 ms and up and 9/10 at 50-70 and 150 ms, but only 5-6/10 at 100-300 ms, 0-1/10 at 40 and under.
@@ -228,10 +228,10 @@ The user's direction for the next phase. The phased plan, with what exists today
   rf_sent=1, rf_failed=0) and pkt_gfsk.c envelope trackers (arithmetic-shift rounding biased the slicer at weak
   levels; symmetric rounding, x256; host test "weak" added). C4FSK B side not decoded: the emulator has no air-session
   PHY timing (SYS_PHY_RDY), an emulator gap, not a firmware result.
-- 2026-12-06: shared with ../HS-packet (MMDVM_HS hat KISS firmware): pkt_limits.h (frame limits apart from
+- 2026-12-06: shared with ../PACKET-HS-7021 (MMDVM_HS hat KISS firmware): pkt_limits.h (frame limits apart from
   pkt_air.h), pkt_il2p_rx_sync() (any sync; C4FSK's 5D57DF7F with inversion mask 0xAA), PKT_MODE_TABLE_EXTERNAL,
   C++ guards. Behaviour unchanged here; tests re-run on the VM: 17 / 4694 / 340 / 354 checks pass.
-- 2026-12-06 evening, ON THE RADIO (vs the MMDVM_HS hat, HS-packet; 438.800):
+- 2026-12-06 evening, ON THE RADIO (vs the MMDVM_HS hat, PACKET-HS-7021; 438.800):
   - Flashed through the button-free stub; the backup is build/backup/progmem-before-packet-20261206-2006.bin.
   - C4FSK 9600 works both ways (10/10), with messages and acks. TXDELAY: the hat's preamble can go down to about
     7 ms, and the radio's minimum of 50 ms is enough (9/10; 10/10 from 70 ms).

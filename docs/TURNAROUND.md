@@ -2,8 +2,8 @@
 
 How soon the DM-32 (this firmware) hears another station after its own transmission ends, and how soon that station
 hears the DM-32 after it transmits. Tested against an **MMDVM_HS hat** (ADF7021, on an RP2350-PiZero USB bridge)
-running the HS-packet KISS IL2P firmware, which has a `CTURN` command for these tests. The test script is HS-packet's
-`tools/turnaround.py`; the hat's commands are in HS-packet `docs/KISS.md`. Results are also in docs/PLAN.md (status
+running the PACKET-HS-7021 KISS IL2P firmware, which has a `CTURN` command for these tests. The test script is PACKET-HS-7021's
+`tools/turnaround.py`; the hat's commands are in PACKET-HS-7021 `docs/KISS.md`. Results are also in docs/PLAN.md (status
 log).
 
 ## Bench
@@ -14,7 +14,7 @@ log).
 | Distance | a few metres, indoors |
 | DM-32 firmware | this repo, patches 0001-0014 and the src/pkt/pkt_air.c 2-level preamble fix, diagnostics build (`./build.sh CONFIG_AIR_RAW=y`): `build/gfsk/rfoundry_dm32_packet_gfsk.bin`, sha256 `2820ca11212622db...` |
 | DM-32 settings | FM channel 5 on 438.800, power 1 W (APRS power follows the radio's level), APRS level 50, TXDELAY 300 ms unless stated, modem set per test with `modem_tmp` (until restart), saved modem C4FSK |
-| Other station | MMDVM_HS hat, HS-packet KISS IL2P firmware 0.2.0 (`MMDVM_HS-IL2P 0.2.0 ADF7021 14.7456`), with CTURN: HS-packet `out/mmdvm_hs_kiss.bin`, sha256 `add2a1d1c1fd761c...` |
+| Other station | MMDVM_HS hat, PACKET-HS-7021 KISS IL2P firmware 0.2.0 (`MMDVM_HS-IL2P 0.2.0 ADF7021 14.7456`), with CTURN: PACKET-HS-7021 `out/mmdvm_hs_kiss.bin`, sha256 `add2a1d1c1fd761c...` |
 | Hat settings | `CPOWER 5`, `CDEV4 2500`, `CDEVG 1200`, `COFFSET 0`, `CCSQL 0` (carrier sense follows the noise floor), `CRSSI 1`, persistence 63, slot 10, TXTAIL 10 ms; TXDELAY per test (below) |
 | Hat path | RP2350-PiZero bridge, KISS on /dev/ttyACM0 at 57600, control on /dev/ttyACM1 |
 | Radio path | debug link on /dev/ttyUSB0 (`build/rf/tools/rfoundry_debug.py`) |
@@ -22,7 +22,7 @@ log).
 
 ## Test 1: the DM-32's receiver after the DM-32 transmits
 
-HS-packet `tools/turnaround.py radio [--mode c4fsk|gfsk] [--n 10] [--delays ...] [--hat-txdelay N]`
+PACKET-HS-7021 `tools/turnaround.py radio [--mode c4fsk|gfsk] [--n 10] [--delays ...] [--hat-txdelay N]`
 
 Each frame:
 1. The hat is armed with `CTURN KEY <delay>`, then a UI frame is queued on it (the queue is held while armed).
@@ -40,7 +40,7 @@ Hat preamble: `--hat-txdelay 0` is the hat's floor of 8 bytes (6.7 ms at C4FSK's
 
 ## Test 2: the hat's receiver after the hat transmits (the other station's turnaround)
 
-HS-packet `tools/turnaround.py hat [--mode c4fsk|gfsk] [--n 5] [--tx-ms 30]`
+PACKET-HS-7021 `tools/turnaround.py hat [--mode c4fsk|gfsk] [--n 5] [--tx-ms 30]`
 
 Each run:
 1. The radio's TXDELAY is set to its maximum, 100 (1 s), and it sends a status frame: a second of alternating

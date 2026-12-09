@@ -325,7 +325,7 @@ one's default).
   last slot. The FM carrier counts too only with Packet > Link settings > Busy detect "Decoder + carrier". A whole
   clear slot after any busy moment before each p-persistence draw. The decoders count preambles
   (air_framer_preamble_hits, pkt_gfsk pre_hits). The hat does the same from firmware 0.2.2
-  (HS-packet docs/KISS.md). With both: 40 of 40 connects first time.
+  (PACKET-HS-7021 docs/KISS.md). With both: 40 of 40 connects first time.
 - **0039 TODO items 6-8:**
   - The main menu: 6 APRS, 7 Packet, 8 Tools, 9 Settings. Tools keeps its numbers, apart from APRS (gone) and
     Satellite (now 8).

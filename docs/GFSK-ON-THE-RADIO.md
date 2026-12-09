@@ -1,7 +1,7 @@
 # GFSK 4800 on the DM-32: why the FM audio path fails (measured 2026-12-06)
 
 Bench: the DM-32 (DM32-packet, diagnostics build with `CONFIG_AIR_RAW=y` and patch 0013's receive tap) and an
-MMDVM_HS hat (HS-packet firmware) on 438.800 MHz, a few metres apart. Captures are in `build/captures/` (not
+MMDVM_HS hat (PACKET-HS-7021 firmware) on 438.800 MHz, a few metres apart. Captures are in `build/captures/` (not
 committed): 8 kHz, int8 (int16 >> 8) unless noted.
 
 ## Receive: the two copies of the discriminator

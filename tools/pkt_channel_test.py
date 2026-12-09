@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""On air: a PACKET channel on the DM-32 against the MMDVM_HS hat (HS-packet firmware) on the channel's frequency.
+"""On air: a PACKET channel on the DM-32 against the MMDVM_HS hat (PACKET-HS-7021 firmware) on the channel's frequency.
 
   tools/pkt_channel_test.py [--n 5] [--radio /dev/ttyUSB0] [--hat /dev/ttyACM0] [--call 2E0SIP-7]
 
@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "build/rf/tools"))
-sys.path.insert(0, str(ROOT.parent / "HS-packet/tools"))
+sys.path.insert(0, str(ROOT.parent / "PACKET-HS-7021/tools"))
 import rfoundry_debug as R  # noqa: E402
 import hsctl  # noqa: E402
 

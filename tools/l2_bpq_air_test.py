@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "build/rf/tools"))
-sys.path.insert(0, str(ROOT.parent / "HS-packet/tools"))
+sys.path.insert(0, str(ROOT.parent / "PACKET-HS-7021/tools"))
 import rfoundry_debug as R  # noqa: E402
 import hsctl  # noqa: E402
 import serial  # noqa: E402
