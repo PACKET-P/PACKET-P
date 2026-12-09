@@ -60,6 +60,13 @@ $(B)/test_air: test_air.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 		$(T)/core/aprs/hdlc.c $(T)/core/aprs/ax25.c \
 		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c -lm
 
+# The decode ladders (tools/fsk_ladder.sh): test_air's code at -O2 without the sanitizers
+$(B)/ladder: test_air.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I$(T) -I$(T)/core -o $@ test_air.c $(T)/core/pkt/pkt_air.c \
+		$(T)/core/pkt/il2p.c $(T)/core/pkt/pkt_gfsk.c $(T)/core/pkt/pkt_il2p_rx.c $(T)/core/pkt/pkt_g3ruh.c \
+		$(T)/core/aprs/hdlc.c $(T)/core/aprs/ax25.c \
+		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c -lm
+
 # G3RUH (src/pkt/pkt_g3ruh.c): scrambler, NRZI, HDLC, bursts, and pdn-soundmodem's fsk9600 samples
 $(B)/test_g3ruh: test_g3ruh.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 	$(CC) $(CFLAGS) -I$(T) -I$(T)/core -o $@ test_g3ruh.c $(T)/core/pkt/pkt_g3ruh.c $(T)/core/pkt/pkt_gfsk.c \
