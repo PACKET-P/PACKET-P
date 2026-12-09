@@ -95,3 +95,28 @@ way.
 - The hat's carrier timing has 1 ms resolution, plus up to 3 ms to confirm the carrier has gone.
 - The hat's own key-up (ADF7021 set to transmit, synthesizer settling) is inside its preamble, not measured
   separately. Likewise the radio's key-up is hidden in its provider's fixed 2-slot (about 45 ms) lead.
+
+## The radio's TXDELAY on a packet channel (2026-12-09, build p79)
+
+Radio 1 against the hat (hat 0.2.6), one connected session with the RP2350 node per mode and setting: 10 command /
+reply round trips, about 13 frames from the radio and 23 from the hat. "Hat decoded" counts the radio's frames the
+node received.
+
+| TXDELAY | 9600GI | 9600G | 19200CI | 4800GI | 9600CI |
+|---|---|---|---|---|---|
+| 300 ms | 13/13 | 13/13 | 14/14 | 13/13 | 13/13 |
+| 150 ms | 13/13 | 15/15 | 13/13 | 13/13 | 14/14 |
+| 100 ms | 13/13 | 13/13 | 13/13 | 13/13 | 13/13 |
+| 70 ms | 14/14 | 13/13 | 13/13 | 14/14 | 14/14 |
+| 50 ms | 16/16, 1 link retry | 13/13 | 14/14 | 15/15 | 16/16, the hat sent 27 |
+
+All 10 replies came back in every session; the radio decoded every hat frame (the 2-4 bad frames per 9600G session
+are there at every setting, a receive matter). At 70 ms and above no session had a retry or extra traffic; at 50 ms
+two sessions needed a few more frames, though the hat decoded each one. In the eye recordings a 300 ms setting gave
+about 263 ms of measurable preamble after the radio's key-up ramp, so 100 ms leaves about 60 ms.
+
+The packet-channel default (`APRS_PKT_TXDELAY_DEFAULT`, patch 0019) is now 100 ms, down from 300: a 19200CI connect
+frame goes from about 270 ms on air to about 70 ms. APRS keeps its own 300 ms (`APRS_TXDELAY_DEFAULT`), for receivers
+with an ordinary FM squelch. The FM-path modes (1200A, 1200AI, 3600QI) share the packet setting but couldn't be
+tested here (the hat can't receive them): a peer with a slow squelch may want it raised in the Packet menu. A saved
+setting is kept across the upgrade, so a radio already set to 300 ms stays there until changed.

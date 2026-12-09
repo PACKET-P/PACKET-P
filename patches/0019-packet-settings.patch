@@ -74,7 +74,7 @@ index 83d2cfc..ff3a26a 100644
  bool aprs_set_modem(uint8_t mode, bool persist, uint32_t now_ms);
 +#if CONFIG_PKT
 +#define APRS_PKT_MODE_DEFAULT	3u	// C4FSK 9600
-+#define APRS_PKT_TXDELAY_DEFAULT 30u	// 300 ms
++#define APRS_PKT_TXDELAY_DEFAULT 10u	// 100 ms: the hat decodes every frame down to 50 ms (docs/TURNAROUND.md)
 +#define APRS_PKT_PERSIST_DEFAULT 63u
 +#define APRS_PKT_SLOT_DEFAULT	10u	// 100 ms
 +#define APRS_PKT_HOLD_DEFAULT	60u	// s
