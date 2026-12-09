@@ -1,0 +1,283 @@
+diff --git a/Makefile b/Makefile
+index d8f1735..7e8b8bf 100644
+--- a/Makefile
++++ b/Makefile
+@@ -298,7 +298,7 @@ RFOUNDRY_GIT_DATES := $(if $(RFOUNDRY_GIT_TIME),$(shell python3 -c 'import sys,
+ RFOUNDRY_GIT_DATE := $(word 1,$(RFOUNDRY_GIT_DATES))
+ RFOUNDRY_GIT_STAMP := $(word 2,$(RFOUNDRY_GIT_DATES))
+ # The release name the radio shows (splash, About, the debug link's release=): the newest release tag on this commit
+-# (tools/release_version.py: vYY.M[.N][bN]), none for a dirty tree or an untagged commit. RELEASE= sets it
++# (tools/release_version.py: PACKET/P's vMAJOR.MINOR.PATCH[bN]), none for a dirty tree or an untagged commit. RELEASE= sets it
+ # (tools/release_build.sh passes the tag) and RELEASE= alone leaves it out. RFOUNDRY_GIT stays the commit: the crash
+ # record, the manifests and the CPS id read it
+ ifeq ($(origin RELEASE),undefined)
+@@ -306,8 +306,11 @@ RELEASE_TAGS := $(if $(GITDIRTY),,$(shell git tag --points-at HEAD --list 'v[0-9
+ RFOUNDRY_RELEASE := $(if $(RELEASE_TAGS),$(shell python3 tools/release_version.py pick $(RELEASE_TAGS)))
+ else ifneq ($(RELEASE),)
+ RFOUNDRY_RELEASE := $(shell python3 tools/release_version.py check '$(RELEASE)' && echo '$(RELEASE)')
+-$(if $(RFOUNDRY_RELEASE),,$(error RELEASE=$(RELEASE) is not a release name: vYY.M, vYY.M.N, either with bN (docs/dev/release.md)))
++$(if $(RFOUNDRY_RELEASE),,$(error RELEASE=$(RELEASE) is not a release name: vMAJOR.MINOR.PATCH, optionally with bN (tools/release_version.py)))
+ endif
++# PACKET/P: the RadioFoundry base the image is built on ("RadioFoundry 352a320e", "... +3 fixes"), set by
++# PACKET/P's tools/build-image.sh; About and the debug link's base= show it. Empty: not shown
++RFOUNDRY_BASE ?=
+ # Where the build came from (tools/build_source.py; docs/spec/support-info.md 1): official (our CI: the images the web
+ # site installs), service, pr, local, fork or unknown, and the repository it names. About and the debug link show them.
+ # BUILD_SOURCE= and BUILD_SOURCE_REPO= set them (the build service passes BUILD_SOURCE=service)
+@@ -401,7 +404,7 @@ ifeq ($(filter clean test print-config print-cc print-unsupported print-not-writ
+ $(shell mkdir -p $(BUILD); echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' | cmp -s - $(BUILD)/flags || \
+ 	{ echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' > $(BUILD)/flags; \
+ 	rm -f $(OBJ) $(TR_USED); })
+-VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO)
++VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO) $(RFOUNDRY_BASE)
+ $(shell echo '$(VERSION_STAMP)' | cmp -s - $(BUILD)/version || { echo '$(VERSION_STAMP)' > $(BUILD)/version; \
+ 	rm -f $(VERSION_OBJ) $(VERSION_TR); })
+ $(shell echo '$(RFOUNDRY_PRESET) $(RFOUNDRY_OFF)' | cmp -s - $(BUILD)/build_info || { echo '$(RFOUNDRY_PRESET) $(RFOUNDRY_OFF)' > $(BUILD)/build_info; \
+@@ -442,7 +445,7 @@ $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)
+ 	-DRFOUNDRY_RELEASE=\"$(RFOUNDRY_RELEASE)\" -DRFOUNDRY_GIT_TIME=$(or $(RFOUNDRY_GIT_TIME),0)u \
+ 	-DRFOUNDRY_GIT_DATE=\"$(RFOUNDRY_GIT_DATE)\" -DRFOUNDRY_GIT_STAMP=\"$(RFOUNDRY_GIT_STAMP)\" \
+ 	-DRFOUNDRY_GIT_SOURCE=\"$(RFOUNDRY_GIT_SOURCE)\" \
+-	-DRFOUNDRY_GIT_REPO=\"$(RFOUNDRY_GIT_REPO)\"
++	-DRFOUNDRY_GIT_REPO=\"$(RFOUNDRY_GIT_REPO)\" '-DRFOUNDRY_BASE="$(RFOUNDRY_BASE)"'
+ ifeq ($(LTO),1)
+ $(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto
+ endif
+diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
+index f0ae155..50be2ae 100644
+--- a/core/debuglink/debuglink.c
++++ b/core/debuglink/debuglink.c
+@@ -33,6 +33,9 @@
+ #ifndef RFOUNDRY_GIT
+ #define RFOUNDRY_GIT "unknown"
+ #endif
++#ifndef RFOUNDRY_BASE
++#define RFOUNDRY_BASE ""	// PACKET/P: the RadioFoundry base (Makefile RFOUNDRY_BASE)
++#endif
+ #ifndef RFOUNDRY_RELEASE
+ #define RFOUNDRY_RELEASE ""
+ #endif
+@@ -216,6 +219,12 @@ static size_t cmd_version(uint8_t *out, size_t cap)
+ 	out[0] = DL_ST_OK;
+ 	dl_text_init(&t, (char *)out + 1, cap - 1);
+ 	dl_text(&t, "proto=%u\nview=%u\n", DL_PROTO_VERSION, DL_VIEW_VERSION);
++	// PACKET/P: whose firmware this is (its release names can look like RadioFoundry's: v26.11.1 is valid in both), and
++	// the RadioFoundry it is built on
++	dl_text_kv_str(&t, "product", "packetp");
++	if (RFOUNDRY_BASE[0] != '\0') {
++		dl_text_kv_str(&t, "base", RFOUNDRY_BASE);
++	}
+ 	dl_text_kv_str(&t, "git", RFOUNDRY_GIT);
+ 	if (RFOUNDRY_GIT_TIME != 0u) {
+ 		dl_text(&t, "git_time=%u\n", (unsigned)RFOUNDRY_GIT_TIME);
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 31a091a..55d1e3b 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -3422,6 +3422,11 @@ msgctxt "ABOUT_BODY_DATE"
+ msgid "Date: "
+ msgstr "Fecha: "
+ 
++#: core/ui/ui_menus.c
++msgctxt "ABOUT_BODY_BASE"
++msgid "Base: "
++msgstr "Base: "
++
+ #: core/ui/ui_menus.c
+ msgctxt "ABOUT_BODY_LICENSE"
+ msgid "License: "
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index e280f40..18f8c23 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -3422,6 +3422,11 @@ msgctxt "ABOUT_BODY_DATE"
+ msgid "Date: "
+ msgstr "Date : "
+ 
++#: core/ui/ui_menus.c
++msgctxt "ABOUT_BODY_BASE"
++msgid "Base: "
++msgstr "Base : "
++
+ #: core/ui/ui_menus.c
+ msgctxt "ABOUT_BODY_LICENSE"
+ msgid "License: "
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 4994369..22b5b15 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -3422,6 +3422,11 @@ msgctxt "ABOUT_BODY_DATE"
+ msgid "Date: "
+ msgstr "Data: "
+ 
++#: core/ui/ui_menus.c
++msgctxt "ABOUT_BODY_BASE"
++msgid "Base: "
++msgstr "Base: "
++
+ #: core/ui/ui_menus.c
+ msgctxt "ABOUT_BODY_LICENSE"
+ msgid "License: "
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 8afc788..6f3f415 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -3424,6 +3424,11 @@ msgctxt "ABOUT_BODY_DATE"
+ msgid "Date: "
+ msgstr "日期： "
+ 
++#: core/ui/ui_menus.c
++msgctxt "ABOUT_BODY_BASE"
++msgid "Base: "
++msgstr "基础： "
++
+ #: core/ui/ui_menus.c
+ msgctxt "ABOUT_BODY_LICENSE"
+ msgid "License: "
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index a2f0ea5..0d34207 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -55,6 +55,9 @@
+ #ifndef RFOUNDRY_RELEASE
+ #define RFOUNDRY_RELEASE ""
+ #endif
++#ifndef RFOUNDRY_BASE
++#define RFOUNDRY_BASE ""	// PACKET/P: the RadioFoundry base (Makefile RFOUNDRY_BASE)
++#endif
+ #ifndef RFOUNDRY_GIT_DATE
+ #define RFOUNDRY_GIT_DATE ""
+ #endif
+@@ -5816,7 +5819,7 @@ static const char *about_text(void)
+ 	// wider than the display and the release wrapped without its label. A release: its name, then the commit it was
+ 	// built from; any other build: the commit alone
+ 	sb_str(&b, TR(ABOUT_BODY_FIRMWARE, "Firmware: "));
+-	sb_str(&b, "RadioFoundry\n");
++	sb_str(&b, "PACKET/P\n");
+ 	if (RFOUNDRY_RELEASE[0] != '\0') {
+ 		sb_str(&b, TR(ABOUT_BODY_RELEASE, "Release: "));
+ 		sb_str(&b, RFOUNDRY_RELEASE);
+@@ -5832,6 +5835,11 @@ static const char *about_text(void)
+ 		sb_str(&b, RFOUNDRY_GIT_DATE);
+ 	}
+ 	sb_chr(&b, '\n');
++	if (RFOUNDRY_BASE[0] != '\0') {	// PACKET/P: the RadioFoundry it is built on
++		sb_str(&b, TR(ABOUT_BODY_BASE, "Base: "));
++		sb_str(&b, RFOUNDRY_BASE);
++		sb_chr(&b, '\n');
++	}
+ 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
+ 	sb_str(&b, board.name);
+ 	sb_chr(&b, '\n');
+diff --git a/tools/release_version.py b/tools/release_version.py
+index 5029252..894d8b2 100644
+--- a/tools/release_version.py
++++ b/tools/release_version.py
+@@ -1,15 +1,18 @@
+ #!/usr/bin/env python3
+ # SPDX-License-Identifier: MIT
+ # Copyright (c) 2026 The RadioFoundry Authors
+-"""Release names (docs/dev/release.md): calendar versions, so a user sees at a glance how old the firmware is.
++# Copyright (c) 2026 The PACKET/P Authors
++"""PACKET/P release names (DM32-packet docs/RELEASE-AND-TEST-PLAN.md): semantic versions, not RadioFoundry's calendar
++names (vYY.M), so our v0.2.0 is never read as RadioFoundry's release of a month.
+ 
+-  vYY.M          the first release of a month (v26.11)
+-  vYY.M.N        the next ones that month (v26.11.1, v26.11.2)
+-  ...bN          a pre-release of that name (v26.12b1); the final keeps the name even if it ships later
++  vMAJOR.MINOR.PATCH   a release (v0.1.0; v0.1.1 fixes only; v0.2.0 new features, a settings change or a new
++                       RadioFoundry base)
++  ...bN                a pre-release (beta) of that name (v0.2.0b1), sorting before its final
+ 
+-The month has no leading zero and the count starts at 1, so v26.11.3 never reads as March. The Makefile (the
+-RFOUNDRY_RELEASE the radio shows), tools/release_build.sh, the release workflow and the web site's build all ask this
+-file, so the rule lives in one place.
++No leading zeros, at most three digits a part, the beta count from 1: a bare `b` and its count, not semver's
++`-beta.N`, to save room on the radio's small display. DM32-packet's firmware build carries the same rule (a patch to
++RadioFoundry's copy of this file); the site's build, site/pages-build.sh and the flasher (static/js/flasher/version.js
++releaseKey, which site/tests/version.test.mjs checks against this file) all follow it.
+ 
+   tools/release_version.py check TAG       exit 0 for a release name, else 1 with the reason
+   tools/release_version.py pick TAG...     print the newest release name among TAGs (other tags ignored), or nothing
+@@ -21,8 +24,10 @@ import re
+ import subprocess
+ import sys
+ 
+-# the year in two digits (26 is 2026, saving room on small displays), from the first release on
+-NAME_RE = re.compile(r"v(2[6-9]|[3-9][0-9])\.(1[0-2]|[1-9])(?:\.([1-9][0-9]{0,2}))?(?:b([1-9][0-9]{0,2}))?")
++# RadioFoundry's fix releases (v26.11.1) have this shape too: the name alone doesn't say whose release it is. The
++# flasher reads a radio's release as ours only when its VERSION says the firmware is PACKET/P
++_PART = r"(0|[1-9][0-9]{0,2})"
++NAME_RE = re.compile(r"v%s\.%s\.%s(?:b([1-9][0-9]{0,2}))?" % (_PART, _PART, _PART))
+ 
+ 
+ def parse(tag):
+@@ -30,9 +35,9 @@ def parse(tag):
+     m = NAME_RE.fullmatch(tag or "")
+     if m is None:
+         return None
+-    year, month, n, beta = m.groups()
+-    # a beta sorts before its final: v26.12b2 < v26.12
+-    return (int(year), int(month), int(n or 0), (0, int(beta)) if beta else (1, 0))
++    major, minor, patch, beta = m.groups()
++    # a beta sorts before its final: v0.2.0b2 < v0.2.0
++    return (int(major), int(minor), int(patch), (0, int(beta)) if beta else (1, 0))
+ 
+ 
+ def is_prerelease(tag):
+@@ -53,16 +58,18 @@ def self_test():
+             print("FAIL:", what)
+             ok = False
+ 
+-    for good in ("v26.11", "v26.1", "v26.11.1", "v26.12b1", "v27.3.2b10"):
++    for good in ("v0.1.0", "v0.1.0b1", "v0.1.1", "v0.10.0", "v1.0.0", "v0.0.1", "v12.345.678b999", "v26.11.1"):
+         want(parse(good) is not None, "accepts " + good)
+-    for bad in ("v0.1.0", "v26.011", "v26.13", "v26.0", "v26.11.0", "2026.11", "v26.11-rc.1",
+-                "v26.11b0", "v26.11b", "v26.11B1", "v26.12-beta.1", "v26.12-b1", "v2026", "v26.11.1.1", "v2026.11", "v25.12", "v026.1", ""):
++    for bad in ("v26.11", "v26.12b1", "0.1.0", "v0.1", "v0.1.0.1", "v00.1.0", "v0.01.0", "v0.1.00",
++                "v0.1.0b0", "v0.1.0b", "v0.1.0B1", "v0.1.0-beta.1", "v0.1.0-b1", "v0.1.0-rc1", "v1000.0.0", "V0.1.0", ""):
+         want(parse(bad) is None, "refuses " + repr(bad))
+-    want(newest(["v26.11", "v26.12b1", "v26.11.1", "v0.9.0"]) == "v26.12b1", "newest with a beta")
+-    want(newest(["v26.12b2", "v26.12", "v26.12b10"]) == "v26.12", "the final after its betas")
+-    want(newest(["v26.2", "v26.10"]) == "v26.10", "months sort as numbers")
+-    want(newest(["main", "v1.0.0"]) is None, "no release name")
+-    want(is_prerelease("v26.12b1") and not is_prerelease("v26.12"), "pre-release")
++    want(newest(["v0.1.0", "v0.2.0b1", "v0.1.1", "v26.12"]) == "v0.2.0b1", "newest with a beta")
++    want(newest(["v0.2.0b2", "v0.2.0", "v0.2.0b10"]) == "v0.2.0", "the final after its betas")
++    want(newest(["v0.2.0b2", "v0.2.0b10"]) == "v0.2.0b10", "betas sort as numbers")
++    want(newest(["v0.9.0", "v0.10.0"]) == "v0.10.0", "parts sort as numbers")
++    want(newest(["v0.9.9", "v1.0.0b1"]) == "v1.0.0b1", "a major beta after the last minor")
++    want(newest(["main", "v26.11"]) is None, "no release name")
++    want(is_prerelease("v0.2.0b1") and not is_prerelease("v0.2.0"), "pre-release")
+ 
+     # the Makefile takes RELEASE= only when it is a release name
+     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+@@ -74,16 +81,12 @@ def self_test():
+     def make(*args):
+         return subprocess.run(["make", "-s", "-C", root, "BOARD=" + board, "print-vars", "VARS=RFOUNDRY_RELEASE"] + list(args),
+                               capture_output=True, text=True, timeout=120)
+-    r = make("RELEASE=v26.11.1")
+-    want(r.returncode == 0 and "RFOUNDRY_RELEASE=v26.11.1" in r.stdout.splitlines(), "make RELEASE=v26.11.1: " + r.stdout + r.stderr)
+-    r = make("RELEASE=v1.2.0")
+-    want(r.returncode != 0 and "not a release name" in r.stderr, "make RELEASE=v1.2.0 refused: " + r.stdout + r.stderr)
++    r = make("RELEASE=v0.1.1")
++    want(r.returncode == 0 and "RFOUNDRY_RELEASE=v0.1.1" in r.stdout.splitlines(), "make RELEASE=v0.1.1: " + r.stdout + r.stderr)
++    r = make("RELEASE=v26.11")
++    want(r.returncode != 0 and "not a release name" in r.stderr, "make RELEASE=v26.11 refused: " + r.stdout + r.stderr)
+     r = make("RELEASE=")
+     want(r.returncode == 0 and "RFOUNDRY_RELEASE=" in r.stdout.splitlines(), "make RELEASE= (none): " + r.stdout + r.stderr)
+-    # tools/release_build.sh refuses a tag that isn't one before it builds anything
+-    r = subprocess.run([os.path.join(root, "tools", "release_build.sh"), "--toolchain", "arm", "--version", "v1.2.0",
+-                        "--out", os.devnull], capture_output=True, text=True, timeout=120)
+-    want(r.returncode == 2 and "not a release name" in r.stderr, "release_build.sh v1.2.0 refused: " + r.stdout + r.stderr)
+ 
+     print("release_version self-test: %s" % ("passed" if ok else "FAILED"))
+     return ok
+@@ -94,7 +97,7 @@ def main(argv):
+         return 0 if self_test() else 1
+     if len(argv) == 2 and argv[0] == "check":
+         if parse(argv[1]) is None:
+-            print("%r is not a release name: vYY.M, vYY.M.N, either with bN (docs/dev/release.md)" % argv[1],
++            print("%r is not a release name: vMAJOR.MINOR.PATCH, optionally with bN (v0.2.0, v0.2.0b1)" % argv[1],
+                   file=sys.stderr)
+             return 1
+         return 0
