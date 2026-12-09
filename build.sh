@@ -24,7 +24,7 @@ fi
 tools/prepare.sh >/dev/null
 packetp_version		# here, where the git history is; the build machine gets the tree without it
 tar cz --exclude=.git build/rf tools/pin.sh tools/build-image.sh | $SSH "rm -rf $FW && mkdir $FW && tar xz -C $FW"
-$SSH "cd $FW && PACKETP_GIT='$PACKETP_GIT' PACKETP_GIT_TIME='$PACKETP_GIT_TIME' sh tools/build-image.sh $*"
+$SSH "cd $FW && PIN='$RF_PIN' PACKETP_GIT='$PACKETP_GIT' PACKETP_GIT_TIME='$PACKETP_GIT_TIME' sh tools/build-image.sh $*"
 for f in bin elf map; do
 	$SCP "$HOST:$FW/build/rfoundry_dm32_packet.$f" build/ || true
 done

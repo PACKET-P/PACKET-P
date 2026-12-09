@@ -9,7 +9,8 @@ B = build
 # ASan loops on DEADLYSIGNAL under this WSL 6.18 kernel without ASLR off (see DM32-dstar's Makefile)
 RUN ?= setarch -R
 
-RF ?= ../../RadioFoundry
+# The pin's hal/ and core/, unpatched (tools/prepare.sh)
+RF ?= ../build/rf-pin
 PKT = ../src/pkt/il2p.c
 PKT_H = $(wildcard ../src/pkt/*.h)
 # A RadioFoundry-shaped tree: src/pkt as core/pkt beside RadioFoundry's own core/air, core/dsp and hal

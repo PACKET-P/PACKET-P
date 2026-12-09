@@ -269,7 +269,13 @@ worktrees, as now.
 3. **Done except pushing:** LICENSE, SPDX headers (REUSE.toml for data), the licence rule (BORROWED.md, a CI check),
    `.github/workflows/ci.yml`. Checked in a clean ubuntu:24.04 container on the VM: checks, prepare (from GitHub),
    refs, packet tests and the RadioFoundry host tests pass.
-4. RadioFoundry submodule (UPSTREAM-STRATEGY decision 1), so CI and `prepare.sh` read the pin the same way.
+4. **Done:** RadioFoundry submodule (UPSTREAM-STRATEGY decision 1): CI, `prepare.sh` and the release read the pin
+   from it.
+   **Parked (user, 2026-12-09):** the maintainer-only tooling that reaches outside the repository: `build.sh` and
+   `tools/vm.sh` (the build VM in `../research/vm`; `build.sh` takes `BUILD_HOST`), and the on-air bench scripts
+   (`tools/l2_bpq_air_test.py`, `tools/pkt_channel_test.py`: the hat's control library in `../PACKET-HS-7021/tools`).
+   They stay as they are for now; how to handle them is undecided. The VM-only test tools (DM32EMU, XuanTie QEMU,
+   LinBPQ) go to the git host's runners as tier 2 (item 7), as decided.
 5. `tools/hil.py` from the existing scripts; move the scratchpad scripts in.
 6. **Release workflow done** (`.github/workflows/release.yml`, `tools/package-release.py`: a tag's tests, image,
    packetp-dm32 files and a draft release; publishing pings the site with `SITE_DISPATCH_TOKEN`). Packaging checked on

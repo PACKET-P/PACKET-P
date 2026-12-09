@@ -18,14 +18,16 @@ Goal: take upstream **fixes**, not upstream features. Features come in only when
 
 ## Decisions
 
-1. **The pin is a git submodule.** RadioFoundry moves to `upstream/RadioFoundry` as a submodule pinned at `352a320e`.
+1. **The pin is a git submodule** (done 2026-12-09). RadioFoundry is `upstream/RadioFoundry`, a submodule pinned at
+   `352a320e`; `tools/pin.sh` reads the pin from it (the gitlink in the index), so it needn't be checked out.
    - It is only ever read from: no edits or commits inside it. All our changes still go through `build/rf` and
      `tools/mkpatch.sh`.
    - Not set up recursively. Only FreeRTOS is used, and `prepare.sh` already deletes the empty submodule folders.
-   - Full history, not shallow, so upstream history is there for triage and `git format-patch`.
-   - Optionally create it with `--reference ../RadioFoundry` to share objects with the sibling checkout.
-   - `prepare.sh` reads the submodule's checked-out commit instead of `$PIN`, and stops if the submodule isn't at the
-     commit the repo records.
+   - Checked out only for upstream work (triage, `git format-patch`): `git submodule update --init
+     upstream/RadioFoundry`, full history. `prepare.sh` takes RadioFoundry from the checkout when it has the pin,
+     else from `../RadioFoundry`, else a blobless clone in `build/upstream`, and always builds the recorded commit.
+   - A re-pin: check the new commit out in the submodule and `git add upstream/RadioFoundry` (or
+     `git update-index --cacheinfo 160000,<commit>,upstream/RadioFoundry`), then the on-air retest.
 2. **Fixes are backported as their own series, `patches/upstream/`.**
    - One upstream commit per file, named by its short hash, e.g. `990df1e4-dmr-glue-softmodem-overlay.patch`.
    - `prepare.sh` applies them after the pin and before `0001`, so our patches sit on "pin + fixes". `mkpatch.sh`

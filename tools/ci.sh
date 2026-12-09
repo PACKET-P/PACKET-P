@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
 # What CI runs (.github/workflows/ci.yml; docs/RELEASE-AND-TEST-PLAN.md tier 1), a step at a time, so a local run is
-# the same: tools/ci.sh [STEP...], all of them in order when none is named. Needs sh, git, make, cc and python3;
+# the same: tools/ci.sh [STEP...], all of them in order when none is named. Needs sh, git, make, cc, patch and python3;
 # the image step docker or csky-elf-gcc (tools/build-image.sh).
 #   checks        repository rules: no datasheets, no GPL/AGPL-derived code, SPDX headers, patch numbers
 #   prepare       build/rf and build/rf-pin (tools/prepare.sh)

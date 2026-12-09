@@ -1,0 +1,6 @@
+# RadioFoundry at the commit PACKET/P is built on (docs/UPSTREAM-STRATEGY.md): the pin is this submodule's commit.
+# It needn't be checked out: tools/prepare.sh reads the commit and fetches what it uses into build/upstream. To work in
+# it: git submodule update --init upstream/RadioFoundry (not --recursive: RadioFoundry's own submodules aren't needed)
+[submodule "upstream/RadioFoundry"]
+	path = upstream/RadioFoundry
+	url = https://github.com/RadioFoundry/RadioFoundry.git

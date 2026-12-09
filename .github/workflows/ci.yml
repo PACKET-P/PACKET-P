@@ -26,13 +26,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # RadioFoundry and FreeRTOS at the pin (tools/pin.sh) and the reference clones, kept between runs
+      # RadioFoundry and FreeRTOS at the pin (the submodule's commit; prepare.sh fetches it, so the checkout leaves the
+      # submodule out) and the reference clones, kept between runs. A re-pin fetches the new commit into the cache
       - uses: actions/cache@v4
         with:
           path: |
             build/upstream
             ref
-          key: upstream-${{ hashFiles('tools/pin.sh', 'tools/fetch-refs.sh') }}
+          key: upstream-${{ hashFiles('.gitmodules', 'tools/fetch-refs.sh') }}
 
       # the UI tests write PNGs (RadioFoundry's tests/host/sim/ui_png.c)
       - name: Build dependencies
@@ -70,7 +71,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: build/upstream
-          key: upstream-img-${{ hashFiles('tools/pin.sh') }}
+          key: upstream-img-${{ hashFiles('.gitmodules') }}
 
       - name: RadioFoundry at the pin with the patches
         run: tools/ci.sh prepare

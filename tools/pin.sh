@@ -2,17 +2,28 @@
 # Copyright (c) 2026 The PACKET/P Authors
 # Sourced by tools/prepare.sh, tools/vm.sh, tools/build-image.sh and build.sh, from the repository's top directory.
 # The RadioFoundry commit PACKET/P is built on (docs/UPSTREAM-STRATEGY.md), where it comes from, and PACKET/P's own
-# version stamp. PIN= overrides the pin for a trial re-pin.
+# version stamp.
+#
+# The pin is the commit the submodule upstream/RadioFoundry records (.gitmodules), read from the index, so the
+# submodule needn't be checked out. A re-pin: git update-index --cacheinfo 160000,<commit>,upstream/RadioFoundry (or
+# check the new commit out in the submodule and git add it). PIN= overrides it for a trial re-pin, and gives it where
+# there's no git (build.sh passes it to the build machine).
 
-RF_PIN=${PIN:-352a320e40445cd8be516e2e4d24dd640597070d}
-RF_URL=https://github.com/RadioFoundry/RadioFoundry.git
+RF_PIN=${PIN:-$(git ls-files -s upstream/RadioFoundry 2>/dev/null | awk '$1 == "160000" { print $2 }')}
+RF_URL=$(git config -f .gitmodules submodule.upstream/RadioFoundry.url 2>/dev/null ||
+	echo https://github.com/RadioFoundry/RadioFoundry.git)
 
-# A RadioFoundry repository holding RF_PIN, as an absolute path: $RFOUNDRY_SRC, else a clone beside this one
-# (../RadioFoundry) that has the pin, else a clone of RF_URL in build/upstream/RadioFoundry, made or updated here.
-# A blobless clone: git archive fetches the pin's files and no others
+# A RadioFoundry repository holding RF_PIN, as an absolute path: $RFOUNDRY_SRC, else the submodule when it is checked
+# out, else a clone beside this one (../RadioFoundry) that has the pin, else a clone of RF_URL in
+# build/upstream/RadioFoundry, made or updated here. A blobless clone: git archive fetches the pin's files and no others
 rf_repo() {
+	[ -n "$RF_PIN" ] || { echo "no RadioFoundry pin: upstream/RadioFoundry isn't in the index (and no PIN=)" >&2; return 1; }
 	if [ -n "${RFOUNDRY_SRC:-}" ]; then
 		(cd "$RFOUNDRY_SRC" && pwd)
+		return
+	fi
+	if [ -e upstream/RadioFoundry/.git ] && git -C upstream/RadioFoundry cat-file -e "$RF_PIN^{commit}" 2>/dev/null; then
+		(cd upstream/RadioFoundry && pwd)
 		return
 	fi
 	if git -C ../RadioFoundry cat-file -e "$RF_PIN^{commit}" 2>/dev/null; then

@@ -24,7 +24,9 @@ and the browser flasher), is built from its own repository,
   - `APRS-CHAT-PLAN.md`, `DMR-TDD-PLAN.md`, `NETROM-PLAN.md`, `SITE-PLAN.md`: feature plans and notes.
 - `src/pkt/`: the mode-neutral packet code (IL2P codec, the modems' receivers, G3RUH framing, the AX.25 link, the
   mail client), built into RadioFoundry as `core/pkt/`.
-- `patches/`: the RadioFoundry patch series on the pinned RadioFoundry (352a320e, `RF_PIN` in `tools/pin.sh`).
+- `upstream/RadioFoundry`: the pinned RadioFoundry (352a320e), a submodule. It needn't be checked out (no
+  `--recursive` clone): `tools/prepare.sh` reads its commit and fetches what it uses.
+- `patches/`: the RadioFoundry patch series on that pin.
 - `tests/`: host tests (`make -C tests test`): IL2P against the IL2P draft v0.6 vectors and Nino's pymodem, the
   modes through RadioFoundry's soft modem and framer, interop with pdn-soundmodem's samples, the AX.25 link and the
   mail client against LinBPQ (`tests/bpq`), and CPU counts on the CK803S in QEMU (`tests/csky/run.sh`).
@@ -45,9 +47,10 @@ and the browser flasher), is built from its own repository,
 
 1. `tools/prepare.sh` makes `build/rf`: the pin (with FreeRTOS-Kernel at the pin's submodule commit) as a git
    repository, each patch a commit, `src/pkt` copied in as `core/pkt`; and `build/rf-pin`, the pin's `hal/` and
-   `core/` unpatched, for the packet tests. RadioFoundry comes from `$RFOUNDRY_SRC`, a clone beside this one
-   (`../RadioFoundry`) that has the pin, or else a clone of github.com/RadioFoundry/RadioFoundry made in
-   `build/upstream`, so nothing outside the repository is needed.
+   `core/` unpatched, for the packet tests. The pin is the submodule's commit. RadioFoundry comes from
+   `$RFOUNDRY_SRC`, the submodule if it is checked out, a clone beside this one (`../RadioFoundry`) that has the pin,
+   or else a blobless clone of github.com/RadioFoundry/RadioFoundry made in `build/upstream`, so nothing outside the
+   repository is needed.
 2. Edit in `build/rf` (or in `src/pkt`, which `prepare.sh` copies), then `tools/mkpatch.sh NAME` saves the change as
    the next numbered patch. Do this before any build: `build.sh` runs `prepare.sh`, which wipes uncommitted edits
    in `build/rf`.
@@ -61,7 +64,7 @@ and the browser flasher), is built from its own repository,
    directory so two builds can share the machine.
 4. `tools/ci.sh [STEP...]` runs what CI runs: `checks` (no datasheets, no GPL/AGPL-derived code, SPDX headers, patch
    numbers), `prepare`, `refs` (`ref/pymodem` and `ref/pdn-soundmodem`), `packet-tests` (`make -C tests test
-   RF=../build/rf-pin`), `rf-tests` (RadioFoundry's host tests the patches touch) and `image`. It needs git, make, a C
+   RF=../build/rf-pin`), `rf-tests` (RadioFoundry's host tests the patches touch) and `image`. It needs git, make, patch, a C
    compiler, Python 3 and zlib's headers, and docker or `csky-elf-gcc` for the image. `tools/vm.sh 'make -C tests
    test'` runs the packet tests on the VM (`VMDIR` likewise). The UI simulator (`build/rf/tests/host`,
    `make uiSimPkt`) draws screens for `docs/screens/`: see `CONNECTED-PACKET-PLAN.md`.

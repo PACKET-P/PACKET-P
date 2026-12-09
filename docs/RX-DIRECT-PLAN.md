@@ -37,7 +37,7 @@ says about the limits.
 Ruled out: the codec ADC (microphone only), FD6818 register reads (no sample register; 150-190 µs each with
 interrupts off), the DMR PHY's soft values (need a DMR sync), DMA (none reaches SRAM).
 
-## The FD6818 (programming guide REV.1.0.0, /home/matthew/devel/DM32/FD6818.pdf)
+## The FD6818 (programming guide REV.1.0.0; the PDF is not in the repository)
 
 The PDF is a programming guide, not a full datasheet: no electrical specifications, no audio bandwidth or sample
 rate. Its register map is the one with the state word at 0x03 (as `fd6818sh.c` uses on other radios); the DM-32
