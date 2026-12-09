@@ -9,7 +9,7 @@ This page covers the round from a change to a radio running it. Each step is one
 | 1. Test | `./test.sh` | in a container |
 | 2. Build the image | `./build.sh` | in a container |
 | 3. Test the image | `./test-image.sh` | in a container |
-| 4. Get an image (optional) | `./get-image.sh [COMMIT \| BRANCH \| TAG \| latest]` | on your machine (from GitHub) |
+| 4. Download the image (optional) | `./get-image.sh` | from the docker host to your machine |
 | 5. Flash it | `./flash.sh PORT` | on your machine (it needs the serial port) |
 
 The container steps all go through `tools/docker-run.sh`, which you can also use for any other command.
@@ -80,17 +80,8 @@ To run only some steps, name them:
 ./build.sh
 ```
 
-Like `./test.sh`, it is a shortcut for a `tools/docker-run.sh` command:
-
-```
-tools/docker-run.sh -o build/rfoundry_dm32_packet.bin -o build/rfoundry_dm32_packet.elf \
-    -o build/rfoundry_dm32_packet.map 'tools/prepare.sh && tools/build-image.sh'
-```
-
-It prepares the tree and builds the DM-32UV image in a container, then copies the image back to `build/`:
-- `rfoundry_dm32_packet.bin`, the image to flash;
-- `rfoundry_dm32_packet.elf`, with symbols, for crash records and the debug link;
-- `rfoundry_dm32_packet.map`, the size breakdown.
+This prepares the tree and builds the DM-32UV image in a container. The image stays on the docker host, in the
+`packetp-out` volume, so step 3 can test it and step 4 can download it. Each build replaces the last one there.
 
 The image is stamped with this repository's commit, with `-dirty` when you have uncommitted changes. About and the
 debug link's VERSION show that stamp, so you can always tell what a radio is running.
@@ -110,57 +101,58 @@ These are the extended tests, `tools/extended.sh` (CI runs them by hand, from th
 - **interop:** the AX.25 link and the mail client against LinBPQ's node and BBS;
 - **cpu:** the receivers' instructions per sample on the CK803 in QEMU, against `tests/csky/budget.txt`. A mode fails
   if it is 20 % over its budget;
-- **emu:** two emulated DM-32UVs in DM32EMU running the image, sending KISS frames from one to the other in 1200A,
-  1200AI and 3600QI.
+- **emu:** two emulated DM-32UVs in DM32EMU running the image from step 2, sending KISS frames from one to the other
+  in 1200A, 1200AI and 3600QI. The run prints the version of the image it's testing. If you haven't built one, it
+  builds one for the test.
 
 The first run builds QEMU, DM32EMU and LinBPQ from source, which takes about 15 minutes. Docker volumes keep them for
 later runs. Logs and the CPU counts are copied back to `build/extended/`.
 
-You can name the steps, for example `./test-image.sh emu`. It is a shortcut for
-`tools/docker-run.sh -o build/extended 'tools/ci.sh prepare && tools/extended.sh tools [STEP...]'`.
+You can name the steps, for example `./test-image.sh emu`.
 
 The other modes (4800GI, the 9600 and 19200 modes) and anything over the air need real radios. See
 [TURNAROUND.md](TURNAROUND.md) and the bench scripts in `tools/`.
 
-## 4. Get an image (optional)
-
-Skip this step if you built the image yourself: `./build.sh` has already put it in
-`build/rfoundry_dm32_packet.bin`. Use it to fetch an image GitHub built instead, such as CI's build of a commit you
-pushed or a release:
+## 4. Download the image (optional)
 
 ```
-./get-image.sh                # CI's image of your current commit (once you've pushed and its CI run has finished)
-./get-image.sh 1a2b3c4d       # CI's image of that commit
-./get-image.sh main           # CI's image from the branch's newest successful run
-./get-image.sh v0.1.0b1       # that release
-./get-image.sh latest         # the newest release, betas included
+./get-image.sh
 ```
 
-The files go to `build/download/<commit or tag>/`. The script ends by printing the `./flash.sh` command for the
-image.
+This copies the image from step 2 off the docker host into `build/` on your machine:
+- `rfoundry_dm32_packet.bin`, the image to flash;
+- `rfoundry_dm32_packet.elf`, with symbols, for crash records and the debug link;
+- `rfoundry_dm32_packet.map`, the size breakdown;
+- `build.txt`, the build log.
 
-- **CI images:** every push builds the image (with its `.elf`, `.map` and build log) as an artifact named
-  `packetp-dm32-<commit>`. GitHub serves artifacts only to a signed-in user, so this needs the GitHub CLI, logged in
-  with `gh auth login`. You can also download them from the run's page in Actions.
-- **Releases:** each one ships these files:
-  - `packetp-dm32-<tag>.bin` and its `.json` manifest;
-  - `.elf` and `.map`;
-  - `LICENSE` and `SHA256SUMS`.
+It prints the image's version. You need it only to flash or inspect the image on your machine; steps 1 to 3 don't.
 
-  Downloading a release needs only curl, and `get-image.sh` checks the files against `SHA256SUMS`. The web flasher at
+### An image GitHub built
+
+`tools/get-github-image.sh` fetches CI's build of a commit you pushed, or a release, into
+`build/download/<commit or tag>/`:
+
+```
+tools/get-github-image.sh                # CI's image of your current commit (once its CI run has finished)
+tools/get-github-image.sh 1a2b3c4d       # CI's image of that commit
+tools/get-github-image.sh main           # CI's image from the branch's newest successful run
+tools/get-github-image.sh v0.1.0b1       # that release
+tools/get-github-image.sh latest         # the newest release, betas included
+```
+
+- **CI images** need the GitHub CLI, logged in with `gh auth login`, because GitHub serves build artifacts only to a
+  signed-in user. Every push builds one, named `packetp-dm32-<commit>`.
+- **Releases** need only curl. The files are checked against the release's `SHA256SUMS`. The web flasher at
   <https://packet-p.github.io/> also installs releases straight from the browser.
 
-`PACKETP_REPO=owner/name ./get-image.sh ...` fetches from a fork.
-
-For anything else a container made, `tools/docker-run.sh -o PATH ...` copies PATH (a file or a directory in the tree)
-back after its command finishes.
+It ends by printing the `./flash.sh` command for the image. `PACKETP_REPO=owner/name` fetches from a fork.
 
 ## 5. Flash
 
 This works on a radio already running PACKET/P or RadioFoundry, connected by its USB cable:
 
 ```
-./flash.sh /dev/ttyACM0                          # build/rfoundry_dm32_packet.bin
+./flash.sh /dev/ttyACM0                          # build/rfoundry_dm32_packet.bin, from ./get-image.sh
 ./flash.sh /dev/ttyACM0 packetp-dm32-v0.1.0b1.bin
 ```
 
@@ -197,17 +189,19 @@ tools/extended.sh
 
 ## How the container works
 
-`tools/docker-run.sh [-o PATH]... [-e VAR]... 'COMMAND'` runs each command in a new container from `ci/Dockerfile`.
-The image is rebuilt when that file or `ci/build-tools.sh` changes.
+`tools/docker-run.sh [-n] [-o PATH]... [-e VAR]... 'COMMAND'` runs each command in a new container from
+`ci/Dockerfile`. The image is rebuilt when that file or `ci/build-tools.sh` changes. `-o PATH` copies a file or
+directory back afterwards, `-e VAR` passes an environment variable in, and `-n` skips copying the tree in.
 
 The tree is copied in, not mounted, so a remote daemon works the same as a local one. The copy is everything git
 knows of: tracked files, untracked files it doesn't ignore, and `.git` (for the version stamp and the checks). It
 leaves out `build/` and `ref/`.
 
-Three named volumes keep the slow downloads between runs:
+Four named volumes on the docker host outlive the containers:
 - `packetp-upstream`: the RadioFoundry clone;
 - `packetp-ref`: the reference projects the tests read;
-- `packetp-ci-tools`: QEMU, DM32EMU and LinBPQ.
+- `packetp-ci-tools`: QEMU, DM32EMU and LinBPQ;
+- `packetp-out`, mounted at `/out`: the last image `./build.sh` made.
 
-`docker volume rm packetp-upstream packetp-ref packetp-ci-tools` starts afresh. Each run has its own container, so
-several can share a build machine at once.
+`docker volume rm packetp-upstream packetp-ref packetp-ci-tools packetp-out` starts afresh. Each run has its own
+container, so several can share a build machine at once. They share `/out`, though, so the last build wins.

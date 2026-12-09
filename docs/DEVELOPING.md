@@ -62,7 +62,7 @@ and the browser flasher), is built from its own repository,
    RadioFoundry base, which About and the debug link's VERSION show (`product=packetp`, `base=`, `git=`); a tag's
    build adds `RELEASE=v0.1.0`.
    `./build.sh` runs `prepare.sh` and `build-image.sh` in the development container (`tools/docker-run.sh`, below)
-   and copies the image back.
+   and keeps the image on the docker host; `./get-image.sh` downloads it.
 4. `tools/ci.sh [STEP...]` runs what CI runs: `checks` (no datasheets, no GPL/AGPL-derived code, SPDX headers, patch
    numbers), `prepare`, `refs` (`ref/pymodem` and `ref/pdn-soundmodem`), `packet-tests` (`make -C tests test
    RF=../build/rf-pin`), `rf-tests` (RadioFoundry's host tests the patches touch) and `image`. It needs git, make, patch, a C

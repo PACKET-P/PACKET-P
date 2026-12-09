@@ -274,7 +274,7 @@ worktrees, as now.
    **Done (2026-12-09): no build VM in the repository.** `tools/vm.sh` is gone; `tools/docker-run.sh` runs any command
    in a development container (`ci/Dockerfile`: the toolchain image plus the test dependencies) with a copy of the
    tree, on the local docker or on `DOCKER_HOST` (`ssh://host`, from the environment or the git-ignored hook `tools/get-docker-host`).
-   `test.sh`, `build.sh` and `test-image.sh` are built on it; `get-image.sh` fetches a CI or release image, `flash.sh` flashes; docs/BUILDING.md walks through the round. A build machine's address and key live in the user's ssh configuration, written by
+   `test.sh`, `build.sh` and `test-image.sh` are built on it; `build.sh` keeps the image on the docker host (the `packetp-out` volume) for `test-image.sh` to test and `get-image.sh` to download, `tools/get-github-image.sh` fetches a CI or release image, `flash.sh` flashes; docs/BUILDING.md walks through the round. A build machine's address and key live in the user's ssh configuration, written by
    whatever creates the machine, outside this repository. The test scripts default to `build/ci-tools` (QEMU, DM32EMU,
    LinBPQ from `ci/build-tools.sh`) and `build/rf`; the pdn-soundmodem scripts take `PDN=`; `l2_bpq_air_test.py`
    takes `BPQ_HOST` (an ssh host name) for LinBPQ.
