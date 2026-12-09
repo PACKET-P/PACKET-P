@@ -16,11 +16,11 @@ SSH="ssh -i $VM/key -o UserKnownHostsFile=$VM/kh -o BatchMode=yes root@$HOST"
 # satellite tracking and broadcast FM out: 14.2 KB RAM and 85 KB flash back. Network services are next if needed
 # 4800 GFSK from the software modulator (CONFIG_PKT_GFSK_SOFT): NinoTNC's +-1200 Hz (baud/4, MSK) and 4.8 kHz
 # occupied bandwidth on the SDR (2026-12-08), where the chip's own modulator ran +48 % and 7.2 kHz.
-# 9600CI received on the tap by pkt_gfsk with its adaptive equalizer (CONFIG_PKT_C4_TAP, patch 0072): a fifth of the
-# soft modem's instructions, as good on pdn-soundmodem's pulse and 1-2 dB better on the channel model
-# (docs/ADAPTIVE-EQ.md); ./build.sh CONFIG_PKT_C4_TAP=n puts the air session back
+# 9600CI on the tap (CONFIG_PKT_C4_TAP, patch 0072, docs/ADAPTIVE-EQ.md) is off: on air against the hat (2026-12-09,
+# p77) it decoded 20 of 23-36 of the hat's frames a session where the soft modem decoded 23 of 23, though simulation
+# had it level or better. ./build.sh CONFIG_PKT_C4_TAP=y to try it (a fifth of the CPU: 8 % listening against 20 %)
 CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_ES=n CONFIG_DUAL_WATCH=n CONFIG_STUB_ENTRY=y \
-CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n CONFIG_PKT_GFSK_SOFT=y CONFIG_PKT_C4_TAP=y"
+CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n CONFIG_PKT_GFSK_SOFT=y"
 
 tools/prepare.sh >/dev/null
 tar cz --exclude=.git -C build/rf . | $SSH "rm -rf $FW && mkdir $FW && tar xz -C $FW"
