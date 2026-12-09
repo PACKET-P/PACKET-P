@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
+# Instructions an input sample on the CK803 (tests/csky/run.sh, run_qpsk.sh): signal, count, mode.
+# tests/csky/budget.py fails a mode 20 % over. Written by budget.py --update
+bursts    433.6 19200CI
+bursts    866.2 3600QI
+bursts    206.4 4800GI
+bursts   2044.0 9600CI soft modem
+bursts    205.2 9600G
+bursts    152.7 9600GI
+bursts    539.5 C4FSK 9600 tap
+noise     301.5 19200CI
+noise     835.7 3600QI
+noise     186.9 4800GI
+noise    2091.5 9600CI soft modem
+noise     151.9 9600G
+noise     142.0 9600GI
+noise     424.6 C4FSK 9600 tap

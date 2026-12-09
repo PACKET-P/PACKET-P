@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
+#
+# The extended tests (docs/RELEASE-AND-TEST-PLAN.md tier 2): no hardware, too slow for every push. LinBPQ interop, the
+# receivers' CPU budget on the CK803 in QEMU, and two emulated radios exchanging packets in DM32EMU (tools/extended.sh).
+# Started by hand for now (Actions, Extended tests, Run workflow); a schedule is still to be decided. The tools are
+# built from source at their pins (ci/build-tools.sh, about 15 minutes the first time) and kept in the Actions cache,
+# not published anywhere.
+name: Extended tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: "Suites to run (any of: interop cpu emu)"
+        default: "interop cpu emu"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  extended:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq $(ci/build-tools.sh --apt) patch procps
+
+      - uses: actions/cache@v4
+        with:
+          path: build/upstream
+          key: upstream-ext-${{ hashFiles('.gitmodules') }}
+
+      # XuanTie QEMU, DM32EMU and LinBPQ, rebuilt only when a pin or the emulator patch changes
+      - uses: actions/cache@v4
+        with:
+          path: build/ci-tools
+          key: ci-tools-${{ hashFiles('ci/build-tools.sh', 'emu/dm32emu-packet.patch') }}
+
+      - name: RadioFoundry at the pin with the patches
+        run: tools/ci.sh prepare
+
+      - name: Tools
+        run: tools/extended.sh tools
+
+      - name: LinBPQ interop
+        if: contains(inputs.suites, 'interop') && (success() || failure())
+        run: tools/extended.sh interop
+
+      - name: CPU budget (CK803 in QEMU)
+        if: contains(inputs.suites, 'cpu') && (success() || failure())
+        run: tools/extended.sh cpu
+
+      - name: Two radios in DM32EMU
+        if: contains(inputs.suites, 'emu') && (success() || failure())
+        run: tools/extended.sh emu
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: extended-logs
+          path: build/extended
+          if-no-files-found: ignore

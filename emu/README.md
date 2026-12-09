@@ -65,7 +65,7 @@ sh run_dual.sh            # modes 6 7 5 4; or: sh run_dual.sh 6
 | 6 AFSK 1200 | received |
 | 7 AFSK 1200 IL2P | received |
 | 5 QPSK 3600 | received |
-| 4 GFSK 4800 | received with the silent idle mic. With the 1 kHz tone it fails (see below) |
+| 4 GFSK 4800 | received with the silent idle mic. With the 1 kHz tone it fails (see below). **Since 2026-12-08 not received:** 4800GI now sends from the software modulator and receives on the receive tap (`CONFIG_PKT_GFSK_SOFT`), which the emulator doesn't model (B never starts listening; checked 2026-12-09) |
 | 3 C4FSK 9600 | not received: blocked by a firmware bug; with a workaround, A sends but B decodes nothing (see below) |
 
 **GFSK with the tone.** A keys up for about 25 ms before it routes the FIFO, and in that time it sends the

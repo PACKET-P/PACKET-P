@@ -39,7 +39,8 @@ and the browser flasher), is built from its own repository,
   N9600A-sim, il2p-test, const-gen and gfsk-gen, MMDVM-TNC, QtSoundModem and others. `tools/fetch-refs.sh` clones
   them at the commits used. This project is not clean-room: GPL references may be read, and anything taken from
   them is listed in `docs/BORROWED.md`.
-- `.github/workflows/`: `ci.yml` (every push and pull request) and `release.yml` (a tag), below.
+- `.github/workflows/`: `ci.yml` (every push and pull request), `release.yml` (a tag) and `extended.yml` (by hand),
+  below; `ci/build-tools.sh` builds the extended tests' tools.
 - `build/` (not committed): `build/rf`, `build/rf-pin`, the RadioFoundry and FreeRTOS clones (`build/upstream`),
   images (`build/pNN/`), captures and backups.
 
@@ -75,6 +76,12 @@ Heavy builds, tests and signal analysis run on the VM, not the workstation.
 
 - **CI** (`.github/workflows/ci.yml`): every push to main and every pull request runs `tools/ci.sh` on GitHub's
   hosted runners: the checks and tests in one job, the image in another (uploaded as an artifact).
+- **Extended tests** (`.github/workflows/extended.yml`, started by hand for now; `tools/extended.sh` locally): LinBPQ
+  interop (the link and the mail client), the receivers' CPU budget on the CK803 in QEMU (`tests/csky/budget.txt`, a
+  mode fails 20 % over; after a deliberate change `python3 tests/csky/budget.py --update build/extended/cpu.txt` and
+  commit the budget), and two emulated radios in DM32EMU exchanging 1200A, 1200AI and 3600QI frames.
+  `ci/build-tools.sh` builds XuanTie QEMU, DM32EMU and LinBPQ from source at their pins (the workflow caches them;
+  nothing is published), and `--apt` lists the Ubuntu packages they need.
 - **A release is a tag.** Pushing `v0.1.0` (or a beta, `v0.1.0b1`; `tools/release_version.py` in `build/rf` has the
   rule) runs `release.yml`: the tests, then the image with that release name, packaged by `tools/package-release.py`
   as `packetp-dm32-<tag>.bin/.json` (the manifest the web flasher reads), `.elf`, `.map`, `LICENSE` and

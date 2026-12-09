@@ -280,7 +280,15 @@ worktrees, as now.
 6. **Release workflow done** (`.github/workflows/release.yml`, `tools/package-release.py`: a tag's tests, image,
    packetp-dm32 files and a draft release; publishing pings the site with `SITE_DISPATCH_TOKEN`). Packaging checked on
    the VM for `v0.1.0b1`. The first beta itself is still to tag.
-7. The `dm32-packet-ci` image and the tier 2 nightly.
+7. **Tier 2 done, without an image** (2026-12-09): `ci/build-tools.sh` builds XuanTie QEMU (with csky-rust-buildroot's
+   published patches, plain ck803), DM32EMU (with `emu/dm32emu-packet.patch`) and LinBPQ from source at pinned
+   commits, and `.github/workflows/extended.yml` keeps them in the Actions cache: no private image, nothing of theirs
+   published. `tools/extended.sh` runs LinBPQ interop, the CPU budget (`tests/csky/budget.txt`, +20 %) and DM32EMU's
+   two-radio test in 1200A, 1200AI and 3600QI (4800GI moved to the receive tap, which the emulator doesn't model).
+   Checked in a ubuntu:24.04 container on the VM: interop 15/15 and 17/17, the CPU counts equal to the VM's to the
+   instruction, the three modes received. Started by hand for now (user, 2026-12-09: the schedule is to be decided).
+   Not yet: pdn-soundmodem interop (.NET), dm32uv-qemu's boot smoke test (PolyForm Noncommercial: left out), the
+   image variants' builds.
 8. The site's flasher reads our releases (SITE-PLAN step 2).
 
 ## Decisions to make
