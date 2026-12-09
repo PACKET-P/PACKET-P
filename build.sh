@@ -24,12 +24,16 @@ SSH="ssh -i $VM/key -o UserKnownHostsFile=$VM/kh -o BatchMode=yes root@$HOST"
 # APRS over DMR out; IP over DMR stays, as the USB network services (TCP, HTTP, KISS over TCP) are built on it.
 # No contacts (user, 2026-12-09): hidden in the UI (patch 0075), their editor out; APRS messages offer the stations
 # messaged last instead
+# No DMR settings (user, 2026-12-09, patch 0077): privacy, emergency, roaming, Tier III trunking, GPS in calls and
+# talker alias out; the DMR-only rows (hotspot, radio checks, call alerts, data services, DMR key functions) hidden.
+# APRS starts on Europe's 144.800 (CONFIG_APRS_REGION_EU)
 # No codec host (patch 0073): DMR voice off, the stock codec's 83 KB RAM window given back to the image (75 KB of it
 # usable: the top 8 KB is the flashing stub's load span); DMR data, APRS over DMR and the packet modes unchanged
 CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_ES=n CONFIG_DUAL_WATCH=n CONFIG_STUB_ENTRY=y \
 CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n CONFIG_PKT_GFSK_SOFT=y CONFIG_PKT_C4_TAP=y CONFIG_CODEC_HOST=n \
 CONFIG_DMR_SMS=n CONFIG_DMR_ARS=n CONFIG_DMR_LRRP=n CONFIG_DMR_SIGNALING=n CONFIG_ZONE_SHARE=n CONFIG_APRS_DMR=n \
-CONFIG_CONTACT_EDIT=n"
+CONFIG_CONTACT_EDIT=n CONFIG_DMR_PRIVACY=n CONFIG_DMR_EMERGENCY=n CONFIG_DMR_ROAMING=n CONFIG_DMR_TRUNK=n CONFIG_DMR_GPS=n \
+CONFIG_DMR_TALKER_ALIAS=n CONFIG_APRS_REGION_EU=y"
 
 tools/prepare.sh >/dev/null
 tar cz --exclude=.git -C build/rf . | $SSH "rm -rf $FW && mkdir $FW && tar xz -C $FW"

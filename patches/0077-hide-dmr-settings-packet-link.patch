@@ -1,0 +1,452 @@
+diff --git a/config/features.mk b/config/features.mk
+index 41e7ff4..90bb4a8 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -370,6 +370,9 @@ CONFIG_PKT_RX_WIDE ?= y
+ # instead of an air session's soft modem and framer (about an eighth of the CPU, DM32-packet docs/FSK-RX-CPU.md). Off:
+ # the session as before. Needs PKT
+ CONFIG_PKT_C4_TAP ?= n
++# DM32-packet: APRS's region Europe (144.800 MHz) out of the box instead of North America (144.390). A radio's saved
++# region stays as it is
++CONFIG_APRS_REGION_EU ?= n
+ # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
+ # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
+ # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
+@@ -385,7 +388,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP MBE2400 CODEC_HOST
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP APRS_REGION_EU MBE2400 CODEC_HOST
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index ea2ad9d..6115892 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -27,7 +27,7 @@ aprs_state_t aprs_s RFOUNDRY_CPU_RAM;	// CPU only
+ void aprs_cfg_default(aprs_cfg_t *c)
+ {
+ 	memset(c, 0, sizeof(*c));
+-	c->region = APRS_REGION_NA;
++	c->region = CONFIG_APRS_REGION_EU ? APRS_REGION_EU : APRS_REGION_NA;	// the build's (CONFIG_APRS_REGION_EU)
+ 	c->ssid = APRS_SSID_DEFAULT;
+ 	c->sym_table = '/';
+ 	c->sym_code = '[';
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 11e8e77..513cd2f 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -117,7 +117,7 @@ uint8_t aprs_modem(void);
+ // False for a mode this radio can't carry. KISS SETHW and the debug link both come here
+ bool aprs_set_modem(uint8_t mode, bool persist, uint32_t now_ms);
+ #if CONFIG_PKT
+-#define APRS_PKT_MODE_DEFAULT	3u	// C4FSK 9600
++#define APRS_PKT_MODE_DEFAULT	6u	// AFSK 1200 (PKT_MODE_AFSK1200): what every packet station runs
+ #define APRS_PKT_TXDELAY_DEFAULT 10u	// 100 ms: the hat decodes every frame down to 50 ms (docs/TURNAROUND.md)
+ #define APRS_PKT_PERSIST_DEFAULT 63u
+ #define APRS_PKT_SLOT_DEFAULT	10u	// 100 ms
+diff --git a/core/config.h b/core/config.h
+index 251c497..01b04f8 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -366,6 +366,10 @@
+ #ifndef CONFIG_PKT_RX_WIDE
+ #define CONFIG_PKT_RX_WIDE		1
+ #endif
++// DM32-packet: APRS's default region Europe (144.800) instead of North America; off by default
++#ifndef CONFIG_APRS_REGION_EU
++#define CONFIG_APRS_REGION_EU		0
++#endif
+ // DM32-packet: 9600CI received on the tap by pkt_gfsk (4 levels, 8 kHz) instead of an air session; off by default
+ #ifndef CONFIG_PKT_C4_TAP
+ #define CONFIG_PKT_C4_TAP		0
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 53aa0a4..ba6bf0a 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -4822,16 +4822,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+ msgstr "Modo predeterminado"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_PERSISTENCE"
+-msgid "Persistence"
+-msgstr "Persistencia"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_SLOT_TIME"
+-msgid "Slot time"
+-msgstr "Tiempo de ranura"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_SESSION_HOLD"
+ msgid "Session holds beacons"
+@@ -4847,6 +4837,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+ msgid "Link settings"
+ msgstr "Ajustes de enlace"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_PERSISTENCE"
++msgid "Persistence"
++msgstr "Persistencia"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SLOT_TIME"
++msgid "Slot time"
++msgstr "Tiempo de ranura"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_BUSY_DETECT"
+ msgid "Busy detect"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index f76ea25..7cbc877 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -4822,16 +4822,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+ msgstr "Mode par défaut"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_PERSISTENCE"
+-msgid "Persistence"
+-msgstr "Persistance"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_SLOT_TIME"
+-msgid "Slot time"
+-msgstr "Durée de créneau"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_SESSION_HOLD"
+ msgid "Session holds beacons"
+@@ -4847,6 +4837,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+ msgid "Link settings"
+ msgstr "Réglages liaison"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_PERSISTENCE"
++msgid "Persistence"
++msgstr "Persistance"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SLOT_TIME"
++msgid "Slot time"
++msgstr "Durée de créneau"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_BUSY_DETECT"
+ msgid "Busy detect"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index e4c2836..3c77e7d 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -4822,16 +4822,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+ msgstr "Modo predefinito"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_PERSISTENCE"
+-msgid "Persistence"
+-msgstr "Persistenza"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_SLOT_TIME"
+-msgid "Slot time"
+-msgstr "Tempo di slot"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_SESSION_HOLD"
+ msgid "Session holds beacons"
+@@ -4847,6 +4837,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+ msgid "Link settings"
+ msgstr "Impostazioni link"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_PERSISTENCE"
++msgid "Persistence"
++msgstr "Persistenza"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SLOT_TIME"
++msgid "Slot time"
++msgstr "Tempo di slot"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_BUSY_DETECT"
+ msgid "Busy detect"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index b5e10f3..2e4d5c6 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -4824,16 +4824,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+ msgstr "默认模式"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_PERSISTENCE"
+-msgid "Persistence"
+-msgstr "持续度"
+-
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_SLOT_TIME"
+-msgid "Slot time"
+-msgstr "时隙"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_SESSION_HOLD"
+ msgid "Session holds beacons"
+@@ -4849,6 +4839,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+ msgid "Link settings"
+ msgstr "链路设置"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_PERSISTENCE"
++msgid "Persistence"
++msgstr "持续度"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_SLOT_TIME"
++msgid "Slot time"
++msgstr "时隙"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_BUSY_DETECT"
+ msgid "Busy detect"
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 85b4716..4e1bc8d 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6672,7 +6672,8 @@ static bool tool_shown(uint16_t i)
+ 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
+ #endif
+ 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
+-	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR) && i != T_APRS));
++	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR) && i != T_APRS &&
++				i != T_ROAM));	// DMR roaming: no DMR calls in DM32-packet
+ }
+ 
+ static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
+@@ -6902,7 +6903,14 @@ static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1
+ #if CONFIG_KEY_ASSIGN
+ // Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
+ // emergency is hold to activate, so a long press only
+-static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITOR, KEYFN_TALK_TARGET, KEYFN_POWER,
++// DMR_KEYS: the DMR functions (talk target, call back, the talkgroup label); not with the packet modes (DM32-packet: no
++// DMR calls)
++#define DMR_KEYS	(CONFIG_DMR && !CONFIG_PKT)
++static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITOR,
++#if DMR_KEYS
++					 KEYFN_TALK_TARGET,
++#endif
++					 KEYFN_POWER,
+ 					 KEYFN_ZONE_UP, KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
+ 					 KEYFN_SPLIT,
+ 					 KEYFN_KEY_LOCK,
+@@ -6913,7 +6921,7 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
+ #if CONFIG_VFO_FM || CONFIG_VFO_DMR
+ 					 KEYFN_COPY_VFO, KEYFN_VFO_TOGGLE,
+ #endif
+-#if CONFIG_DMR
++#if DMR_KEYS
+ 					 KEYFN_CALL_BACK, KEYFN_TALK_LABEL,
+ #endif
+ #if CONFIG_DUAL_WATCH
+@@ -6921,7 +6929,10 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
+ #endif
+ };
+ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
+-	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
++	TRN(KEYFN_VALUE_MONITOR, "Monitor"),
++#if DMR_KEYS
++					     TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
++#endif
+ 					     TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
+ 					TRN(KEYFN_VALUE_NEXT_ZONE, "Next zone"),
+ 					TRN(KEYFN_VALUE_PREV_ZONE, "Prev zone"), TRN(WORD_SCAN, "Scan"),
+@@ -6935,7 +6946,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
+ 					     TRN(KEYFN_VALUE_COPY_TO_VFO, "Copy to VFO"),
+ 					TRN(KEYFN_VALUE_VFO_CHANNEL, "VFO/Channel"),
+ #endif
+-#if CONFIG_DMR
++#if DMR_KEYS
+ 					     TRN(KEYFN_VALUE_CALL_BACK, "Call back"),
+ 					TRN(KEYFN_VALUE_TG_NAME_NUMBER, "TG name / number"),
+ #endif
+@@ -6943,17 +6954,21 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
+ 					     TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),
+ #endif
+ };
+-static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
++static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE,
++#if DMR_KEYS
++					KEYFN_TALK_TARGET,
++#endif
++					KEYFN_POWER, KEYFN_ZONE_UP,
+ 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
+ 					KEYFN_SPLIT,
+-#if CONFIG_DMR_EMERGENCY
++#if CONFIG_DMR_EMERGENCY && DMR_KEYS
+ 					KEYFN_EMERGENCY,
+ #endif
+ 					KEYFN_KEY_LOCK, KEYFN_HOME_ZONE,
+ #if CONFIG_VFO_FM || CONFIG_VFO_DMR
+ 					KEYFN_COPY_VFO, KEYFN_VFO_TOGGLE,
+ #endif
+-#if CONFIG_DMR
++#if DMR_KEYS
+ 					KEYFN_CALL_BACK, KEYFN_TALK_LABEL,
+ #endif
+ #if CONFIG_DUAL_WATCH
+@@ -6961,12 +6976,15 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
+ #endif
+ };
+ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
+-	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
++#if DMR_KEYS
++	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
++#endif
++	TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
+ 					    TRN(KEYFN_VALUE_NEXT_ZONE, "Next zone"),
+ 					TRN(KEYFN_VALUE_PREV_ZONE, "Prev zone"), TRN(WORD_SCAN, "Scan"),
+ 					TRN(KEYFN_VALUE_SCAN_SKIP, "Scan skip"), TRN(KEYFN_VALUE_MONITOR_TOGGLE, "Monitor toggle"),
+ 					TRN(KEYFN_VALUE_TALKAROUND, "Talkaround/Rev"),
+-#if CONFIG_DMR_EMERGENCY
++#if CONFIG_DMR_EMERGENCY && DMR_KEYS
+ 					    TRN(TITLE_EMERGENCY, "Emergency"),
+ #endif
+ 					    TRN(WORD_KEY_LOCK, "Key lock"), TRN(KEYFN_VALUE_HOME_ZONE, "Home zone"),
+@@ -6974,7 +6992,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
+ 					    TRN(KEYFN_VALUE_COPY_TO_VFO, "Copy to VFO"),
+ 					TRN(KEYFN_VALUE_VFO_CHANNEL, "VFO/Channel"),
+ #endif
+-#if CONFIG_DMR
++#if DMR_KEYS
+ 					    TRN(KEYFN_VALUE_CALL_BACK, "Call back"),
+ 					TRN(KEYFN_VALUE_TG_NAME_NUMBER, "TG name / number"),
+ #endif
+@@ -6983,9 +7001,14 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
+ #endif
+ };
+ #endif
++#if CONFIG_PKT
++static const int16_t v_updown[] = { 0, 1 };	// DM32-packet: no talk targets (no DMR calls)
++static const tr_id_t n_updown[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TRN(WORD_ZONE, "Zone") };
++#else
+ static const int16_t v_updown[] = { 0, 1, 2 };
+ static const tr_id_t n_updown[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TRN(WORD_ZONE, "Zone"),
+ 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target") };
++#endif
+ #if CONFIG_VFO
+ // 1 step = 10 Hz
+ static const int16_t v_step[] = { 0, 250, 500, 625,
+@@ -7317,6 +7340,8 @@ static const set_group_t groups[] = {
+ 	GROUP_T(TRN(SET_ROW_TALK_LISTEN, "Talk & listen"), TRN(SET_TITLE_TALK_LISTEN, "Talk & Listen"), s_talk),
+ #if CONFIG_DMR && CONFIG_DMR_PRIVACY
+ 		GROUP(TRN(SET_ROW_PRIVACY, "Privacy"), s_privacy),
++#elif CONFIG_PKT
++		// DM32-packet: no row (DMR privacy is out); the groups after it move up a key
+ #else
+ 		// Privacy compiled out: a row with no settings keeps the groups after it on their keys (settings_select)
+ 		{ TRN(SET_ROW_PRIVACY, "Privacy"), TRN(SET_ROW_PRIVACY, "Privacy"), NULL, 0 },
+@@ -7355,6 +7380,16 @@ static uint16_t hwopt_visible(void)
+ // shown disabled
+ static bool set_hidden(const set_item_t *s)
+ {
++#if CONFIG_PKT
++	// DM32-packet keeps the DMR stack only under IP over USB: no DMR calls, messages or data for the user, so none of
++	// their settings
++	if (s->type == ST_ACTION ? s->id == SA_DATA_SERVICES :
++	    s->id == UI_SET_HOTSPOT_AUTO || s->id == UI_SET_CHECK_REPLY || s->id == UI_SET_ALERT_ANSWER ||
++	    s->id == UI_SET_POS_DMR_CALLS || s->id == UI_SET_POS_REPLY || s->id == UI_SET_REPLY_S ||
++	    s->id == UI_SET_HEAR_ALL_DEFAULT || s->id == UI_SET_ALIAS_SHOW || s->id == UI_SET_LABEL_FIRST ||
++	    (s->id >= UI_SET_SIG_DMR && s->id <= UI_SET_SIG_DMR_LAST))
++		return true;
++#endif
+ #if RFOUNDRY_HWOPTS
+ 	if (s->type == ST_ACTION && s->id == SA_HARDWARE)
+ 		return hwopt_visible() == 0;	// none, or every one detected
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index f631e1a..a24880b 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -26,11 +26,12 @@ void ui_menus_packet_text_key(const input_event_t *ev);
+ 
+ void item_num_set(ui_item_t *it, uint16_t n);	// ui_menus.c: 1-9, 0 for the 10th, the rest none
+ 
+-// Every row on the two screens: Packet (PK_TERM..PK_LINK) and its Link settings (PK_FRACK..PK_PACLEN)
+-enum { PK_TERM, PK_MON, PK_MAIL, PK_MODE, PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_KISS, PK_HOLD, PK_SSID, PK_BBS, PK_LINK,
+-       PK_FRACK, PK_RETRY, PK_MAXFRAME, PK_PACLEN, PK_BUSY, PK_ALL };
+-#define PK_COUNT	PK_FRACK		// Packet's rows
+-#define PK_LINK_COUNT	(PK_ALL - PK_FRACK)	// Link settings' rows
++// Every row on the two screens: Packet (PK_TERM..PK_LINK) and its Link settings (PK_TXDELAY..PK_BUSY): the channel
++// access timing there with the connected-mode link's
++enum { PK_TERM, PK_MON, PK_MAIL, PK_MODE, PK_KISS, PK_HOLD, PK_SSID, PK_BBS, PK_LINK,
++       PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_FRACK, PK_RETRY, PK_MAXFRAME, PK_PACLEN, PK_BUSY, PK_ALL };
++#define PK_COUNT	PK_TXDELAY		// Packet's rows
++#define PK_LINK_COUNT	(PK_ALL - PK_TXDELAY)	// Link settings' rows
+ static char bbs_edit[12];	// the Mail BBS being typed
+ enum { PICK_CONNECT, PICK_BBS };	// SCR_PKT_PICK's arg: what the station is for
+ static void pick_open(uint8_t what);
+@@ -67,17 +68,20 @@ static void sb_ms(sbuf_t *b, uint32_t ms)
+ 	sb_str(b, " ms");
+ }
+ 
+-// Row i of either screen (i counts from PK_TERM or PK_FRACK); n = its place on its screen, from 1
++// Row i of either screen (i counts from PK_TERM or PK_TXDELAY); n = its place on its screen, from 1
+ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ {
+-	static const tr_id_t names[PK_ALL] = { TRN(PACKET_LABEL_TERMINAL, "Terminal"), TRN(PACKET_LABEL_MONITOR,
+-		"Monitor"), TRN(PACKET_LABEL_MAIL, "Mail"), TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"), TRX(PACKET_LABEL_TXDELAY,
+-		"TXDELAY"), TRN(PACKET_LABEL_PERSISTENCE, "Persistence"), TRN(PACKET_LABEL_SLOT_TIME, "Slot time"),
+-		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(PACKET_LABEL_SESSION_HOLD, "Session holds beacons"),
+-		TRX(APRS_LABEL_SSID, "SSID"), TRN(PACKET_LABEL_MAIL_BBS, "Mail BBS"), TRN(PACKET_LABEL_LINK_SETTINGS,
+-		"Link settings"), TRX(PACKET_LABEL_FRACK, "FRACK"), TRX(PACKET_LABEL_RETRY, "RETRY"),
+-		TRX(PACKET_LABEL_MAXFRAME, "MAXFRAME"), TRX(PACKET_LABEL_PACLEN, "PACLEN"), TRN(PACKET_LABEL_BUSY_DETECT,
+-		"Busy detect") };
++	static const tr_id_t names[PK_ALL] = { [PK_TERM] = TRN(PACKET_LABEL_TERMINAL, "Terminal"),
++		[PK_MON] = TRN(PACKET_LABEL_MONITOR, "Monitor"), [PK_MAIL] = TRN(PACKET_LABEL_MAIL, "Mail"),
++		[PK_MODE] = TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"),
++		[PK_KISS] = TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"),
++		[PK_HOLD] = TRN(PACKET_LABEL_SESSION_HOLD, "Session holds beacons"), [PK_SSID] = TRX(APRS_LABEL_SSID, "SSID"),
++		[PK_BBS] = TRN(PACKET_LABEL_MAIL_BBS, "Mail BBS"),
++		[PK_LINK] = TRN(PACKET_LABEL_LINK_SETTINGS, "Link settings"),
++		[PK_TXDELAY] = TRX(PACKET_LABEL_TXDELAY, "TXDELAY"), [PK_PERSIST] = TRN(PACKET_LABEL_PERSISTENCE, "Persistence"),
++		[PK_SLOT] = TRN(PACKET_LABEL_SLOT_TIME, "Slot time"), [PK_FRACK] = TRX(PACKET_LABEL_FRACK, "FRACK"),
++		[PK_RETRY] = TRX(PACKET_LABEL_RETRY, "RETRY"), [PK_MAXFRAME] = TRX(PACKET_LABEL_MAXFRAME, "MAXFRAME"),
++		[PK_PACLEN] = TRX(PACKET_LABEL_PACLEN, "PACLEN"), [PK_BUSY] = TRN(PACKET_LABEL_BUSY_DETECT, "Busy detect") };
+ 	aprs_cfg_t c;
+ 	ui_svc_aprs_cfg(&c);
+ 	item_num_set(it, n);
+@@ -188,14 +192,14 @@ const ui_scr_def_t ui_packet_screen = {
+ 	.count = packet_count, .item = packet_item, .select = packet_select,
+ };
+ 
+-// Packet > Link settings: the connected-mode link's timers and sizes (the serial terminal's FRACK, RETRY, MAXFRAME,
++// Packet > Link settings: the channel access timing (TXDELAY, persistence, slot time), the connected-mode link's timers and sizes (the serial terminal's FRACK, RETRY, MAXFRAME,
+ // PACLEN set the same ones), and how C4FSK and GFSK judge the channel busy before sending
+ static uint16_t link_count(void) { return PK_LINK_COUNT; }
+-static void link_item(uint16_t i, ui_item_t *it) { row_item((uint16_t)(PK_FRACK + i), (uint16_t)(i + 1u), it); }
++static void link_item(uint16_t i, ui_item_t *it) { row_item((uint16_t)(PK_TXDELAY + i), (uint16_t)(i + 1u), it); }
+ static void link_select(uint16_t i, bool hold)
+ {
+ 	if (i < PK_LINK_COUNT)
+-		row_select((uint16_t)(PK_FRACK + i), hold);
++		row_select((uint16_t)(PK_TXDELAY + i), hold);
+ }
+ 
+ const ui_scr_def_t ui_pkt_link_screen = {
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index d46db1e..bba85c6 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -34,7 +34,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | APRS mode | Off (the default), Scan or Hold; **OK** steps on, holding **OK** steps back. Hold: the radio stays on the APRS frequency in FM, whatever channel you picked, so it hears messages, acknowledgments, stations and Chat (see APRS mode below). Scan: the radio listens to your channel and the APRS frequency in turn, so you keep your channel and still hear APRS (see APRS scan below); not offered while KISS on USB is on. Off: the channel is back as it was. Radios that can receive APRS; dimmed on radios that can't send APRS over the air |
+ | Send position now | One position at once |
+ | Automatic beacons | On: positions go out by themselves (see Triggers) |
+-| Frequency | Your region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575, Japan 144.660, China 144.640 MHz, or Custom. Press OK to step through them. After China, the radio asks for a custom frequency: type the digits (145570 for 145.570 MHz) and press OK. Press OK without typing to keep the custom frequency you set before. Back takes back a digit, then cancels. You can also set the frequency in the Codeplug Editor's APRS table (TX MHz); the radio takes the new frequency at start-up and whenever a codeplug is written. The first time the radio reads a codeplug frequency, after installing or updating the firmware, the radio keeps its own frequency. To use the codeplug frequency, choose that frequency here |
++| Frequency | Your region (North America out of the box; Europe in a build with `CONFIG_APRS_REGION_EU`): N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575, Japan 144.660, China 144.640 MHz, or Custom. Press OK to step through them. After China, the radio asks for a custom frequency: type the digits (145570 for 145.570 MHz) and press OK. Press OK without typing to keep the custom frequency you set before. Back takes back a digit, then cancels. You can also set the frequency in the Codeplug Editor's APRS table (TX MHz); the radio takes the new frequency at start-up and whenever a codeplug is written. The first time the radio reads a codeplug frequency, after installing or updating the firmware, the radio keeps its own frequency. To use the codeplug frequency, choose that frequency here |
+ | Power | As channel: APRS transmits at the radio's current power level. Or pick a level of its own, for example a low one for a nearby digipeater. Dimmed on radios that can't send APRS over the air |
+ | Path | How far digipeaters pass your packets on: None, WIDE1-1, WIDE1-1,WIDE2-1 (the default), WIDE2-1 or WIDE2-2. See Path below. Dimmed on radios that can't send APRS over the air |
+ | TXDELAY | How long the radio sends flags before each APRS packet: 50 ms to 1 s, 300 ms by default. Stations in APRS scan (below) look at the APRS frequency for about 150 ms at a time, so keep it at 250 ms or more for them to hear you. APRS's own: the Packet menu's TXDELAY is for PACKET channels. **OK** steps up, holding **OK** steps down. Dimmed on radios that can't send APRS over the air |
