@@ -1,0 +1,315 @@
+diff --git a/core/codeplug/codeplug.c b/core/codeplug/codeplug.c
+index cf717de..25c818b 100644
+--- a/core/codeplug/codeplug.c
++++ b/core/codeplug/codeplug.c
+@@ -836,6 +836,22 @@ static uint8_t scan_blk[CONTACTS_PER_READ * CONTACT_SIZE];
+ static bool in_scan;
+ _Static_assert(CHANNELS_PER_READ * CH_SIZE <= sizeof scan_blk, "channel block");
+ 
++// A record the lists leave out (codeplug_channel_listed): a DMR channel with the packet modes
++#define CH_UNLISTED(r)	(CONFIG_PKT && (r)[CH_MODE] == 1u)
++
++bool codeplug_channel_listed(uint16_t number)
++{
++	if (source == CODEPLUG_BUILTIN)
++		return number >= 1 && number <= builtin_count;	// FM, every one
++	if (source != CODEPLUG_OPENFW)
++		return false;
++	uint8_t r[CH_MODE + 1u];
++	storage_lock();
++	bool ok = is_used(number) && (!CONFIG_PKT || flash_read(channel_addr(number), r, sizeof(r)));
++	storage_unlock();
++	return ok && !(CONFIG_PKT && CH_UNLISTED(r));
++}
++
+ bool codeplug_channel_used(uint16_t number)
+ {
+ 	return source == CODEPLUG_BUILTIN ? number >= 1 && number <= builtin_count : source == CODEPLUG_OPENFW && is_used(number);
+@@ -886,14 +902,18 @@ bool codeplug_channel_names_each(codeplug_name_fn fn, void *ctx, bool names)
+ 			hi--;
+ 		}
+ 		in_scan = true;
+-		ok = table || !names || nested || lo > hi ||
++		// The unlisted records (CH_UNLISTED) are read even for used-only: their mode decides
++		bool read = names || CONFIG_PKT;
++		ok = table || !read || nested || lo > hi ||
+ 		     flash_read(channel_addr(lo), scan_blk, (uint32_t)(hi - lo + 1u) * CH_SIZE);
+ 		for (uint16_t k = first; k < first + n && ok && go; k++) {
+ 			const char *got = NULL;
+-			if (!names && (table || is_used(k))) {
+-				got = "";
++			if (!table && !nested && is_used(k) && CH_UNLISTED(&scan_blk[(k - lo) * CH_SIZE])) {
++				got = NULL;
++			} else if (!names && (table || is_used(k))) {
++				got = !table && nested && !codeplug_channel_listed(k) ? NULL : "";
+ 			} else if (table || nested) {
+-				got = codeplug_channel_name(k, name) ? name : NULL;
++				got = codeplug_channel_name(k, name) && codeplug_channel_listed(k) ? name : NULL;
+ 			} else if (is_used(k)) {
+ 				copy_name(name, &scan_blk[(k - lo) * CH_SIZE + CH_NAME], CODEPLUG_NAME_LEN);
+ 				got = name;
+diff --git a/core/codeplug/codeplug.h b/core/codeplug/codeplug.h
+index 687e41c..8aab147 100644
+--- a/core/codeplug/codeplug.h
++++ b/core/codeplug/codeplug.h
+@@ -124,6 +124,10 @@ bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1]);
+ bool codeplug_base_copy(uint16_t from, uint16_t to);
+ // Whether a channel number holds a channel, from the in-use bitmap: no flash read
+ bool codeplug_channel_used(uint16_t number);
++// Whether the lists show channel number (it holds one, of a mode this build lists). DM32-packet (CONFIG_PKT) lists no
++// DMR channel: it stays in the codeplug and its zones, but no list, search or step reaches it (no DMR calls here).
++// codeplug_channel_names_each leaves the unlisted ones out (NULL) too
++bool codeplug_channel_listed(uint16_t number);
+ // Every channel 1..codeplug_channel_count() in order with its name, NULL for an empty number, a few records per flash
+ // read (as codeplug_contacts_each, whose rules fn follows). names false: only which numbers are used, from the in-use
+ // bitmap without a flash read; the name is "" then. False when the codeplug can't be read
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 9bbb075..118b9e6 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -844,6 +844,9 @@ static bool channel_read(uint16_t number, channel_t *ch)
+ 	if (!codeplug_channel(number, ch)) {
+ 		return false;
+ 	}
++	if (CONFIG_PKT && ch->mode == RADIO_MODE_DMR) {
++		return false;	// DM32-packet: a DMR channel stays in the codeplug, unlisted (codeplug_channel_listed)
++	}
+ #if CONFIG_P25
+ 	radio_p25_take(ch);
+ #endif
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index ed5c3ad..9c92f84 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -4797,6 +4797,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
+ msgid "Old codeplug kept: edit again"
+ msgstr "Codeplug anterior en uso: edita de nuevo"
+ 
++#: core/ui/ui_menus.c
++msgctxt "CPLUG_ASK_OTHER_FIRMWARE_PKT"
++msgid "Another firmware's codeplug? Start new erases your callsign and boot text; channels and zones stay. Back up first."
++msgstr "¿Codeplug de otro firmware? Crear nuevo borra tu indicativo y el texto de inicio; los canales y zonas se quedan. Haz antes una copia."
++
+ #: core/ui/ui_menus.c
+ msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
+ msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 262d7d9..e0507c4 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -4797,6 +4797,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
+ msgid "Old codeplug kept: edit again"
+ msgstr "Ancien codeplug : refaire"
+ 
++#: core/ui/ui_menus.c
++msgctxt "CPLUG_ASK_OTHER_FIRMWARE_PKT"
++msgid "Another firmware's codeplug? Start new erases your callsign and boot text; channels and zones stay. Back up first."
++msgstr "Codeplug d'un autre firmware ? Nouveau efface votre indicatif et le texte de démarrage ; les canaux et zones restent. Sauvegardez d'abord."
++
+ #: core/ui/ui_menus.c
+ msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
+ msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 861583e..8f58346 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -4797,6 +4797,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
+ msgid "Old codeplug kept: edit again"
+ msgstr "Codeplug precedente in uso: rifai la modifica"
+ 
++#: core/ui/ui_menus.c
++msgctxt "CPLUG_ASK_OTHER_FIRMWARE_PKT"
++msgid "Another firmware's codeplug? Start new erases your callsign and boot text; channels and zones stay. Back up first."
++msgstr "Codeplug di un altro firmware? Crea nuovo cancella nominativo e testo di avvio; canali e zone restano. Fai prima una copia."
++
+ #: core/ui/ui_menus.c
+ msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
+ msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 58e88ac..03d1e0a 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -4799,6 +4799,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
+ msgid "Old codeplug kept: edit again"
+ msgstr "保留旧电台频率：请重新编辑"
+ 
++#: core/ui/ui_menus.c
++msgctxt "CPLUG_ASK_OTHER_FIRMWARE_PKT"
++msgid "Another firmware's codeplug? Start new erases your callsign and boot text; channels and zones stay. Back up first."
++msgstr "其他固件的码表？新建会清除呼号和开机文字；信道和区域保留。请先备份。"
++
+ #: core/ui/ui_menus.c
+ msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
+ msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index c5baa2f..8ae4f1f 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2470,6 +2470,8 @@ void ui_app_key(const input_event_t *ev)
+ 		return;
+ 	}
+ 	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_LONG) {
++		if (CONFIG_PKT)
++			return;		// DM32-packet: no talk targets (no DMR calls), so nothing, not a DMR toast
+ 		if (!CONFIG_DMR || view->ch.mode != RADIO_MODE_DMR)
+ 			ui_toast(TR(TALK_WHY_DMR_CHANNELS_ONLY, "Talk target: DMR channels only"));
+ 		else if (stack[sp].scr != SCR_PICKER)
+diff --git a/core/ui/ui_dual.c b/core/ui/ui_dual.c
+index 1943ab4..20c95c6 100644
+--- a/core/ui/ui_dual.c
++++ b/core/ui/ui_dual.c
+@@ -1316,7 +1316,8 @@ static bool pick_raw_label(uint16_t raw, char *buf, uint8_t len)
+ 		sb_str(&b, TR(WORD_ZONE, "Zone"));
+ 		return true;
+ 	}
+-	if (!pick_z_ok || raw - 1u >= z->count || !codeplug_channel_name(z->channels[raw - 1u], name))
++	if (!pick_z_ok || raw - 1u >= z->count || !codeplug_channel_name(z->channels[raw - 1u], name) ||
++	    !codeplug_channel_listed(z->channels[raw - 1u]))
+ 		return false;
+ 	sb_u32(&b, z->channels[raw - 1u], 1);
+ 	sb_chr(&b, ' ');
+diff --git a/core/ui/ui_find.c b/core/ui/ui_find.c
+index 24c36b8..4ce7dfb 100644
+--- a/core/ui/ui_find.c
++++ b/core/ui/ui_find.c
+@@ -212,7 +212,8 @@ void ui_find_run(void)
+ 	// 2. Names: channels in this zone
+ 	uint8_t found = 0;
+ 	for (uint16_t i = 0; have_zone && i < zone.count && found < 4; i++) {
+-		if (codeplug_channel_name(zone.channels[i], rec_name) && ui_t9_match(rec_name, query)) {
++		if (codeplug_channel_name(zone.channels[i], rec_name) && codeplug_channel_listed(zone.channels[i]) &&
++		    ui_t9_match(rec_name, query)) {
+ 			add(FR_CHANNEL, i);
+ 			found++;
+ 		}
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 5b02df7..a2f0ea5 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -1668,7 +1668,7 @@ static bool zone_raw_label(uint16_t raw, char *buf, uint8_t len)
+ 	}
+ #endif
+ 	uint16_t pos = (uint16_t)(raw - ZE_ADD);
+-	if (pos >= z->count || !codeplug_channel_name(z->channels[pos], name))
++	if (pos >= z->count || !codeplug_channel_name(z->channels[pos], name) || !codeplug_channel_listed(z->channels[pos]))
+ 		return false;
+ 	sb_u32(&b, pos + 1u, 1);
+ 	sb_chr(&b, ' ');
+@@ -2660,7 +2660,7 @@ static bool chlist_raw_label(uint16_t raw, char *buf, uint8_t len)
+ 		str_copy(buf, len, TR(CHAN_ROW_NEW_FROM_CURRENT, "New from current"));
+ 		return true;
+ 	}
+-	if (!codeplug_channel_name(CHLIST_NUM(raw), name))
++	if (!codeplug_channel_name(CHLIST_NUM(raw), name) || !codeplug_channel_listed(CHLIST_NUM(raw)))
+ 		return false;
+ 	ch_label(CHLIST_NUM(raw), name, buf, len);
+ 	return true;
+@@ -2694,7 +2694,8 @@ static void ch_rows(uint16_t first, const zone_t *skip, ui_raw_fn fn, void *ctx,
+ 
+ static bool chlist_raw_used(uint16_t raw)
+ {
+-	return (CHLIST_NEW && raw == 0) || codeplug_channel_used(CHLIST_NUM(raw));
++	return (CHLIST_NEW && raw == 0) || (codeplug_channel_used(CHLIST_NUM(raw)) &&
++					    (!CONFIG_PKT || codeplug_channel_listed(CHLIST_NUM(raw))));
+ }
+ 
+ static void chlist_raw_each(ui_raw_fn fn, void *ctx, bool labels)
+@@ -4525,7 +4526,7 @@ static bool zpick_raw_label(uint16_t raw, char *buf, uint8_t len)
+ {
+ 	uint16_t num = (uint16_t)(raw + 1u);
+ 	char name[CODEPLUG_NAME_LEN + 1];
+-	if (zone_list_find(&ze_z, num) >= 0 || !codeplug_channel_name(num, name))
++	if (zone_list_find(&ze_z, num) >= 0 || !codeplug_channel_name(num, name) || !codeplug_channel_listed(num))
+ 		return false;
+ 	ch_label(num, name, buf, len);
+ 	return true;
+@@ -8542,8 +8543,14 @@ static void cpf_select(uint16_t i, bool hold)
+ 
+ static const char *cpf_body(void)
+ {
++#if CONFIG_PKT
++	// DM32-packet: no contacts or DMR ID to speak of; the callsign is what is lost (codeplug-native.md 2: Start new)
++	return TR(CPLUG_ASK_OTHER_FIRMWARE_PKT,
++		"Another firmware's codeplug? Start new erases your callsign and boot text; channels and zones stay. Back up first.");
++#else
+ 	return TR(CPLUG_ASK_OTHER_FIRMWARE,
+ 		"Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first.");
++#endif
+ }
+ 
+ static const ui_scr_def_t cpf_screen = {
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 7cba8d3..01afc23 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1579,6 +1579,35 @@ static void test_packet_bw_follows_mode(void)
+ 	chan.bw = RADIO_BW_25K;
+ }
+ 
++#if CONFIG_PKT
++// A DMR channel stays in the codeplug and its zone but the radio never lands on it (DM32-packet: no DMR calls): a step
++// passes over it, a pick of its place is refused, a zone that starts with it starts on the next one
++static void test_dmr_channel_hidden(void)
++{
++	reset();
++	chan.mode = RADIO_MODE_DMR;	// channel 1
++	chan2 = chan;
++	chan2.mode = RADIO_MODE_FM;
++	chan2.rx_hz = chan2.tx_hz = CH2_HZ;
++	zone.count = 2;
++	zone.channels[1] = 2;
++	radio_sm_init(&sm, now);
++	run(500);
++	CHECK(sm.view.channel_number == 2 && sm.view.ch.mode == RADIO_MODE_FM && hw.rx_hz == CH2_HZ);
++	req(RREQ_ZONE_POS, 0);
++	run(200);
++	CHECK(sm.view.channel_number == 2);
++	req(RREQ_CH_STEP, 1);
++	run(200);
++	CHECK(sm.view.channel_number == 2 && sm.view.ch.mode == RADIO_MODE_FM);
++	req(RREQ_CH_STEP, -1);
++	run(200);
++	CHECK(sm.view.channel_number == 2);
++	chan.mode = RADIO_MODE_FM;
++	zone.count = 1;
++}
++#endif
++
+ // The stations offered for a connect (aprs_pkt_stations): heard on the PACKET channel (RAM), connected to (saved with
+ // the settings, newest first), each once
+ // 9600CI keyed in plain FM by the software modulator (the switch's default): the job keys in FM with no sub-tone, hands
+@@ -4172,6 +4201,9 @@ int main(void)
+ 	test_packet_carrier_led();
+ 	test_packet_rx_wide();
+ 	test_packet_bw_follows_mode();
++#if CONFIG_PKT
++	test_dmr_channel_hidden();
++#endif
+ 	test_packet_fm_c4();
+ 	test_packet_fm_gfsk();
+ 	test_packet_gfsk9600();
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 10ad78f..dea4ed1 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -1516,12 +1516,19 @@ bool codeplug_channel_used(uint16_t number)
+ 	return codeplug_channel(number, &ch);
+ }
+ 
++// As the codeplug's: a DMR channel isn't listed with the packet modes
++bool codeplug_channel_listed(uint16_t number)
++{
++	channel_t ch;
++	return codeplug_channel(number, &ch) && !(CONFIG_PKT && ch.mode == RADIO_MODE_DMR);
++}
++
+ bool codeplug_channel_names_each(codeplug_name_fn fn, void *ctx, bool names)
+ {
+ 	char name[CODEPLUG_NAME_LEN + 1];
+ 	uint16_t top = codeplug_channel_count();
+ 	for (uint16_t n = 1; n <= top; n++) {
+-		bool used = codeplug_channel_name(n, name);
++		bool used = codeplug_channel_name(n, name) && codeplug_channel_listed(n);
+ 		if (!fn(n, !used ? NULL : names ? name : "", ctx))
+ 			break;
+ 	}
