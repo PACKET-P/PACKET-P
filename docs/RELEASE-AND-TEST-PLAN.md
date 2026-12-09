@@ -215,7 +215,8 @@ Our site has no build service. It installs only the release images it carries (`
     - The site's `tools/release_version.py`, the flasher's copy of the rule (`version.js` `releaseKey`) and their
       tests use `vMAJOR.MINOR.PATCH[bN]`.
   - Still to do:
-    - The flasher checks `product=packetp` before trusting a radio's `release=`.
+    - ~~The flasher checks `product=packetp` before trusting a radio's `release=`~~: done 2026-12-09 (packetp-site
+      d197a32, `isPacketP`): the editor's update offer and the flasher's release matching are for PACKET/P radios only.
     - The Pages build also downloads the newest beta's files, and `release.js` installs the one `?version=` names.
     - The Pages workflow runs on a release and a pre-release being published.
 - **Release files:** RadioFoundry's `tools/release.py` names its outputs `rfoundry-<board>-<version>.bin/.json`. Our
