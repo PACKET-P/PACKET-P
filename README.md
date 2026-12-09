@@ -2,6 +2,10 @@
 
 PACKET/P is a "packet first" firmware for the Baofeng DM-32UV, based on the [RadioFoundry](https://github.com/radiofoundry/radiofoundry) project.
 
+- **Website:** [packet-p.github.io](https://packet-p.github.io/): the user guide, and installing the firmware from the browser
+- **Source and releases:** [github.com/PACKET-P/PACKET-P](https://github.com/PACKET-P/PACKET-P) (this repository)
+- **Issues:** [github.com/PACKET-P/PACKET-P/issues](https://github.com/PACKET-P/PACKET-P/issues)
+
 ## Disclaimer
 
 - This firmware is an early proof-of-concept and may not be maintained long-term - Submit a PR, fork it, remix it.
@@ -65,7 +69,7 @@ See [docs/DEVELOPING.md](docs/DEVELOPING.md) for the repository layout, the patc
 
 | Project | License |
 |---|---|
-| [PACKET/P (This project)](https://github.com/marrold/DM32-Packet) | MIT | 
+| [PACKET/P (this project)](https://github.com/PACKET-P/PACKET-P) | MIT |
 | [RadioFoundry](https://github.com/radiofoundry/radiofoundry) | MIT |
 | [pymodem](https://github.com/ninocarrillo/pymodem) | MIT |
 | [il2p-test](https://github.com/ninocarrillo/il2p-test) | BSD-3-Clause |

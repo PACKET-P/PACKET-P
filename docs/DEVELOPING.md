@@ -1,9 +1,12 @@
 # Developing PACKET/P
 
-PACKET/P (this repository, DM32-packet) is a RadioFoundry derivative for the Baofeng DM-32UV: NinoTNC-compatible
+PACKET/P ([github.com/PACKET-P/PACKET-P](https://github.com/PACKET-P/PACKET-P); DM32-packet was its working name, still
+used in older notes) is a RadioFoundry derivative for the Baofeng DM-32UV: NinoTNC-compatible
 packet modes (SETHW 0-7: 9600G, 19200CI, 9600GI, 9600CI, 4800GI, 3600QI, 1200A, 1200AI), reached through the APRS
 stack, the radio's own Terminal, Monitor and mail client, and the KISS / TNC2 serial port. The README is for users;
-this page is the map for working on it.
+this page is the map for working on it. The website, [packet-p.github.io](https://packet-p.github.io/) (the user guide
+and the browser flasher), is built from its own repository,
+[PACKET-P/packet-p.github.io](https://github.com/PACKET-P/packet-p.github.io), from this repository's releases.
 
 ## Where things are
 
