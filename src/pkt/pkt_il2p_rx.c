@@ -77,14 +77,27 @@ static void got_byte(pkt_il2p_rx_t *r, uint8_t b)
 	}
 }
 
+// At most max bits set in x: cleared one at a time, giving up past max (the hunter's cost on every bit: a CPU without
+// a population count instruction calls a library routine for __builtin_popcount)
+static inline bool few_bits(uint32_t x, unsigned max)
+{
+	for (unsigned n = 0; x != 0u; n++) {
+		if (n == max) {
+			return false;
+		}
+		x &= x - 1u;
+	}
+	return true;
+}
+
 void pkt_il2p_rx_bit(pkt_il2p_rx_t *r, unsigned bit)
 {
 	bit &= 1u;
 	if (r->state == HUNT) {
 		r->sr = (r->sr << 1) | bit;
 		uint32_t w = r->sr & r->sync_mask;
-		bool up = __builtin_popcount(w ^ r->sync) <= r->max_err;
-		if (up || __builtin_popcount(w ^ r->sync_inv) <= r->max_err) {
+		bool up = few_bits(w ^ r->sync, r->max_err);
+		if (up || few_bits(w ^ r->sync_inv, r->max_err)) {
 			r->inv = up ? 0u : r->inv_xor;
 			r->state = READ;
 			r->n = 0;

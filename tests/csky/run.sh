@@ -1,7 +1,7 @@
 #!/bin/sh
-# The 9600 GFSK tap receiver's instructions per input sample on the CK803S (QEMU's instruction plugin), IL2P against
-# G3RUH, on noise and on G3RUH bursts. On the build VM, after tools/prepare.sh (the RF tree's hdlc.c):
-#   VMDIR=/root/packet-g3ruh tools/vm.sh 'sh tests/csky/run.sh'
+# The tap receivers' instructions per input sample on the CK803S (QEMU's instruction plugin): pkt_gfsk as 9600GI,
+# 9600G and 19200CI run it at 24 kHz and 4800GI at 8 kHz, on noise and on bursts; and pkt_gfsk_rx_t's size. On the
+# build VM:  VMDIR=/root/packet-x tools/vm.sh 'sh tests/csky/run.sh'
 # Builds in RadioFoundry's toolchain image: pkt_gfsk at -O2 (the firmware's OPT_HOT), the rest -Os. QEMU and the
 # plugin are the XuanTie build on the VM (memory notes: csky-emulation); override with Q= and INSN=.
 set -eu

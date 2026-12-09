@@ -1,15 +1,16 @@
 // GFSK 4800 (NinoTNC mode 4: IL2P+CRC, 1 = positive deviation, BT 0.5, MSK deviation) as 8 kHz audio: PCM out to a
 // modulator, discriminator samples in. The receiver also takes GFSK 9600 (NinoTNC mode 2, framed as mode 4) from a
-// 24 kHz copy (pkt_gfsk_rx_init_baud): x4 to 96 kHz, the same 10 points a symbol. Fixed point throughout. On the DM-32 only the receiver is used, on the flat
-// discriminator copy (the receive tap); it transmits on the 4FSK PHY (pkt_air.h), the FM audio path being a voice
-// path (docs/GFSK-ON-THE-RADIO.md).
+// 24 kHz copy (pkt_gfsk_rx_init_baud), and C4FSK 19200 (pkt_gfsk_rx_init_c4). Fixed point throughout. On the DM-32
+// only the receiver is used, on the flat discriminator copy (the receive tap); it transmits on the 4FSK PHY
+// (pkt_air.h) or the FM-keyed modulator, the FM audio path being a voice path (docs/GFSK-ON-THE-RADIO.md).
 //
 // Transmit sums the Gaussian frequency pulse at each sample's exact place (8000/4800 = 5/3 samples a symbol, so the
-// pulse table has 320 points a symbol and every sample lands on one). Receive interpolates x6 to 48 kHz through the
-// low-pass that shapes it (10 points a symbol, an integer grid: the fractional ratio is what costs a modem timing
-// resolution, pdn-soundmodem's finding), slices against a tracked envelope midpoint, recovers the clock with a
-// Dire Wolf style DPLL and hands bits to the IL2P hunter (either polarity), or at 9600 to G3RUH's descrambler and
-// HDLC (pkt_g3ruh.h: NinoTNC mode 0, the same modulation as mode 2).
+// pulse table has 320 points a symbol and every sample lands on one). Receive (docs/FSK-RX-CPU.md) evaluates the
+// low-pass that shapes it only at the instants it needs, from a table of the filter at 8 instants between two input
+// samples: each symbol's instant, and the instant half a symbol before it where the symbol moved, for Gardner's timing
+// detector (pkt_qpsk's design). It slices against a tracked envelope midpoint (four tracked levels and an equalizer at
+// C4FSK 19200) and hands bits to the IL2P hunter (either polarity), or at 9600 to G3RUH's descrambler and HDLC
+// (pkt_g3ruh.h: NinoTNC mode 0, the same modulation as mode 2).
 #ifndef PKT_GFSK_H
 #define PKT_GFSK_H
 
@@ -39,19 +40,26 @@ void pkt_gfsk_tx_start(pkt_gfsk_tx_t *t, const uint8_t *bytes, size_t nbytes, in
 // Up to max samples; 0 when the burst is out
 size_t pkt_gfsk_tx_pcm(pkt_gfsk_tx_t *t, int16_t *out, size_t max);
 
+// The receive low-pass's instants a sample (pkt_tables.h's LPF_PH): the timing's resolution, 1/20 symbol at 9600 from
+// 24 kHz, 1/13 at 4800 from 8 kHz (16 decoded no better in simulation, docs/FSK-RX-CPU.md)
+#define PKT_GFSK_PH		8
+
 typedef struct {
 	int16_t x[32];		// input history, each sample twice (at xi and xi + 16): the newest at x[xi + 16], the
 				// taps' window always one run behind it
 	uint8_t xi;
-	uint8_t ups, taps;	// interpolation factor to 10 points a symbol, low-pass taps a phase
+	uint8_t taps;		// low-pass taps an instant (12 at 24 kHz, 8 at 8 kHz)
 	uint8_t levels;		// 2, or 4 (C4FSK 19200: dibits out, 01 +3, 00 +1, 10 -1, 11 -3)
-	int16_t lpf[48];	// taps x ups, Q15: phase ph's taps at ph x taps, in a row (from the table, which interleaves
-				// them: a radio without a data cache reads flash slowly)
+	int16_t lpf[PKT_GFSK_PH * 12];	// the low-pass at PKT_GFSK_PH instants a sample, Q15, instant p's taps at p x taps,
+				// the oldest sample's first (copied from the table: a radio without a data cache reads flash slowly)
+	int32_t t;		// the next symbol instant, input samples (Q16) after the newest sample
+	int32_t sps;		// a symbol in input samples (Q16)
+	int32_t kh, kl;		// the timing loop's gains hunting and in a frame (Q8 of a timing error to Q16 samples)
 	int32_t hi, lo;		// envelope trackers, input counts x 256
 	int32_t lv[4];		// 4 levels: +3, +1, -1, -3 as decided (input counts x 256); lv[0] == lv[3]: not set yet
 	int32_t sv[2];		// 4 levels: the last two symbol samples (the equalizer decides one symbol late)
-	int32_t pll;
-	bool prev;		// the last 48 kHz slice
+	int32_t yp;		// the last symbol instant's filtered sample (input counts x 256)
+	int32_t ia;		// 2^20 / the signal's amplitude (input counts), for the timing error's scale
 	uint32_t bits;
 	uint32_t pre_sh;	// the last 32 bits, for the preamble (0x55 / 0xAA)
 	uint32_t pre_hits;	// preambles recognised (channel busy: someone keyed up)
