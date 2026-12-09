@@ -1,0 +1,140 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 9c92f84..31a091a 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -5292,6 +5292,11 @@ msgctxt "WHY_AES_WAIT"
+ msgid "AES: saving, try again"
+ msgstr "AES: guardando, reintenta"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_PACKET_NO_VOICE"
++msgid "Packet channel: no voice"
++msgstr "Canal de paquetes: sin voz"
++
+ #: core/ui/ui_screens.c
+ msgctxt "WHY_MODE_NOT_IN_BUILD"
+ msgid "Mode: not in this build"
+@@ -5442,6 +5447,11 @@ msgctxt "DENY_FIX_ADD_CODEC"
+ msgid "Add codec with rfoundry"
+ msgstr "Añade el códec con rfoundry"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_PACKET_TERMINAL"
++msgid "Send from Packet > Terminal"
++msgstr "Envía desde Paquete > Terminal"
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_WAIT_FOR_CALL_END"
+ msgid "Wait for the call to end"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index e0507c4..e280f40 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -5292,6 +5292,11 @@ msgctxt "WHY_AES_WAIT"
+ msgid "AES: saving, try again"
+ msgstr "AES : attente, réessayez"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_PACKET_NO_VOICE"
++msgid "Packet channel: no voice"
++msgstr "Canal paquet : pas de voix"
++
+ #: core/ui/ui_screens.c
+ msgctxt "WHY_MODE_NOT_IN_BUILD"
+ msgid "Mode: not in this build"
+@@ -5442,6 +5447,11 @@ msgctxt "DENY_FIX_ADD_CODEC"
+ msgid "Add codec with rfoundry"
+ msgstr "Ajouter codec rfoundry"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_PACKET_TERMINAL"
++msgid "Send from Packet > Terminal"
++msgstr "Envoyez depuis Paquet > Terminal"
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_WAIT_FOR_CALL_END"
+ msgid "Wait for the call to end"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 8f58346..4994369 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -5292,6 +5292,11 @@ msgctxt "WHY_AES_WAIT"
+ msgid "AES: saving, try again"
+ msgstr "AES: salvataggio, riprova"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_PACKET_NO_VOICE"
++msgid "Packet channel: no voice"
++msgstr "Canale pacchetto: niente voce"
++
+ #: core/ui/ui_screens.c
+ msgctxt "WHY_MODE_NOT_IN_BUILD"
+ msgid "Mode: not in this build"
+@@ -5442,6 +5447,11 @@ msgctxt "DENY_FIX_ADD_CODEC"
+ msgid "Add codec with rfoundry"
+ msgstr "Aggiungi codec con rfoundry"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_PACKET_TERMINAL"
++msgid "Send from Packet > Terminal"
++msgstr "Invia da Pacchetto > Terminale"
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_WAIT_FOR_CALL_END"
+ msgid "Wait for the call to end"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 03d1e0a..8afc788 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -5294,6 +5294,11 @@ msgctxt "WHY_AES_WAIT"
+ msgid "AES: saving, try again"
+ msgstr "AES：正在保存，请重试"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_PACKET_NO_VOICE"
++msgid "Packet channel: no voice"
++msgstr "分组信道：不能通话"
++
+ #: core/ui/ui_screens.c
+ msgctxt "WHY_MODE_NOT_IN_BUILD"
+ msgid "Mode: not in this build"
+@@ -5444,6 +5449,11 @@ msgctxt "DENY_FIX_ADD_CODEC"
+ msgid "Add codec with rfoundry"
+ msgstr "用 rfoundry 添加编解码器"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_PACKET_TERMINAL"
++msgid "Send from Packet > Terminal"
++msgstr "请从 分组 > 终端 发送"
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_WAIT_FOR_CALL_END"
+ msgid "Wait for the call to end"
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 7fb138e..0deeb7d 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -1457,7 +1457,11 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
+ 	case TXDENY_NO_FREQ: sb_str(&b, TR(DENY_WHY_NO_TX_FREQ, "No TX frequency set")); break;
+ 	case TXDENY_AES_KEY: sb_str(&b, TR(WHY_AES_KEY, "AES key or TX disabled")); break;
+ 	case TXDENY_AES_WAIT: sb_str(&b, TR(WHY_AES_WAIT, "AES: saving, try again")); break;
+-	case TXDENY_MODE: sb_str(&b, TR(WHY_MODE_NOT_IN_BUILD, "Mode: not in this build")); break;
++	case TXDENY_MODE:
++		// A PACKET channel (DM32-packet) refuses PTT the same way: its frames key through the packet engine
++		sb_str(&b, CONFIG_PKT && v->ch.mode == RADIO_MODE_PACKET ? TR(DENY_WHY_PACKET_NO_VOICE, "Packet channel: no voice") :
++			TR(WHY_MODE_NOT_IN_BUILD, "Mode: not in this build"));
++		break;
+ 	case TXDENY_NO_CODEC: sb_str(&b, TR(WHY_NO_CODEC, "No codec: voice off")); break;
+ 	case TXDENY_NO_DMR: sb_str(&b, TR(DENY_WHY_MODEM_NOT_RUNNING, "DMR modem not running")); break;
+ 	case TXDENY_BUSY: sb_str(&b, TR(DENY_WHY_CHANNEL_BUSY, "Channel busy")); break;
+@@ -1514,6 +1518,10 @@ static const char *deny_action(const radio_view_t *v)
+ 	case TXDENY_TIMEOUT:
+ 	case TXDENY_CEASED: return TR(DENY_FIX_RELEASE_PTT, "Release PTT to talk again");
+ 	case TXDENY_NO_CODEC: return TR(DENY_FIX_ADD_CODEC, "Add codec with rfoundry");
++	case TXDENY_MODE:
++		if (CONFIG_PKT && v->ch.mode == RADIO_MODE_PACKET)
++			return TR(DENY_FIX_PACKET_TERMINAL, "Send from Packet > Terminal");
++		return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");
+ 	case TXDENY_BUSY: return TR(DENY_FIX_WAIT_FOR_CALL_END, "Wait for the call to end");
+ 	case TXDENY_NO_REPEATER: return TR(DENY_FIX_CHECK_CC_AND_RANGE, "Check CC and range");
+ 	case TXDENY_REJECTED:
