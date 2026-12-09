@@ -64,8 +64,8 @@ DEC = 8
 FS2 = FS // DEC        # 128 kHz
 F_RF = 438.800
 
-TITLE2 = ("Transmitted by a DM-32UV (PACKET/P build p71) at 500 mW on 438.800 MHz; "
-          "received with an RTL-SDR at 1.024 MS/s, FM-demodulated in software; 4 bursts, 2026-12-08")
+TITLE2 = ("Transmitted by a DM-32UV (PACKET/P build p73) at 500 mW on 438.800 MHz; "
+          "received with an RTL-SDR at 1.024 MS/s, FM-demodulated in software; 4 bursts, 2026-12-09")
 
 # NinoTNC mode: (short name, long name, kind, symbol rate, levels)
 MODES = {
