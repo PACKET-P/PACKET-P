@@ -170,6 +170,70 @@ index 64b5ad2..edbbbf9 100644
  } settings_t;
  
  // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 5bbbc1a..79613a0 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1762,6 +1762,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
+ msgid "1-9 open  Back"
+ msgstr "1-9 abrir  Atrás"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_8_OPEN_BACK"
++msgid "1-8 open  Back"
++msgstr "1-8 abrir  Atrás"
++
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_7_OPEN_BACK"
+ msgid "1-7 open  Back"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index b78fe74..29c88d5 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1762,6 +1762,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
+ msgid "1-9 open  Back"
+ msgstr "1-9 ouvrir  Retour"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_8_OPEN_BACK"
++msgid "1-8 open  Back"
++msgstr "1-8 ouvrir  Retour"
++
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_7_OPEN_BACK"
+ msgid "1-7 open  Back"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 976aec9..bb1fd4a 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1762,6 +1762,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
+ msgid "1-9 open  Back"
+ msgstr "1-9 apri  Indietro"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_8_OPEN_BACK"
++msgid "1-8 open  Back"
++msgstr "1-8 apri  Indietro"
++
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_7_OPEN_BACK"
+ msgid "1-7 open  Back"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 54d0947..5a18ebe 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1764,6 +1764,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
+ msgid "1-9 open  Back"
+ msgstr "1-9 打开  返回"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HINT_1_8_OPEN_BACK"
++msgid "1-8 open  Back"
++msgstr "1-8 打开  返回"
++
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_7_OPEN_BACK"
+ msgid "1-7 open  Back"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 index 1ce3301..43f97d0 100644
 --- a/core/ui/ui_aprs.c
@@ -194,23 +258,28 @@ index 1ce3301..43f97d0 100644
  #if CONFIG_APRS_AFSK && CONFIG_APRS_RX
  	AP_MODE,	// near the top: whether the radio hears APRS at all (aprs.md 9.2)
 diff --git a/core/ui/ui_find.c b/core/ui/ui_find.c
-index 6c4e61a..a36a246 100644
+index 6c4e61a..24c36b8 100644
 --- a/core/ui/ui_find.c
 +++ b/core/ui/ui_find.c
-@@ -34,8 +34,10 @@ static const struct {
+@@ -34,9 +34,14 @@ static const struct {
  	const char *syn;
  	uint8_t scr;
  } places[] = {
 -	{ TRN(TITLE_CONTACTS, "Contacts"), NULL, SCR_CONTACTS }, { TRN(TITLE_MESSAGES, "Messages"), NULL,
 -		SCR_MESSAGES },
+-	{ TRN(TITLE_RECENT, "Recent"), NULL, SCR_RECENT }, { TRN(TITLE_CHANNELS, "Channels"), NULL, SCR_ZONES },
 +#if !CONFIG_PKT	// DM32-packet: no contacts (user, 2026-12-09)
 +	{ TRN(TITLE_CONTACTS, "Contacts"), NULL, SCR_CONTACTS },
 +#endif
 +	{ TRN(TITLE_MESSAGES, "Messages"), NULL, SCR_MESSAGES },
- 	{ TRN(TITLE_RECENT, "Recent"), NULL, SCR_RECENT }, { TRN(TITLE_CHANNELS, "Channels"), NULL, SCR_ZONES },
++#if !CONFIG_PKT	// DM32-packet: no Recent, DMR calls heard (user, 2026-12-09)
++	{ TRN(TITLE_RECENT, "Recent"), NULL, SCR_RECENT },
++#endif
++	{ TRN(TITLE_CHANNELS, "Channels"), NULL, SCR_ZONES },
  		{ TRN(TITLE_TOOLS, "Tools"), NULL, SCR_TOOLS },
  	{ TRN(TITLE_SETTINGS, "Settings"), NULL, SCR_SETTINGS },
-@@ -173,7 +175,8 @@ static bool contact_match(uint16_t index, const contact_t *c, void *ctx)
+ 	{ TRX(WORD_VFO, "VFO"), NULL, SCR_ZONES },
+@@ -173,7 +178,8 @@ static bool contact_match(uint16_t index, const contact_t *c, void *ctx)
  		if (c->type == CONTACT_PRIVATE && cs->priv == 0)
  			cs->priv = index;
  	}
@@ -221,33 +290,32 @@ index 6c4e61a..a36a246 100644
  		cs->found++;
  	}
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 66b5a52..bece5d6 100644
+index 66b5a52..3f54cec 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -91,12 +91,19 @@ void item_num_set(ui_item_t *it, uint16_t n)
+@@ -91,11 +91,17 @@ void item_num_set(ui_item_t *it, uint16_t n)
  
  // ======================= Hub =======================
  
 -// With the packet modes (DM32-packet) APRS and Packet sit here, above Tools, rather than in Tools: 6 and 7, Tools 8,
 -// Settings 9
 +// With the packet modes (DM32-packet) APRS and Packet sit here, above Tools, rather than in Tools; APRS Chat follows
-+// Messages and Contacts are gone (user, 2026-12-09): Messages 1, Chat 2, Recent 3, Zones 4, Channels 5, APRS 6,
-+// Packet 7, Tools 8, Settings 9
++// Messages, and Contacts and Recent (DMR calls heard) are gone (user, 2026-12-09): Messages 1, Chat 2, Zones 3,
++// Channels 4, APRS 5, Packet 6, Tools 7, Settings 8
  #if CONFIG_PKT
 -enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_APRS, HUB_PACKET, HUB_TOOLS,
+-       HUB_SETTINGS, HUB_N };
 +#define HUB_HAS_CHAT	CONFIG_APRS_CHAT
 +#if HUB_HAS_CHAT
-+enum { HUB_LAST_CALLER, HUB_MESSAGES, HUB_CHAT, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_APRS, HUB_PACKET, HUB_TOOLS,
-        HUB_SETTINGS, HUB_N };
- #else
-+enum { HUB_LAST_CALLER, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_APRS, HUB_PACKET, HUB_TOOLS, HUB_SETTINGS,
++enum { HUB_LAST_CALLER, HUB_MESSAGES, HUB_CHAT, HUB_ZONES, HUB_CHANNELS, HUB_APRS, HUB_PACKET, HUB_TOOLS, HUB_SETTINGS,
 +       HUB_N };
-+#endif
 +#else
++enum { HUB_LAST_CALLER, HUB_MESSAGES, HUB_ZONES, HUB_CHANNELS, HUB_APRS, HUB_PACKET, HUB_TOOLS, HUB_SETTINGS, HUB_N };
++#endif
+ #else
  enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS, HUB_N };
  #endif
- 
-@@ -114,8 +121,15 @@ static uint8_t hub_entry(uint16_t i)
+@@ -114,8 +120,18 @@ static uint8_t hub_entry(uint16_t i)
  
  static void hub_item(uint16_t i, ui_item_t *it)
  {
@@ -261,11 +329,14 @@ index 66b5a52..bece5d6 100644
 +#if CONFIG_PKT && HUB_HAS_CHAT
 +		TRN(APRS_TITLE_CHAT, "Chat"),
 +#endif
-+		TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
++#if !CONFIG_PKT
++		TRN(TITLE_RECENT, "Recent"),
++#endif
++		TRN(TITLE_ZONES, "Zones"),
  		TRN(TITLE_CHANNELS, "Channels"),
  #if CONFIG_PKT
  		TRX(WORD_APRS, "APRS"), TRN(TITLE_PACKET, "Packet"),
-@@ -138,11 +152,34 @@ static void hub_item(uint16_t i, ui_item_t *it)
+@@ -138,11 +154,37 @@ static void hub_item(uint16_t i, ui_item_t *it)
  	} else if (e == HUB_TOOLS && ui_st.scanning) {
  		sb_str(&b, TR(HUB_VALUE_SCANNING, "Scanning"));
  	}
@@ -297,11 +368,23 @@ index 66b5a52..bece5d6 100644
 +#if CONFIG_PKT && HUB_HAS_CHAT
 +				       SCR_APRS_CHAT,
 +#endif
-+				       SCR_RECENT, SCR_ZONES, SCR_CHANNELS,
++#if !CONFIG_PKT
++				       SCR_RECENT,
++#endif
++				       SCR_ZONES, SCR_CHANNELS,
  #if CONFIG_PKT
  				       SCR_APRS, SCR_PACKET,
  #endif
-@@ -181,6 +218,42 @@ static const ui_scr_def_t hub_screen = {
+@@ -169,7 +211,7 @@ static void hub_select(uint16_t i, bool hold)
+ 
+ static const ui_scr_def_t hub_screen = {
+ #if CONFIG_PKT
+-	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_9_OPEN_BACK, "1-9 open  Back"),
++	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_8_OPEN_BACK, "1-8 open  Back"),
+ #else
+ 	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
+ #endif
+@@ -181,6 +223,42 @@ static const ui_scr_def_t hub_screen = {
  enum { A_TALK, A_PRIVATE, A_MESSAGE, A_CHECK, A_ALERT, A_POSITION, A_SAVE_CONTACT, A_SPEAK, A_SAVE_CHANNEL,
         A_MAKE_DEFAULT, A_POLL };
  
@@ -344,7 +427,7 @@ index 66b5a52..bece5d6 100644
  static uint8_t act_list(uint8_t *out)
  {
  	uint8_t n = 0;
-@@ -204,6 +277,8 @@ static uint8_t act_list(uint8_t *out)
+@@ -204,6 +282,8 @@ static uint8_t act_list(uint8_t *out)
  		out[n++] = A_SAVE_CHANNEL;
  	return n;
  }
@@ -353,7 +436,7 @@ index 66b5a52..bece5d6 100644
  
  static uint16_t act_count(void)
  {
-@@ -427,7 +502,11 @@ static const char *act_title(void)
+@@ -427,7 +507,11 @@ static const char *act_title(void)
  }
  
  static const ui_scr_def_t actions_screen = {
@@ -365,7 +448,7 @@ index 66b5a52..bece5d6 100644
  	.count = act_count, .item = act_item, .select = act_select, .target = act_target, .title = act_title,
  };
  
-@@ -449,6 +528,13 @@ static void ui_text_open_to(char *target, uint8_t max);
+@@ -449,6 +533,13 @@ static void ui_text_open_to(char *target, uint8_t max);
  static void ui_text_open_message(bool aprs);
  #endif
  static bool compose_aprs(void) { return aprs_composing; }
@@ -379,7 +462,7 @@ index 66b5a52..bece5d6 100644
  
  void ui_aprs_compose(const char *call)
  {
-@@ -456,10 +542,23 @@ void ui_aprs_compose(const char *call)
+@@ -456,10 +547,23 @@ void ui_aprs_compose(const char *call)
  	ui_push(SCR_COMPOSE, 1);
  }
  
@@ -404,7 +487,7 @@ index 66b5a52..bece5d6 100644
  	if (compose_aprs()) {
  		if (i == 0) {
  			str_copy(it->label, sizeof it->label, TR(MSG_LABEL_TO_CALLSIGN, "To callsign"));
-@@ -525,6 +624,15 @@ static void send_text(const char *text, bool aprs, int reply_index)
+@@ -525,6 +629,15 @@ static void send_text(const char *text, bool aprs, int reply_index)
  static void compose_select(uint16_t i, bool hold)
  {
  	(void)hold;
@@ -420,7 +503,7 @@ index 66b5a52..bece5d6 100644
  	if (compose_aprs()) {
  		if (i == 0) {
  #if CONFIG_APRS_AFSK
-@@ -563,6 +671,9 @@ static void compose_enter(void)
+@@ -563,6 +676,9 @@ static void compose_enter(void)
  	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
  	aprs_compose_to[0] = 0;
  	aprs_message_flags = APRS_MSG_ACK;
