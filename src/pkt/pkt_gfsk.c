@@ -94,6 +94,9 @@ _Static_assert(PKT_GFSK_PH == LPF_PH, "pkt_gfsk.h's copy of the table's instants
 #ifndef C4_ISI_4800
 #define C4_ISI_4800	0
 #endif
+#ifndef C4_HUNT_DECAY
+#define C4_HUNT_DECAY	7	// 1/128 a symbol (1/32 sagged on the preamble, 1/256 not gone after a short one)
+#endif
 #ifndef C4_19200_LPF
 #define C4_19200_LPF	lpf24pw
 #endif
@@ -288,8 +291,15 @@ static PKT_HOT void symbol(pkt_gfsk_rx_t *r)
 	int32_t y = lpf_at(r, r->t);
 	int32_t vs = y * 256;	// x 256: room for the slow decay's steps at a weak signal (a few hundred counts)
 	// The envelope from the symbol instants: up quickly, down slowly (as the 10-point trackers did over a symbol)
-	r->hi += (vs > r->hi) ? toward(vs - r->hi, PKT_GFSK_ENV_ATT) : toward((vs - r->hi) * 5, 11);
-	r->lo += (vs < r->lo) ? toward(vs - r->lo, PKT_GFSK_ENV_ATT) : toward((vs - r->lo) * 5, 11);
+	// 4 levels while hunting decay quickly (C4_HUNT_DECAY): an open squelch's noise before a key-up is far hotter than
+	// the signal, and at the 2-level rate the envelope still sat above the preamble when the sync came
+	if (r->levels == 4u && !pkt_il2p_rx_busy(&r->il2p)) {
+		r->hi += (vs > r->hi) ? toward(vs - r->hi, PKT_GFSK_ENV_ATT) : toward(vs - r->hi, C4_HUNT_DECAY);
+		r->lo += (vs < r->lo) ? toward(vs - r->lo, PKT_GFSK_ENV_ATT) : toward(vs - r->lo, C4_HUNT_DECAY);
+	} else {
+		r->hi += (vs > r->hi) ? toward(vs - r->hi, PKT_GFSK_ENV_ATT) : toward((vs - r->hi) * 5, 11);
+		r->lo += (vs < r->lo) ? toward(vs - r->lo, PKT_GFSK_ENV_ATT) : toward((vs - r->lo) * 5, 11);
+	}
 	int32_t mid = r->hi / 2 + r->lo / 2, amp = r->hi / 2 - r->lo / 2;
 	if (r->levels == 4u && r->lv[0] != r->lv[3]) {
 		mid = r->lv[1] / 2 + r->lv[2] / 2;	// the levels' own middle: an offset or a squashed side doesn't move it
@@ -318,12 +328,20 @@ static PKT_HOT void symbol(pkt_gfsk_rx_t *r)
 				eq += (r->ew[j] * xs[j]) >> 6;	// Q14 taps x counts to x 256: under 2^28
 			}
 		}
+		int32_t o = r->hi / 2 - r->lo / 2, me = r->hi / 2 + r->lo / 2;
 		if (lv[0] == lv[3]) {
-			int32_t o = r->hi / 2 - r->lo / 2;
-			lv[0] = mid + o;
-			lv[1] = mid + o / 3;
-			lv[2] = mid - o / 3;
-			lv[3] = mid - o;
+			lv[0] = me + o;
+			lv[1] = me + o / 3;
+			lv[2] = me - o / 3;
+			lv[3] = me - o;
+		} else if (!pkt_il2p_rx_busy(&r->il2p)) {
+			// Out of a frame the outer levels are kept within the envelope (quick to fall while hunting, above):
+			// after an open squelch's noise the levels tracked from decisions stayed above the signal, every outer
+			// symbol read as an inner one (never pulling them down) and no sync was found (the hat's 9600CI on the
+			// tap on air, 2026-12-09: about a frame in three missed). Setting them from the envelope outright lost
+			// 1 dB on pdn-soundmodem's pulse
+			lv[0] = lv[0] > me + o ? me + o : lv[0];
+			lv[3] = lv[3] < me - o ? me - o : lv[3];
 		}
 		unsigned d = eq > mid ? (eq > lv[0] / 2 + lv[1] / 2 ? 0u : 1u) : (eq > lv[2] / 2 + lv[3] / 2 ? 2u : 3u);
 		// Decision-directed LMS on the side taps, normalized by the amplitude (ia): the error from the decided level.
