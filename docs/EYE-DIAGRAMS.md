@@ -49,3 +49,30 @@ symbols in 35,722 on p73.
 - **Eye opening:** the separation of the outer clusters divided by the sum of their standard deviations. For
   QPSK it uses the I and Q clusters.
 - **Carrier offset:** includes the RTL-SDR's own frequency error.
+
+## 40 bursts per mode (2026-12-09, build p77)
+
+The same measurement with ten times the bursts: radio 1 on build p77 (main 7d723f0, the receive changes only; the
+transmit path as p73) sent 40 AX.25 connect attempts per mode, each mode recorded to its own file
+(`EYE_BURSTS=40 EYE_WINDOW_S=200 tools/eye_plots.py modeN.u8 "[(N, 1.0)]" OUTDIR`). Figures:
+`screens/eye40_<mode>.png`.
+
+| Mode | At the symbol instants | Peak deviation | Eye opening | 99% bandwidth (frame) |
+|---|---|---|---|---|
+| 1200A | tones 1180 / 2217 Hz | 2312 Hz (RF) | 11.4 | 5.2 kHz |
+| 1200AI | tones 1177 / 2218 Hz | 2035 Hz (RF) | 12.1 | 5.2 kHz |
+| 3600QI | EVM 35% | 1744 Hz (RF) | 2.9 | 5.2 kHz |
+| 4800GI | ±1182 Hz | 2096 Hz | 9.1 | 5.2 kHz |
+| 9600CI | ±2646 Hz, inner 0.34 of outer | 3542 Hz | 24.2 (worst adjacent pair 7.7) | 8.8 kHz |
+| 9600GI | ±2887 Hz | 4310 Hz | 12.8 | 10.2 kHz |
+| 19200CI | ±3418 Hz, inner 0.34 of outer | 4783 Hz | 16.5 (worst adjacent pair 6.0) | 11.5 kHz |
+| 9600G | ±2979 Hz | 4153 Hz | 14.5 | 10.8 kHz |
+
+The levels, tones and bandwidths match the 4-burst figures; the eye openings are lower and the peaks higher because
+radio 1 reached the RTL-SDR about 15 dB weaker than in the first recording (each burst 35 dB above the noise floor,
+against 46-56 dB earlier the same day, at the same 500 mW: the radio or the antennas had been moved when its battery
+was changed). At that level noise puts about 1 % of symbols far from their level, spread evenly over every burst (per
+burst 6-31 of about 1,380 9600CI symbols and 8-31 of about 2,760 9600GI symbols), which a few hundred symbols of the
+first recording rarely showed and the opening (separation over the sum of the spreads) feels strongly. No burst stood
+out, so these show no transmitter fault; one burst in the 9600CI recording was the hat's (50 dB, its own offset) and
+was among the 40 used.
