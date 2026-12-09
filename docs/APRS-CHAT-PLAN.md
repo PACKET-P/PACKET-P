@@ -40,7 +40,8 @@ that group as a conversation (callsign, message below), each callsign in its own
 
 ## The window
 
-- **Location:** the main menu's 3 (user, 2026-12-09; it was the APRS page's first row). Title "Chat CQ"
+- **Location:** the main menu's 2, after Messages (user, 2026-12-09; it was the APRS page's first row). Contacts are
+  hidden; the APRS message screen offers the 8 stations messaged last instead (saved with the settings). Title "Chat CQ"
   (the group).
 - **Layout:** each message is a block, oldest at the top, newest at the bottom, following new messages unless
   the user has scrolled up (as the packet Terminal does: `pt_follow`).
