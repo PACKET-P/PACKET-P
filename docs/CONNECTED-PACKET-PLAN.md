@@ -355,6 +355,18 @@ one's default).
 - **0046 4800GI on the software modulator** behind CONFIG_PKT_GFSK_SOFT (off by default): BT 0.5 at ±1.2 kHz, level
   spread 239 -> 117 Hz, bandwidth 6.5 -> 5.2 kHz (docs/C4FSK-SOFT-SHAPING.md). Build p34 (default) / p34gs (switch on).
 
+### Station colors in the Monitor and Terminal (2026-12-09, patch 0071, on the radio as build p75)
+
+User's request: color-code stations as APRS Chat does. The Terminal uses two colors: what we sent (`> text`) in our
+accent, the station's replies in its color (the station of the last `*** CONNECTED to CALL` line, else the link's
+peer); the link's events dim. The Monitor colors callsigns only, the text stays plain: the source, and on a
+connected-mode frame (`<I 00>`, `<RR 21>`, `<SABM 3F>` ...) the destination too, being a station there (a UI frame's
+is mostly an APRS tocall such as `APDM32`); ours in our accent. Chat's palette moved to ui_screens.c
+(`ui_station_color`, `ui_own_color`, `ui_station_colors`) so a station has the same color on all three screens.
+Without colors (a monochrome panel, the night theme) the screens are as before. Screens: p5_terminal_session,
+p5_terminal_disconnect, p5_monitor, p8_terminal_line_sent (simulator: `chpkt:2,3 down pkt:term ok 7 1` and so on),
+p5_radio_monitor and p5_radio_terminal (radio 1 on p75 in a G3RUH session with the RP2350 node).
+
 ### Future: nearby nodes by GPS distance (user note, 2026-12-06; not scheduled)
 
 For reaching mail away from home: the radio has GPS, so it could suggest the nearest packet nodes to connect through,
