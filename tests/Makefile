@@ -177,9 +177,9 @@ clean:
 	rm -rf $(B)
 
 # Key-ups of several frames (frame 1 after 300 ms, the rest after 30 ms or our 4-byte gap): NK key-ups a point;
-# PDNF: pdn-soundmodem's own audio for the same frames (tools/pdn_keyup on `qpsk_sweep keyframes NK`)
+# WAVDIR=dir also writes each point's audio, for pdn-soundmodem's decoder (tools/qpsk_pdn_keyup.sh)
 NK ?= 12
 .PHONY: qpsk-keyup
 qpsk-keyup: $(B)/qpsk_sweep
 	$(if $(WAVDIR),mkdir -p $(WAVDIR))
-	$(B)/qpsk_sweep keyup $(NK) $(if $(WAVDIR),$(WAVDIR),-) $(if $(PDNF),$(PDNF),-)
+	$(B)/qpsk_sweep keyup $(NK) $(if $(WAVDIR),$(WAVDIR),-)

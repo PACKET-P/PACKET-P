@@ -119,15 +119,16 @@ carrier phase and a slightly different instant, with 54 symbols of reversals to 
 (`pkt_il2p_burst` from `take_il2p`) is one continuous stream with 4 bytes (16 symbols, 8.9 ms) of reversals between
 frames: shorter than pdn's 30 ms and phase continuous, so it needs nothing longer.
 
-The bench: `make -C tests qpsk-keyup NK=24 [WAVDIR=dir] [PDNF=file]` (`qpsk_sweep keyup`): key-ups of 4 random APRS
+The bench: `make -C tests qpsk-keyup NK=24 [WAVDIR=dir]` (`qpsk_sweep keyup`): key-ups of 4 random APRS
 frames, carrier off between key-ups, frame 1 counted apart from frames 2-4. Sources:
 
 - cont: our modulator, 300 ms of preamble, then 30 ms before each further frame, one continuous stream;
 - pdnsim: pdn's way with our modulator (each frame modulated alone and butted on);
-- ours: our transmitter's real burst (4-byte gaps);
-- pdn: pdn-soundmodem's own audio. `qpsk_sweep keyframes NK` writes the frames, `tools/pdn_keyup` (a small C# tool
-  on pdn's `QpskModem.Qpsk3600` at 12 kHz) renders each key-up as its transmitter does, and the bench resamples it to
-  8 kHz and puts it through the channels. `tools/qpsk_pdn_keyup.sh dir` runs pdn's decoder on the WAVs.
+- ours: our transmitter's real burst (4-byte gaps).
+
+`tools/qpsk_pdn_keyup.sh dir` runs pdn's decoder on the WAVs. (A fourth source, pdn-soundmodem's own audio rendered
+by a C# tool linked against pdn's library, was removed on 2026-12-09: that library is AGPL and this repository is
+MIT. The results below that used it stand.)
 
 Before, the later frames of pdn's key-ups lost: the DCD holds through the 30 ms preamble, so the taps, held at the
 last frame's carrier phase and instant, decided the next frame's sync word and header at the wrong angle; the restart
