@@ -20,8 +20,10 @@ SSH="ssh -i $VM/key -o UserKnownHostsFile=$VM/kh -o BatchMode=yes root@$HOST"
 # equalizer, about 8-12 % listening against the soft modem's 20 %. On air against the hat (2026-12-09, p78, after
 # c4tap-sync's envelope fix) 23 of 23 frames in three sessions of three, as the soft modem; ./build.sh
 # CONFIG_PKT_C4_TAP=n puts the soft modem back
+# No codec host (patch 0073): DMR voice off, the stock codec's 83 KB RAM window given back to the image (75 KB of it
+# usable: the top 8 KB is the flashing stub's load span); DMR data, APRS over DMR and the packet modes unchanged
 CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_ES=n CONFIG_DUAL_WATCH=n CONFIG_STUB_ENTRY=y \
-CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n CONFIG_PKT_GFSK_SOFT=y CONFIG_PKT_C4_TAP=y"
+CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n CONFIG_PKT_GFSK_SOFT=y CONFIG_PKT_C4_TAP=y CONFIG_CODEC_HOST=n"
 
 tools/prepare.sh >/dev/null
 tar cz --exclude=.git -C build/rf . | $SSH "rm -rf $FW && mkdir $FW && tar xz -C $FW"
