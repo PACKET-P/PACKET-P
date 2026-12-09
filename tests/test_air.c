@@ -129,6 +129,8 @@ static bool lean;	// C4FSK 19200 through pkt_gfsk's 4-level receiver instead of 
 // 9600 GFSK through pkt_gfsk's 2-level receiver at 24 kHz, as the radio receives it: IL2P (mode 2, 9600GI) or G3RUH's
 // HDLC (mode 0, 9600G; its bursts from pkt_g3ruh_tx_build)
 static enum { R96_NONE, R96_IL2P, R96_G3RUH } r96;
+static bool g48;	// 4800 GFSK through pkt_gfsk at 8 kHz (4800GI as the radio receives it), not the soft modem
+static bool c48;	// C4FSK 9600 through pkt_gfsk's 4-level receiver at 8 kHz (a candidate for 9600CI)
 static uint8_t syms[SYMS_MAX / 4];
 
 static void run_rx(const air_mode_t *m, uint16_t counts_per_khz)
@@ -147,9 +149,15 @@ static void run_rx(const air_mode_t *m, uint16_t counts_per_khz)
 		}
 		return;
 	}
-	if (lean) {
+	if (lean || g48 || c48) {
 		static pkt_gfsk_rx_t g;
-		pkt_gfsk_rx_init_c4(&g, on_frame, NULL);
+		if (g48) {
+			pkt_gfsk_rx_init(&g, on_frame, NULL);
+		} else if (c48) {
+			pkt_gfsk_rx_init_c4_4800(&g, on_frame, NULL);
+		} else {
+			pkt_gfsk_rx_init_c4(&g, on_frame, NULL);
+		}
 		for (uint32_t at = 0; at < tap_n; at += 256) {
 			pkt_gfsk_rx(&g, tap + at, tap_n - at < 256 ? tap_n - at : 256);
 		}
@@ -426,8 +434,219 @@ static int g3ruh_wavs(const char *dir)
 	return 0;
 }
 
+// --- Decode ladders (tools/fsk_ladder.sh): each mode on the radio's own receive path, frames decoded against SNR ---
+// The five FSK modes as the radio receives them: the 9600-baud pair and 19200CI through pkt_gfsk at 24 kHz, 4800GI
+// through pkt_gfsk at 8 kHz, 9600CI through the soft modem and framer at 8 kHz
+enum { K_G3RUH, K_IL2P96, K_C4_19200, K_C4_9600, K_GFSK4800, K_C4_9600_TAP };
+static const struct {
+	const char *name;
+	const air_mode_t *m;
+	uint32_t rate;
+	double hi;
+	int kind;
+	const char *pdn;	// pdn-soundmodem's transmissions of the mode (48 kHz), under the ladder's directory
+} lmodes[] = {
+	{ "9600G", &pkt_air_gfsk9600, 24000, 6500, K_G3RUH, "pdn-mode00-fsk9600-50ms-48k.wav" },
+	{ "9600GI", &pkt_air_gfsk9600, 24000, 6500, K_IL2P96, "pdn-mode02-fsk9600-il2p-50ms-48k.wav" },
+	{ "19200CI", &pkt_air_c4fsk19200, 24000, 6500, K_C4_19200, "pdn-mode01-c4fsk19200-50ms-48k.wav" },
+	{ "9600CI", &pkt_air_c4fsk9600, 8000, 3400, K_C4_9600, "pdn-mode03-c4fsk9600-50ms-48k.wav" },
+	{ "4800GI", &pkt_air_gfsk4800, 8000, 3400, K_GFSK4800, "pdn-mode04-fsk4800-il2p-50ms-48k.wav" },
+	// Not a radio path (yet): C4FSK 9600 through pkt_gfsk's 4-level receiver at 8 kHz, beside the soft modem
+	{ "9600CIt", &pkt_air_c4fsk9600, 8000, 3400, K_C4_9600_TAP, "pdn-mode03-c4fsk9600-50ms-48k.wav" },
+};
+#define NLMODES (sizeof(lmodes) / sizeof(lmodes[0]))
+
+static void lmode_set(unsigned i)
+{
+	tap_rate = lmodes[i].rate;
+	r96 = lmodes[i].kind == K_G3RUH ? R96_G3RUH : lmodes[i].kind == K_IL2P96 ? R96_IL2P : R96_NONE;
+	lean = lmodes[i].kind == K_C4_19200;
+	g48 = lmodes[i].kind == K_GFSK4800;
+	c48 = lmodes[i].kind == K_C4_9600_TAP;
+}
+
+static bool lmode_on(const char *sel, unsigned i)
+{
+	if (sel == NULL || strcmp(sel, "all") == 0) {
+		return true;
+	}
+	char b[128], k[16];
+	snprintf(b, sizeof b, ",%s,", sel);
+	snprintf(k, sizeof k, ",%s,", lmodes[i].name);
+	return strstr(b, k) != NULL;
+}
+
+static void lmode_clear(void)
+{
+	lean = g48 = c48 = false;
+	r96 = R96_NONE;
+	tap_rate = 8000;
+}
+
+// test_air's channel model (Gaussian FM, the copy's low-pass, 20 ppm, either polarity), n one-frame bursts a point,
+// SNR on the outer deviation from 26 dB down to 4 dB
+static int ladder(unsigned n, const char *sel)
+{
+	informational = true;
+	printf("channel model: frames decoded of %u a point, by SNR (dB) on the outer deviation\n", n);
+	printf("%-8s", "SNR");
+	for (int snr = 26; snr >= 4; snr--) {
+		printf(" %3d", snr);
+	}
+	printf("\n");
+	for (unsigned i = 0; i < NLMODES; i++) {
+		if (!lmode_on(sel, i)) {
+			continue;
+		}
+		lmode_set(i);
+		printf("%-8s", lmodes[i].name);
+		fflush(stdout);
+		for (int snr = 26; snr >= 4; snr--) {
+			rs = 0xC0FFEEu + (uint32_t)snr * 7919u;	// the same frames and noise whatever the receiver
+			double sigma = lmodes[i].m->profile.dev_outer_hz / pow(10.0, snr / 20.0);
+			unsigned tot = 0;
+			for (unsigned t = 0; t < n; t++) {
+				tot += burst(lmodes[i].m, 1, sigma, 20, 1, (t & 1) != 0, 1000, lmodes[i].hi);
+			}
+			printf(" %3u", tot);
+			fflush(stdout);
+		}
+		printf("\n");
+	}
+	lmode_clear();
+	return 0;
+}
+
+static int16_t *wav16(const char *path, uint32_t *n, uint32_t *rate)
+{
+	FILE *f = fopen(path, "rb");
+	if (f == NULL) {
+		return NULL;
+	}
+	uint8_t h[12];
+	int16_t *s = NULL;
+	if (fread(h, 1, 12, f) != 12 || memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4)) {
+		fclose(f);
+		return NULL;
+	}
+	uint16_t ch = 0, bits = 0;
+	for (;;) {
+		uint8_t c[8];
+		if (fread(c, 1, 8, f) != 8) {
+			break;
+		}
+		uint32_t len = c[4] | c[5] << 8 | c[6] << 16 | (uint32_t)c[7] << 24;
+		if (!memcmp(c, "fmt ", 4)) {
+			uint8_t fm[40];
+			if (len > sizeof(fm) || fread(fm, 1, len, f) != len) {
+				break;
+			}
+			ch = (uint16_t)(fm[2] | fm[3] << 8);
+			*rate = fm[4] | fm[5] << 8 | fm[6] << 16 | (uint32_t)fm[7] << 24;
+			bits = (uint16_t)(fm[14] | fm[15] << 8);
+		} else if (!memcmp(c, "data", 4)) {
+			if (bits != 16 || ch == 0) {
+				break;
+			}
+			s = malloc(len);
+			if (s == NULL || fread(s, 1, len, f) != len) {
+				free(s);
+				s = NULL;
+				break;
+			}
+			*n = len / 2u / ch;
+			for (uint32_t i = 0; i < *n; i++) {
+				s[i] = s[i * ch];
+			}
+			break;
+		} else {
+			fseek(f, (long)(len + (len & 1u)), SEEK_CUR);
+		}
+	}
+	fclose(f);
+	return s;
+}
+
+// pdn-soundmodem's own transmissions of each mode (10 frames a file, 50 ms TXDELAY, 300 ms apart) through the radio's
+// receive chain: 48 kHz down to the copy's rate through its low-pass (6.5 or 3.4 kHz), the peak to the outer
+// deviation's counts (1000 a kHz), noise added at the copy; n noise draws a point, so 10 x n frames a point
+static int pdn_ladder(const char *dir, unsigned n, const char *sel)
+{
+	informational = true;
+	printf("pdn-soundmodem's transmissions: frames decoded of %u a point, by SNR (dB) on the peak\n", 10u * n);
+	printf("%-8s", "SNR");
+	for (int snr = 26; snr >= 4; snr -= 2) {
+		printf(" %3d", snr);
+	}
+	printf("\n");
+	static double y[48000 * 12];
+	for (unsigned i = 0; i < NLMODES; i++) {
+		if (!lmode_on(sel, i)) {
+			continue;
+		}
+		char path[512];
+		snprintf(path, sizeof path, "%s/%s", dir, lmodes[i].pdn);
+		uint32_t len = 0, rate = 0;
+		int16_t *s = wav16(path, &len, &rate);
+		if (s == NULL || rate != 48000) {
+			printf("%-8s %s missing\n", lmodes[i].name, path);
+			free(s);
+			continue;
+		}
+		lmode_set(i);
+		unsigned dec = 48000u / lmodes[i].rate;
+		enum { H = 96 };
+		double h[2 * H + 1], sum = 0;
+		for (int k = -H; k <= H; k++) {
+			double a = 2 * M_PI * lmodes[i].hi / 48000.0 * k, w = 0.54 + 0.46 * cos(M_PI * k / H);
+			h[k + H] = (k ? sin(a) / a : 1) * w;
+			sum += h[k + H];
+		}
+		uint32_t m = 0;
+		double peak = 1;
+		for (uint32_t j = 0; j < len && m < sizeof(y) / sizeof(y[0]) && m < sizeof(tap) / sizeof(tap[0]); j += dec) {
+			double v = 0;
+			for (int k = -H; k <= H; k++) {
+				long at = (long)j + k;
+				v += (at >= 0 && at < (long)len ? s[at] : 0) * h[k + H];
+			}
+			y[m++] = v / sum;
+			peak = fabs(v / sum) > peak ? fabs(v / sum) : peak;
+		}
+		free(s);
+		double pk = lmodes[i].m->profile.dev_outer_hz;	// counts at 1000 a kHz
+		printf("%-8s", lmodes[i].name);
+		fflush(stdout);
+		for (int snr = 26; snr >= 4; snr -= 2) {
+			rs = 0xBEEFu + (uint32_t)snr * 7919u;
+			double sigma = pk / pow(10.0, snr / 20.0);
+			unsigned tot = 0;
+			for (unsigned t = 0; t < n; t++) {
+				for (uint32_t k = 0; k < m; k++) {
+					double v = y[k] * pk / peak + sigma * gauss();
+					tap[k] = (int16_t)lround(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+				}
+				tap_n = m;
+				run_rx(lmodes[i].m, 1000);
+				tot += ngot;
+			}
+			printf(" %3u", tot);
+			fflush(stdout);
+		}
+		printf("\n");
+	}
+	lmode_clear();
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
+	if (argc >= 3 && strcmp(argv[1], "ladder") == 0) {
+		return ladder((unsigned)atoi(argv[2]), argc > 3 ? argv[3] : NULL);
+	}
+	if (argc >= 4 && strcmp(argv[1], "pdn") == 0) {
+		return pdn_ladder(argv[2], (unsigned)atoi(argv[3]), argc > 4 ? argv[4] : NULL);
+	}
 	if (argc == 3 && strcmp(argv[1], "wav") == 0) {
 		return g3ruh_wavs(argv[2]);
 	}

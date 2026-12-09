@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Generate src/pkt/pkt_tables.h: constant tables for the FM audio modems (no float on the radio).
   gfsk_pulse: Gaussian frequency pulse, BT 0.5, 3 symbols, GFSK_RES points a symbol, Q14 (a run of one symbol = 16384)
-  lpf48: the GFSK receive low-pass / x6 interpolator at 48 kHz (windowed sinc, 2640 Hz = 0.55 baud), Q15, x6 gain
-  lpf96: the same for GFSK 9600 from a 24 kHz copy: x4 to 96 kHz, 5280 Hz = 0.55 baud, the same 48 taps (4.8 symbols)
-  lpf96w: x4 to 96 kHz with an 8 kHz cut, for C4FSK 19200 (9600 symbols/s, 4 levels: a narrower filter closes the
-    inner eye with its own ISI)
+  lpf8p: the GFSK 4800 receive low-pass from an 8 kHz copy (windowed sinc, 2640 Hz = 0.55 baud, a 1 ms Hamming
+    window: 8 input samples), evaluated at LPF_PH instants between two input samples: row p is the filter whose output
+    sits (p + 0.5) / LPF_PH of a sample after sample T/2 back (T the taps), tap j weighing the sample j back from the
+    newest; each row sums to 32768 (Q15, unity gain)
+  lpf24p: the same for GFSK 9600 from a 24 kHz copy: 5280 Hz = 0.55 baud, 0.5 ms (12 samples)
+  lpf24pw: with an 8 kHz cut, for C4FSK 19200 (9600 symbols/s, 4 levels: a narrower filter closes the inner eye with
+    its own ISI)
+  lpf8pw: with a 4 kHz cut from 8 kHz (no filtering past the copy's own: an interpolator only), for C4FSK 9600 (4800
+    symbols/s, 4 levels)
+  (The responses of the x6 / x4 interpolators these replace, 48 taps at 48 or 96 kHz, evaluated only where wanted)
   qpsk_rrc: root raised cosine, roll-off 0.3, 6 symbols, QPSK_RES points a symbol (8000/1800 = 40/9 samples a
     symbol: sample n sits at n*9/40 symbols, exact), Q14, peak 16384
   sin160: one cycle of sine in 160 steps, Q15 (1650 Hz at 8 kHz = 33/160 of a cycle a sample)
@@ -22,17 +28,32 @@ raw = [g((i - n / 2) / RES) for i in range(n)]
 s = sum(raw[i] for i in range(0, n, RES))
 pulse = [round(16384 * v) for v in raw]
 
-def lpf(taps, fc, fs, gain):
-    h = []
-    for i in range(taps):
-        x = i - (taps - 1) / 2
-        w = 0.54 - 0.46 * math.cos(2 * math.pi * i / (taps - 1))
-        h.append((2 * fc / fs) * (math.sin(2 * math.pi * fc / fs * x) / (2 * math.pi * fc / fs * x) if x else 1) * w)
-    sc = gain / sum(h)
-    return [round(32768 * v * sc) for v in h]
-lp = lpf(48, 2640, 48000, 6.0)
-lp96 = lpf(48, 5280, 96000, 4.0)
-lp96w = lpf(48, 8000, 96000, 4.0)
+LPF_PH = 8
+def lpf_ph(taps, ups, fc, fs_up):
+    # The 48-tap Hamming-windowed sinc at fs_up (ups x the input rate) as a continuous response, sampled at the input
+    # rate for LPF_PH instants between two samples
+    half = 23.5
+    rows = []
+    for p in range(LPF_PH):
+        f = (p + 0.5) / LPF_PH
+        row = []
+        for j in range(taps):
+            x = (j - taps / 2 + f) * ups
+            if abs(x) > half:
+                row.append(0.0)
+                continue
+            w = 0.54 + 0.46 * math.cos(math.pi * x / half)
+            a = 2 * math.pi * fc / fs_up * x
+            row.append((math.sin(a) / a if x else 1) * w)
+        sc = 32768 / sum(row)
+        r = [round(v * sc) for v in row]
+        r[taps // 2] += 32768 - sum(r)  # exactly unity
+        rows += r
+    return rows
+lp8 = lpf_ph(8, 6, 2640, 48000)
+lp24 = lpf_ph(12, 4, 5280, 96000)
+lp24w = lpf_ph(12, 4, 8000, 96000)
+lp8w = lpf_ph(8, 6, 4000, 48000)
 
 def arr(name, ctype, a, per=12):
     out = ["static const %s %s[%d] = {" % (ctype, name, len(a))]
@@ -46,12 +67,14 @@ print("#ifndef PKT_TABLES_H\n#define PKT_TABLES_H\n#include <stdint.h>\n")
 print("#define GFSK_RES %d\t// pulse points a symbol\n#define GFSK_SPAN %d\t// symbols\n" % (RES, SPAN))
 print(arr("gfsk_pulse", "int16_t", pulse))
 print()
-print("#define LPF48_TAPS 48")
-print(arr("lpf48", "int16_t", lp))
+print("#define LPF_PH %d\t// the receive low-pass's instants a sample" % LPF_PH)
+print(arr("lpf8p", "int16_t", lp8, 8))
 print()
-print(arr("lpf96", "int16_t", lp96))
+print(arr("lpf24p", "int16_t", lp24))
 print()
-print(arr("lpf96w", "int16_t", lp96w))
+print(arr("lpf24pw", "int16_t", lp24w))
+print()
+print(arr("lpf8pw", "int16_t", lp8w, 8))
 QRES = 40
 ALPHA = 0.3
 QSPAN = 6
