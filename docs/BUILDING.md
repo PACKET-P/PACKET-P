@@ -2,12 +2,17 @@
 <!-- Copyright (c) 2026 The PACKET/P Authors -->
 # Building, testing and flashing
 
-This page covers the round from a change to a radio running it:
-1. test;
-2. build the image;
-3. test the image;
-4. get it onto your machine;
-5. flash it.
+This page covers the round from a change to a radio running it. Each step is one script at the top of the tree:
+
+| Step | Command | Runs |
+| --- | --- | --- |
+| 1. Test | `./test.sh` | in a container |
+| 2. Build the image | `./build.sh` | in a container |
+| 3. Test the image | `./test-image.sh` | in a container |
+| 4. Get an image | (step 2's output, CI or a release) | |
+| 5. Flash it | `./flash.sh PORT` | on your machine (it needs the serial port) |
+
+The container steps all go through `tools/docker-run.sh`, which you can also use for any other command.
 
 Everything runs in a docker container, either on your machine or on a build machine you reach over ssh. You need
 only git, docker and, for flashing, Python 3 with pyserial. [DEVELOPING.md](DEVELOPING.md) covers the repository
@@ -47,10 +52,10 @@ API 1.44 (docker 24 is too old).
 ## 1. Test
 
 ```
-tools/docker-run.sh tools/ci.sh
+./test.sh
 ```
 
-This runs what CI runs on every push:
+This runs `tools/ci.sh`, what CI runs on every push:
 - **checks:** no datasheets, no GPL-derived code, SPDX headers, patch numbers;
 - **prepare:** RadioFoundry at the pin with `patches/` applied, into `build/rf`;
 - the **packet host tests** (`tests/`);
@@ -63,10 +68,11 @@ C-SKY toolchain image plus the test dependencies) and fetches RadioFoundry.
 To run only some steps, name them:
 
 ```
-tools/docker-run.sh 'tools/ci.sh checks prepare packet-tests'
+./test.sh checks prepare packet-tests
 ```
 
-`tools/ci.sh` lists its steps at its top.
+`tools/ci.sh` lists its steps at its top. `./test.sh` is a shortcut for
+`tools/docker-run.sh 'tools/ci.sh [STEP...]'`.
 
 ## 2. Build the image
 
@@ -74,8 +80,7 @@ tools/docker-run.sh 'tools/ci.sh checks prepare packet-tests'
 ./build.sh
 ```
 
-`build.sh` runs `tools/docker-run.sh` for you, on the same docker host as the other steps, so it needs no prefix.
-It is a shortcut for:
+Like `./test.sh`, it is a shortcut for a `tools/docker-run.sh` command:
 
 ```
 tools/docker-run.sh -o build/rfoundry_dm32_packet.bin -o build/rfoundry_dm32_packet.elf \
@@ -96,10 +101,10 @@ for tags).
 
 ## 3. Test the image
 
-These are the extended tests (CI runs them by hand, from the Extended tests workflow):
+These are the extended tests, `tools/extended.sh` (CI runs them by hand, from the Extended tests workflow):
 
 ```
-tools/docker-run.sh -o build/extended 'tools/ci.sh prepare && tools/extended.sh'
+./test-image.sh
 ```
 
 - **interop:** the AX.25 link and the mail client against LinBPQ's node and BBS;
@@ -111,8 +116,8 @@ tools/docker-run.sh -o build/extended 'tools/ci.sh prepare && tools/extended.sh'
 The first run builds QEMU, DM32EMU and LinBPQ from source, which takes about 15 minutes. Docker volumes keep them for
 later runs. Logs and the CPU counts are copied back to `build/extended/`.
 
-You can name the steps, for example `tools/extended.sh tools emu`. The `tools` step must come first in a fresh
-container.
+You can name the steps, for example `./test-image.sh emu`. It is a shortcut for
+`tools/docker-run.sh -o build/extended 'tools/ci.sh prepare && tools/extended.sh tools [STEP...]'`.
 
 The other modes (4800GI, the 9600 and 19200 modes) and anything over the air need real radios. See
 [TURNAROUND.md](TURNAROUND.md) and the bench scripts in `tools/`.
@@ -148,8 +153,8 @@ The other modes (4800GI, the 9600 and 19200 modes) and anything over the air nee
 This works on a radio already running PACKET/P or RadioFoundry, connected by its USB cable:
 
 ```
-tools/flash.sh /dev/ttyACM0                          # build/rfoundry_dm32_packet.bin
-tools/flash.sh /dev/ttyACM0 packetp-dm32-v0.1.0b1.bin
+./flash.sh /dev/ttyACM0                          # build/rfoundry_dm32_packet.bin
+./flash.sh /dev/ttyACM0 packetp-dm32-v0.1.0b1.bin
 ```
 
 It runs on your machine, not in a container, because it needs the serial port. It uses RadioFoundry's
