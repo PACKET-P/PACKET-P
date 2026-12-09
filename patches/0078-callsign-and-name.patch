@@ -1,0 +1,127 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index ba6bf0a..ed5c3ad 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -3247,6 +3247,11 @@ msgctxt "VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "Sin definir"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_ROW_CALLSIGN_AND_NAME"
++msgid "Callsign & name"
++msgstr "Indicativo y nombre"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MYID_LABEL_RADIO_NAME"
+ msgid "Radio name"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 7cbc877..262d7d9 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -3247,6 +3247,11 @@ msgctxt "VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "Non défini"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_ROW_CALLSIGN_AND_NAME"
++msgid "Callsign & name"
++msgstr "Indicatif et nom"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MYID_LABEL_RADIO_NAME"
+ msgid "Radio name"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 3c77e7d..861583e 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -3247,6 +3247,11 @@ msgctxt "VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "Non impostato"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_ROW_CALLSIGN_AND_NAME"
++msgid "Callsign & name"
++msgstr "Nominativo e nome"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MYID_LABEL_RADIO_NAME"
+ msgid "Radio name"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 2e4d5c6..58e88ac 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -3249,6 +3249,11 @@ msgctxt "VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "未设置"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_ROW_CALLSIGN_AND_NAME"
++msgid "Callsign & name"
++msgstr "呼号和名称"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MYID_LABEL_RADIO_NAME"
+ msgid "Radio name"
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 4e1bc8d..5b02df7 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -5147,11 +5147,17 @@ static const ui_scr_def_t info_screen = {
+ // channel editor's Own ID (ui.md 2.1): a digit past CODEPLUG_DMR_ID_MAX is refused, BACK takes the last digit back and
+ // with none typed leaves the ID unchanged. OK on a name row opens the text entry; keeping it writes the name
+ 
++// DM32-packet: the radio name first (APRS and packet take the callsign from it), the DMR ID last (the USB network's
++// address can come from it; no DMR calls)
+ enum {
+-#if CONFIG_DMR
++#if CONFIG_DMR && !CONFIG_PKT
++	MY_ID,
++#endif
++	MY_NAME, MY_BOOT1, MY_BOOT2,
++#if CONFIG_DMR && CONFIG_PKT
+ 	MY_ID,
+ #endif
+-	MY_NAME, MY_BOOT1, MY_BOOT2, MY_COUNT };
++	MY_COUNT };
+ static const uint8_t my_names[] = { [MY_NAME] = UI_NAME_RADIO, [MY_BOOT1] = UI_NAME_BOOT1, [MY_BOOT2] = UI_NAME_BOOT2 };
+ static char my_text[CODEPLUG_NAME_LEN + 1];	// the name being typed, then shown until the codeplug's serial moves on
+ static uint8_t my_text_row = MY_COUNT;		// the row my_text belongs to (MY_COUNT: none)
+@@ -5205,7 +5211,12 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
+ 		return;
+ 	}
+ #endif
+-	static const tr_id_t labels[] = { [MY_NAME] = TRN(MYID_LABEL_RADIO_NAME, "Radio name"),
++	static const tr_id_t labels[] = {
++#if CONFIG_PKT
++		[MY_NAME] = TRN(SET_ROW_CALLSIGN_AND_NAME, "Callsign & name"),	// the callsign is its first word
++#else
++		[MY_NAME] = TRN(MYID_LABEL_RADIO_NAME, "Radio name"),
++#endif
+ 		[MY_BOOT1] = TRN(MYID_LABEL_BOOT_1, "Boot 1"), [MY_BOOT2] = TRN(MYID_LABEL_BOOT_2, "Boot 2") };
+ 	str_copy(it->label, sizeof it->label, tr(labels[i]));
+ 	char name[CODEPLUG_NAME_LEN + 1];
+@@ -7301,7 +7312,11 @@ static const set_item_t s_keys[] = {
+ #endif
+ };
+ static const set_item_t s_my_radio[] = {
++#if CONFIG_PKT
++	ACTION(TRN(SET_ROW_CALLSIGN_AND_NAME, "Callsign & name"), "DMR ID radio name APRS", SA_MY_RADIO),
++#else
+ 	ACTION(TRN(SET_ROW_DMR_ID_AND_NAME, "DMR ID and name"), "callsign", SA_MY_RADIO),
++#endif
+ 	// Also in Advanced, where users didn't look for it
+ 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version release build date", SA_FIRMWARE),
+ };
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index bba85c6..fbce581 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -19,7 +19,7 @@ room. The [Radio reference](23-radios.md) lists them and says where APRS is veri
+ ## Before you start
+ 
+ - You need an amateur radio license. APRS sends only on amateur frequencies, and the radio refuses others.
+-- Your callsign is the first word of the radio name (Settings > My radio, or the codeplug's radio name). Without a
++- Your callsign is the first word of the radio name (Settings > My radio > Radio name, called Callsign & name in a packet build, or the codeplug's radio name). Without a
+   valid callsign nothing is sent, and the APRS page says why.
+ - Sending is off until you turn it on. "Send position now" works at any time.
+ 
