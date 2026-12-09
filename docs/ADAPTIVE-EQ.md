@@ -126,3 +126,25 @@ sync) is our own; the passes idea comes from pkt_qpsk.c in this repository.
 - On air: 9600G against the hat (the fix), 19200CI (new filter and equalizer: the hat at 3.3 and 5 kHz outer), and
   9600CI on the tap, with the CPU measured.
 - The 2-level modes' Gardner gate could be narrowed again if the CPU matters more than the alternating-preamble case.
+
+## On the radio (2026-12-09, radio 1, against the RP2350 node's MMDVM_HS hat 0.2.6)
+
+Listening CPU by the idle loop's rate (receiver on against monitor on), the old receiver (p75) -> fsk-cpu (p76) ->
+this (p77):
+
+| Mode | p75 | p76 | p77 |
+|---|---|---|---|
+| 9600GI | 30.5 % | 8.3 % | 10.9 % |
+| 9600G | 33.8 % | 11.2 % | 10.6 % |
+| 19200CI | 47.0 % | 14.4 % | 18.0 % |
+| 4800GI | 15.8 % | 8.0 % | 2.1 % (one reading; looks low) |
+| 9600CI | 18.9 % (soft modem) | 20.4 % (soft modem) | 8.1 % on the tap |
+
+Connected sessions with the node (10 command / reply round trips, tests in the session scratchpad sessmodes.py):
+
+- p76: 9600GI, 19200CI, 4800GI 10/10; 9600G 6-9/10 with 4-15 link retries (the hot-tap timing bug above).
+- p77: 9600GI, 9600G, 19200CI, 4800GI 10/10, no link retries, every hat frame decoded (9600G 23/23).
+- p77, 9600CI on the tap: 10/10 replies but 20-23 of 23-36 hat frames decoded a session (missed syncs, no failed
+  frames), 0-5 link retries; on the soft modem, same build: 23/23 decoded, no retries, three sessions of three. So
+  build.sh keeps 9600CI on the soft modem (CONFIG_PKT_C4_TAP off) until the tap receiver catches the hat's syncs;
+  captures of the hat's 9600CI on the tap (12, 9 decoded live) are being looked at.
