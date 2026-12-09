@@ -3,7 +3,7 @@
 // The FM audio path modems end to end at 8 kHz: our modulator, a channel (fractional delay and a clock error by
 // band-limited resampling, either polarity, noise, optionally the voice path's filtering: de-emphasis and a 300 Hz
 // high pass), our demodulator. Also writes WAV files of clean bursts (tests/build/wav/) for the independent
-// decoders (pymodem, run on the VM: tools/pymodem_check.sh).
+// decoders (pymodem: tools/pymodem_check.py).
 #define _DEFAULT_SOURCE	// M_PI
 #include <math.h>
 #include <stdio.h>

@@ -9,6 +9,7 @@ SETHW, send one AX.25 UI frame into radio A's KISS port and wait for it on radio
 MODE: 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600.
 """
 import argparse
+import os
 import socket
 import sys
 import time
@@ -146,7 +147,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--a", type=int, default=5601)
     p.add_argument("--b", type=int, default=5602)
-    p.add_argument("--tools", default="/root/pkt-fw/tools")
+    p.add_argument("--tools", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "rf", "tools"))
     p.add_argument("--wait", type=float, default=60.0)
     p.add_argument("--no-config", action="store_true")
     p.add_argument("modes", type=int, nargs="+")

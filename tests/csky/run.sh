@@ -2,16 +2,17 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
 # The tap receivers' instructions per input sample on the CK803S (QEMU's instruction plugin): pkt_gfsk as 9600GI,
-# 9600G and 19200CI run it at 24 kHz and 4800GI at 8 kHz, on noise and on bursts; and pkt_gfsk_rx_t's size. On the
-# build VM:  VMDIR=/root/packet-x tools/vm.sh 'sh tests/csky/run.sh'
-# Builds in RadioFoundry's toolchain image: pkt_gfsk at -O2 (the firmware's OPT_HOT), the rest -Os. QEMU and the
-# plugin are the XuanTie build on the VM (memory notes: csky-emulation); override with Q= and INSN=.
+# 9600G and 19200CI run it at 24 kHz and 4800GI at 8 kHz, on noise and on bursts; and pkt_gfsk_rx_t's size.
+#   tools/docker-run.sh 'tools/ci.sh prepare && tools/extended.sh tools cpu'    (or tools/extended.sh cpu where the
+#                                                                                 tools are)
+# pkt_gfsk at -O2 (the firmware's OPT_HOT), the rest -Os. QEMU and its instruction plugin are XuanTie's, built by
+# ci/build-tools.sh into build/ci-tools; override with Q= and INSN=. RF= is RadioFoundry at the pin (tools/prepare.sh).
 set -eu
 cd "$(dirname "$0")/../.."
-Q=${Q:-/root/xqemu/build/qemu-system-cskyv2}
-INSN=${INSN:-/root/xqemu/build/tests/plugin/libinsn.so}
+Q=${Q:-build/ci-tools/qemu-system-cskyv2}
+INSN=${INSN:-build/ci-tools/libinsn.so}
 IMAGE=${IMAGE:-ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b}
-RF=${RF:-/root/rf}
+RF=${RF:-build/rf-pin}
 B=tests/build/csky
 rm -rf $B && mkdir -p $B/tree/core/pkt $B/tree/core/aprs
 cp src/pkt/*.c src/pkt/*.h $B/tree/core/pkt/
@@ -28,7 +29,15 @@ for p in $(grep -l '^diff --git a/core/air/' patches/*.patch); do
 	awk '/^diff --git /{on = index($0, " a/core/air/") > 0} on' "$p" | patch -s -p1 -d $B/tree
 done
 cp tests/csky/bench_gfsk.c tests/csky/start.S tests/csky/link.ld $B/
-docker run --rm -v "$(pwd)/$B":/b -w /b "$IMAGE" sh -c '
+# csky-elf-gcc when it is on PATH (tools/docker-run.sh's container), otherwise RadioFoundry's toolchain image
+in_toolchain() {
+	if command -v csky-elf-gcc >/dev/null 2>&1; then
+		(cd "$B" && "$@")
+	else
+		docker run --rm -v "$(pwd)/$B":/b -w /b "$IMAGE" "$@"
+	fi
+}
+in_toolchain sh -c '
 set -e
 CF="-mcpu=ck803s -mlittle-endian -mno-high-registers -msoft-float -ffunction-sections -fdata-sections -Itree -Itree/core"
 csky-elf-gcc $CF -O2 -c tree/core/pkt/pkt_gfsk.c -o gfsk.o

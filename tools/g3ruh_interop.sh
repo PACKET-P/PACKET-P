@@ -1,14 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
-# G3RUH (9600 GFSK AX.25, NinoTNC mode 0) against pdn-soundmodem's fsk9600, both ways, on the build VM:
-#   VMDIR=/root/packet-g3ruh tools/vm.sh 'sh tools/g3ruh_interop.sh'
+# G3RUH (9600 GFSK AX.25, NinoTNC mode 0) against pdn-soundmodem's fsk9600, both ways:
+#   PDN=/path/to/pdn-soundmodem sh tools/g3ruh_interop.sh
 # Ours -> pdn: test_air's channel model (Gaussian FM, the receive chain to 6.5 kHz, noise) at 48 kHz, 10 distinct
 # frames a file at each noise level, through pdn's MultiDecode (and the radio's own receiver on the same files). pdn -> ours: its mode 0 sample (and the demo) through
 # the radio's receiver, with noise, is test_g3ruh's (make -C tests test).
-# Needs .NET 10 in ~/.dotnet and pdn-soundmodem built in $PDN (the memory notes' VM set-up).
+# Needs .NET 10 (in ~/.dotnet or on PATH) and pdn-soundmodem built (Release) in $PDN.
 set -eu
-PDN=${PDN:-/root/pdn/pdn-soundmodem}
+[ -n "${PDN:-}" ] || { echo "$0: set PDN= to a built pdn-soundmodem tree" >&2; exit 2; }
 export PATH=$HOME/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1
 make -s -C tests RUN= build/test_air build/test_g3ruh
 out=$(pwd)/tests/build/g3ruh-wav

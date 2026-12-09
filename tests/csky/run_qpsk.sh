@@ -2,18 +2,26 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
 # QPSK 3600's receiver: instructions per 8 kHz input sample on the CK803S (QEMU's instruction plugin), on bursts and
-# on noise, and its RAM. On the build VM:  VMDIR=/root/packet-qpsk tools/vm.sh 'sh tests/csky/run_qpsk.sh'
-# pkt_qpsk at -O2 (the firmware's OPT_HOT), the rest -Os, in RadioFoundry's toolchain image (see run.sh)
+# on noise, and its RAM (tools/extended.sh cpu runs it after run.sh). pkt_qpsk at -O2 (the firmware's OPT_HOT), the
+# rest -Os. QEMU and the plugin as in run.sh
 set -eu
 cd "$(dirname "$0")/../.."
-Q=${Q:-/root/xqemu/build/qemu-system-cskyv2}
-INSN=${INSN:-/root/xqemu/build/tests/plugin/libinsn.so}
+Q=${Q:-build/ci-tools/qemu-system-cskyv2}
+INSN=${INSN:-build/ci-tools/libinsn.so}
 IMAGE=${IMAGE:-ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b}
 B=tests/build/csky_qpsk
 rm -rf $B && mkdir -p $B/tree/core/pkt
 cp src/pkt/*.c src/pkt/*.h $B/tree/core/pkt/
 cp tests/csky/bench_qpsk.c tests/csky/start.S tests/csky/link.ld $B/
-docker run --rm -v "$(pwd)/$B":/b -w /b "$IMAGE" sh -c '
+# csky-elf-gcc when it is on PATH (tools/docker-run.sh's container), otherwise RadioFoundry's toolchain image
+in_toolchain() {
+	if command -v csky-elf-gcc >/dev/null 2>&1; then
+		(cd "$B" && "$@")
+	else
+		docker run --rm -v "$(pwd)/$B":/b -w /b "$IMAGE" "$@"
+	fi
+}
+in_toolchain sh -c '
 set -e
 CF="-mcpu=ck803s -mlittle-endian -mno-high-registers -msoft-float -ffunction-sections -fdata-sections -Itree -Itree/core"
 csky-elf-gcc $CF -O2 -c tree/core/pkt/pkt_qpsk.c -o qpsk.o

@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
 """Interop: src/pkt/ax25_link (tests/link_kiss_peer, as G0ABC-7) against LinBPQ (tests/bpq/bpq32.cfg, node M0BPQ) over
-KISS TCP, on the build VM:
+KISS TCP (make -C tests interop-bpq; LinBPQ from ci/build-tools.sh, or LINBPQ=):
   1. we connect to the node, get its CTEXT, run a command (INFO), and BYE: the node disconnects us
   2. a longer exchange: NODES and ? (several I frames each way)
   3. BPQ (its telnet console) connects to us; text each way; we disconnect
 Exit status 0 when every check passed.
-  LINBPQ=/root/node/linbpq/linbpq python3 tests/link_bpq.py build/link_kiss_peer"""
+  python3 tests/link_bpq.py tests/build/link_kiss_peer"""
 import os, re, shutil, socket, subprocess, sys, tempfile, time
 
 PEER = sys.argv[1] if len(sys.argv) > 1 else "tests/build/link_kiss_peer"
-BPQ = os.environ.get("LINBPQ", "/root/node/linbpq/linbpq")
+BPQ = os.environ.get("LINBPQ", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "ci-tools", "linbpq"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 results = []
 

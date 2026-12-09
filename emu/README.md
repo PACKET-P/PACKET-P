@@ -4,7 +4,8 @@
 
 `dm32emu-packet.patch` applies to DM32EMU at 5a4f592 ("Keep IQ receivers alive across firmware reloads").
 It makes the emulator carry packet audio from one radio to another, so the DM-32UV packet firmware can send a frame
-from emulated radio A to emulated radio B. Build and run it on the build VM only.
+from emulated radio A to emulated radio B. `ci/build-tools.sh` builds the patched emulator; `tools/extended.sh emu`
+runs the test (CI: the extended tests workflow).
 
 ## What the patch models
 
@@ -41,14 +42,16 @@ from emulated radio A to emulated radio B. Build and run it on the build VM only
   - Other options: `--symbols ELF` (for the idle skip), `--stats-every S` (RF and FIFO counters), `--tx-audio FILE`
     (A's modulating audio as s16le 8 kHz).
 
-## Running the test (on the VM)
+## Running the test
 
 ```
-cd /root/DM32EMU && git apply dm32emu-packet.patch && cmake --build build && (cd build && ctest)
-sh run_dual.sh            # modes 6 7 5 4; or: sh run_dual.sh 6
+tools/docker-run.sh -o build/extended 'tools/ci.sh prepare && tools/extended.sh tools emu'
+# or, where ci/build-tools.sh's tools and the image are built:
+sh emu/run_dual.sh 6 7 5          # by hand: modes 6 7 5 4 by default
 ```
 
-`run_dual.sh` starts `dm32dual` with `/root/pkt-fw/build/dm32/rfoundry_dm32.bin`, waits for boot, then runs
+`run_dual.sh` starts `dm32dual` (`build/ci-tools`, or `EMU=`) with the image in `build/rf/build/dm32` (or `FW=`),
+waits for boot, then runs
 `pkt_e2e.py`, which:
 
 1. Sets up both radios over the debug link: test call M0AAA on A and M0BBB on B, KISS on, APRS receive on, region
@@ -58,7 +61,7 @@ sh run_dual.sh            # modes 6 7 5 4; or: sh run_dual.sh 6
 3. Sends a KISS data frame `C0 00 <AX.25 UI from M0AAA-1> C0` into A's port.
 4. Waits for the same frame on B's port, then prints A's and B's `aprs.*` counters.
 
-## Results (2026-12-06, build VM)
+## Results (2026-12-06)
 
 | Mode | Result |
 |---|---|

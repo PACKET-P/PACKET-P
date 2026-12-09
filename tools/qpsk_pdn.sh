@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
 # pdn-soundmodem's qpsk3600 receiver (catalogue defaults: differential, three timing phases) on the QPSK channel
-# bench's audio: frames decoded per WAV, as tests/test_qpsk_channel.c's sweep tables lay them out. On the build VM:
-#   VMDIR=/root/packet-qpsk tools/vm.sh 'make -C tests qpsk-sweep WAVDIR=/root/qpsk-wav && sh tools/qpsk_pdn.sh /root/qpsk-wav'
+# bench's audio: frames decoded per WAV, as tests/test_qpsk_channel.c's sweep tables lay them out.
+#   make -C tests qpsk-sweep WAVDIR=$PWD/tests/build/qpsk-wav && PDN=... sh tools/qpsk_pdn.sh tests/build/qpsk-wav
 # PDN: a built pdn-soundmodem tree (tools/Packet.SoundModem.MultiDecode built Release)
 set -eu
 DIR=$1
-PDN=${PDN:-/root/pdn/pdn-soundmodem}
+[ -n "${PDN:-}" ] || { echo "$0: set PDN= to a built pdn-soundmodem tree" >&2; exit 2; }
 export PATH=$HOME/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1
 dotnet "$PDN/tools/Packet.SoundModem.MultiDecode/bin/Release/net10.0/pdn-decode.dll" --modes qpsk3600 --quiet "$DIR"/*.wav |
 	awk '/^[^ ].*\.wav / {f = $1} /distinct frame/ {n[f] = $1} /nothing decoded/ {n[f] = 0}

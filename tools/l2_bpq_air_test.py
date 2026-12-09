@@ -3,9 +3,10 @@
 # Copyright (c) 2026 The PACKET/P Authors
 """On air: the DM-32's own AX.25 link (connected mode) against LinBPQ, with the MMDVM_HS hat as LinBPQ's KISS TNC.
 
-LinBPQ runs on the build VM (its binary needs a newer glibc than this machine has): this script bridges the hat's
-KISS serial port to a local TCP port and opens an SSH tunnel so LinBPQ's KISS TCP client on the VM reaches it (and
-LinBPQ's telnet console reaches this script). Both stations use the operator's callsign: LinBPQ's node is CALL-10,
+LinBPQ runs on another machine over ssh, BPQ_HOST (a host name ssh knows, as in ~/.ssh/config), from BPQ_LINBPQ there
+(default linbpq on PATH; ci/build-tools.sh builds one): this script bridges the hat's KISS serial port to a local TCP
+port and opens an SSH tunnel so LinBPQ's KISS TCP client there reaches it (and LinBPQ's telnet console reaches this
+script). Both stations use the operator's callsign: LinBPQ's node is CALL-10,
 the radio's link CALL with the Packet settings' SSID. Nothing is sent unless the radio's channel is on the hat's
 frequency. Checks:
   1. the radio connects to the node, gets its CTEXT, runs INFO and NODES, then BYE (the node disconnects it)
@@ -13,7 +14,7 @@ frequency. Checks:
   3. the node (its telnet console) connects to the radio; text each way; the radio disconnects
 Part 5 drives the radio's own Packet screens by its keys (SHOT_DIR=dir saves screenshots of them).
 Everything is put back: the channel's mode, incoming links off, the hat's mode.
-  tools/l2_bpq_air_test.py [--call 2E0SIP] [--mode 3]"""
+  BPQ_HOST=build-box tools/l2_bpq_air_test.py [--call 2E0SIP] [--mode 3]"""
 import argparse
 import os
 import re
@@ -31,10 +32,10 @@ import rfoundry_debug as R  # noqa: E402
 import hsctl  # noqa: E402
 import serial  # noqa: E402
 
-VM = ROOT.parent / "research/vm"
-HOST = [line.split("=", 1)[1].strip() for line in open(VM / "state.env") if line.startswith("HOST=")][0]
-SSH = ["ssh", "-i", str(VM / "key"), "-o", f"UserKnownHostsFile={VM / 'kh'}", "-o", "BatchMode=yes", f"root@{HOST}"]
-LINBPQ = "/root/node/linbpq/linbpq"
+if not os.environ.get("BPQ_HOST"):
+    sys.exit("l2_bpq_air_test: set BPQ_HOST to the machine LinBPQ runs on (an ssh host name)")
+SSH = ["ssh", "-o", "BatchMode=yes", os.environ["BPQ_HOST"]]
+LINBPQ = os.environ.get("BPQ_LINBPQ", "linbpq")
 results = []
 
 BPQ_CFG = """SIMPLE
@@ -291,7 +292,7 @@ def main():
         end = time.time() + 30
         while bridge.client is None and time.time() < end:
             time.sleep(0.3)
-        check(bridge.client is not None, "LinBPQ (VM) reached the hat's KISS port through the tunnel")
+        check(bridge.client is not None, "LinBPQ reached the hat's KISS port through the tunnel")
         time.sleep(3)
         d.aprs_set("kiss", 0)
         d.dmr_fields(mode="packet", cc=a.mode)

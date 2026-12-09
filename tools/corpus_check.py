@@ -4,7 +4,7 @@
 """Our receivers on recorded reference transmissions (ref/pdn-soundmodem/samples): real NinoTNC (firmware 3.44) and
 QtSoundModem recordings, and pdn-soundmodem's own transmissions (which a real NinoTNC decodes 10/10). Each file is
 normalised and resampled to 8 kHz, the rate of the radio's audio paths (24 kHz for GFSK 9600 and G3RUH, its faster copy), then fed to tests/build/decode_raw.
-Run on the VM: tools/vm.sh 'make -s -C tests RUN= build/decode_raw && python3 tools/corpus_check.py'
+Needs numpy and scipy:  make -s -C tests RUN= build/decode_raw && python3 tools/corpus_check.py
 """
 import os, subprocess, sys
 import numpy as np

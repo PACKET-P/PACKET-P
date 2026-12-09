@@ -9,8 +9,9 @@
 #   emu       two emulated DM-32UVs in DM32EMU running the image: KISS frames from A to B in 1200A, 1200AI and 3600QI
 #             (emu/run_dual.sh). The emulator doesn't model the receive tap or the C4FSK path, so the other modes
 #             (4800GI, the 9600 and 19200 modes) stay on the bench (emu/README.md)
-# Needs what tools/ci.sh does, the packages ci/build-tools.sh --apt lists, and docker (the toolchain image) for cpu
-# and emu.
+# Needs what tools/ci.sh does, the packages ci/build-tools.sh --apt lists, and csky-elf-gcc or docker (the toolchain
+# image) for cpu and emu. tools/docker-run.sh's container has all of it:
+#   tools/docker-run.sh -o build/extended 'tools/ci.sh prepare && tools/extended.sh'
 set -eu
 cd "$(dirname "$0")/.."
 T=$(mkdir -p "${CI_TOOLS:-build/ci-tools}" && cd "${CI_TOOLS:-build/ci-tools}" && pwd)
