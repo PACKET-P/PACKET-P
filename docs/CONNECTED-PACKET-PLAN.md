@@ -434,3 +434,17 @@ Phase 0 (measure, cheap switches) -> 1 -> 3 (KISS hold first) -> 2 -> 4 -> 5 -> 
 6. Phase 5: does the serial TNC need to be TNC2-compatible for particular software, or is a simple command set
    enough?
 7. Phase 6: which BBS first: the RP2350 node's mailbox, LinBPQ, or both?
+
+### DMR voice removed for room (2026-12-09, patch 0073)
+
+User: "I think we could remove the vocoder without making major changes to the DMR stack we need". A new switch
+`CONFIG_CODEC_HOST` (RadioFoundry's features.mk; build.sh sets it n) builds without platform/hrc7000/vocoder.c and
+gives the stock codec's RAM window (0x43A00..0x58000) to the image: `boards/dm32/memory_nocodec.ld` runs RAM to
+0x56000 (RadioFoundry's region 211 -> 280 KB, about 90 KB free at the time) and the runtime stub's load span moves to
+the top 8 KB (HRC_STUB_BASE 0x56000; stubtool loads it where stub_region says). The DMR call engine, DMR data, APRS
+over DMR and every packet mode stay (the packet modes run on the DMR glue, so CONFIG_DMR=n would be a much larger
+job). A DMR channel's PTT is refused with "no codec", as on a radio without the codec merged. PKT_BENCH and NXDN need
+the codec host and are refused at build time without it; PKT_DIAG's capture uses the 8 KB stub span instead.
+Checked: DM32EMU boot and stub entry; on radio 1 (build p79novoc) a stubtool reflash from the moved stub, all five
+tap modes 23/23 against the hat with no link retries, heap 13.2 KB free (low point 11.2 KB), and the FM-audio modes'
+bursts decoded by pdn-soundmodem from an SDR recording.

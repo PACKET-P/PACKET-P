@@ -18,8 +18,8 @@ PACKET/P is a "packet first" firmware for the Baofeng DM-32UV, based on the [Rad
 - Supports APRS beaconing, messaging, chat and digipeating.
 - Operates as a standard FM Radio
 
-Note: some RadioFoundry features (P25, NXDN, the MMDVM hotspot, the single-frequency repeater, satellite tracking,
-broadcast FM and dual watch) have been removed to free up resources.
+Note: some RadioFoundry features (DMR voice, P25, NXDN, the MMDVM hotspot, the single-frequency repeater, satellite
+tracking, broadcast FM and dual watch) have been removed to free up resources.
 
 ## Modes
 

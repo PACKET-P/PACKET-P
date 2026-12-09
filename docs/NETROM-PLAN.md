@@ -94,9 +94,10 @@ about 13-15 KB free in all, plus about 6 KB of the modem SRAM (cold state only).
 framebuffer 34 KB, APRS 20.6 KB, DMR about 27 KB (stack 14 KB, vocoder glue 7.7 KB, dmr_glue 2.5 KB, tasks), USB
 networking (TCP, HTTP, web control, rigctld, SNMP) about 14 KB, USB audio 6.6 KB.
 
-So a node doesn't fit today. With the radio used as a fixed node, DMR voice (the vocoder and the 83.5 KB codec
-window) and the USB network services are the natural things to remove; see the vocoder note in docs/PLAN.md when
-that is looked at.
+So a node didn't fit then. Since patch 0073 (2026-12-09, CONFIG_CODEC_HOST=n) DMR voice is out: the vocoder and the
+codec's RAM window went, RadioFoundry's RAM region grew from 211 KB to 280 KB, and about 90 KB of it is free (not yet
+given to the heap). That is room for a node; the USB network services (about 14 KB) are the next thing to remove if
+needed.
 
 ## Options
 
