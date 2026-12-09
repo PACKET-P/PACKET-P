@@ -1,0 +1,531 @@
+diff --git a/config/features.mk b/config/features.mk
+index 90bb4a8..b0a4e87 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -373,6 +373,9 @@ CONFIG_PKT_C4_TAP ?= n
+ # DM32-packet: APRS's region Europe (144.800 MHz) out of the box instead of North America (144.390). A radio's saved
+ # region stays as it is
+ CONFIG_APRS_REGION_EU ?= n
++# DM32-packet: the debug link's screen stream, SCREENSHOT format 4 (docs/spec/debuglink.md 3.3): the frame buffer rows
++# that changed since the last reply, for a live capture of the screen over the cable. Needs DEBUGLINK
++CONFIG_SCREEN_STREAM ?= n
+ # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
+ # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
+ # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
+@@ -388,7 +391,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP APRS_REGION_EU MBE2400 CODEC_HOST
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+@@ -465,6 +468,7 @@ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,CODEC_HOST),,x)),
+ $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_NXDN=y needs CONFIG_CODEC_HOST=y (its voice is the DMR vocoder's)))
+ $(if $(and $(call feature_on,PKT_GFSK_SOFT),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_GFSK_SOFT=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_C4_TAP),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_C4_TAP=y needs CONFIG_PKT=y))
++$(if $(and $(call feature_on,SCREEN_STREAM),$(if $(call feature_on,DEBUGLINK),,x)),$(error CONFIG_SCREEN_STREAM=y needs CONFIG_DEBUGLINK=y))
+ ifneq ($(call feature_on,DEBUGLINK),)
+   ifeq ($(call feature_on,HOSTLINK),)
+     $(error CONFIG_DEBUGLINK=y needs CONFIG_HOSTLINK=y)
+diff --git a/core/config.h b/core/config.h
+index 01b04f8..713076e 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -374,6 +374,10 @@
+ #ifndef CONFIG_PKT_C4_TAP
+ #define CONFIG_PKT_C4_TAP		0
+ #endif
++// DM32-packet: the debug link's screen stream (SCREENSHOT format 4); off by default
++#ifndef CONFIG_SCREEN_STREAM
++#define CONFIG_SCREEN_STREAM		0
++#endif
+ // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
+ // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
+ // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
+index 50be2ae..744635a 100644
+--- a/core/debuglink/debuglink.c
++++ b/core/debuglink/debuglink.c
+@@ -29,6 +29,10 @@
+ #include "storage/storage.h"
+ #include "settings/settings.h"
+ #include "ui/gfx.h"
++#if CONFIG_SCREEN_STREAM
++#include "FreeRTOS.h"
++#include "task.h"
++#endif
+ 
+ #ifndef RFOUNDRY_GIT
+ #define RFOUNDRY_GIT "unknown"
+@@ -299,16 +303,73 @@ static size_t shot_packed(const hal_display_t *d, uint32_t offset, uint8_t *out,
+ 	return n;
+ }
+ 
++#if CONFIG_SCREEN_STREAM
++// The rows form (dl_shot.h): the rows changed since the last reply. Rows are read only between frames, and a reply
++// during which a frame began is dropped and its rows kept for the next one, so no reply holds part of a frame. The UI
++// is never held. A reply lost on the way loses its rows: the host asks with DL_ROWS_REQ_RESTART after any error
++static size_t shot_rows(const hal_display_t *d, uint32_t flags, uint8_t *out, size_t cap)
++{
++	static uint8_t pend[GFX_STREAM_BYTES], undo[GFX_STREAM_BYTES];
++	static uint16_t pal_sent[16];
++	static bool pal_ok;
++	uint16_t pal[16];
++	gfx_fb_rect_t r;
++	uint32_t f0, f1;
++
++	if (flags & DL_ROWS_REQ_RESTART) {
++		gfx_stream_mark_all();
++		pal_ok = false;
++	}
++	gfx_fb_rect(&r);
++	for (uint8_t i = 0; i < 16; i++) {
++		pal[i] = gfx_palette(i);
++	}
++	dl_rows_t s = { .fb = (const uint8_t *)gfx_framebuffer(), .stride = (uint16_t)r.stride, .rows = (uint16_t)r.h,
++			.width = d->width, .height = d->height, .bpp = d->bpp, .safe_area = r.safe_area,
++			.insets = { d->inset_top, d->inset_bottom, d->inset_left, d->inset_right } };
++	s.drawing = !gfx_frame_idle(&f0);
++	s.frame = f0;
++	if (!s.drawing) {
++		taskENTER_CRITICAL();
++		s.gen = gfx_stream_take(pend);
++		taskEXIT_CRITICAL();
++		memcpy(undo, pend, sizeof undo);
++		bool pal_new = d->bpp == 4 && (!pal_ok || memcmp(pal, pal_sent, sizeof pal) != 0);
++		s.palette = pal_new ? pal : NULL;
++		size_t n = dl_rows_reply(&s, pend, out, cap);
++		if (gfx_frame_idle(&f1) && f1 == f0) {
++			if (pal_new && n > 0) {
++				memcpy(pal_sent, pal, sizeof pal_sent);
++				pal_ok = true;
++			}
++			return n > 0 ? n : status_only(out, DL_ST_BAD_ARG);
++		}
++		memcpy(pend, undo, sizeof pend);	// a frame began while the rows were read
++		s.drawing = true;
++		s.frame = f1;
++	}
++	s.palette = NULL;
++	size_t n = dl_rows_reply(&s, pend, out, cap);
++	return n > 0 ? n : status_only(out, DL_ST_BAD_ARG);
++}
++#endif
++
+ static size_t cmd_screenshot(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+ {
+ 	const hal_display_t *d = board.display;
+ 
+-	if ((len != 0 && len != 5 && len != 6) || (len == 5 && req[4] != DL_SHOT_LZ4)) {
++	if ((len != 0 && len != 5 && len != 6) || (len == 5 && req[4] != DL_SHOT_LZ4 &&
++	    !(CONFIG_SCREEN_STREAM && req[4] == DL_SHOT_ROWS))) {
+ 		return status_only(out, DL_ST_BAD_ARG);
+ 	}
+ 	if (d == NULL || gfx_width() <= 0 || gfx_framebuffer() == NULL) {
+ 		return status_only(out, DL_ST_UNAVAILABLE);
+ 	}
++#if CONFIG_SCREEN_STREAM
++	if (len == 5 && req[4] == DL_SHOT_ROWS) {	// the rows form: flags u32, format 4
++		return shot_rows(d, get32(req), out, cap);
++	}
++#endif
+ 	if (len == 5) {
+ 		return shot_packed(d, get32(req), out, cap);
+ 	}
+diff --git a/core/debuglink/dl_shot.c b/core/debuglink/dl_shot.c
+index cdbcb9e..307c5d6 100644
+--- a/core/debuglink/dl_shot.c
++++ b/core/debuglink/dl_shot.c
+@@ -52,3 +52,75 @@ size_t dl_shot_reply(const dl_shot_t *s, uint32_t offset, uint8_t *out, size_t c
+ 	}
+ 	return hdr + n;
+ }
++
++static bool row_pending(const uint8_t *pend, unsigned y)
++{
++	return (pend[y >> 3] >> (y & 7u)) & 1u;
++}
++
++size_t dl_rows_reply(const dl_rows_t *s, uint8_t *pend, uint8_t *out, size_t cap)
++{
++	size_t pos = DL_ROWS_HDR + (s->palette != NULL ? 32u : 0u);
++	if (cap < pos) {
++		return 0;
++	}
++	unsigned nrec = 0;
++	for (unsigned y = 0; !s->drawing && y < s->rows && nrec < 255u;) {
++		if (!row_pending(pend, y)) {
++			y++;
++			continue;
++		}
++		unsigned n = 1;
++		while (y + n < s->rows && n < DL_ROWS_RUN_MAX && row_pending(pend, y + n)) {
++			n++;
++		}
++		if (pos + DL_ROWS_REC >= cap) {
++			break;
++		}
++		// Encoded into the reply itself; when the run doesn't fit, again with as many rows as its ratio says will
++		uint32_t room = (uint32_t)(cap - pos - DL_ROWS_REC), len;
++		for (;;) {
++			len = cps_lz4_encode(s->fb + (size_t)y * s->stride, n * s->stride, out + pos + DL_ROWS_REC, 0, room);
++			if (len <= room || n == 1) {
++				break;
++			}
++			unsigned m = (unsigned)((uint64_t)n * room / len);
++			n = m >= n ? n - 1 : m > 0 ? m : 1;
++		}
++		if (len > room) {
++			break;		// not even one row: it starts the next reply
++		}
++		put16(out + pos, y);
++		out[pos + 2] = (uint8_t)n;
++		put16(out + pos + 3, len);
++		pos += DL_ROWS_REC + len;
++		for (unsigned i = y; i < y + n; i++) {
++			pend[i >> 3] &= (uint8_t)~(1u << (i & 7u));
++		}
++		nrec++;
++		y += n;
++	}
++	bool more = false;
++	for (unsigned y = 0; y < s->rows && !more; y++) {
++		more = row_pending(pend, y);
++	}
++	out[0] = DL_ST_OK;
++	put16(out + 1, s->width);
++	put16(out + 3, s->height);
++	out[5] = s->bpp;
++	out[6] = DL_SHOT_ROWS;
++	for (int i = 0; i < 4; i++) {
++		out[7 + i] = s->insets[i];
++	}
++	put32(out + 11, s->gen);
++	put32(out + 15, s->frame);
++	out[19] = (uint8_t)((s->drawing ? DL_ROWS_F_DRAWING : 0u) | (s->safe_area ? DL_ROWS_F_SAFE : 0u) |
++			    (more ? DL_ROWS_F_MORE : 0u) | (s->palette != NULL ? DL_ROWS_F_PALETTE : 0u));
++	out[20] = (uint8_t)nrec;
++	if (s->palette != NULL) {
++		for (int i = 0; i < 16; i++) {
++			put16(out + DL_ROWS_HDR + 2 * i, s->palette[i]);
++		}
++	}
++	return pos;
++}
+diff --git a/core/debuglink/dl_shot.h b/core/debuglink/dl_shot.h
+index 91c5a0b..893f247 100644
+--- a/core/debuglink/dl_shot.h
++++ b/core/debuglink/dl_shot.h
+@@ -32,4 +32,34 @@ typedef struct {
+ // stream's end. 0 when offset is past the end
+ size_t dl_shot_reply(const dl_shot_t *s, uint32_t offset, uint8_t *out, size_t cap, bool *last);
+ 
++// The rows form (format 4, docs/spec/debuglink.md 3.3, CONFIG_SCREEN_STREAM): the frame buffer rows that changed
++// since the last reply, a run of rows to a record, each record LZ4 packed on its own. The host keeps a copy of the
++// frame buffer and shows it when a pass (replies until no rows are left) began and ended at the same generation.
++#define DL_SHOT_ROWS		4u	// the request's and the reply's format
++#define DL_ROWS_HDR		21u	// reply bytes before the palette, status included
++#define DL_ROWS_REC		5u	// a record's header: first row u16, rows u8, packed bytes u16
++#define DL_ROWS_RUN_MAX		255u	// rows in one record
++#define DL_ROWS_F_DRAWING	0x01u	// reply flags: a frame is being drawn, so no rows (ask again)
++#define DL_ROWS_F_SAFE		0x02u	// the frame buffer holds the safe area only (as the packed form's bit 1)
++#define DL_ROWS_F_MORE		0x04u	// changed rows are left for the next reply
++#define DL_ROWS_F_PALETTE	0x08u	// the palette follows the header (bpp 4)
++#define DL_ROWS_REQ_RESTART	0x01u	// request flags: every row again, and the palette (a new host, or a lost reply)
++
++typedef struct {
++	const uint8_t *fb;	// rows of stride bytes, as dl_shot_t's
++	uint16_t stride, rows;	// the frame buffer's
++	uint16_t width, height;	// the whole panel's
++	uint8_t bpp;
++	uint8_t insets[4];	// top, bottom, left, right
++	uint32_t gen;		// flushes that changed a row (gfx_stream_take)
++	uint32_t frame;		// frames begun (gfx_frame_idle)
++	bool drawing;		// a frame is being drawn: the reply carries no rows
++	bool safe_area;
++	const uint16_t *palette;	// bpp 4: the 16 colors, or NULL when the host has them already
++} dl_rows_t;
++
++// The reply (status OK first, at most cap bytes) with as many of the pending rows as fit, taken from pend: one bit per
++// frame buffer row, bit y & 7 of byte y >> 3. 0 when cap can't hold the header
++size_t dl_rows_reply(const dl_rows_t *s, uint8_t *pend, uint8_t *out, size_t cap);
++
+ #endif
+diff --git a/core/ui/gfx.c b/core/ui/gfx.c
+index 51cea02..91abbca 100644
+--- a/core/ui/gfx.c
++++ b/core/ui/gfx.c
+@@ -25,6 +25,10 @@ static bool all_dirty;
+ static volatile uint32_t frames_begun, frames_done;
+ #if CONFIG_NET_WEBCTL
+ static uint8_t row_new[(GFX_MAX_ROWS + 7u) / 8u];	// bit y: row y changed since the reader took it
++#if CONFIG_SCREEN_STREAM
++static uint8_t stream_new[GFX_STREAM_BYTES];	// the same for the debug link's stream, frame buffer rows
++static volatile uint32_t stream_gen;		// flushes that changed a row
++#endif
+ #endif
+ #if GFX_INDEXED
+ // bpp 4: the colors the indexes stand for. An entry is only given a new color once nothing drawn since the last clear
+@@ -996,10 +1000,19 @@ void gfx_flush(void)
+ #endif
+ 	}
+ 	int band = -1;
++#if CONFIG_SCREEN_STREAM
++	bool any = false;
++#endif
+ 	for (int y = 0; y < height; y++) {
+ 		uint32_t h = hash_row(y);
+ 		bool changed = all_dirty || h != row_hash[y];
+ 		row_hash[y] = h;
++#if CONFIG_SCREEN_STREAM
++		if (changed) {
++			stream_new[y >> 3] |= (uint8_t)(1u << (y & 7));
++			any = true;
++		}
++#endif
+ #if CONFIG_NET_WEBCTL
+ 		if (changed)
+ 			row_new[(y + fy) >> 3] |= (uint8_t)(1u << ((y + fy) & 7));
+@@ -1014,6 +1027,10 @@ void gfx_flush(void)
+ 	if (band >= 0)
+ 		send(band, height);
+ 	all_dirty = false;
++#if CONFIG_SCREEN_STREAM
++	if (any)
++		stream_gen++;	// before frames_done: a reader that sees the frame done sees its generation
++#endif
+ 	frames_done = frames_begun;
+ }
+ 
+@@ -1050,6 +1067,22 @@ void gfx_rows_mark_all(void)
+ }
+ #endif
+ 
++#if CONFIG_SCREEN_STREAM
++uint32_t gfx_stream_take(uint8_t *dst)
++{
++	for (unsigned i = 0; i < GFX_STREAM_BYTES; i++) {
++		dst[i] |= stream_new[i];
++		stream_new[i] = 0;
++	}
++	return stream_gen;
++}
++
++void gfx_stream_mark_all(void)
++{
++	memset(stream_new, 0xFF, sizeof stream_new);
++}
++#endif
++
+ void gfx_invalidate(void)
+ {
+ 	all_dirty = true;
+diff --git a/core/ui/gfx.h b/core/ui/gfx.h
+index d4e8c1d..115567d 100644
+--- a/core/ui/gfx.h
++++ b/core/ui/gfx.h
+@@ -81,6 +81,16 @@ int gfx_row_next(int from);		// the first row from `from` on that changed since
+ void gfx_rows_take(int from, int to);	// rows from..to (inclusive) sent: unmarked
+ void gfx_rows_mark_all(void);		// a new reader: every row
+ #endif
++#if CONFIG_SCREEN_STREAM
++// The debug link's screen stream (SCREENSHOT format 4, docs/spec/debuglink.md 3.3): its own marks, so it and the web
++// control page don't take each other's rows. Frame buffer rows (the safe area's when there is one). gfx_stream_take
++// ORs the rows changed since the last take into dst (a bit per row, GFX_STREAM_BYTES), unmarks them and returns the
++// generation: flushes that changed at least one row. Call it between frames (gfx_frame_idle), in the caller's critical
++// section
++#define GFX_STREAM_BYTES	((GFX_MAX_ROWS + 7u) / 8u)
++uint32_t gfx_stream_take(uint8_t *dst);
++void gfx_stream_mark_all(void);		// a new reader: every row
++#endif
+ void gfx_fill(int x, int y, int w, int h, color_t c);
+ void gfx_clear(color_t c);
+ void gfx_hline(int x, int y, int w, color_t c);
+diff --git a/docs/build-config.md b/docs/build-config.md
+index 69d1070..9b548bf 100644
+--- a/docs/build-config.md
++++ b/docs/build-config.md
+@@ -108,6 +108,7 @@ below are for an STM32F4 radio.
+ | `CONFIG_APRS_IGATE` | = APRS_RX and HOSTLINK (n where flash is short) | the iGate rules, RF to APRS-IS and messages back, with the host helper `tools/aprs_gate.py` holding the APRS-IS connection |
+ | `CONFIG_APRS_CHAT` | n | APRS Chat (`core/ui/ui_aprs_chat.c`, `docs/spec/aprs.md` 14): group messages without acks (`CQ` by default, a setting) in a chat window from the APRS page, each callsign in its own color; the radio holds the APRS frequency while it is open. Needs `APRS_RX`. About 1.1 KB RAM (its 1 KB ring) and 4 KB flash |
+ | `CONFIG_PKT` | n | NinoTNC packet modes for APRS and the KISS port (DM32-packet core/pkt): C4FSK 9600, GFSK 4800, QPSK 3600, AFSK 1200 IL2P, chosen by the APRS "Modem" setting or KISS SETHW; brings the air interface |
++| `CONFIG_SCREEN_STREAM` | n | the debug link's screen stream (DM32-packet): SCREENSHOT format 4 (`docs/spec/debuglink.md` 3.3) sends only the frame buffer rows that changed since the last reply, for a live screen capture over the cable. Needs `DEBUGLINK` |
+ | `CONFIG_DMR` | y | DMR voice: modem driver, call stack, AMBE FEC, vocoder hosting, PCM audio |
+ | `CONFIG_DMR_PRIVACY` | = DMR | basic privacy (Motorola / Anytone BP) on the voice path, `core/dmr/dmrPrivacy.c` (`docs/spec/dmr-voice.md` 5) |
+ | `CONFIG_DMR_AES` | = DMR_PRIVACY | AES-256 voice encryption (DMRA, PI header ALG 0x25), RX and TX on channels bound to a traffic key in the codeplug, `core/dmr/dmrAes.c` (`docs/spec/dmr-voice.md` 5.1) |
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index 0b19696..63f00f7 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -209,7 +209,7 @@ T<terminators> I<idle>`, `C<csbk> D<data> crc<errors> rc<rc>`, ...) and end with
+ 
+ ### 3.3 SCREENSHOT
+ 
+-Two forms. The packed form sends the frame buffer at the panel's own depth, LZ4 packed: a tenth to a thirtieth of
++Two forms, and a third for live captures (the rows form, below). The packed form sends the frame buffer at the panel's own depth, LZ4 packed: a tenth to a thirtieth of
+ the RGB565 form's bytes on the UI's screens. A 160 x 128 16-color frame is about 2.3 KB instead of 40 KB, and one
+ read is enough: 0.2 s instead of 7 s at 115200 baud. The RGB565 form is the original one. Firmware before the packed
+ form answers a packed request with BAD_ARG, and the host falls back to the RGB565 form.
+@@ -254,6 +254,43 @@ reads again (`rfoundry_debug.py screenshot`, `--tries`, default 4). It also star
+ stream length changes between replies, or when an offset past the end of a new frame's stream answers BAD_ARG. A
+ frame buffer over 65535 bytes (no panel today) answers UNAVAILABLE, and the host uses the RGB565 form.
+ 
++#### Rows form (`CONFIG_SCREEN_STREAM`)
++
++For a live capture: each reply carries only frame buffer rows that changed since an earlier reply, so a screen that
++changes a little costs a little. Firmware without it answers BAD_ARG.
++
++Request: flags u32, format u8 = 4. Flag bit 0, restart: every row again, and the palette. The host sets it on its
++first request and after any error or missing reply, because a reply lost on the way takes its rows with it.
++
++Reply after the status:
++
++| Offset | Size | Field |
++|---|---|---|
++| 1 | 2 | width (the whole panel, insets included) |
++| 3 | 2 | height |
++| 5 | 1 | bpp: 1, 4 or 16, the frame buffer's own |
++| 6 | 1 | format: 4 |
++| 7 | 4 | insets: top, bottom, left, right |
++| 11 | 4 | generation: flushes to the panel that changed at least one row |
++| 15 | 4 | frame count: frames the UI has started drawing |
++| 19 | 1 | flags: bit 0, a frame is being drawn (no rows: ask again); bit 1, the frame buffer holds the safe area only (as in the packed form); bit 2, more changed rows are waiting; bit 3, the palette follows |
++| 20 | 1 | records |
++| 21 | 32 | with flag bit 3 only: the palette, 16 RGB565 colors |
++| 21 or 53 | n | the records |
++
++A record is a run of rows: first row u16, rows u8 (1 to 255), packed bytes u16, then that many bytes, one LZ4 block
++that decodes to rows x stride bytes of the frame buffer (strides as in the packed form). A reply holds at most
++DL_REPLY_MAX bytes.
++
++Rows are read only between frames. If a frame starts while a reply is made, the reply goes out with no rows and flag
++bit 0, and its rows wait for the next one, so the rows in a reply always come from finished frames. The UI is not
++held.
++
++The host keeps its own copy of the frame buffer and writes each record into it. A pass is a run of replies that ends
++with one without flag bit 0 or 2. When the first and the last reply of a pass have the same generation, the copy is
++one whole frame, and the host can show it. When they differ, a frame was flushed during the pass, and rows read
++before it that it changed are marked again, so the host reads another pass before it shows anything. An idle poll is a one-reply pass of 21 bytes.
++
+ #### RGB565 form
+ 
+ Request: none (header only), or offset u32 and length u16 (at most 1000 bytes per reply). Reply after the status:
+diff --git a/tests/host/debuglinkTest.c b/tests/host/debuglinkTest.c
+index 08bc768..33c4326 100644
+--- a/tests/host/debuglinkTest.c
++++ b/tests/host/debuglinkTest.c
+@@ -375,6 +375,104 @@ static void test_shot(void)
+ 	CHECK(dl_shot_reply(&s, 0, out, sizeof out, &last) == 0, "no room for a byte");
+ }
+ 
++// The rows form: read passes as the host does, into a copy of the frame buffer
++static int rows_pass(const dl_rows_t *s, uint8_t *pend, uint8_t *copy, size_t cap, const char *what)
++{
++	static uint8_t out[DL_REPLY_MAX];
++	int replies = 0;
++	bool more = true;
++	while (more && replies < 2000) {
++		size_t n = dl_rows_reply(s, pend, out, cap);
++		CHECK(n >= DL_ROWS_HDR && n <= cap, "%s: reply of %zu bytes", what, n);
++		if (n < DL_ROWS_HDR || n > cap)
++			return -1;
++		CHECK(out[0] == DL_ST_OK && out[6] == DL_SHOT_ROWS && out[5] == s->bpp, "%s: header", what);
++		CHECK(get32le(out + 11) == s->gen && get32le(out + 15) == s->frame, "%s: generation, frame", what);
++		uint8_t flags = out[19];
++		size_t pos = DL_ROWS_HDR;
++		if (flags & DL_ROWS_F_PALETTE) {
++			CHECK(s->palette != NULL && (out[pos + 2] | out[pos + 3] << 8) == s->palette[1], "%s: palette", what);
++			pos += 32;
++		}
++		for (unsigned r = 0; r < out[20]; r++) {
++			unsigned y = out[pos] | out[pos + 1] << 8, k = out[pos + 2], len = out[pos + 3] | out[pos + 4] << 8;
++			cps_lz4_dec_t dec;
++			CHECK(k >= 1 && y + k <= s->rows && pos + DL_ROWS_REC + len <= n, "%s: record %u", what, r);
++			cps_lz4_dec_init(&dec, copy + y * s->stride, k * s->stride);
++			CHECK(cps_lz4_dec_feed(&dec, out + pos + DL_ROWS_REC, len) && cps_lz4_dec_done(&dec),
++			      "%s: record %u decodes", what, r);
++			pos += DL_ROWS_REC + len;
++		}
++		CHECK(pos == n, "%s: records fill the reply", what);
++		if (flags & DL_ROWS_F_DRAWING) {
++			CHECK(out[20] == 0, "%s: no rows while drawing", what);
++			return replies + 1;
++		}
++		more = flags & DL_ROWS_F_MORE;
++		replies++;
++	}
++	return replies;
++}
++
++static void test_rows(void)
++{
++	static uint8_t fb[120 * 320], copy[120 * 320];
++	uint8_t pend[40];
++	uint16_t pal[16];
++	for (int i = 0; i < 16; i++)
++		pal[i] = (uint16_t)(0x0841u * (unsigned)i);
++	dl_rows_t s = { .fb = fb, .stride = 120, .rows = 320, .width = 240, .height = 320, .bpp = 4, .gen = 7,
++			.frame = 9, .palette = pal };
++	// A screen: a title bar, noise text in a band, the rest background
++	memset(fb, 0x11, sizeof fb);
++	memset(fb, 0x33, 120 * 20);
++	uint32_t r = 5;
++	for (int y = 100; y < 140; y++)
++		for (int x = 8; x < 112; x++) {
++			r = r * 1103515245u + 12345u;
++			fb[y * 120 + x] = (uint8_t)(r >> 24);
++		}
++	// Every row (a restart): the copy becomes the frame buffer
++	memset(pend, 0xFF, sizeof pend);
++	memset(copy, 0, sizeof copy);
++	int n = rows_pass(&s, pend, copy, DL_REPLY_MAX, "all rows");
++	CHECK(memcmp(copy, fb, sizeof fb) == 0, "all rows: the copy is the frame buffer (%d replies)", n);
++	for (int i = 0; i < 40; i++)
++		CHECK(pend[i] == 0, "all rows: none left");
++	// Incompressible rows everywhere: runs shrink to fit, one row at least
++	for (size_t i = 0; i < sizeof fb; i++) {
++		r = r * 1103515245u + 12345u;
++		fb[i] = (uint8_t)(r >> 24);
++	}
++	memset(pend, 0xFF, sizeof pend);
++	s.palette = NULL;
++	n = rows_pass(&s, pend, copy, DL_REPLY_MAX, "noise");
++	CHECK(memcmp(copy, fb, sizeof fb) == 0, "noise: the copy is the frame buffer (%d replies)", n);
++	// A small reply that holds one record of one row and no more
++	memset(pend, 0xFF, sizeof pend);
++	memset(copy, 0, sizeof copy);
++	n = rows_pass(&s, pend, copy, DL_ROWS_HDR + DL_ROWS_REC + 130u, "small replies");
++	CHECK(memcmp(copy, fb, sizeof fb) == 0 && n == 320, "small replies: a row each (%d replies)", n);
++	// A few changed rows: only they move, and only they change in the copy
++	memset(copy, 0, sizeof copy);
++	memset(pend, 0, sizeof pend);
++	pend[1] = 0x81;		// rows 8 and 15
++	pend[39] = 0x80;	// row 319
++	n = rows_pass(&s, pend, copy, DL_REPLY_MAX, "three rows");
++	CHECK(n == 1 && memcmp(copy + 8 * 120, fb + 8 * 120, 120) == 0 && memcmp(copy + 319 * 120, fb + 319 * 120, 120)
++	      == 0 && copy[9 * 120] == 0 && copy[16 * 120] == 0, "three rows: only they");
++	// Nothing changed: an idle poll is the header alone
++	uint8_t out[DL_REPLY_MAX];
++	CHECK(dl_rows_reply(&s, pend, out, sizeof out) == DL_ROWS_HDR && out[19] == 0 && out[20] == 0, "idle poll");
++	// Drawing: no rows, none taken
++	pend[0] = 0x01;
++	s.drawing = true;
++	CHECK(dl_rows_reply(&s, pend, out, sizeof out) == DL_ROWS_HDR && (out[19] & DL_ROWS_F_DRAWING) && out[20] == 0 &&
++	      pend[0] == 0x01, "drawing: no rows taken");
++	s.drawing = false;
++	CHECK(dl_rows_reply(&s, pend, out, DL_ROWS_HDR - 1u) == 0 && pend[0] == 0x01, "no room for the header");
++}
++
+ static bool stm1024(unsigned i, hal_mem_window_t *w)
+ {
+ 	return stm32_mem_window_for(i, w, 1024);
+@@ -508,6 +606,7 @@ int main(void)
+ 	test_dlog();
+ 	test_chip();
+ 	test_shot();
++	test_rows();
+ 	printf("# debuglinkTest: %d checks, %d failures\n", checks, failures);
+ 	return failures ? 1 : 0;
+ }
