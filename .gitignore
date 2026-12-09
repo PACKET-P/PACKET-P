@@ -7,3 +7,5 @@
 /ref/
 __pycache__/
 *.pyc
+# Release packaging output (tools/package-release.py)
+/dist/

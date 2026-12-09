@@ -24,34 +24,60 @@ and the browser flasher), is built from its own repository,
   - `APRS-CHAT-PLAN.md`, `DMR-TDD-PLAN.md`, `NETROM-PLAN.md`, `SITE-PLAN.md`: feature plans and notes.
 - `src/pkt/`: the mode-neutral packet code (IL2P codec, the modems' receivers, G3RUH framing, the AX.25 link, the
   mail client), built into RadioFoundry as `core/pkt/`.
-- `patches/`: the RadioFoundry patch series on the pinned RadioFoundry (352a320e, `PIN` in `tools/prepare.sh`).
+- `patches/`: the RadioFoundry patch series on the pinned RadioFoundry (352a320e, `RF_PIN` in `tools/pin.sh`).
 - `tests/`: host tests (`make -C tests test`): IL2P against the IL2P draft v0.6 vectors and Nino's pymodem, the
   modes through RadioFoundry's soft modem and framer, interop with pdn-soundmodem's samples, the AX.25 link and the
   mail client against LinBPQ (`tests/bpq`), and CPU counts on the CK803S in QEMU (`tests/csky/run.sh`).
 - `splash/`: the boot screen logo; `tools/gen_logo.py` makes `core/ui/splash_logo.h` (patches 0015 and 0068).
-- `tools/`: `prepare.sh`, `mkpatch.sh` and `vm.sh` (below); `fetch-refs.sh` clones `ref/`; on-air and bench tools
+- `tools/`: `prepare.sh`, `build-image.sh`, `mkpatch.sh`, `ci.sh`, `package-release.py` and `vm.sh` (below);
+  `fetch-refs.sh` clones `ref/`; on-air and bench tools
   (`l2_bpq_air_test.py`, `pkt_channel_test.py`, `qpsk_cap.py`, `eye_plots.py`, `g3ruh_interop.sh` and others, each
   described at its top).
 - `ref/` (not committed): third-party references, not built into the image: pdn-soundmodem, Nino's pymodem,
   N9600A-sim, il2p-test, const-gen and gfsk-gen, MMDVM-TNC, QtSoundModem and others. `tools/fetch-refs.sh` clones
   them at the commits used. This project is not clean-room: GPL references may be read, and anything taken from
   them is listed in `docs/BORROWED.md`.
-- `build/` (not committed): `build/rf`, images (`build/pNN/`), captures and backups.
+- `.github/workflows/`: `ci.yml` (every push and pull request) and `release.yml` (a tag), below.
+- `build/` (not committed): `build/rf`, `build/rf-pin`, the RadioFoundry and FreeRTOS clones (`build/upstream`),
+  images (`build/pNN/`), captures and backups.
 
 ## Changing the firmware
 
-1. `tools/prepare.sh` makes `build/rf`: the pin as a git repository, each patch a commit, `src/pkt` copied in as
-   `core/pkt`.
+1. `tools/prepare.sh` makes `build/rf`: the pin (with FreeRTOS-Kernel at the pin's submodule commit) as a git
+   repository, each patch a commit, `src/pkt` copied in as `core/pkt`; and `build/rf-pin`, the pin's `hal/` and
+   `core/` unpatched, for the packet tests. RadioFoundry comes from `$RFOUNDRY_SRC`, a clone beside this one
+   (`../RadioFoundry`) that has the pin, or else a clone of github.com/RadioFoundry/RadioFoundry made in
+   `build/upstream`, so nothing outside the repository is needed.
 2. Edit in `build/rf` (or in `src/pkt`, which `prepare.sh` copies), then `tools/mkpatch.sh NAME` saves the change as
    the next numbered patch. Do this before any build: `build.sh` runs `prepare.sh`, which wipes uncommitted edits
    in `build/rf`.
-3. `./build.sh` builds the DM-32UV image on the build VM (`../research/vm/state.env`) in RadioFoundry's toolchain
-   container and copies `build/rfoundry_dm32_packet.{bin,elf,map}` back; `FWDIR=/root/other ./build.sh` uses another
-   VM directory so two builds can share the VM. The image's switches are in `build.sh`.
-4. `tools/vm.sh 'make -C tests test'` runs the host tests on the VM (`VMDIR` likewise). The UI simulator
-   (`build/rf/tests/host`, `make uiSimPkt`) draws screens for `docs/screens/`: see `CONNECTED-PACKET-PLAN.md`.
+3. `tools/build-image.sh` builds the DM-32UV image into `build/rfoundry_dm32_packet.{bin,elf,map}`, with
+   `csky-elf-gcc` if it is on `PATH`, otherwise in RadioFoundry's toolchain image through docker. The image's switches
+   are in it. It stamps the image with this repository's commit (`-dirty` for uncommitted changes) and the
+   RadioFoundry base, which About and the debug link's VERSION show (`product=packetp`, `base=`, `git=`); a tag's
+   build adds `RELEASE=v0.1.0`.
+   `./build.sh` does `prepare.sh` here and `build-image.sh` on a build machine over ssh (`BUILD_HOST=user@host`, or
+   the maintainer's VM in `../research/vm`) and copies the image back; `FWDIR=/root/other ./build.sh` uses another
+   directory so two builds can share the machine.
+4. `tools/ci.sh [STEP...]` runs what CI runs: `checks` (no datasheets, no GPL/AGPL-derived code, SPDX headers, patch
+   numbers), `prepare`, `refs` (`ref/pymodem` and `ref/pdn-soundmodem`), `packet-tests` (`make -C tests test
+   RF=../build/rf-pin`), `rf-tests` (RadioFoundry's host tests the patches touch) and `image`. It needs git, make, a C
+   compiler, Python 3 and zlib's headers, and docker or `csky-elf-gcc` for the image. `tools/vm.sh 'make -C tests
+   test'` runs the packet tests on the VM (`VMDIR` likewise). The UI simulator (`build/rf/tests/host`,
+   `make uiSimPkt`) draws screens for `docs/screens/`: see `CONNECTED-PACKET-PLAN.md`.
 
 Heavy builds, tests and signal analysis run on the VM, not the workstation.
+
+## CI and releases
+
+- **CI** (`.github/workflows/ci.yml`): every push to main and every pull request runs `tools/ci.sh` on GitHub's
+  hosted runners: the checks and tests in one job, the image in another (uploaded as an artifact).
+- **A release is a tag.** Pushing `v0.1.0` (or a beta, `v0.1.0b1`; `tools/release_version.py` in `build/rf` has the
+  rule) runs `release.yml`: the tests, then the image with that release name, packaged by `tools/package-release.py`
+  as `packetp-dm32-<tag>.bin/.json` (the manifest the web flasher reads), `.elf`, `.map`, `LICENSE` and
+  `SHA256SUMS`, in a draft release. Check it on the bench, fill in the notes (settings kept or reset), then publish;
+  a beta goes out as a pre-release. The web site's daily build picks up a published release, or at once when the
+  repository has a `SITE_DISPATCH_TOKEN` secret (docs/RELEASE-AND-TEST-PLAN.md).
 
 ## Flashing a radio
 

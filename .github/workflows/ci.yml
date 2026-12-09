@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
+#
+# Every push to main and every pull request: the repository checks, the packet tests, RadioFoundry's host tests on the
+# patched tree, and the image (docs/RELEASE-AND-TEST-PLAN.md tier 1). Each job runs tools/ci.sh steps, so a local
+# `tools/ci.sh` does the same. Pull requests from forks get a read-only token and no secrets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # RadioFoundry and FreeRTOS at the pin (tools/pin.sh) and the reference clones, kept between runs
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/upstream
+            ref
+          key: upstream-${{ hashFiles('tools/pin.sh', 'tools/fetch-refs.sh') }}
+
+      # the UI tests write PNGs (RadioFoundry's tests/host/sim/ui_png.c)
+      - name: Build dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev
+
+      - name: Repository checks
+        run: tools/ci.sh checks
+
+      - name: RadioFoundry at the pin with the patches
+        run: tools/ci.sh prepare
+
+      - name: Reference clones
+        run: tools/ci.sh refs
+
+      - name: Packet tests
+        run: tools/ci.sh packet-tests
+
+      - name: RadioFoundry host tests
+        run: tools/ci.sh rf-tests
+
+      - name: Host test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-test-logs
+          path: build/rf/tests/host/*.log
+          if-no-files-found: ignore
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: build/upstream
+          key: upstream-img-${{ hashFiles('tools/pin.sh') }}
+
+      - name: RadioFoundry at the pin with the patches
+        run: tools/ci.sh prepare
+
+      # in RadioFoundry's toolchain image (public, ghcr.io); zero warnings
+      - name: Image
+        run: tools/ci.sh image
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packetp-dm32-${{ github.sha }}
+          path: |
+            build/rfoundry_dm32_packet.bin
+            build/rfoundry_dm32_packet.elf
+            build/rfoundry_dm32_packet.map
+            build/image.log

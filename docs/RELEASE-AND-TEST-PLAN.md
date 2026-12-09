@@ -2,8 +2,8 @@
 <!-- Copyright (c) 2026 The PACKET/P Authors -->
 # Releases and testing
 
-Status: plan, not implemented (2026-12-09). Nothing below exists yet unless it says so. The decisions to make are
-listed at the end.
+Status (2026-12-09): tier 1 and the release workflow are built (see "Order of work" for what is done); the rest is
+still a plan. The decisions to make are listed at the end.
 
 ## Where we are
 
@@ -259,14 +259,20 @@ worktrees, as now.
 
 ## Order of work
 
-1. Version stamp in `build.sh` (small, useful on its own: crash records and VERSION start meaning something), the
-   `release_version.py` patch for our version scheme, and the base string (`RFOUNDRY_BASE` in About and VERSION).
-2. `tools/build-image.sh` + `tools/ci.sh --quick`.
-3. Going public (above): LICENSE, SPDX headers, the licence rule, then the repo on GitHub and the tier 1 workflow
-   (`.github/workflows/ci.yml`).
+1. **Done (patch 0081, `tools/build-image.sh`):** the version stamp (this repository's commit, `-dirty`, its time),
+   `release_version.py` taking `vMAJOR.MINOR.PATCH[bN]`, `RFOUNDRY_BASE` in About ("Base:") and VERSION (`base=`,
+   with `product=packetp`); About's firmware line says PACKET/P.
+2. **Done:** `tools/build-image.sh` (the CONFIG line and make, here or in the toolchain image) and `tools/ci.sh`
+   (steps, not `--quick`). `build.sh` is the ssh wrapper. `tools/prepare.sh` fetches RadioFoundry and FreeRTOS at the
+   pin when no local clone has it (`tools/pin.sh`), so the build needs nothing outside the repository.
+3. **Done except pushing:** LICENSE, SPDX headers (REUSE.toml for data), the licence rule (BORROWED.md, a CI check),
+   `.github/workflows/ci.yml`. Checked in a clean ubuntu:24.04 container on the VM: checks, prepare (from GitHub),
+   refs, packet tests and the RadioFoundry host tests pass.
 4. RadioFoundry submodule (UPSTREAM-STRATEGY decision 1), so CI and `prepare.sh` read the pin the same way.
 5. `tools/hil.py` from the existing scripts; move the scratchpad scripts in.
-6. Release workflow and the first beta, `v0.1.0b1`.
+6. **Release workflow done** (`.github/workflows/release.yml`, `tools/package-release.py`: a tag's tests, image,
+   packetp-dm32 files and a draft release; publishing pings the site with `SITE_DISPATCH_TOKEN`). Packaging checked on
+   the VM for `v0.1.0b1`. The first beta itself is still to tag.
 7. The `dm32-packet-ci` image and the tier 2 nightly.
 8. The site's flasher reads our releases (SITE-PLAN step 2).
 

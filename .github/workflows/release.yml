@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
+#
+# A release is a tag (docs/RELEASE-AND-TEST-PLAN.md "Releases"): pushing v0.1.0 (or a beta, v0.1.0b1) runs the tests,
+# builds the image from the tag with its release name, packages it (tools/package-release.py) and makes a draft
+# release with packetp-dm32-<tag>.bin/.json, the .elf and .map, LICENSE and SHA256SUMS. Check it (the bench, the
+# notes: settings kept or reset), then publish it; a beta goes out as a pre-release.
+#
+# Publishing tells the web site (PACKET-P/packet-p.github.io) to rebuild with the new release, when the repository has
+# a SITE_DISPATCH_TOKEN secret: a fine-grained token with Contents read and write on the site's repository. Without it
+# the site's daily build picks the release up.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # the UI tests write PNGs (RadioFoundry's tests/host/sim/ui_png.c)
+      - name: Build dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev
+
+      - name: Checks and tests
+        run: tools/ci.sh checks prepare refs packet-tests rf-tests
+
+  build:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write   # the draft release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: RadioFoundry at the pin with the patches
+        run: tools/prepare.sh
+
+      - name: The tag is a release name
+        run: python3 build/rf/tools/release_version.py check "$GITHUB_REF_NAME"
+
+      - name: Image
+        run: tools/build-image.sh "RELEASE=$GITHUB_REF_NAME" 2>&1 | tee build/image.log
+
+      - name: Package
+        run: |
+          TC=$(docker run --rm "$(tools/build-image.sh --print-image)" csky-elf-gcc --version | head -n 1)
+          python3 tools/package-release.py --version "$GITHUB_REF_NAME" --toolchain "$TC" --out dist
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$GITHUB_REF_NAME
+          PRE=
+          if python3 build/rf/tools/release_version.py prerelease "$TAG"; then PRE=--prerelease; fi
+          cat > notes.md <<EOF
+          PACKET/P $TAG for the Baofeng DM-32UV.
+
+          Install it from https://packet-p.github.io/ (the browser flasher), or flash packetp-dm32-$TAG.bin.
+
+          - Settings: (kept or reset? say which)
+          - Changes:
+          - Known issues:
+
+          Based on $(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print("RadioFoundry", m["radiofoundry"]["commit"][:8], m["radiofoundry"]["date"])' dist/packetp-dm32-$TAG.json).
+          EOF
+          gh release create "$TAG" dist/* --draft $PRE --title "PACKET/P $TAG" --notes-file notes.md
+
+  site:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Tell the web site
+        env:
+          TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::no SITE_DISPATCH_TOKEN: the site's daily build will pick the release up"
+            exit 0
+          fi
+          curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/PACKET-P/packet-p.github.io/dispatches \
+            -d '{"event_type":"firmware-release"}'
