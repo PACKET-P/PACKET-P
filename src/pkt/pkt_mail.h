@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // A BPQ-style mail client over the radio's connected-mode link (DM32-packet CONNECTED-PACKET-PLAN.md phase 6): connect
 // to a BBS (through a node: "BBS" at its prompt), log in (a new user's name asked for), list my messages (LM), read one
 // (R n), send one (SP call, title, text, /EX), kill one (K n), leave (B). The commands and replies are LinBPQ's BBS

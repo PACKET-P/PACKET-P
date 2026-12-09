@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # DM32-packet: next work
 
 Items 1-5 done 2026-12-07 (patches 0031-0035; docs/CONNECTED-PACKET-PLAN.md "The user's list"): simulator and

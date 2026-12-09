@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // IL2P (Improved Layer 2 Protocol, N. Carrillo KK4HEJ, spec draft 0.6) with the NinoTNC CRC trailer ("IL2Pc").
 //
 // What goes on air after the modem's preamble and the 24-bit sync word 0xF15E48:

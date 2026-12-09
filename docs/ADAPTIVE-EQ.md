@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # pkt_gfsk: adaptive equalizer, and the hot-tap G3RUH fix
 
 Branch `adaptive-eq` from main 0f47458, 2026-12-09. Two changes to `src/pkt/pkt_gfsk.c`:

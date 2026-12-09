@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 """On air: a PACKET channel on the DM-32 against the MMDVM_HS hat (PACKET-HS-7021 firmware) on the channel's frequency.
 
   tools/pkt_channel_test.py [--n 5] [--radio /dev/ttyUSB0] [--hat /dev/ttyACM0] [--call 2E0SIP-7]

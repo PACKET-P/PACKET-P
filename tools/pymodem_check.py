@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 """Cross-check our modulators with Nino's pymodem (ref/pymodem): each WAV from tests/build/wav is upsampled to
 48 kHz (the analog signal our 8 kHz samples stand for) and decoded with pymodem's own NinoTNC config.
 Run on the VM (needs numpy, scipy): tools/vm.sh 'make -s -C tests RUN= test >/dev/null; python3 tools/pymodem_check.py'

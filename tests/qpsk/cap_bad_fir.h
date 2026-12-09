@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // The audio response from radio 1's modulator to radio 2's QPSK receiver input with the HR_C7000's FM receive
 // band-pass on: a least-squares FIR (8 kHz, centred) fitted between tests/qpsk/cap_bad.s16 and our modulator's
 // clean copy of its frame, unity at 1650 Hz (fit residual 28 dB). tests/test_qpsk_channel.c's fm-meas channel

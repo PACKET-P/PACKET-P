@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // Decode 8-bit samples (the radio's debug link tap: int16 >> 8, 8 kHz) with pkt_gfsk_rx, optionally undoing a
 // first-order de-emphasis first: y[n] = x[n] - a x[n-1] (a in 0..1, a "pre-emphasis" with its zero at
 // fs/2pi * -ln(a)). Usage: decode_s8 FILE [a...]  -> frames decoded for each a

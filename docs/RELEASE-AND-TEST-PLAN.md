@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # Releases and testing
 
 Status: plan, not implemented (2026-12-09). Nothing below exists yet unless it says so. The decisions to make are

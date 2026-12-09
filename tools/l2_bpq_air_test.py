@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 """On air: the DM-32's own AX.25 link (connected mode) against LinBPQ, with the MMDVM_HS hat as LinBPQ's KISS TNC.
 
 LinBPQ runs on the build VM (its binary needs a newer glibc than this machine has): this script bridges the hat's

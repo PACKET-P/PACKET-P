@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // IL2P from a bit stream (pkt_il2p_rx.h)
 #include "pkt_il2p_rx.h"
 

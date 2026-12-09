@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // AX.25 2.0 connected mode, modulo 8 (ax25_link.h)
 #include "ax25_link.h"
 

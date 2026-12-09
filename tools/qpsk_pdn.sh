@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # pdn-soundmodem's qpsk3600 receiver (catalogue defaults: differential, three timing phases) on the QPSK channel
 # bench's audio: frames decoded per WAV, as tests/test_qpsk_channel.c's sweep tables lay them out. On the build VM:
 #   VMDIR=/root/packet-qpsk tools/vm.sh 'make -C tests qpsk-sweep WAVDIR=/root/qpsk-wav && sh tools/qpsk_pdn.sh /root/qpsk-wav'

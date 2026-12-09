@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # NET/ROM and INP3 on the radio: notes
 
 Status: notes only, not scheduled (user, 2026-12-09: "I'd still like to pursue this but not immediately").

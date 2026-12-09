@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // The BPQ-style mail client (src/pkt/pkt_mail.c) against a fake link, fed what LinBPQ's BBS really says (6.0.26.1,
 // recorded over its telnet port; over AX.25 the lines end in CR alone)
 #include <stdio.h>

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // IL2P codec tests: RS correction limits, encode/decode round trips over every frame shape, and byte-exact agreement
 // with the IL2P specification's own example packets and Hamming table (draft v0.6, 16 March 2024: Nino Carrillo's
 // il2p-test, ref/il2p-test/doc) in both directions.

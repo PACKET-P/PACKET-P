@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // AFSK 1200 IL2P+CRC (NinoTNC mode 7) on RadioFoundry's Bell 202 modem (core/aprs/afsk.[ch]): no NRZI, no bit
 // stuffing, 1 = mark, an alternating preamble, the sync word and IL2P bytes MSB first.
 //

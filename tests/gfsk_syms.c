@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // A GFSK 4800 IL2P+CRC burst as 2-level baseband symbols for the debug link's raw air TX: 1 -> dibit 01 (+3),
 // 0 -> 11 (-3), four symbols a byte, the first in bits 7-6. gfsk_syms OUT PREAMBLE_BYTES TEXT...
 #include <stdio.h>

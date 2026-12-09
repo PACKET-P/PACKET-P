@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // A bench capture of the samples a live receiver's demodulator gets (CONFIG_AIR_RAW or CONFIG_PKT_DIAG builds): a ring
 // the driver feeds, frozen a while after a trigger (a frame that failed, or one that decoded), read over the debug
 // link. For finding what the live path does that a recording doesn't show.

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # APRS Chat: plan
 
 Status: done (patch 0059, 2026-12-08), checked on air between two DM-32s.

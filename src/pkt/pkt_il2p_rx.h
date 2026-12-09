@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // IL2P from a bit stream (the FM audio modems: GFSK, QPSK, AFSK; the MMDVM_HS hat's ADF7021 bits): hunts the sync
 // in either sense with at most max_err bits wrong, reads the 15-byte header, takes the length it gives, and decodes
 // the frame. Bits as they were on air, MSB of each byte first; an inverted channel is found by its inverted sync

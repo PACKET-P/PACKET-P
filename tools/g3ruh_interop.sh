@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # G3RUH (9600 GFSK AX.25, NinoTNC mode 0) against pdn-soundmodem's fsk9600, both ways, on the build VM:
 #   VMDIR=/root/packet-g3ruh tools/vm.sh 'sh tools/g3ruh_interop.sh'
 # Ours -> pdn: test_air's channel model (Gaussian FM, the receive chain to 6.5 kHz, noise) at 48 kHz, 10 distinct

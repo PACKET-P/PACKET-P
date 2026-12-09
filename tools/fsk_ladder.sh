@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # Decode ladders for the five FSK modes on the radio's own receive paths (9600G, 9600GI, 19200CI through pkt_gfsk at
 # 24 kHz, 4800GI through pkt_gfsk at 8 kHz, 9600CI through the soft modem at 8 kHz): frames decoded against SNR,
 # (1) through test_air's channel model, N one-frame bursts a point, and (2) on pdn-soundmodem's own transmissions of

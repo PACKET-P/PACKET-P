@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # Transmit-to-receive turnaround: the DM-32 against an MMDVM_HS hat (2026-12-06)
 
 How soon the DM-32 (this firmware) hears another station after its own transmission ends, and how soon that station

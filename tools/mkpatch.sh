@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # The edits in build/rf since the last patch (core/pkt excluded: that is src/pkt) as patches/NNNN-NAME.patch,
 # committed in build/rf so the next one starts from here.
 set -eu

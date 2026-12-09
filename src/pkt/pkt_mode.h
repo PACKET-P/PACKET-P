@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // The packet modes by NinoTNC number, what this radio carries them on, and KISS SETHW (command 6) parsing.
 //
 // SETHW, one byte: NinoTNC's numbers, 0-14 saved, 16-30 the same mode until restart (NinoTNC's "temporary"); 15, 31

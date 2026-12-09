@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # Run a command on the build VM (../research/vm/state.env) in a fresh copy of DM32-packet and the RadioFoundry pin.
 #   tools/vm.sh 'make -C tests test'
 # Copies src/, tests/, tools/, docs/ and the references the tests use; RadioFoundry from git at $PIN.

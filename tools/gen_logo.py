@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 """The boot screen's logo (splash/dm32_packet_logo.png, one color on transparency, rendered from splash/dm32_packet_logo.svg: convert -background none -density 1200 splash/dm32_packet_logo.svg -trim +repage -resize 210x splash/dm32_packet_logo.png) as a C header for the boot-logo
 patch: tools/gen_logo.py -> build/rf/core/ui/splash_logo.h (then tools/mkpatch.sh, or edit the existing patch).
 

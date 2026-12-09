@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 """Interop: src/pkt/ax25_link (tests/link_kiss_peer, as G0ABC-7) against LinBPQ (tests/bpq/bpq32.cfg, node M0BPQ) over
 KISS TCP, on the build VM:
   1. we connect to the node, get its CTEXT, run a command (INFO), and BYE: the node disconnects us

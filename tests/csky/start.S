@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 /* start.S - bare-metal entry for QEMU's generic C-SKY 'virt' machine
  * (XuanTie QEMU 9 with the csky-rust-buildroot patches): stack, .bss, main,
  * then the qemu-exit device at 0xffffc000 with main's return value. */

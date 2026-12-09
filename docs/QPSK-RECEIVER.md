@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # QPSK 3600 receiver: voice-band and flat FM audio
 
 The QPSK 3600 receiver (`src/pkt/pkt_qpsk.c`) now decodes through a radio's voice path (pre-emphasis, de-emphasis,

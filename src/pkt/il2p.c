@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // IL2P with the NinoTNC CRC trailer (il2p.h). The header field layout and the type 1 rules follow the IL2P draft
 // as Dire Wolf implements it (il2p_header.c), so frames it encodes are read by Dire Wolf, QtSoundModem and NinoTNC.
 #include "il2p.h"

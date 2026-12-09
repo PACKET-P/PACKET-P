@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // AX.25 2.0 connected mode (the link layer, modulo 8): one link between our address and a peer's, optionally through
 // up to two digipeaters. Written from the AX.25 2.0 specification (TAPR, 1998: 4.3 frames, 6 procedures). Portable:
 // no RTOS, no clock of its own (the caller passes milliseconds), frames out through a callback, so the host tests run

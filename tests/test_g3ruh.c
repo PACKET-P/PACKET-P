@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 #define _GNU_SOURCE	// memmem, M_PI
 // 9600 GFSK AX.25, G3RUH (src/pkt/pkt_g3ruh.c): the scrambler against its polynomial, NRZI and HDLC (RadioFoundry's
 // hdlc.c) as the transmit builder uses them, the burst back through the bit-level receiver (either polarity, any

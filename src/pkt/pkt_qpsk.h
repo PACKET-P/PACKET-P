@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // QPSK 3600 (NinoTNC mode 5: IL2P+CRC, differential QPSK, 1800 symbols/s on a 1650 Hz audio carrier, a voice
 // channel mode) on the FM audio path at 8 kHz, fixed point.
 //

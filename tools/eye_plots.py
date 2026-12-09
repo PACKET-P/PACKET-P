@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 """Eye diagram, FM levels and RF spectrum for each packet mode, from an RTL-SDR recording.
 
 Usage:

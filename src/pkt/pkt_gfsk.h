@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // GFSK 4800 (NinoTNC mode 4: IL2P+CRC, 1 = positive deviation, BT 0.5, MSK deviation) as 8 kHz audio: PCM out to a
 // modulator, discriminator samples in. The receiver also takes GFSK 9600 (NinoTNC mode 2, framed as mode 4) from a
 // 24 kHz copy (pkt_gfsk_rx_init_baud), and C4FSK 19200 (pkt_gfsk_rx_init_c4). Fixed point throughout. On the DM-32

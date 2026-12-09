@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // A BPQ-style mail client (pkt_mail.h)
 #include "pkt_mail.h"
 

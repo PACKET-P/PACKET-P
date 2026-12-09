@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # DM32-packet: plan and status
 
 NinoTNC-compatible packet modes on the DM-32UV, reached through RadioFoundry's existing APRS stack (messaging,

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # Developing PACKET/P
 
 PACKET/P ([github.com/PACKET-P/PACKET-P](https://github.com/PACKET-P/PACKET-P); DM32-packet was its working name, still

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // A TNC2-like terminal (pkt_term.h)
 #include "pkt_term.h"
 

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # Plan: a "connected packet first" DM-32 (started 2026-12-06)
 
 The next phase after the packet modes: make the DM-32 a packet radio first, an APRS radio second. This plan turns

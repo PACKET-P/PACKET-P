@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # Plan: a full-duplex TDD data link on the DMR baseband (started 2026-12-08)
 
 Status: research and planning only. Nothing here is built, and no radio test has been run for it.

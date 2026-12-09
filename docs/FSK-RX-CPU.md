@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # FSK tap receivers: CPU (TODO 14)
 
 Branch `fsk-cpu`, 2026-12-09. The FSK tap receiver (`src/pkt/pkt_gfsk.c`: 9600GI, 9600G, 19200CI at 24 kHz, 4800GI

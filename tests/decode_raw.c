@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // Decode raw 8 kHz mono s16 (stdin) with one of our receivers and print each frame as SRC>DST:info.
 //   decode_raw gfsk|gfsk9600|g3ruh|qpsk|c4fsk|afsk|c4fsk19200|c4fsk19200sm < audio.s16 (8 kHz; gfsk9600, g3ruh and
 //   c4fsk19200 at 24 kHz: c4fsk19200 is the radio's 4-level pkt_gfsk receiver, c4fsk19200sm the soft modem; g3ruh is

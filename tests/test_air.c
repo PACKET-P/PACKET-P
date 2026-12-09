@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 #define _DEFAULT_SOURCE	// M_PI
 // The baseband packet modes end to end through RadioFoundry's own receive chain: pkt_air_tx_build's symbols,
 // Gaussian-shaped and frequency modulated (as a NinoTNC or this radio sends them), the discriminator low-passed and

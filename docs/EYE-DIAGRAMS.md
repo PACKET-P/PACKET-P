@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # Eye diagrams
 
 One figure per packet mode, as a DM-32UV transmits it: the eye diagram, the FM levels at the symbol instants and

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // Frame size limits shared by the packet modems (pkt_air, pkt_il2p_rx) and anything that embeds them: kept apart
 // from pkt_air.h so a build without RadioFoundry's air interface (the MMDVM_HS hat firmware) can use the bit modems.
 #ifndef PKT_LIMITS_H

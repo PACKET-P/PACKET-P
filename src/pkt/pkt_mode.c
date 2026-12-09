@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // Packet modes and SETHW (pkt_mode.h)
 #include "pkt_mode.h"
 

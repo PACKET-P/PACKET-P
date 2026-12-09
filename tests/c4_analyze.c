@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // What the soft modem made of a C4FSK capture, symbol by symbol, against the symbols the frame should have: for each
 // place the sync matches, which of the header's and payload's symbols came out wrong and their soft values.
 //   c4_analyze FILE.s16 CONTROL TEXT [counts_per_khz]     (an I frame 2E0SIP <- 2E0SIP-11, TEXT + CR)

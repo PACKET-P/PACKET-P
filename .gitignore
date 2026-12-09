@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # Build output: build/rf is the RadioFoundry pin + patches (tools/prepare.sh), images, captures and backups
 /build/
 /tests/build/

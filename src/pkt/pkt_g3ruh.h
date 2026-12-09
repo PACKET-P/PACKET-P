@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // 9600 GFSK AX.25, "G3RUH" (NinoTNC mode 0, pdn-soundmodem's fsk9600, Dire Wolf's 9600): mode 2's modulation (9600
 // baud, BT 0.5, +-3 kHz: the FM-keyed soft modulator out, the 24 kHz copy and pkt_gfsk in) with classic framing:
 //

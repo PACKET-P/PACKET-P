@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # PACKET/P
 
 PACKET/P is a "packet first" firmware for the Baofeng DM-32UV, based on the [RadioFoundry](https://github.com/radiofoundry/radiofoundry) project.

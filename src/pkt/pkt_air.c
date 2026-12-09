@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // The NinoTNC baseband packet modes as air interface modes (pkt_air.h)
 #include "pkt_air.h"
 #ifdef PKT_AIR_DEBUG

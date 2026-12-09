@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // QPSK 3600's receiver on the radio's CPU (CK803S) under QEMU's instruction plugin (tests/csky/run_qpsk.sh): one
 // second at 8 kHz of QPSK bursts back to back (SIG 1) or of noise (SIG 0). RX 0 makes the input only (the baseline),
 // RX 1 runs pkt_qpsk_rx on it

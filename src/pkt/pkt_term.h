@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // A TNC2-like terminal on a serial port (DM32-packet CONNECTED-PACKET-PLAN.md phase 5): command mode ("cmd:"), and
 // converse mode while connected (what is typed goes to the link, a line at a time). Ctrl-C goes back to command mode.
 // Portable: no RTOS, no radio; the radio's link and settings behind ops, text out through ops->write.

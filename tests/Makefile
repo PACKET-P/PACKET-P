@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # Host tests for DM32-packet's mode-neutral packet code (src/pkt). `make test` builds and runs them all.
 CC ?= cc
 CXX ?= c++

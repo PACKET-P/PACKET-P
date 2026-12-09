@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # Two-radio packet test in DM32EMU
 
 `dm32emu-packet.patch` applies to DM32EMU at 5a4f592 ("Keep IQ receivers alive across firmware reloads").

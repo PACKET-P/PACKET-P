@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # Taking RadioFoundry changes into DM32-packet
 
 Status: planned, not implemented (2026-12-07). Nothing below exists in the repo yet.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // QPSK 3600's receiver (src/pkt/pkt_qpsk.c) on simulated FM channels and on real captures.
 //
 // The channel: our modulator at 8 kHz, then a real FM link at 48 kHz complex baseband: the transmitter's audio path,

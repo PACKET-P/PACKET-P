@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // Decode 8-bit samples (the radio's debug link tap: int16 >> 8, 8 kHz) through RadioFoundry's air_softmodem and
 // air_framer with a pkt air mode on top: what an air session's receive would make of a capture.
 // Usage: decode_air_s8 FILE gfsk|c4fsk [counts_per_khz...]  -> frames decoded for each counts_per_khz (0 = unknown)

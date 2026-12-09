@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 """Our receivers on recorded reference transmissions (ref/pdn-soundmodem/samples): real NinoTNC (firmware 3.44) and
 QtSoundModem recordings, and pdn-soundmodem's own transmissions (which a real NinoTNC decodes 10/10). Each file is
 normalised and resampled to 8 kHz, the rate of the radio's audio paths (24 kHz for GFSK 9600 and G3RUH, its faster copy), then fed to tests/build/decode_raw.

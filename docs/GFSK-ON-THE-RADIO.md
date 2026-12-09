@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # GFSK 4800 on the DM-32: why the FM audio path fails (measured 2026-12-06)
 
 Bench: the DM-32 (DM32-packet, diagnostics build with `CONFIG_AIR_RAW=y` and patch 0013's receive tap) and an

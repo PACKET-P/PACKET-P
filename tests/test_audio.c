@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // The FM audio path modems end to end at 8 kHz: our modulator, a channel (fractional delay and a clock error by
 // band-limited resampling, either polarity, noise, optionally the voice path's filtering: de-emphasis and a 300 Hz
 // high pass), our demodulator. Also writes WAV files of clean bursts (tests/build/wav/) for the independent

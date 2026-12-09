@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 """Two-radio packet test against dm32dual: configure both radios over the debug link, set the packet modem with KISS
 SETHW, send one AX.25 UI frame into radio A's KISS port and wait for it on radio B's.
 

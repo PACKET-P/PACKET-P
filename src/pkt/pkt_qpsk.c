@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // QPSK 3600 on the FM audio path (pkt_qpsk.h)
 #include "pkt_qpsk.h"
 

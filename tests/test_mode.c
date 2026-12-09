@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // Mode table and SETHW parsing
 #include <stdio.h>
 #include <string.h>

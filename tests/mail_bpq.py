@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 """Interop: the mail client (src/pkt/pkt_mail.c on src/pkt/ax25_link.c, tests/mail_bpq.c as G0ABC-7) against LinBPQ's
 BBS (tests/bpq/mail/bpq32.cfg: node M0BPQ, BBS M0BPQ-1) over KISS TCP, on the build VM. Exit status 0 when every check
 passed.

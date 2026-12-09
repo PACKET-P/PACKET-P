@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // The NinoTNC baseband packet modes on RadioFoundry's air interface (hal_air.h, core/air): IL2P+CRC frames as
 // symbols, through the framer to whichever provider the board has (on the DM-32UV: the HR_C7000 transmitting, the
 // soft modem receiving on the discriminator copy).

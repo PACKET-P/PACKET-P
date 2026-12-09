@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 """QPSK 3600 receive diagnostics on a DM-32 running a CONFIG_PKT_DIAG=y image (patch 0065): the lossless capture of the
 FM receivers' input, the per-sync records and the flat switches, over the debug link.
 

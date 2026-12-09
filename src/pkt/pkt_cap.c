@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // A bench capture of a live demodulator's input (pkt_cap.h)
 #include "pkt_cap.h"
 

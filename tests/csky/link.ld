@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The PACKET/P Authors */
 /* everything in RAM (QEMU 'virt': RAM from 0); the loader places each section */
 ENTRY(_start)
 MEMORY { RAM (rwx) : ORIGIN = 0x00100000, LENGTH = 15M }

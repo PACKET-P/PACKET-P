@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # fix-tty-perms.sh: keep /dev/ttyACM* and /dev/ttyUSB* at mode 666, and Raspberry Pi USB devices (vendor 2e8a: the
 # RP2350 node in BOOTSEL, for picotool) too; WSL runs no udev, so /etc/udev/rules.d/99-pico.rules never applies
 # Usage: sudo ./fix-tty-perms.sh [interval_seconds]

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # 9600CI (and 4800GI) transmit: software pulse shaping
 
 The DM-32 draws its 9600 C4FSK signal in software rather than letting the HR_C7000 shape it. This note says why, how

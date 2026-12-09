@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # build/rf: RadioFoundry at the pin as a git repo (commit "pin"), each patches/*.patch applied as a commit, then
 # src/pkt copied in as core/pkt (uncommitted: it is ours, not a patch). Edit build/rf, then tools/mkpatch.sh NAME.
 set -eu

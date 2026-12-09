@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # A direct receive path: plan and findings
 
 Status: first experiments run 2026-12-07 (results below): a faster FM receive copy works, and the receive chain is

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # Clone the reference projects the tests and docs use into ref/ (not committed), each at the commit this work used.
 #   tools/fetch-refs.sh
 set -eu

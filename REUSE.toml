@@ -1,0 +1,14 @@
+version = 1
+
+# Files with no room for a comment. The patches change RadioFoundry's MIT code, so they carry both notices
+[[annotations]]
+path = ["patches/**", "emu/**"]
+SPDX-FileCopyrightText = ["2026 The RadioFoundry Authors", "2026 The PACKET/P Authors"]
+SPDX-License-Identifier = "MIT"
+
+# Screenshots, eye diagrams, test captures and vectors, LinBPQ test configurations, the logo images
+[[annotations]]
+path = ["**/*.png", "tests/caps/**", "tests/qpsk/**", "tests/bpq/**", "splash/**", "REUSE.toml",
+        "docs/SITE-PLAN.md", "docs/site-mock/**"]
+SPDX-FileCopyrightText = "2026 The PACKET/P Authors"
+SPDX-License-Identifier = "MIT"

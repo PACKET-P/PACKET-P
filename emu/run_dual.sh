@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # Start two emulated DM-32UVs on one virtual RF channel (dm32dual from the patched DM32EMU), UART0 of radio A on
 # TCP 5601 and radio B on 5602, then run the packet test over both. Run on the build VM.
 #   run_dual.sh [MODE...]      default: 6 7 5 4 (AFSK 1200, AFSK 1200 IL2P, QPSK 3600, GFSK 4800)

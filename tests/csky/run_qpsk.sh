@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # QPSK 3600's receiver: instructions per 8 kHz input sample on the CK803S (QEMU's instruction plugin), on bursts and
 # on noise, and its RAM. On the build VM:  VMDIR=/root/packet-qpsk tools/vm.sh 'sh tests/csky/run_qpsk.sh'
 # pkt_qpsk at -O2 (the firmware's OPT_HOT), the rest -Os, in RadioFoundry's toolchain image (see run.sh)

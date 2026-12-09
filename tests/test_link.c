@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // AX.25 connected mode (src/pkt/ax25_link.c): two links over a simulated channel (frames delayed, optionally lost
 // at random), with a digipeater in the path for one test. Data each way must arrive whole and in order.
 #include <stdio.h>

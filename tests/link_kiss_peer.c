@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // A station on src/pkt/ax25_link.c behind a KISS-over-TCP server (LinBPQ's KISS TCP client connects to it), driven
 // by lines on stdin, for tests/link_bpq.py:
 //   connect CALL[-n] [DIGI ...]   accept 0|1   send TEXT (CR added)   disc   quit

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // 9600 GFSK AX.25, G3RUH (pkt_g3ruh.h)
 #include "pkt_g3ruh.h"
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // Interop: the mail client (src/pkt/pkt_mail.c) on the link layer (src/pkt/ax25_link.c), as G0ABC-7 behind a KISS-over-
 // TCP server, against LinBPQ's BBS (tests/bpq/mail/bpq32.cfg: the node M0BPQ, its BBS M0BPQ-1). tests/mail_bpq.py
 // starts LinBPQ and runs this. Straight to the BBS: list, send a message to ourselves, list, read it, kill it, list,

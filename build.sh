@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
 # Build the DM-32UV packet image on the build VM (../research/vm/state.env) in RadioFoundry's toolchain container:
 # tools/prepare.sh's tree (the pin + patches/ + src/pkt as core/pkt). Result: build/rfoundry_dm32_packet.{bin,elf,map}
 #   ./build.sh [extra make variables]

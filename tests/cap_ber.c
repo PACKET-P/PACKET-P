@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // Bit errors of a captured IL2P+CRC frame against the frame that was sent: cap_ber HEXBITS OFFSET INVERT
 // The sent frame: the DM-32's status packet (2E0SIP-7 > APRDF3 via WIDE1-1,WIDE2-1, info from argv[4])
 #include <stdio.h>

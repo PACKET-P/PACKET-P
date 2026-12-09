@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // The tap receivers' cost on the radio's CPU (CK803S) under QEMU, counted by its instruction plugin (tests/csky/run.sh):
 // one second of the copy, bursts or noise, through pkt_gfsk as each mode runs it. RX = 0 (24 kHz) and 5 (8 kHz) make
 // the input only, the baselines the others are measured against.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The PACKET/P Authors
 // AFSK 1200 IL2P on RadioFoundry's Bell 202 modem (pkt_afsk_il2p.h)
 #include "pkt_afsk_il2p.h"
 
