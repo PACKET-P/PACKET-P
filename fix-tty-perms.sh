@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# fix-tty-perms.sh: keep /dev/ttyACM* and /dev/ttyUSB* at mode 666
+# fix-tty-perms.sh: keep /dev/ttyACM* and /dev/ttyUSB* at mode 666, and Raspberry Pi USB devices (vendor 2e8a: the
+# RP2350 node in BOOTSEL, for picotool) too; WSL runs no udev, so /etc/udev/rules.d/99-pico.rules never applies
 # Usage: sudo ./fix-tty-perms.sh [interval_seconds]
 
 INTERVAL=${1:-2}
@@ -10,6 +11,14 @@ while true; do
         [[ -c $dev ]] || continue                  # only character devices
         if [[ $(stat -c %a "$dev") != 666 ]]; then
             chmod 666 "$dev" && echo "$(date '+%F %T') set 666 on $dev"
+        fi
+    done
+    for v in /sys/bus/usb/devices/*/idVendor; do
+        [[ $(cat "$v" 2>/dev/null) == 2e8a ]] || continue
+        d=${v%/idVendor}
+        node=$(printf '/dev/bus/usb/%03d/%03d' "$(cat "$d/busnum")" "$(cat "$d/devnum")")
+        if [[ -c $node && $(stat -c %a "$node") != 666 ]]; then
+            chmod 666 "$node" && echo "$(date '+%F %T') set 666 on $node (2e8a:$(cat "$d/idProduct"))"
         fi
     done
     sleep "$INTERVAL"

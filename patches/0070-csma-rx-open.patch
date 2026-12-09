@@ -1,0 +1,131 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 24d45b4..2cc8f5f 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -144,6 +144,8 @@ typedef struct {
+ 	uint16_t unread;	// bytes waiting in the receive ring
+ 	uint32_t i_in, i_out, retries, lost;
+ 	uint32_t rx_opens, rx_fails, rx_gap_last, rx_gap_max;	// the baseband receiver's reopening (aprs_pkt_rx_note)
++	uint32_t csma_held, csma_opened, csma_fm;	// a baseband job's wait: receiver open, opened for it, in FM
++	uint32_t csma_keyups, csma_dcd_last, csma_dcd_min;	// keyups; ms since the last DCD at the last / closest one
+ 	uint32_t dec[5];	// aprs_pkt_dec_note's: syncs, bad headers, frames, bad frames, fixed
+ 	uint32_t ses[4];	// aprs_pkt_session_counts': halves, overruns, chunks, copy restarts
+ } aprs_l2_view_t;
+@@ -178,6 +180,9 @@ bool aprs_pkt_mode_override(uint8_t mode);
+ // The baseband receiver's reopening (radio_sm.c, for the debug view pkt.rx_*): an open tried (ok or refused), and the
+ // time since the radio's last transmission ended
+ void aprs_pkt_rx_note(bool ok, uint32_t since_tx_ms);
++// A baseband job's CSMA (radio_sm): which way it waited, and at keyup how long since the decoders' last DCD
++enum { APRS_CSMA_HELD, APRS_CSMA_OPENED, APRS_CSMA_FM, APRS_CSMA_KEYUP };
++void aprs_pkt_csma_note(unsigned what, uint32_t dcd_age_ms);
+ // The stations to offer a connect to (the radio's Terminal, the Mail BBS setting): those connected to last, newest first
+ // (saved with the settings), then those heard on the PACKET channel, newest first, each once; up to max, how many
+ #define APRS_PKT_RECENT	5
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 016fccd..37a4e85 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1207,6 +1207,25 @@ void aprs_pkt_rx_note(bool ok, uint32_t since_tx_ms)
+ 	UNLOCK();
+ }
+ 
++void aprs_pkt_csma_note(unsigned what, uint32_t dcd_age_ms)
++{
++	LOCK();
++	if (what == APRS_CSMA_HELD) {
++		aprs_s.csma[0]++;
++	} else if (what == APRS_CSMA_OPENED) {
++		aprs_s.csma[1]++;
++	} else if (what == APRS_CSMA_FM) {
++		aprs_s.csma[2]++;
++	} else {
++		aprs_s.csma[3]++;
++		aprs_s.csma[4] = dcd_age_ms;
++		if (aprs_s.csma[3] == 1u || dcd_age_ms < aprs_s.csma[5]) {
++			aprs_s.csma[5] = dcd_age_ms;
++		}
++	}
++	UNLOCK();
++}
++
+ bool aprs_pkt_mode_override(uint8_t mode)
+ {
+ 	LOCK();
+@@ -1242,6 +1261,12 @@ void aprs_l2_view(aprs_l2_view_t *v)
+ 	v->rx_fails = aprs_s.rxs_fails;
+ 	v->rx_gap_last = aprs_s.rxs_gap_last;
+ 	v->rx_gap_max = aprs_s.rxs_gap_max;
++	v->csma_held = aprs_s.csma[0];
++	v->csma_opened = aprs_s.csma[1];
++	v->csma_fm = aprs_s.csma[2];
++	v->csma_keyups = aprs_s.csma[3];
++	v->csma_dcd_last = aprs_s.csma[4];
++	v->csma_dcd_min = aprs_s.csma[5];
+ 	memcpy(v->dec, aprs_s.dec, sizeof v->dec);
+ 	memcpy(v->ses, aprs_s.ses, sizeof v->ses);
+ 	UNLOCK();
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index cf1bbfe..8ca62d9 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -102,6 +102,7 @@ typedef struct {
+ 	// The serial terminal (phase 5): KISS held while it is open (RAM only), and its monitor of frames heard
+ 	bool kiss_held;
+ 	uint32_t rxs_opens, rxs_fails, rxs_gap_last, rxs_gap_max;
++	uint32_t csma[6];	// aprs_pkt_csma_note: held, opened, FM, keyups, DCD age at the last / closest keyup
+ 	uint32_t dec[5];	// syncs, bad headers, frames, bad frames, symbols fixed (accumulated over sessions)
+ 	uint32_t dec_seen[5];	// the open session's counts already added
+ 	uint32_t ses[4];	// the open session's halves, overruns, chunks, copy restarts
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 10ea3bf..c500ad2 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -123,6 +123,9 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+ 			(unsigned)l2.i_out, (unsigned)l2.retries, (unsigned)l2.lost);
+ 		dl_text(t, "pkt.rx_opens=%u\npkt.rx_fails=%u\npkt.rx_gap_last=%u\npkt.rx_gap_max=%u\n", (unsigned)l2.rx_opens,
+ 			(unsigned)l2.rx_fails, (unsigned)l2.rx_gap_last, (unsigned)l2.rx_gap_max);
++		dl_text(t, "pkt.csma_held=%u\npkt.csma_opened=%u\npkt.csma_fm=%u\npkt.csma_keyups=%u\npkt.csma_dcd_last=%u\n"
++			"pkt.csma_dcd_min=%u\n", (unsigned)l2.csma_held, (unsigned)l2.csma_opened, (unsigned)l2.csma_fm,
++			(unsigned)l2.csma_keyups, (unsigned)l2.csma_dcd_last, (unsigned)l2.csma_dcd_min);
+ 		dl_text(t, "pkt.dec_syncs=%u\npkt.dec_bad_headers=%u\npkt.dec_frames=%u\npkt.dec_bad_frames=%u\npkt.dec_fixed=%u\n",
+ 			(unsigned)l2.dec[0], (unsigned)l2.dec[1], (unsigned)l2.dec[2], (unsigned)l2.dec[3], (unsigned)l2.dec[4]);
+ 		dl_text(t, "pkt.ses_halves=%u\npkt.ses_overruns=%u\npkt.ses_chunks=%u\npkt.ses_copy_restarts=%u\n",
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 1b9cdf7..83b6df3 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6632,8 +6632,22 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
+ 	// A baseband job (C4FSK, GFSK) on the channel the baseband receiver already listens to waits for a clear channel
+ 	// with that receiver still open: the decoders' busy detect (a frame, a preamble) keeps working through the wait.
+ 	// The board changes over only at keyup (aprs_rf_service). Otherwise, as before: the receiver closed, CSMA in FM
++	// The receiver closes at every transmission's end and opens again on a later poll (tune, then
++	// pkt_rx_service): a job queued in between (a link's next frame) found it closed and waited in FM, where a
++	// PACKET channel judges nothing (no carrier sense), so it keyed over a station already sending (seen on air in
++	// G3RUH against the hat, 2026-12-09). The job's own mode on the channel's frequency opens it here instead
++	bool opened = false;
++	if (sm->aprs_job.nsyms != 0 && !pkt_air_held() && sm->aprs_job.hz == sm->view.ch.rx_hz &&
++	    sm->view.ch.mode == RADIO_MODE_PACKET && pkt_mode_info(sm->aprs_job.modem) != NULL &&
++	    pkt_mode_info(sm->aprs_job.modem)->path == PKT_PATH_BASEBAND) {
++		opened = pkt_tap_mode(sm->aprs_job.modem) ? pkt_tap_open(sm, sm->aprs_job.hz, sm->aprs_job.modem)
++							   : pkt_air_open(sm, sm->aprs_job.hz, sm->aprs_job.modem);
++	}
+ 	pkt_listen_held = sm->aprs_job.nsyms != 0 && pkt_air_held() && sm->board_mode == RADIO_MODE_DMR &&
+ 			  sm->aprs_job.hz == sm->view.ch.rx_hz;
++	if (sm->aprs_job.nsyms != 0) {
++		aprs_pkt_csma_note(pkt_listen_held ? (opened ? APRS_CSMA_OPENED : APRS_CSMA_HELD) : APRS_CSMA_FM, 0);
++	}
+ 	if (pkt_listen_held) {
+ #if CONFIG_SCAN && CONFIG_DUAL_WATCH
+ 		if (dual_running(sm)) {
+@@ -6737,6 +6751,11 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 		if ((sm->aprs_rand >> 24) > persist) {
+ 			return;		// clear, but not our turn this slot
+ 		}
++#if CONFIG_PKT
++		if (sm->aprs_job.nsyms != 0) {	// how long since the decoders last heard traffic, at keyup (CSMA check)
++			aprs_pkt_csma_note(APRS_CSMA_KEYUP, pkt_dcd_ms != 0 ? now_ms - pkt_dcd_ms : 0xFFFFFFFFu);
++		}
++#endif
+ 		sm->aprs_phase = APRS_RF_KEYUP;		// before tx(): aprs_rf_end unkeys from here on
+ 		sm->aprs_ms = now_ms;
+ 		tx_done_seen = false;			// before any start: only this job's end is stamped

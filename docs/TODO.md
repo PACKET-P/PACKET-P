@@ -61,7 +61,13 @@ host tests only, not yet checked on the radio. Add items below.
     RAM +112 B, flash +824 B. Found on the way: RadioFoundry's HDLC decoder dropped 15-byte frames (U and S frames
     have no PID), so connected mode's UA, RR, DISC without digipeaters never decoded on AFSK 1200 either; 0061 fixes
     HDLC_FRAME_MIN (aprsTest checks it).
-    Still to check: on air against the hat's mode 0, Dire Wolf and a stock NinoTNC.
+    On air against the hat's mode 0 (2026-12-09, SDR-recorded and decoded): sessions needed retries for three
+    reasons, all fixed. The radio's receiver closes at each transmission's end and opened again only on a later
+    poll, so a link frame queued in between waited in FM (no carrier sense on a PACKET channel) and keyed over the
+    hat: patch 0070 opens it for the job (debug keys pkt.csma_*). The hat treated a G3RUH flag preamble as a clear
+    channel (hat 0.2.5) and noise as busy 43 % of the time, holding its frames 20-25 s (hat 0.2.6). Now 10/10
+    replies, median 1.9 s, no link retries. Still to check: Dire Wolf and a stock NinoTNC; the hat once went deaf for
+    about 13 s until its next transmission (ADF7021 AFC suspected, HS-packet docs/PLAN.md).
 11. **Plan only: framing chosen separately from the modulation** (user, 2026-12-08: "toggle IL2P and CRC separately to
     the mode"). NinoTNC bundles the framing into each mode number (0 = 9600 GFSK AX.25, 2 = 9600 GFSK IL2Pc, 6 / 7 =
     1200 AFSK AX.25 / IL2Pc ...) and has no separate switch. Idea: a modulation (9600 GFSK, 4800 GFSK, 9600 C4FSK,
