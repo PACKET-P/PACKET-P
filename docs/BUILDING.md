@@ -74,7 +74,15 @@ tools/docker-run.sh 'tools/ci.sh checks prepare packet-tests'
 ./build.sh
 ```
 
-This prepares the tree and builds the DM-32UV image in a container. It copies the image back to `build/`:
+`build.sh` runs `tools/docker-run.sh` for you, on the same docker host as the other steps, so it needs no prefix.
+It is a shortcut for:
+
+```
+tools/docker-run.sh -o build/rfoundry_dm32_packet.bin -o build/rfoundry_dm32_packet.elf \
+    -o build/rfoundry_dm32_packet.map 'tools/prepare.sh && tools/build-image.sh'
+```
+
+It prepares the tree and builds the DM-32UV image in a container, then copies the image back to `build/`:
 - `rfoundry_dm32_packet.bin`, the image to flash;
 - `rfoundry_dm32_packet.elf`, with symbols, for crash records and the debug link;
 - `rfoundry_dm32_packet.map`, the size breakdown.
