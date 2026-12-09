@@ -31,7 +31,7 @@ and the browser flasher), is built from its own repository,
   modes through RadioFoundry's soft modem and framer, interop with pdn-soundmodem's samples, the AX.25 link and the
   mail client against LinBPQ (`tests/bpq`), and CPU counts on the CK803S in QEMU (`tests/csky/run.sh`).
 - `splash/`: the boot screen logo; `tools/gen_logo.py` makes `core/ui/splash_logo.h` (patches 0015 and 0068).
-- `test.sh`, `build.sh`, `test-image.sh` and `flash.sh`: the round from a change to a radio ([BUILDING.md](BUILDING.md)).
+- `test.sh`, `build.sh`, `test-image.sh`, `get-image.sh` and `flash.sh`: the round from a change to a radio ([BUILDING.md](BUILDING.md)).
 - `tools/`: `prepare.sh`, `build-image.sh`, `mkpatch.sh`, `ci.sh`, `docker-run.sh`, `package-release.py` (below);
   `fetch-refs.sh` clones `ref/`; on-air and bench tools
   (`l2_bpq_air_test.py`, `pkt_channel_test.py`, `qpsk_cap.py`, `eye_plots.py`, `g3ruh_interop.sh` and others, each

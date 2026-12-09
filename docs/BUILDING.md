@@ -9,7 +9,7 @@ This page covers the round from a change to a radio running it. Each step is one
 | 1. Test | `./test.sh` | in a container |
 | 2. Build the image | `./build.sh` | in a container |
 | 3. Test the image | `./test-image.sh` | in a container |
-| 4. Get an image | (step 2's output, CI or a release) | |
+| 4. Get an image (optional) | `./get-image.sh [COMMIT \| BRANCH \| TAG \| latest]` | on your machine (from GitHub) |
 | 5. Flash it | `./flash.sh PORT` | on your machine (it needs the serial port) |
 
 The container steps all go through `tools/docker-run.sh`, which you can also use for any other command.
@@ -122,31 +122,38 @@ You can name the steps, for example `./test-image.sh emu`. It is a shortcut for
 The other modes (4800GI, the 9600 and 19200 modes) and anything over the air need real radios. See
 [TURNAROUND.md](TURNAROUND.md) and the bench scripts in `tools/`.
 
-## 4. Get an image
+## 4. Get an image (optional)
 
-- **Your own build:** `./build.sh` has already put it in `build/rfoundry_dm32_packet.bin`.
-- **Any other command's results:** `tools/docker-run.sh -o PATH ...` copies PATH (a file or a directory in the tree)
-  back after the command finishes.
-- **A CI build of a commit:** every push builds the image as an artifact named `packetp-dm32-<commit>`. Download it
-  from the run's page in Actions, or with the GitHub CLI:
+Skip this step if you built the image yourself: `./build.sh` has already put it in
+`build/rfoundry_dm32_packet.bin`. Use it to fetch an image GitHub built instead, such as CI's build of a commit you
+pushed or a release:
 
-  ```
-  gh run list --workflow ci.yml
-  gh run download RUN_ID --repo PACKET-P/PACKET-P
-  ```
+```
+./get-image.sh                # CI's image of your current commit (once you've pushed and its CI run has finished)
+./get-image.sh 1a2b3c4d       # CI's image of that commit
+./get-image.sh main           # CI's image from the branch's newest successful run
+./get-image.sh v0.1.0b1       # that release
+./get-image.sh latest         # the newest release, betas included
+```
 
-- **A release:** a release ships these files:
+The files go to `build/download/<commit or tag>/`. The script ends by printing the `./flash.sh` command for the
+image.
+
+- **CI images:** every push builds the image (with its `.elf`, `.map` and build log) as an artifact named
+  `packetp-dm32-<commit>`. GitHub serves artifacts only to a signed-in user, so this needs the GitHub CLI, logged in
+  with `gh auth login`. You can also download them from the run's page in Actions.
+- **Releases:** each one ships these files:
   - `packetp-dm32-<tag>.bin` and its `.json` manifest;
   - `.elf` and `.map`;
   - `LICENSE` and `SHA256SUMS`.
 
-  Download them from the Releases page or with:
+  Downloading a release needs only curl, and `get-image.sh` checks the files against `SHA256SUMS`. The web flasher at
+  <https://packet-p.github.io/> also installs releases straight from the browser.
 
-  ```
-  gh release download v0.1.0b1 --repo PACKET-P/PACKET-P
-  ```
+`PACKETP_REPO=owner/name ./get-image.sh ...` fetches from a fork.
 
-  The web flasher at <https://packet-p.github.io/> installs releases from the browser, with no tools needed.
+For anything else a container made, `tools/docker-run.sh -o PATH ...` copies PATH (a file or a directory in the tree)
+back after its command finishes.
 
 ## 5. Flash
 
