@@ -86,7 +86,7 @@ index 1ce3301..8c0f1d3 100644
  #if CONFIG_APRS_AFSK && CONFIG_APRS_RX
  	AP_MODE,	// near the top: whether the radio hears APRS at all (aprs.md 9.2)
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 66b5a52..f2d37dc 100644
+index 66b5a52..314031b 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
 @@ -91,11 +91,18 @@ void item_num_set(ui_item_t *it, uint16_t n)
@@ -216,7 +216,7 @@ index 66b5a52..f2d37dc 100644
  static uint8_t act_list(uint8_t *out)
  {
  	uint8_t n = 0;
-@@ -204,6 +276,69 @@ static uint8_t act_list(uint8_t *out)
+@@ -204,6 +276,70 @@ static uint8_t act_list(uint8_t *out)
  		out[n++] = A_SAVE_CHANNEL;
  	return n;
  }
@@ -271,22 +271,23 @@ index 66b5a52..f2d37dc 100644
 +	return aprs_callsign(text, n, out, len);
 +}
 +
-+// Where an APRS message to a contact goes: the callsign the DMR ID database gives for its ID (the DMR ID stands for
-+// the callsign, user 2026-12-09), else the first word of its name; empty to type
++// Where an APRS message to a contact goes: the callsign its name starts with, else the one the DMR ID database gives
++// for its ID (the DMR ID stands for the callsign, user 2026-12-09); empty to type. The name first: a contact must have
++// a DMR ID (0 is an empty slot), so one kept only for APRS may carry a made-up ID that is someone else's
 +static void aprs_call_of_target(const ui_target_t *t, char *out, size_t len)
 +{
 +	char text[DMR_ID_TEXT_LEN];
-+	out[0] = 0;
-+	if (t->id != 0 && ui_svc_dmr_id_text(t->id, text, sizeof text) && aprs_first_call(text, out, len))
++	if (aprs_first_call(t->name, out, len))
 +		return;
-+	if (!aprs_first_call(t->name, out, len))
++	out[0] = 0;
++	if (t->id != 0 && t->id != 0xFFFFFFu && ui_svc_dmr_id_text(t->id, text, sizeof text) && !aprs_first_call(text, out, len))
 +		out[0] = 0;
 +}
 +#endif
  
  static uint16_t act_count(void)
  {
-@@ -299,6 +434,9 @@ static void act_item(uint16_t i, ui_item_t *it)
+@@ -299,6 +435,9 @@ static void act_item(uint16_t i, ui_item_t *it)
  	case A_POLL:
  		sb_str(&b, TR(TRUNK_ROW_POLL_SHORT_DATA, "Poll short data"));
  		break;
@@ -296,7 +297,7 @@ index 66b5a52..f2d37dc 100644
  	default:
  		break;
  	}
-@@ -408,6 +546,14 @@ static void act_select(uint16_t i, bool hold)
+@@ -408,6 +547,14 @@ static void act_select(uint16_t i, bool hold)
  		ui_go_home();
  		ui_toast(msg);
  		break;
@@ -311,7 +312,7 @@ index 66b5a52..f2d37dc 100644
  #endif
  	default:
  		break;
-@@ -427,7 +573,11 @@ static const char *act_title(void)
+@@ -427,7 +574,11 @@ static const char *act_title(void)
  }
  
  static const ui_scr_def_t actions_screen = {
