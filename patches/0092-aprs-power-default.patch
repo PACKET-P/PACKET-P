@@ -1,0 +1,92 @@
+diff --git a/config/features.mk b/config/features.mk
+index b0a4e87..b715b72 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -637,6 +637,9 @@ CONFIG_DMR_AIR_QUEUE_BYTES ?= 2048
+ # docs/spec/dmr-data.md 12.6). A workaround: receivers lost a packet that came in a new transmission right after
+ # ours ended, cause not yet known; packets to the same destination go in one transmission instead, with no gap
+ CONFIG_DMR_DATA_TX_GUARD_MS ?= 250
++# APRS's own transmit power before the user picks one (aprs_cfg_t.power, docs/spec/aprs.md 10): 0 as the channel, n the
++# board's power level n - 1 (capped at its highest). A build for one radio can name a level of that radio's
++CONFIG_APRS_POWER_DEFAULT ?= 0
+ VALUES := DISPLAY_INSET_TOP DISPLAY_INSET_BOTTOM DISPLAY_INSET_LEFT DISPLAY_INSET_RIGHT DMR_AIR_QUEUE_BYTES \
+-	  DMR_DATA_TX_GUARD_MS
++	  DMR_DATA_TX_GUARD_MS APRS_POWER_DEFAULT
+ FEATURE_DEFS += $(foreach v,$(VALUES),-DCONFIG_$(v)=$(strip $(CONFIG_$(v))))
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index 6115892..d677f67 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -40,6 +40,7 @@ void aprs_cfg_default(aprs_cfg_t *c)
+ 	c->interval_s = APRS_INTERVAL_DEFAULT;
+ 	c->smart = true;
+ 	c->level = APRS_LEVEL_DEFAULT;
++	c->power = CONFIG_APRS_POWER_DEFAULT;	// the build's (0: as the channel)
+ 	c->txdelay = APRS_TXDELAY_DEFAULT;
+ 	c->via = APRS_VIA_RF;
+ 	c->dmr_dst = APRS_DMR_DST_DEFAULT;
+diff --git a/core/config.h b/core/config.h
+index 713076e..46c6cfa 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -490,6 +490,9 @@
+ #ifndef CONFIG_DMR_AIR_QUEUE_BYTES
+ #define CONFIG_DMR_AIR_QUEUE_BYTES	2048
+ #endif
++#ifndef CONFIG_APRS_POWER_DEFAULT
++#define CONFIG_APRS_POWER_DEFAULT	0	// APRS's own power before one is picked: 0 as the channel, n level n - 1
++#endif
+ #ifndef CONFIG_DMR_DATA_TX_GUARD_MS
+ #define CONFIG_DMR_DATA_TX_GUARD_MS	250
+ #endif
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+index dda67b2..4dc774c 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -84,7 +84,7 @@ static void power_levels_check(settings_t *s)
+ 	s->vfo_power = SETTINGS_UNSET8;
+ 	s->vfo2_power = SETTINGS_UNSET8;
+ 	s->master_power = SETTINGS_UNSET8;
+-	s->aprs_power = 0u;	// the radio's current level
++	s->aprs_power = CONFIG_APRS_POWER_DEFAULT;	// the build's: 0 the radio's current level, n level n - 1
+ 	s->power_levels = board.power_count;
+ }
+ 
+diff --git a/docs/build-config.md b/docs/build-config.md
+index 9b548bf..08a348c 100644
+--- a/docs/build-config.md
++++ b/docs/build-config.md
+@@ -223,6 +223,7 @@ carries channels of a kind and their systems (`docs/spec/zone-share.md` 4.2), on
+ | Value | Default | Meaning |
+ |---|---|---|
+ | `CONFIG_DMR_AIR_QUEUE_BYTES` | 2048 | octets in the data service's TX queue: each queued packet takes its length plus a 36-octet record header, rounded up to 4 (`docs/spec/dmr-data.md` 12.6.1). At least 1296 (two longest packets) |
++| `CONFIG_APRS_POWER_DEFAULT` | 0 | APRS's own transmit power before the user picks one (the APRS page's Power, `aprs_cfg_t.power`): 0 as the channel, n the board's power level n - 1, capped at its highest. Kept in saved settings: it applies to a radio without APRS settings saved, or after a reset |
+ | `CONFIG_DMR_DATA_TX_GUARD_MS` | 250 | the gap the data service leaves after our own transmission before it starts another that isn't a reply. A workaround for receivers that lose a packet sent right after ours ended; the cause is open (`docs/spec/dmr-data.md` 12.6.3). 0 turns it off |
+ | `CONFIG_DISPLAY_INSET` | 0 (a board sets its own) | pixels hidden by the bezel or lens at each edge; the UI draws inside them. A board may set the top and bottom to 0 when only the sides are covered |
+ | `CONFIG_DISPLAY_INSET_TOP` / `_BOTTOM` / `_LEFT` / `_RIGHT` | = `CONFIG_DISPLAY_INSET` | one edge |
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 61f0884..f525c71 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -614,7 +614,7 @@ on the row, with the VFO's digit rules (`ui_freq_entry_*`, the board's receive b
+ settings can open over the page, and Split types into the VFO's), and the hint "0-9 type  OK set  Back": OK sets the
+ typed frequency and Custom; OK with nothing typed keeps the custom frequency set before, or with none steps on to
+ N America; Back takes back a digit, then leaves the entry with the region unchanged; another key leaves the entry
+-and does its own job. From Custom, OK wraps to N America), Power (As channel, then each of the board's levels), Path (the
++and does its own job. From Custom, OK wraps to N America), Power (As channel, then each of the board's levels; the build's `CONFIG_APRS_POWER_DEFAULT` until one is picked, As channel by default), Path (the
+ digipeater path of RF packets: None, WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1, WIDE2-2; OK steps to the next and WIDE2-2
+ wraps to None), TXDELAY (`aprs_txdelay`, 50, 100, 150, 200, 250, 300 (the default), 400, 500, 700 ms, 1 s; OK steps on and
+ wraps, a long OK steps back; a value between steps goes to the next; APRS frames only, the Packet menu's `pkt_txdelay`
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index a301876..85d6efd 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -35,7 +35,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | Send position now | One position at once |
+ | Automatic beacons | On: positions go out by themselves (see Triggers) |
+ | Frequency | Your region (North America out of the box; Europe in a build with `CONFIG_APRS_REGION_EU`): N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575, Japan 144.660, China 144.640 MHz, or Custom. Press OK to step through them. After China, the radio asks for a custom frequency: type the digits (145570 for 145.570 MHz) and press OK. Press OK without typing to keep the custom frequency you set before. Back takes back a digit, then cancels. You can also set the frequency in the Codeplug Editor's APRS table (TX MHz); the radio takes the new frequency at start-up and whenever a codeplug is written. The first time the radio reads a codeplug frequency, after installing or updating the firmware, the radio keeps its own frequency. To use the codeplug frequency, choose that frequency here |
+-| Power | As channel: APRS transmits at the radio's current power level. Or pick a level of its own, for example a low one for a nearby digipeater. Dimmed on radios that can't send APRS over the air |
++| Power | As channel: APRS transmits at the radio's current power level. Or pick a level of its own (a build can start with one: PACKET/P starts at 5 W), for example a low one for a nearby digipeater. Dimmed on radios that can't send APRS over the air |
+ | Path | How far digipeaters pass your packets on: None, WIDE1-1, WIDE1-1,WIDE2-1 (the default), WIDE2-1 or WIDE2-2. See Path below. Dimmed on radios that can't send APRS over the air |
+ | TXDELAY | How long the radio sends flags before each APRS packet: 50 ms to 1 s, 300 ms by default. Stations in APRS scan (below) look at the APRS frequency for about 150 ms at a time, so keep it at 250 ms or more for them to hear you. APRS's own: the Packet menu's TXDELAY is for PACKET channels. **OK** steps up, holding **OK** steps down. Dimmed on radios that can't send APRS over the air |
+ | Interval | How often: Off, 1, 2, 5, 10 or 30 minutes |
