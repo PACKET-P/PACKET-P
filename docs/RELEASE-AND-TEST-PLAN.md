@@ -8,7 +8,7 @@ listed at the end.
 ## Where we are
 
 - **No remote, no tags, no CI.** DM32-packet is a local git repo (main). Every image so far is a `build/pNN*`
-  folder, flashed by hand. It will be the public GitHub repo `marrold/Packet_P` (MIT), and its releases are
+  folder, flashed by hand. It will be the public GitHub repo `PACKET-P/PACKET-P` (MIT), and its releases are
   public (user, 2026-12-09).
 - **Images don't say what they are.** `build.sh` sends `build/rf` to the VM without its `.git`, so RadioFoundry's
   Makefile stamps the version `unknown`. The current image has `vers RadioFoundry unknown` in it. The crash record's
@@ -210,7 +210,7 @@ Our site has no build service. It installs only the release images it carries (`
   `flash.prerelease_offer.*`), or the warning is renamed `flash.poc.*`.
 - **Site changes:**
   - Done 2026-12-09 (packetp-site, uncommitted):
-    - `cloudflare-build.sh` looks up releases in `marrold/Packet_P` (`PACKETP_RELEASE_REPO` overrides it) and
+    - `cloudflare-build.sh` looks up releases in `PACKET-P/PACKET-P` (`PACKETP_RELEASE_REPO` overrides it) and
       downloads `packetp-*` files.
     - The site's `tools/release_version.py`, the flasher's copy of the rule (`version.js` `releaseKey`) and their
       tests use `vMAJOR.MINOR.PATCH[bN]`.
@@ -277,4 +277,4 @@ worktrees, as now.
 Decided 2026-12-09: tiers 1 and 2 run on the git host's runners (our CI image, not the VM); gates are 6 KB RAM free
 and each mode's measured CPU plus 20 %; our own semantic versions `v0.x.y` (RadioFoundry's `vYY.M` would be
 confusing), with the RadioFoundry base tracked beside it, not in it; hosted on GitHub as the public repo
-`marrold/Packet_P`, with public releases named `packetp-dm32-<version>.bin/.json`; `tools/pdn_keyup` removed.
+`PACKET-P/PACKET-P`, with public releases named `packetp-dm32-<version>.bin/.json`; `tools/pdn_keyup` removed.
