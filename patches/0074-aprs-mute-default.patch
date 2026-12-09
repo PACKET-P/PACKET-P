@@ -1,0 +1,68 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index f512cb3..05319af 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -33,6 +33,7 @@ void aprs_cfg_default(aprs_cfg_t *c)
+ 	c->sym_code = '[';
+ 	c->path = APRS_PATH_WIDE1_WIDE2;
+ 	c->compressed = true;
++	c->mute = true;		// Mute APRS audio: the APRS frequency's bursts (Chat holds the receiver there) stay off the speaker
+ #if CONFIG_APRS_AFSK
+ 	c->messaging = aprs_can_receive();
+ #endif
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index fd2cebf..07be3c7 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -222,7 +222,8 @@ holds the FM receive copy interrupt (`dmr_glue.c` `air_take`).
+ 
+ The **mute** setting (`aprs_cfg_t.mute`, the APRS page's "Mute APRS audio", `CONFIG_APRS_RX`) keeps the speaker
+ silent on the APRS frequency in FM while the squelch is open, unless Monitor holds it open (`radio_sm.c` `outputs`,
+-`aprs_mute_hz()`). The receive path must keep its audio, so it depends on where the board's decoder reads it:
++`aprs_mute_hz()`). It is on by default (`aprs_cfg_default`): Chat holds the receiver on the APRS frequency, where
++the bursts would otherwise play. The receive path must keep its audio, so it depends on where the board's decoder reads it:
+ 
+ | Board | How the core mutes |
+ |---|---|
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 8a55900..d46db1e 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -232,7 +232,7 @@ of the usual "Last activity Xm ago".
+ - Receiving is on by default. Turn it off with `tools/rfoundry_debug.py aprs set rx 0` (FM only).
+ - **Mute APRS audio** (the APRS page, above SSID): the speaker stays off on the APRS frequency, so packets and
+   noise there aren't heard; decoding, Stations heard and the green LED go on. Hold the monitor key to listen anyway.
+-  Other channels play as usual.
++  Other channels play as usual. On by default, so Chat (which holds the receiver on the APRS frequency) is quiet.
+ 
+ On a DMR channel, a DMR APRS position another radio sends (some makes send it as an NMEA position) also goes into
+ **Stations heard**, whoever it is addressed to: usually the APRS gateway, as on FM every station heard is listed. It
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index c429029..fbb30f2 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2738,7 +2738,7 @@ static void test_rx_release_on_retune(void)
+ }
+ 
+ // Mute APRS audio: a signal on the APRS frequency keeps the speaker silent (the decoder still listens), Monitor plays
+-// it, another channel isn't touched, and the setting is kept. A board with speaker_mute keeps the receive audio path
++// it, another channel isn't touched, and the setting is kept; on by default. A board with speaker_mute keeps the receive audio path
+ // open and silences the speaker; one without has the path closed
+ static void mute_case(bool hook)
+ {
+@@ -2754,9 +2754,14 @@ static void mute_case(bool hook)
+ 	radio_sm_init(&sm, now);
+ 	hw.noise_on_aprs = 30;	// a carrier on 144.390
+ 	run(200);
+-	CHECK(spk_on && !spk_muted && aprs_rx_listening());	// off by default: plays as before
++	CHECK(aprs_rx_listening() && (hook ? spk_on && spk_muted : !spk_on));	// on by default: silent
+ 	aprs_cfg_t c;
+ 	aprs_get_cfg(&c);
++	CHECK(c.mute);
++	c.mute = false;	// off: plays as any FM channel
++	aprs_set_cfg(&c, now);
++	run(100);
++	CHECK(spk_on && !spk_muted && aprs_rx_listening());
+ 	c.mute = true;
+ 	aprs_set_cfg(&c, now);
+ 	run(100);
