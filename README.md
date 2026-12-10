@@ -18,7 +18,7 @@ PACKET/P is a "packet first" firmware for the Baofeng DM-32UV, based on the [Rad
 ## Features
 
 - Exposes a KISS interface over serial
-- Exposes a TNC2 interface over serial
+- Exposes a TNC2 interface over serial (Packet > USB serial: Terminal, or Ctrl-C)
 - Includes a packet terminal on the radio itself
 - Connects to a remote (BPQ) BBS to send and receive packet mail
 - Supports APRS beaconing, messaging, chat and digipeating.

@@ -198,6 +198,15 @@ On the radio: KISS on, C0 FF C0 gives the prompt, DISPLAY answers, QUIT leaves K
 tools/l2_bpq_air_test.py 43/43 (two earlier runs 38/43, details not kept, and 42/43, an unanswered query with link
 retries; the test runs with KISS off, so the new code isn't on its path).
 
+**USB serial row (2026-12-10, patch 0097):** the Packet menu's "KISS on USB" is now **USB serial**: KISS, Terminal or
+Off (OK steps on, hold steps back). Terminal (`aprs_cfg_t.pkt_term`, `SETTINGS_PKT_TERM` in `pkt_flags`) makes the
+TNC2-like terminal the port's own: a letter, digit, space or Enter opens it with its banner and prompt, no Ctrl-C, and
+it never closes for being idle. KISS ON at the prompt sets the row to KISS; KISS's return frame sets it to Terminal.
+KISS and Terminal never both (KISS wins). Ctrl-C still opens the terminal for a while from KISS or Off. While the
+terminal holds the port, a CPS's letter requests reach the terminal, not the CPS: set KISS or Off to program over USB
+serial (the debug link is unaffected). APRS settings' "KISS on USB" reads Terminal in that case; turning it on is
+KISS. Debug link field `pkt_term`; host test `test_serial_terminal_mode` (aprsRadioTestPkt).
+
 **Fixed: C4FSK frames with the P bit set were often lost live (found and fixed 2026-12-07).**
 - Symptom: connected mode with LinBPQ through the hat lost many of LinBPQ's I frames (P=1); LinBPQ polled and resent
   every FRACK, so text took 6-45 s. Isolated (the hat sending a frame every 2.3 s): P=0 and UI 10/10, the same text
