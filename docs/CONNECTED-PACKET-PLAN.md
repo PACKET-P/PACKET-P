@@ -217,6 +217,14 @@ link's log (`aprs_l2_note`); a serial terminal that had read the log to the end 
 callsign and Packet > SSID (it used to save the SSID). Not while a link is up. Host tests
 `test_radio_terminal_commands` (aprsRadioTestPkt) and tests/test_term.c.
 
+**Ctrl-C vs KISS SLOTTIME (2026-12-10, patch 0099):** the byte right after a FEND is a KISS frame's command byte, and
+03 is SLOTTIME: LinBPQ sends `C0 03 0A C0` at start-up. A read that started at the 03 was taken for Ctrl-C, so the
+terminal opened and held the port, the rest of LinBPQ's KISS went in as typing (`?EH`), and received frames stopped
+reaching the host while the settings still showed KISS on. Seen in the emulator; a real serial port's small reads can
+hit it too. Now a 03 opens the terminal only outside a frame, and right after a FEND only when the port was quiet for
+250 ms first. The state is the previous byte's, kept across reads. Host test `test_kiss_slottime_not_ctrl_c` feeds the
+frame split at every byte. LinBPQ's `KISSOPTIONS=NOPARAMS` worked around it in the demo.
+
 **Fixed: C4FSK frames with the P bit set were often lost live (found and fixed 2026-12-07).**
 - Symptom: connected mode with LinBPQ through the hat lost many of LinBPQ's I frames (P=1); LinBPQ polled and resent
   every FRACK, so text took 6-45 s. Isolated (the hat sending a frame every 2.3 s): P=0 and UI 10/10, the same text
