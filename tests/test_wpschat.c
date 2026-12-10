@@ -117,7 +117,7 @@ int main(void)
 	CHECK(f.notes == 6 && strcmp(f.note_from, "M8ABC") == 0);
 	const pkt_wchat_msg_t *h[8];
 	uint8_t n = pkt_wchat_history(&w, dm, h, 8);
-	CHECK(n == 3 && strcmp(h[1]->text, "Caf\xc3\xa9 at 7? \xe2\x98\x95 73") == 0 && h[0]->ts_ms == 1796939476000);
+	CHECK(n == 3 && strcmp(h[1]->text, "Caf\xc3\xa9 at 7? :? 73") == 0 && h[0]->ts_ms == 1796939476000);	// the coffee: no glyph
 	CHECK(pkt_wchat_history(&w, dm, h, 2) == 2 && h[1]->ts_ms == 1796939478000);	// the newest two
 	pkt_wchat_read(&w, dm);
 	CHECK(w.chat[dm].unread == 0 && pkt_wchat_unread(&w) == 3);
@@ -132,13 +132,15 @@ int main(void)
 	CHECK(!pkt_wchat_send(&w, dm, "no time", now));
 	f.clock_ms = 1796939496500ull;
 	f.nsent = 0;
-	CHECK(pkt_wchat_send(&w, dm, "Hi Alfred", now));
+	CHECK(pkt_wchat_send(&w, dm, "Hi Alfred :)", now));
 	CHECK(sent_has("\"tc\":\"M8ABC\"") && sent_has("\"ts\":1796939496}"));
+	CHECK(sent_has("Hi Alfred \\ud83d\\ude42"));	// the emoticon went as the emoji
 	f.clock_ms = 1796939497000ull;
 	CHECK(pkt_wchat_send(&w, gen, "Morning all", now));
 	CHECK(sent_has("\"t\":\"cp\"") && sent_has("\"ts\":1796939497000"));
 	n = pkt_wchat_history(&w, dm, h, 8);
 	CHECK(n == 4 && (h[3]->flags & PKT_WCHAT_OURS) && !(h[3]->flags & PKT_WCHAT_ACKED));
+	CHECK(strcmp(h[3]->text, "Hi Alfred :)") == 0);	// kept as typed
 	feed("receipts", now += 100);
 	n = pkt_wchat_history(&w, dm, h, 8);
 	CHECK(h[3]->flags & PKT_WCHAT_ACKED);

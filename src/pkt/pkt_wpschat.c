@@ -5,6 +5,8 @@
 
 #include <string.h>
 
+#include "pkt_emoji.h"
+
 // --- small helpers ---
 
 static void copy_text(char *dst, size_t cap, const char *src)
@@ -221,7 +223,9 @@ static void incoming(pkt_wchat_t *w, uint8_t chat, int64_t ts_ms, const char *fr
 			m->flags |= PKT_WCHAT_ACKED;	// WPS has it, as it sent it back
 		return;
 	}
-	m = add_msg(w, chat, ts_ms, from, text,
+	char shown[PKT_WCHAT_TEXT];
+	(void)pkt_emoji_to_text(text, shown, sizeof shown);	// emoji as emoticons: the font has none
+	m = add_msg(w, chat, ts_ms, from, shown,
 		    (uint8_t)((ours ? PKT_WCHAT_OURS | PKT_WCHAT_ACKED : 0) | (batch ? PKT_WCHAT_BATCH : 0)));
 	if (!ours) {
 		w->chat[chat].unread++;
@@ -443,15 +447,17 @@ bool pkt_wchat_send(pkt_wchat_t *w, uint8_t chat, const char *text, uint32_t now
 	if (now == 0)
 		return false;	// no time: WPS orders by the sender's stamp, so none rather than a wrong one
 	pkt_wchat_chat_t *c = &w->chat[chat];
+	char sent[PKT_WPS_TEXT * 2];
+	(void)pkt_emoji_from_text(text, sent, sizeof sent);	// typed emoticons go as emoji (we keep what was typed)
 	int64_t ts_ms;
 	bool ok;
 	if (c->kind == PKT_WCHAT_DM) {
 		int64_t s = (int64_t)(now / 1000u);
-		ok = pkt_wps_message(&w->wps, c->call, text, s, NULL);
+		ok = pkt_wps_message(&w->wps, c->call, sent, s, NULL);
 		ts_ms = s * 1000;
 	} else {
 		ts_ms = (int64_t)now;
-		ok = pkt_wps_post(&w->wps, c->cid, text, ts_ms, 0, NULL);
+		ok = pkt_wps_post(&w->wps, c->cid, sent, ts_ms, 0, NULL);
 	}
 	if (!ok)
 		return false;

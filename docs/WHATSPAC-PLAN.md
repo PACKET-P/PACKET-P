@@ -148,8 +148,11 @@ These notes come from the WPS docs (docs/protocol/*.md at 5fd2305, 2026-11-08) a
     - up to 8 channels × (`cid`, `lp`, `le`, `led`);
     - about 120 bytes in all.
   - **Messages.** Keeping message text across power-off needs a flash area for a log. That's an open question below.
-- **Font.** The UI font has no emoji. Show reactions as text for a short list (1f44d → "+1", 2764 → "<3", and so on)
-  and as `:?` otherwise. Show emoji in message text as a placeholder.
+- **Font.** The UI font has no emoji. `src/pkt/pkt_emoji.c` turns a handful into emoticons as messages come in
+  (`:)` `:D` `:P` `:(` `:O` `;)` `:'(` `:|` `XD` `<3` `(y)`, with close relatives such as 😊 → `:)`), any other emoji into
+  `:?`, and drops the modifiers (variation selectors, skin tones, joiners). Going out, those emoticons typed on their
+  own (and `:p` `:o` `:-)` `:-D` `:-(` `;-)`) are sent as the emoji, so WPS's web and app users see them; the radio
+  keeps what was typed. Reactions will use the same table.
 - **Airtime.** A connect after a long absence can be several KB. Keep the default channel backfill small: at most 10
   posts per channel, and `pch` paused channels are left for the user to fetch.
 

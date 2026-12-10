@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The PACKET/P Authors
-// WhatsPac chats (docs/WHATSPAC-PLAN.md, "Design"): a pkt_wps session plus what the radio shows of it. The chats
+// WhatsPac chats (docs/WHATSPAC-PLAN.md, "Design"): a pkt_wps session plus what the radio shows of it, emoji as
+// emoticons (pkt_emoji.h) both ways. The chats
 // (the subscribed channels, then the direct-message correspondents), their unread counts, a history ring of the latest
 // messages and posts with our own ones' receipts, who's online, the channel directory. It stamps what it sends from
 // the caller's clock (and refuses with none), hands WPS's time to the caller once a session, asks the caller to keep
