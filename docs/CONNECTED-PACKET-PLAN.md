@@ -111,7 +111,7 @@ C4FSK and GFSK still pass 5/5 both ways against the hat. Network services stay u
 
 **Done 2026-12-07 (patch 0019 packet-settings):** Tools > Packet (key 9; Zones received stays on 0, Satellite moves
 after it; Hotspot and Single-freq repeater hidden when not built), with: Default mode, TXDELAY, Persistence, Slot
-time, KISS on USB (the same setting as APRS's), Session holds beacons, SSID. Stored in 8 bytes appended to
+time, KISS on USB (the same setting as APRS's), Session holds beacons (now "KISS beacon pause", patch 0096), SSID. Stored in 8 bytes appended to
 settings_t (412 -> 420; an older record reads 0 = each default: C4FSK 9600, 300 ms, 63, 100 ms, 60 s, SSID 0).
 - The default mode is a new PACKET channel's, the VFO's first and the fallback for a channel without a valid one;
   a saved KISS SETHW (0-14) on a PACKET channel also sets it.
