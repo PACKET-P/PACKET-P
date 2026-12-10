@@ -1,0 +1,58 @@
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index c3a0e10..399b907 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -107,10 +107,13 @@ void ui_app_view_fix(radio_view_t *v)
+ 	static bool fm_step_auto;
+ 	static uint16_t fm_zone, fm_pos, fm_number;
+ 	static uint8_t fm_vfo, fm_vfo_index;
++	static int16_t fm_rssi;		// the channel's signal on the FM leg: the bars don't jump to the APRS leg's
+ 	static bool fm_ok;
+ 	bool same = fm_ok && fm_vfo == v->vfo && fm_vfo_index == v->vfo_index && fm_zone == v->zone_index &&
+ 		    fm_pos == v->zone_pos && fm_number == v->channel_number;
+ 	if (v->aprs_scan == RADIO_ASCAN_APRS) {
++		if (fm_ok)
++			v->rssi_dbm = fm_rssi;	// the status strip's bars stay the channel's (they blink in Scan)
+ 		if (same) {
+ 			v->ch = fm_ch;	// the hop's tuning stays out of sight
+ 			v->vfo_step_hz = fm_step_hz;
+@@ -118,6 +121,7 @@ void ui_app_view_fix(radio_view_t *v)
+ 		}
+ 	} else if (v->aprs_scan == RADIO_ASCAN_FM || v->aprs_scan == RADIO_ASCAN_PAUSED) {
+ 		fm_ch = v->ch;
++		fm_rssi = v->rssi_dbm;
+ 		fm_step_hz = v->vfo_step_hz;
+ 		fm_step_auto = v->vfo_step_auto;
+ 		fm_vfo = v->vfo;
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index e4bcf0e..687b4a7 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -510,7 +510,11 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+ 		}
+ 		int sw = bh + 4;
+ 		rx -= sw + f->w / 2;
+-		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
++		// APRS scan running: the channel's bars (ui_app_view_fix holds them through the APRS leg) blink slowly, a
++		// second on and a second empty, rather than jumping with every hop (user, 2026-12-10)
++		bool scan_blink = (v->aprs_scan == RADIO_ASCAN_FM || v->aprs_scan == RADIO_ASCAN_APRS) && (s->now_ms / 1000u) % 2u;
++		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, scan_blink ? 0 : rssi_bars(v->rssi_dbm), sfg,
++			      filled ? ui_col.idle : ui_col.line);
+ #if CONFIG_GPS
+ 		if (s->gps != UI_GPS_NONE) {
+ 			const gps_glyph_t *g = gps_glyph(bh + 1);
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 346fa68..47812a2 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -689,7 +689,9 @@ APRS messages and Chat); else one line, "APRS scan 144.390 Msg N Chat N", or the
+ N" and "APRS Msg N Chat N" that fits; on a one-row area the line takes the row while the radio is idle. The lines look
+ the same on both legs (a color change on every hop flickers): the frequency in fg and the counts in the warning color
+ when anything is unread (one line: the counts' color). On the APRS leg the screens keep the selected channel's
+-settings and VFO step from the last FM-leg view (`ui_app_view_fix`), so nothing on Home moves with the hops. Paused, one line "APRS scan paused" in the warning color; on a PACKET channel "No APRS scan: PACKET channel", which the APRS page's Scan step also shows there as its toast. The pill reads `SCAN` (`TOP_CHIP_SCAN`) instead of `IDLE`
++settings and VFO step from the last FM-leg view (`ui_app_view_fix`), so nothing on Home moves with the hops. Paused, one line "APRS scan paused" in the warning color; on a PACKET channel "No APRS scan: PACKET channel", which the APRS page's Scan step also shows there as its toast. The status strip's signal bars stay the channel's through the APRS leg (`ui_app_view_fix` keeps the FM leg's
++`rssi_dbm`) and blink slowly while Scan runs, a second showing them and a second empty, instead of jumping with every
++hop. The pill reads `SCAN` (`TOP_CHIP_SCAN`) instead of `IDLE`
+ while Scan runs, on the merged strip too, `RX APRS` while a signal holds the APRS leg, `RX` on the FM leg; paused, as
+ without Scan. The SCAN chip and the scan hint don't show (`ui_st.scanning` leaves out `scan` 4), and Scan doesn't hold
+ off the auto power off. Long Back on Home goes Home as on any channel: it doesn't stop Scan (the row does). The APRS page's KISS row turned on in Scan toasts "KISS on: APRS mode is Hold". Flows (`uiFlowTest`): the
