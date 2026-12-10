@@ -1,0 +1,923 @@
+diff --git a/config/features.mk b/config/features.mk
+index 0ece7b5..4516546 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -329,6 +329,9 @@ CONFIG_PKT ?= n
+ # A wall clock (DM32-packet, docs/CLOCK-PLAN.md): UTC kept in the board's RTC (board.rtc, hal_rtc.h), set from GPS,
+ # the CPS, the debug link or Settings > Clock; local time from a zone and daylight saving rule (core/time)
+ CONFIG_CLOCK ?= n
++# The WhatsPac client (DM32-packet, docs/WHATSPAC-PLAN.md): a WPS session over the radio's connected-mode link, run on
++# the UI task (core/ui/ui_wps.c, src/pkt/pkt_wpschat.c). Needs PKT (the link) and CLOCK (WPS orders by the sender's time)
++CONFIG_PKT_WPS ?= n
+ # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
+ # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
+ # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
+@@ -394,7 +397,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_WPS GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+@@ -466,6 +469,7 @@ $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,DMR),,x)),$(error CONF
+ $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,DEBUGLINK),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_DEBUGLINK=y))
+ $(if $(and $(call feature_on,APRS_CHAT),$(if $(call feature_on,APRS_RX),,x)),$(error CONFIG_APRS_CHAT=y needs CONFIG_APRS_RX=y))
+ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
++$(if $(and $(call feature_on,PKT_WPS),$(if $(and $(call feature_on,PKT),$(call feature_on,CLOCK)),,x)),$(error CONFIG_PKT_WPS=y needs CONFIG_PKT=y and CONFIG_CLOCK=y))
+ $(if $(and $(call feature_on,PKT_DIAG),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_DIAG=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_CODEC_HOST=y (its PCM goes in the codec window)))
+ $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_NXDN=y needs CONFIG_CODEC_HOST=y (its voice is the DMR vocoder's)))
+diff --git a/core/config.h b/core/config.h
+index f8d6084..70fd68f 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -350,6 +350,13 @@
+ #ifndef CONFIG_CLOCK
+ #define CONFIG_CLOCK			0
+ #endif
++// The WhatsPac client on the radio's connected-mode link (core/ui/ui_wps.c; needs PKT and CLOCK)
++#ifndef CONFIG_PKT_WPS
++#define CONFIG_PKT_WPS			0
++#endif
++#if CONFIG_PKT_WPS && !(CONFIG_PKT && CONFIG_CLOCK)
++#error "CONFIG_PKT_WPS needs CONFIG_PKT and CONFIG_CLOCK"
++#endif
+ // DM32-packet bench commands (transmit waveform experiments) and the software modulator's extra figures
+ #ifndef CONFIG_PKT_BENCH
+ #define CONFIG_PKT_BENCH		0
+diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
+index 1102f08..09041b4 100644
+--- a/core/debuglink/debuglink.c
++++ b/core/debuglink/debuglink.c
+@@ -941,6 +941,12 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
+ 		return debuglink_cmd_chip_reg(req, len, out, cap);
+ 	case DL_CMD_HWOPT:
+ 		return debuglink_cmd_hwopt(req, len, out, cap);
++	case DL_CMD_WPS:
++#if CONFIG_PKT_WPS
++		return debuglink_cmd_wps(req, len, out, cap);
++#else
++		return status_only(out, DL_ST_UNAVAILABLE);
++#endif
+ 	case DL_CMD_CLOCK:
+ #if CONFIG_CLOCK
+ 		return debuglink_cmd_clock(req, len, out, cap);
+diff --git a/core/debuglink/debuglink.h b/core/debuglink/debuglink.h
+index 5a045c5..1aa4ba5 100644
+--- a/core/debuglink/debuglink.h
++++ b/core/debuglink/debuglink.h
+@@ -255,6 +255,8 @@ void debuglink_watchdog_service(void);
+ // The board's hardware options (debuglink_hwopt.c, docs/spec/debuglink.md 3.25, hal_hwopt.h): DL_CMD_HWOPT
+ size_t debuglink_cmd_hwopt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+ // DL_CMD_CLOCK: the wall clock and its RTC (debuglink_clock.c, CONFIG_CLOCK)
++// DL_CMD_WPS: the WhatsPac session (debuglink_wps.c, CONFIG_PKT_WPS)
++size_t debuglink_cmd_wps(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+ size_t debuglink_cmd_clock(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+ // DL_CMD_SUPPORT: the support info (debuglink_support.c, CONFIG_SUPPORT_INFO)
+ size_t debuglink_cmd_support(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index fcdc760..e2649d6 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -43,6 +43,18 @@ enum {
+ 	DL_CMD_DETOUR		= 0x27,	// temporary settings a deadline reverts (CONFIG_DEBUGLINK_DMRIP; dl_dmrip.h, 7.4)
+ 	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
+ 	DL_CMD_CLOCK		= 0x29,	// the wall clock and its RTC: get, set, clear, raw (CONFIG_CLOCK; debuglink_clock.c)
++	DL_CMD_WPS		= 0x2A,	// the WhatsPac session: status, open, close, send, subscribe, history (CONFIG_PKT_WPS)
++};
++
++// DL_CMD_WPS operations (first payload byte; DM32-packet docs/WHATSPAC-PLAN.md). The requests are done by the UI task
++// at its next tick: watch GET for the result
++enum {
++	DL_WPS_OP_GET		= 0,	// none -> key=value text: wps.state, status, chats (index, kind, name, unread), online
++	DL_WPS_OP_OPEN		= 1,	// "" (the settings' station) or "TARGET|APP|NAME" (stored first) -> none
++	DL_WPS_OP_CLOSE		= 2,	// none -> none
++	DL_WPS_OP_SEND		= 3,	// "DEST\tTEXT": DEST "#CID" a channel or a callsign -> none
++	DL_WPS_OP_SUBSCRIBE	= 4,	// cid u16, on u8 -> none (on: the last 10 posts fetched)
++	DL_WPS_OP_HISTORY	= 5,	// chat u8 -> text: one line a message, "SECONDS.MS flags from: text", oldest first
+ };
+ 
+ // DL_CMD_CLOCK operations (first payload byte; DM32-packet docs/CLOCK-PLAN.md 7). Little endian
+diff --git a/core/debuglink/debuglink_wps.c b/core/debuglink/debuglink_wps.c
+new file mode 100644
+index 0000000..3f6c64e
+--- /dev/null
++++ b/core/debuglink/debuglink_wps.c
+@@ -0,0 +1,111 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// The WhatsPac session on the debug link (DL_CMD_WPS, CONFIG_PKT_WPS; DM32-packet docs/WHATSPAC-PLAN.md): its state,
++// chats and history to read, and requests (open, close, send, subscribe) the UI task does at its next tick. The reads
++// are of the UI task's state as it stands: a bench view, not a snapshot.
++#include "config.h"
++#if CONFIG_PKT_WPS
++#include <string.h>
++#include "debuglink/debuglink.h"
++#include "debuglink/debuglink_proto.h"
++#include "debuglink/dl_fmt.h"
++#include "ui/ui_wps.h"
++
++static const char *const states[] = { "idle", "connecting", "node", "app", "handshake", "sync", "live", "closing",
++				      "failed" };
++
++static size_t get(uint8_t *out, size_t cap)
++{
++	const pkt_wchat_t *w = ui_wps();
++	dl_text_t t;
++	out[0] = DL_ST_OK;
++	dl_text_init(&t, (char *)out + 1, cap - 1);
++	uint8_t st = w->wps.state;
++	dl_text(&t, "wps.state=%s\n", st < sizeof states / sizeof states[0] ? states[st] : "?");
++	dl_text_kv_str(&t, "wps.status", w->wps.status);
++	dl_text(&t, "wps.unread=%u\nwps.online=%u\nwps.dir=%u\nwps.hist=%u\nwps.frames=%lu\nwps.bad=%lu\nwps.sent=%lu\n",
++		pkt_wchat_unread(w), w->nonline, w->ndir, w->hcount, (unsigned long)w->wps.st.frames,
++		(unsigned long)w->wps.st.bad, (unsigned long)w->wps.st.sent);
++	uint8_t order[PKT_WCHAT_CHATS];
++	uint8_t n = pkt_wchat_order(w, order);
++	dl_text(&t, "wps.chats=%u\n", n);
++	for (uint8_t i = 0; i < n; i++) {
++		const pkt_wchat_chat_t *c = &w->chat[order[i]];
++		if (c->kind == PKT_WCHAT_CHANNEL)
++			dl_text(&t, "wps.chat.%u=%u #%ld %u ", i, order[i], (long)c->cid, c->unread);
++		else
++			dl_text(&t, "wps.chat.%u=%u %s %u ", i, order[i], c->call, c->unread);
++		dl_text(&t, "%s\n", c->name);
++	}
++	for (uint8_t i = 0; i < w->nonline; i++)
++		dl_text(&t, "wps.on.%u=%s\n", i, w->online[i]);
++	return 1 + t.len;
++}
++
++static size_t history(uint8_t chat, uint8_t *out, size_t cap)
++{
++	const pkt_wchat_t *w = ui_wps();
++	const pkt_wchat_msg_t *m[PKT_WCHAT_HIST];
++	uint8_t n = pkt_wchat_history(w, chat, m, PKT_WCHAT_HIST);
++	dl_text_t t;
++	out[0] = DL_ST_OK;
++	dl_text_init(&t, (char *)out + 1, cap - 1);
++	for (uint8_t i = 0; i < n; i++)
++		dl_text(&t, "%lu.%03u %u %s: %s\n", (unsigned long)(m[i]->ts_ms / 1000), (unsigned)(m[i]->ts_ms % 1000),
++			m[i]->flags, m[i]->from, m[i]->text);
++	return 1 + t.len;
++}
++
++size_t debuglink_cmd_wps(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
++{
++	char a[48], b[PKT_WCHAT_TEXT];
++	if (len == 1 && req[0] == DL_WPS_OP_GET)
++		return get(out, cap);
++	if (len == 2 && req[0] == DL_WPS_OP_HISTORY)
++		return history(req[1], out, cap);
++	bool ok;
++	switch (len >= 1 ? req[0] : 0xFF) {
++	case DL_WPS_OP_OPEN: {
++		size_t n = len - 1u < sizeof a - 1u ? len - 1u : sizeof a - 1u;
++		memcpy(a, req + 1, n);
++		a[n] = 0;
++		ok = ui_wps_request(UI_WPS_RQ_OPEN, a, "");
++		break;
++	}
++	case DL_WPS_OP_CLOSE:
++		ok = len == 1 && ui_wps_request(UI_WPS_RQ_CLOSE, "", "");
++		break;
++	case DL_WPS_OP_SEND: {
++		const uint8_t *tab = memchr(req + 1, '\t', len - 1u);
++		if (tab == NULL) {
++			out[0] = DL_ST_BAD_ARG;
++			return 1;
++		}
++		size_t na = (size_t)(tab - req - 1), nb = (size_t)(req + len - tab - 1);
++		if (na >= sizeof a || nb >= sizeof b) {
++			out[0] = DL_ST_BAD_ARG;
++			return 1;
++		}
++		memcpy(a, req + 1, na);
++		a[na] = 0;
++		memcpy(b, tab + 1, nb);
++		b[nb] = 0;
++		ok = ui_wps_request(UI_WPS_RQ_SEND, a, b);
++		break;
++	}
++	case DL_WPS_OP_SUBSCRIBE:
++		if (len != 4) {
++			out[0] = DL_ST_BAD_ARG;
++			return 1;
++		}
++		(void)dl_fmt(a, sizeof a, "%u", (unsigned)(req[1] | req[2] << 8));
++		ok = ui_wps_request(UI_WPS_RQ_SUBSCRIBE, a, req[3] ? "1" : "0");
++		break;
++	default:
++		out[0] = DL_ST_BAD_ARG;
++		return 1;
++	}
++	out[0] = ok ? DL_ST_OK : DL_ST_BUSY;
++	return 1;
++}
++#endif
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+index e75e392..c07a528 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -30,7 +30,7 @@ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
+ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
+ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+ _Static_assert(offsetof(settings_t, aprs_chat_group) == 2u * SETTINGS_PAGE_BYTES, "page 2 starts at its first field");
+-_Static_assert(sizeof(settings_t) == 544, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(sizeof(settings_t) == 808, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+ 
+ static settings_t live;			// under the quick lock
+ static settings_t saved;		// what the newest record holds (or the defaults)
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index a51810a..932931a 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -294,6 +294,18 @@ typedef struct {
+ 	int16_t clock_tz_min;		// the time zone, minutes east of UTC in standard time: -720..840 in 15s, 0 = UTC
+ 	uint8_t clock_dst;		// the daylight saving rule, CIVIL_DST_*: 0 off, 1 EU, 2 US
+ 	uint8_t clock_flags;		// SETTINGS_CLOCK_*
++	// DM32-packet: WhatsPac (core/ui/ui_wps.c, docs/WHATSPAC-PLAN.md; appended: an older record reads "" / 0, each one's
++	// default). Page 2 runs on into page 3
++	char wps_target[24];		// the node or WPS station, with its path ("GB7PKT", "GB7PKT V G4XYZ"); "" not set
++	char wps_app[8];		// the node's command for WPS: "" the default, "WPS"; "-" none (WPS has its own call)
++	char wps_name[16];		// the name WPS shows for us: "" our callsign
++	uint8_t wps_keepalive_min;	// a keep-alive after this many minutes with nothing sent: 0 never
++	uint8_t wps_flags;		// 0
++	uint8_t reserved14[2];		// 0
++	// What the client last held, sent at the next connect so WPS sends only what's newer (ui_wps.c packs it: little
++	// endian lm, le, led, lhts, lcts (s64 each), the channel count, then per channel cid (s32), lp, le, led (s64)); all
++	// zero: none
++	uint8_t wps_base[212];
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index e9e3f12..b6cbc8c 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -5112,7 +5112,7 @@ msgctxt "PACKET_TOAST_SET_BBS"
+ msgid "Set the Mail BBS in Packet"
+ msgstr "Defina la BBS de correo en Packet"
+ 
+-#: core/ui/ui_packet.c
++#: core/ui/ui_packet.c core/ui/ui_wps.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+ msgid "The link is in use: end it in Terminal"
+ msgstr "El enlace está en uso: termínelo en Terminal"
+@@ -6406,3 +6406,18 @@ msgstr "Zona no legible por esta radio"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "La oferta ya no existe"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_SET_STATION"
++msgid "Set the WhatsPac station"
++msgstr "Configura la estación WhatsPac"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NO_CALL"
++msgid "Set your callsign first"
++msgstr "Configura primero tu indicativo"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NOT_SENT"
++msgid "Not sent"
++msgstr "No enviado"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index ec03c69..22e0c0f 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -5112,7 +5112,7 @@ msgctxt "PACKET_TOAST_SET_BBS"
+ msgid "Set the Mail BBS in Packet"
+ msgstr "Définir la BBS courrier dans Packet"
+ 
+-#: core/ui/ui_packet.c
++#: core/ui/ui_packet.c core/ui/ui_wps.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+ msgid "The link is in use: end it in Terminal"
+ msgstr "Liaison occupée : terminez-la dans Terminal"
+@@ -6406,3 +6406,18 @@ msgstr "Zone non lue radio"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offre a expiré"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_SET_STATION"
++msgid "Set the WhatsPac station"
++msgstr "Réglez la station WhatsPac"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NO_CALL"
++msgid "Set your callsign first"
++msgstr "Réglez d'abord votre indicatif"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NOT_SENT"
++msgid "Not sent"
++msgstr "Non envoyé"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 5a31d2d..fd7bca5 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -5112,7 +5112,7 @@ msgctxt "PACKET_TOAST_SET_BBS"
+ msgid "Set the Mail BBS in Packet"
+ msgstr "Imposta la BBS posta in Packet"
+ 
+-#: core/ui/ui_packet.c
++#: core/ui/ui_packet.c core/ui/ui_wps.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+ msgid "The link is in use: end it in Terminal"
+ msgstr "Collegamento in uso: chiudilo in Terminale"
+@@ -6406,3 +6406,18 @@ msgstr "Zona non leggibile qui"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offerta non c'è più"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_SET_STATION"
++msgid "Set the WhatsPac station"
++msgstr "Imposta la stazione WhatsPac"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NO_CALL"
++msgid "Set your callsign first"
++msgstr "Imposta prima il tuo nominativo"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NOT_SENT"
++msgid "Not sent"
++msgstr "Non inviato"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index d2ff360..b8db1c7 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -5114,7 +5114,7 @@ msgctxt "PACKET_TOAST_SET_BBS"
+ msgid "Set the Mail BBS in Packet"
+ msgstr "请在 Packet 中设置邮件 BBS"
+ 
+-#: core/ui/ui_packet.c
++#: core/ui/ui_packet.c core/ui/ui_wps.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+ msgid "The link is in use: end it in Terminal"
+ msgstr "链路正在使用：请在终端中断开"
+@@ -6408,3 +6408,18 @@ msgstr "本机无法识别该区域"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "该邀请已失效"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_SET_STATION"
++msgid "Set the WhatsPac station"
++msgstr "请设置 WhatsPac 站"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NO_CALL"
++msgid "Set your callsign first"
++msgstr "请先设置呼号"
++
++#: core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NOT_SENT"
++msgid "Not sent"
++msgstr "未发送"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index a63a6f7..996bbff 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -50,6 +50,7 @@ WEAK uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max) { (void)o
+ WEAK uint8_t ui_svc_aprs_msg_recent(char out[][10], uint8_t max) { (void)out; (void)max; return 0; }
+ WEAK bool ui_svc_pkt_send(const char *line) { (void)line; return false; }
+ WEAK bool ui_svc_pkt_send_raw(const char *line) { (void)line; return false; }
++WEAK bool ui_svc_pkt_send_bytes(const uint8_t *data, size_t n) { (void)data; (void)n; return false; }
+ WEAK void ui_svc_pkt_disconnect(void) {}
+ WEAK void ui_svc_pkt_command(const char *line) { (void)line; }
+ WEAK uint8_t ui_svc_pkt_activity(char call[10], uint32_t *heard_s) { call[0] = 0; *heard_s = 0; return 0; }
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index ff81721..1e0b5fd 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -20,6 +20,7 @@
+ #include "pkt/pkt_mode.h"
+ #include "pkt/ax25_link.h"
+ #include "pkt/pkt_mail.h"
++#include "ui_wps.h"
+ 
+ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)(void));	// ui_menus.c
+ void ui_menus_packet_text_key(const input_event_t *ev);
+@@ -896,6 +897,10 @@ static bool mail_tick(uint8_t scr)
+ // The UI's tick: a log screen redraws when its log grew or the link changed; Mail when its client moved on
+ bool ui_packet_changed(uint8_t scr)
+ {
++#if CONFIG_PKT_WPS
++	if (ui_wps_tick(scr))	// the WhatsPac session runs on, whatever the screen
++		return true;
++#endif
+ 	if (mail_tick(scr))
+ 		return true;
+ 	if (scr != SCR_PKT_TERM && scr != SCR_PKT_MON)
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index 35bcefe..df4b4b7 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -85,6 +85,11 @@ bool ui_svc_pkt_send(const char *line)
+ 	return aprs_l2_send_echo(buf, n, hal_millis());
+ }
+ 
++bool ui_svc_pkt_send_bytes(const uint8_t *data, size_t n)
++{
++	return aprs_l2_send(data, n, hal_millis());
++}
++
+ bool ui_svc_pkt_send_raw(const char *line)
+ {
+ 	uint8_t buf[130];
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index 1314e08..09d556c 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -49,6 +49,8 @@ uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max);	// aprs_pkt_s
+ uint8_t ui_svc_aprs_msg_recent(char out[][10], uint8_t max);	// aprs_msg_recent: the stations messaged last
+ bool ui_svc_pkt_send(const char *line);
+ bool ui_svc_pkt_send_raw(const char *line);	// the same, not shown in the log (the mail client's commands)
++// Bytes as they are, not shown in the log (the WhatsPac client's frames): false when the link isn't up or has no room
++bool ui_svc_pkt_send_bytes(const uint8_t *data, size_t n);
+ void ui_svc_pkt_disconnect(void);
+ uint8_t ui_svc_pkt_activity(char call[10], uint32_t *heard_s);	// aprs_pkt_activity: the link, or the station heard last
+ uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max);
+diff --git a/core/ui/ui_wps.c b/core/ui/ui_wps.c
+new file mode 100644
+index 0000000..c3e05e6
+--- /dev/null
++++ b/core/ui/ui_wps.c
+@@ -0,0 +1,296 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// WhatsPac on the radio (ui_wps.h)
++#include "config.h"
++#if CONFIG_PKT_WPS
++#include <string.h>
++#include "ui_wps.h"
++#include "ui_nav.h"
++#include "ui_svc.h"
++#include "ui_svc_aprs.h"
++#include "fmt.h"
++#include "i18n.h"
++#include "hal_time.h"
++#include "settings/settings.h"
++#include "time/clock.h"
++
++#define BASE_CH		6u	// channels the settings keep (pkt_wps_base_t holds PKT_WPS_CHANNELS)
++
++static pkt_wchat_t wc;
++static bool inited;
++static uint32_t log_pos;		// where the session is in the link's log
++static char toast_buf[64];
++
++// --- the baseline in the settings ---
++
++static uint8_t *put64(uint8_t *p, int64_t v)
++{
++	for (unsigned i = 0; i < 8; i++)
++		*p++ = (uint8_t)((uint64_t)v >> (8u * i));
++	return p;
++}
++
++static const uint8_t *get64(const uint8_t *p, int64_t *v)
++{
++	uint64_t u = 0;
++	for (unsigned i = 0; i < 8; i++)
++		u |= (uint64_t)p[i] << (8u * i);
++	*v = (int64_t)u;
++	return p + 8;
++}
++
++static void base_pack(const pkt_wps_base_t *b, uint8_t out[212])
++{
++	_Static_assert(5u * 8u + 1u + BASE_CH * 28u <= 212u, "wps_base too small");
++	memset(out, 0, 212);
++	uint8_t *p = put64(put64(put64(put64(put64(out, b->lm), b->le), b->led), b->lhts), b->lcts);
++	uint8_t n = b->nch < BASE_CH ? b->nch : (uint8_t)BASE_CH;
++	*p++ = n;
++	for (uint8_t i = 0; i < n; i++) {
++		uint32_t cid = (uint32_t)b->ch[i].cid;
++		for (unsigned k = 0; k < 4; k++)
++			*p++ = (uint8_t)(cid >> (8u * k));
++		p = put64(put64(put64(p, b->ch[i].lp), b->ch[i].le), b->ch[i].led);
++	}
++}
++
++static void base_unpack(const uint8_t in[212], pkt_wps_base_t *b)
++{
++	memset(b, 0, sizeof(*b));
++	const uint8_t *p = get64(get64(get64(get64(get64(in, &b->lm), &b->le), &b->led), &b->lhts), &b->lcts);
++	uint8_t n = *p++;
++	b->nch = n <= BASE_CH ? n : 0;
++	for (uint8_t i = 0; i < b->nch; i++) {
++		b->ch[i].cid = (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24);
++		p = get64(get64(get64(p + 4, &b->ch[i].lp), &b->ch[i].le), &b->ch[i].led);
++	}
++}
++
++// --- the session's ops ---
++
++static bool w_connect(const char *target, void *ctx) { (void)ctx; return ui_svc_pkt_connect(target); }
++static void w_disconnect(void *ctx) { (void)ctx; ui_svc_pkt_disconnect(); }
++static bool w_send(const uint8_t *d, size_t n, void *ctx) { (void)ctx; return ui_svc_pkt_send_bytes(d, n); }
++static uint64_t w_now(void *ctx) { (void)ctx; return clock_unix_ms(); }
++
++static void w_time(int64_t s, uint32_t at_ms, void *ctx)
++{
++	(void)ctx;
++	if (s > 0)
++		(void)clock_set((uint32_t)s, at_ms, CLOCK_SRC_NETWORK);	// taken only when nothing better is in use
++}
++
++static void w_save(const pkt_wps_base_t *b, void *ctx)
++{
++	(void)ctx;
++	settings_t *st = settings_begin();
++	base_pack(b, st->wps_base);
++	settings_end(hal_millis());
++}
++
++static void w_notify(const pkt_wchat_chat_t *c, const pkt_wchat_msg_t *m, void *ctx)
++{
++	(void)ctx;
++	sbuf_t b;
++	sb_init(&b, toast_buf, sizeof toast_buf);
++	sb_str(&b, m->from);
++	if (c->kind == PKT_WCHAT_CHANNEL && c->name[0]) {
++		sb_str(&b, " #");
++		sb_str(&b, c->name);
++	}
++	sb_str(&b, ": ");
++	sb_str(&b, m->text);
++	ui_toast(toast_buf);
++}
++
++static const pkt_wchat_ops_t ops = { w_connect, w_disconnect, w_send, w_now, w_time, w_save, w_notify };
++
++static void init(void)
++{
++	if (!inited) {
++		pkt_wchat_init(&wc, &ops, NULL);
++		inited = true;
++	}
++}
++
++const pkt_wchat_t *ui_wps(void)
++{
++	init();
++	return &wc;
++}
++
++// --- open, close, send ---
++
++bool ui_wps_open(void)
++{
++	init();
++	if (pkt_wchat_open_now(&wc))
++		return true;
++	char target[sizeof(((settings_t *)0)->wps_target)], app[sizeof(((settings_t *)0)->wps_app)];
++	char name[sizeof(((settings_t *)0)->wps_name)];
++	pkt_wps_base_t base;
++	const settings_t *st = settings_begin();
++	str_copy(target, sizeof target, st->wps_target);
++	str_copy(app, sizeof app, st->wps_app);
++	str_copy(name, sizeof name, st->wps_name);
++	base_unpack(st->wps_base, &base);
++	wc.keepalive_ms = st->wps_keepalive_min * 60000u;
++	settings_end(hal_millis());
++	if (target[0] == 0) {
++		ui_toast(TR(WPS_TOAST_SET_STATION, "Set the WhatsPac station"));
++		return false;
++	}
++	aprs_l2_view_t l;
++	(void)ui_svc_pkt_view(&l);
++	if (l.state != AX25_DISCONNECTED) {
++		ui_toast(TR(PACKET_TOAST_LINK_BUSY, "The link is in use: end it in Terminal"));
++		return false;
++	}
++	aprs_view_t v;
++	(void)ui_svc_aprs_view(&v);
++	if (v.call[0] == 0) {
++		ui_toast(TR(WPS_TOAST_NO_CALL, "Set your callsign first"));
++		return false;
++	}
++	const char *a = app[0] == 0 ? "WPS" : strcmp(app, "-") == 0 ? "" : app;
++	uint32_t l2, mn;
++	ui_svc_pkt_totals(&l2, &mn);
++	log_pos = l2;			// what the link says from now on
++	return pkt_wchat_open(&wc, target, a, v.call, name[0] ? name : v.call, &base, ui_st.now_ms);
++}
++
++void ui_wps_close(void)
++{
++	init();
++	pkt_wchat_close(&wc, ui_st.now_ms);
++}
++
++bool ui_wps_send(uint8_t chat, const char *text)
++{
++	init();
++	return pkt_wchat_send(&wc, chat, text, ui_st.now_ms);
++}
++
++uint8_t ui_wps_dm(const char *call)
++{
++	init();
++	return pkt_wchat_dm(&wc, call);
++}
++
++void ui_wps_read(uint8_t chat)
++{
++	init();
++	pkt_wchat_read(&wc, chat);
++}
++
++bool ui_wps_subscribe(int32_t cid, bool on, int32_t fetch)
++{
++	init();
++	return pkt_wchat_subscribe(&wc, cid, on, fetch, ui_st.now_ms);
++}
++
++// --- the debug link's requests ---
++
++static struct {
++	volatile uint8_t op;	// set last by the requester, cleared by the UI task when done
++	char a[48];
++	char b[PKT_WCHAT_TEXT];
++} rq;
++
++bool ui_wps_request(uint8_t op, const char *a, const char *b)
++{
++	if (rq.op != 0)
++		return false;
++	str_copy(rq.a, sizeof rq.a, a != NULL ? a : "");
++	str_copy(rq.b, sizeof rq.b, b != NULL ? b : "");
++	__asm__ volatile("" ::: "memory");
++	rq.op = op;
++	return true;
++}
++
++// "TARGET|APP|NAME" into the settings
++static void store_station(const char *s)
++{
++	const char *p1 = strchr(s, '|'), *p2 = p1 != NULL ? strchr(p1 + 1, '|') : NULL;
++	settings_t *st = settings_begin();
++	size_t n = p1 != NULL ? (size_t)(p1 - s) : strlen(s);
++	if (n >= sizeof st->wps_target)
++		n = sizeof st->wps_target - 1u;
++	memcpy(st->wps_target, s, n);
++	st->wps_target[n] = 0;
++	if (p1 != NULL) {
++		n = p2 != NULL ? (size_t)(p2 - p1 - 1) : strlen(p1 + 1);
++		if (n >= sizeof st->wps_app)
++			n = sizeof st->wps_app - 1u;
++		memcpy(st->wps_app, p1 + 1, n);
++		st->wps_app[n] = 0;
++	}
++	if (p2 != NULL)
++		str_copy(st->wps_name, sizeof st->wps_name, p2 + 1);
++	settings_end(hal_millis());
++}
++
++static void do_request(void)
++{
++	uint8_t op = rq.op;
++	if (op == 0)
++		return;
++	__asm__ volatile("" ::: "memory");
++	switch (op) {
++	case UI_WPS_RQ_OPEN:
++		if (rq.a[0])
++			store_station(rq.a);
++		(void)ui_wps_open();
++		break;
++	case UI_WPS_RQ_CLOSE:
++		ui_wps_close();
++		break;
++	case UI_WPS_RQ_SEND: {
++		uint8_t chat = PKT_WCHAT_NONE;
++		if (rq.a[0] == '#') {
++			int32_t cid = 0;
++			for (const char *p = rq.a + 1; *p >= '0' && *p <= '9'; p++)
++				cid = cid * 10 + (*p - '0');
++			chat = pkt_wchat_find_channel(&wc, cid);
++		} else if (rq.a[0]) {
++			chat = ui_wps_dm(rq.a);
++		}
++		if (chat == PKT_WCHAT_NONE || !ui_wps_send(chat, rq.b))
++			ui_toast(TR(WPS_TOAST_NOT_SENT, "Not sent"));
++		break;
++	}
++	case UI_WPS_RQ_SUBSCRIBE: {
++		int32_t cid = 0;
++		for (const char *p = rq.a; *p >= '0' && *p <= '9'; p++)
++			cid = cid * 10 + (*p - '0');
++		(void)ui_wps_subscribe(cid, rq.b[0] == '1', 10);
++		break;
++	}
++	default:
++		break;
++	}
++	__asm__ volatile("" ::: "memory");
++	rq.op = 0;
++}
++
++// --- the tick ---
++
++bool ui_wps_tick(uint8_t scr)
++{
++	(void)scr;
++	if (!inited && rq.op == 0)
++		return false;
++	init();
++	do_request();
++	if (!pkt_wchat_open_now(&wc))
++		return false;
++	uint8_t buf[128];
++	uint16_t n;
++	while ((n = ui_svc_pkt_log(false, &log_pos, buf, sizeof buf)) != 0)
++		pkt_wchat_rx(&wc, buf, n, ui_st.now_ms);
++	aprs_l2_view_t l;
++	(void)ui_svc_pkt_view(&l);
++	pkt_wchat_poll(&wc, l.state == AX25_CONNECTED || l.state == AX25_TIMER_RECOVERY, ui_st.now_ms);
++	return false;	// no WhatsPac screens yet (plan phase 5)
++}
++#endif
+diff --git a/core/ui/ui_wps.h b/core/ui/ui_wps.h
+new file mode 100644
+index 0000000..2436f57
+--- /dev/null
++++ b/core/ui/ui_wps.h
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// WhatsPac on the radio (CONFIG_PKT_WPS, DM32-packet docs/WHATSPAC-PLAN.md): a WPS session with its chats
++// (src/pkt/pkt_wpschat.c) over the radio's connected-mode link, run on the UI task, as the mail client is, but kept
++// open when its screens are left. Stamps from the clock (core/time); WPS's time feeds the clock as a network source;
++// the baseline is kept in the settings (settings_t.wps_*).
++#ifndef UI_WPS_H
++#define UI_WPS_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include "config.h"
++
++#if CONFIG_PKT_WPS
++#include "pkt/pkt_wpschat.h"
++
++// The session and its chats, to read (the UI task)
++const pkt_wchat_t *ui_wps(void);
++// A session to the station in the settings (false, with a toast, when it can't start: none set, the link in use,
++// no callsign)
++bool ui_wps_open(void);
++void ui_wps_close(void);
++bool ui_wps_send(uint8_t chat, const char *text);
++uint8_t ui_wps_dm(const char *call);			// a correspondent's chat, made if new
++void ui_wps_read(uint8_t chat);
++bool ui_wps_subscribe(int32_t cid, bool on, int32_t fetch);
++// The UI's tick (ui_packet_changed): what the link said, the time outs, a queued request. True when a WhatsPac screen
++// should redraw
++bool ui_wps_tick(uint8_t scr);
++
++// The debug link's requests (any task; done at the next UI tick). False: one still waiting
++enum {
++	UI_WPS_RQ_OPEN = 1,	// a: "" the settings', else "TARGET|APP|NAME" stored first ("" APP the default, "-" none)
++	UI_WPS_RQ_CLOSE,
++	UI_WPS_RQ_SEND,		// a: "#CID" a channel, else a callsign; b: the text
++	UI_WPS_RQ_SUBSCRIBE,	// a: "CID", b: "1" (fetching 10 posts) or "0"
++};
++bool ui_wps_request(uint8_t op, const char *a, const char *b);
++#endif
++
++#endif
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index a6d588f..c44a4e8 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -76,7 +76,7 @@ so with three pages a sector is erased about once every 42 saves.
+ ### 2.1 Pages
+ 
+ `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
+-`SETTINGS_PAGES` is the number its size needs (3 now, 544 bytes: page 2 starts with `aprs_chat_group`); the page field allows 16 (3776 bytes). Each page is
++`SETTINGS_PAGES` is the number its size needs (4 now, 808 bytes: page 2 starts with `aprs_chat_group`); the page field allows 16 (3776 bytes). Each page is
+ a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
+ 
+ | Rule | Why |
+@@ -178,6 +178,7 @@ callsign. The own DMR ID is always the codeplug's.
+ | APRS Chat group | Page 2, offset 472: `aprs_chat_group[10]`, the group APRS Chat sends to and shows (upper case letters and digits, NUL-terminated; [aprs.md](aprs.md) 14), then `reserved13[2]` (0). An older record has no page 2 and reads "": the default, `CQ` |
+ | APRS message recipients | Page 2, offset 484: `aprs_msg_recent[8][7]`, the stations APRS messages went to last, newest first (the APRS message screen offers them), each the callsign as 6 characters NUL padded then the SSID; an empty callsign ends the list. An older record reads none |
+ | Clock | Page 2, offsets 540-543 (DM32-packet): `clock_tz_min` (s16, the time zone in minutes east of UTC in standard time, -720..840 in 15-minute steps), `clock_dst` (the daylight saving rule: 0 off, 1 EU, 2 US), `clock_flags` (bit 0 `SETTINGS_CLOCK_NO_GPS`: GPS doesn't set the clock). An older record reads UTC, no daylight saving, GPS sync on. The time itself is in the RTC, never here |
++| WhatsPac | Pages 2-3, offsets 544-807 (DM32-packet): `wps_target[24]` (the node or WPS station with its path), `wps_app[8]` (the node's command: "" means `WPS`, "-" none), `wps_name[16]` ("" our callsign), `wps_keepalive_min`, `wps_flags`, `reserved14[2]`, then `wps_base[212]`: the client's baseline, packed little endian (lm, le, led, lhts, lcts as s64; the channel count; up to 6 channels of cid s32, lp, le, led s64). An older record reads none set |
+ | DMR AES MI reservation | Page 1, offsets 408-411, appended after `aprs_flags3` (a record from before reads 0): `aes_mi_res`, u32, the end of the MI positions reserved for our AES overs ([dmr-voice.md](dmr-voice.md) 5.1.1). 0 = no position yet: the first AES channel with a key seeds one. Written between overs at first use after power-up and renewed as the reservation runs low. A restore while the radio runs can overwrite it; the radio writes back the in-memory end between overs. A restart before that save or a factory reset can still cause keystream reuse |
+ | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
+ 
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index f8ae09b..c068bf5 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
+ 	CHECK(settings_flush());
+ 	n_ev = 0;
+ 	CHECK(ui_svc_factory_reset());
+-	sim_flash_cut_after(604);	// the settings records (page 2: 88 + 4 bytes, page 1: 252 + 4, page 0: 252 + 4) go in, the native erase fails
++	sim_flash_cut_after(888);	// the settings records (page 3: 116 + 4 bytes, pages 2, 1, 0: 252 + 4 each) go in, the native erase fails
+ 	storage_job_poll();
+ 	sim_flash_power_on();
+ 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 154ec7f..a8f7e15 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -994,8 +994,12 @@ static void test_settings_layout(void)
+ 		{ offsetof(settings_t, clock_tz_min), 540 },
+ 		{ offsetof(settings_t, clock_dst), 542 },
+ 		{ offsetof(settings_t, clock_flags), 543 },
++		// WhatsPac (DM32-packet), appended: an older record reads none set
++		{ offsetof(settings_t, wps_target), 544 },
++		{ offsetof(settings_t, wps_keepalive_min), 592 },
++		{ offsetof(settings_t, wps_base), 596 },
+ 	};
+-	CHECK(sizeof(settings_t) == 544);
++	CHECK(sizeof(settings_t) == 808);
+ 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
+ 		if (offs[i].got != offs[i].want) {
+ 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 978228e..84e4dc7 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -109,6 +109,8 @@ HWOPT_OP_LIST, HWOPT_OP_SET = range(2)
+ AIR = 0x24                          # the air interface on the bench (CONFIG_AIR_RAW; docs/spec/debuglink.md 3.28)
+ AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, AIR_OP_CLOSE, AIR_OP_RX_READ, \
+     AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
++WPS = 0x2A                          # the WhatsPac session (CONFIG_PKT_WPS; DM32-packet docs/WHATSPAC-PLAN.md)
++WPS_OP_GET, WPS_OP_OPEN, WPS_OP_CLOSE, WPS_OP_SEND, WPS_OP_SUBSCRIBE, WPS_OP_HISTORY = range(6)
+ CLOCK = 0x29                        # the wall clock and its RTC (CONFIG_CLOCK; DM32-packet docs/CLOCK-PLAN.md 7)
+ CLOCK_OP_GET, CLOCK_OP_SET, CLOCK_OP_CLEAR, CLOCK_OP_RAW = range(4)
+ SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
+@@ -381,7 +383,7 @@ def find_cables():
+ 
+ 
+ # Commands (and their ops) that only read: everything else restarts the radio or changes it
+-READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "clock": ("get", "dump"), "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
++READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "clock": ("get", "dump"), "wps": ("get", "hist"), "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
+              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
+              "aprobe": ("status", "reg", "samples", "ram", "watch")}
+@@ -3092,6 +3094,33 @@ def cmd_hwopt(link, a):
+     return 0
+ 
+ 
++def cmd_wps(link, a):
++    """WhatsPac: get (the default), open [TARGET|APP|NAME], close, send DEST TEXT (#CID or a callsign),
++    sub CID on|off, hist CHAT. Requests are done at the radio's next UI tick: watch get"""
++    if a.op == "get":
++        print(link.request(WPS, bytes([WPS_OP_GET]))[1].decode("utf-8", "replace"), end="")
++        return 0
++    if a.op == "open":
++        link.request(WPS, bytes([WPS_OP_OPEN]) + (a.args[0].encode() if a.args else b""))
++    elif a.op == "close":
++        link.request(WPS, bytes([WPS_OP_CLOSE]))
++    elif a.op == "send":
++        if len(a.args) < 2:
++            print("wps send: DEST TEXT", file=sys.stderr)
++            return 2
++        link.request(WPS, bytes([WPS_OP_SEND]) + a.args[0].encode() + b"\t" + " ".join(a.args[1:]).encode())
++    elif a.op == "sub":
++        if len(a.args) != 2:
++            print("wps sub: CID on|off", file=sys.stderr)
++            return 2
++        link.request(WPS, bytes([WPS_OP_SUBSCRIBE]) + struct.pack("<HB", int(a.args[0]), a.args[1] == "on"))
++    elif a.op == "hist":
++        print(link.request(WPS, bytes([WPS_OP_HISTORY, int(a.args[0]) if a.args else 0]))[1].decode("utf-8", "replace"), end="")
++        return 0
++    print("queued")
++    return 0
++
++
+ def cmd_clock(link, a):
+     """The wall clock: get (the default), set [now|UNIX], clear, raw REG [VALUE], dump (RTC registers 0x00-0x17)"""
+     if a.op == "get":
+@@ -3508,6 +3537,9 @@ def main(argv=None):
+     p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
+     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
+     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
++    p = sub.add_parser("wps", help="WhatsPac: get, open [TARGET|APP|NAME], close, send DEST TEXT, sub CID on|off, hist CHAT")
++    p.add_argument("op", nargs="?", default="get", choices=["get", "open", "close", "send", "sub", "hist"])
++    p.add_argument("args", nargs="*")
+     p = sub.add_parser("clock", help="the wall clock: get, set [now|UNIX], clear, raw REG [VALUE], dump (CONFIG_CLOCK)")
+     p.add_argument("op", nargs="?", default="get", choices=["get", "set", "clear", "raw", "dump"])
+     p.add_argument("args", nargs="*")
+@@ -3646,6 +3678,8 @@ def main(argv=None):
+                 return cmd_hwopt(link, a)
+             elif a.cmd == "clock":
+                 return cmd_clock(link, a)
++            elif a.cmd == "wps":
++                return cmd_wps(link, a)
+             elif a.cmd == "support":
+                 return cmd_support(link, a)
+             elif a.cmd == "air":

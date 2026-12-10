@@ -18,13 +18,14 @@ T = $(B)/tree
 
 .PHONY: test clean
 test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail \
-		$(B)/test_g3ruh $(B)/test_qpsk_channel $(B)/test_wps
+		$(B)/test_g3ruh $(B)/test_qpsk_channel $(B)/test_wps $(B)/test_wpschat
 	$(RUN) $(B)/test_qpsk_channel
 	$(RUN) $(B)/test_g3ruh
 	$(RUN) $(B)/test_link
 	$(RUN) $(B)/test_term
 	$(RUN) $(B)/test_mail
 	$(RUN) $(B)/test_wps
+	$(RUN) $(B)/test_wpschat
 	$(RUN) $(B)/test_mode
 	$(RUN) $(B)/test_il2p
 	$(RUN) $(B)/test_air
@@ -127,6 +128,11 @@ WPS_SRC = ../src/pkt/pkt_wps.c ../src/pkt/pkt_json.c ../src/pkt/pkt_deflate.c ..
 $(B)/test_wps: test_wps.c $(WPS_SRC) $(PKT_H) $(wildcard wps/fixtures/*.bin)
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_wps.c $(WPS_SRC)
+
+# The chats on top of a session (src/pkt/pkt_wpschat.c), on the same fixtures
+$(B)/test_wpschat: test_wpschat.c ../src/pkt/pkt_wpschat.c ../src/pkt/pkt_wpschat.h $(WPS_SRC) $(PKT_H) $(wildcard wps/fixtures/*.bin)
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_wpschat.c ../src/pkt/pkt_wpschat.c $(WPS_SRC)
 
 # The link layer behind a KISS TCP server, for the LinBPQ interop (tests/link_bpq.py)
 $(B)/link_kiss_peer: link_kiss_peer.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
