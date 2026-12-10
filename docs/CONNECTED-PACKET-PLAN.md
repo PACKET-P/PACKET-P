@@ -224,6 +224,13 @@ reaching the host while the settings still showed KISS on. Seen in the emulator;
 hit it too. Now a 03 opens the terminal only outside a frame, and right after a FEND only when the port was quiet for
 250 ms first. The state is the previous byte's, kept across reads. Host test `test_kiss_slottime_not_ctrl_c` feeds the
 frame split at every byte. LinBPQ's `KISSOPTIONS=NOPARAMS` worked around it in the demo.
+**Settings are the radio's (2026-12-10, patch 0100):** the link runs on the PACKET channel's mode and the Packet
+settings, so the terminals no longer change them. On the serial port MODE, PACLEN, MAXframe, FRACK, RETRY and TXDELAY
+are read only: alone they show the value, with a value they answer "?Set in Packet settings" (they used to save it).
+DISPlay stays there, read only, the link's values under "From Packet settings:". MYCALL (session) and MONitor still
+set. On the radio's Terminal the command line is for what the station list can't do: Connect (with digipeaters),
+Disconnect, MYCALL and Help (short lines for the screen); DISPlay and the parameters answer "?In Packet settings",
+MONitor "?Use Packet > Monitor". tools/l2_bpq_air_test.py only reads DISPLAY, so it is unaffected.
 
 **Fixed: C4FSK frames with the P bit set were often lost live (found and fixed 2026-12-07).**
 - Symptom: connected mode with LinBPQ through the hat lost many of LinBPQ's I frames (P=1); LinBPQ polled and resent

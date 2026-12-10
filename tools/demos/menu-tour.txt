@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
+# A short tour of the menu (tools/radiovideo.py). Start on the home screen.
+caption Opening the menu
+press ok
+press down
+press down
+caption Into a submenu
+press ok 1.5
+long back
+caption Typing a frequency
+type 145
+pause 0.5
+press back
+press back

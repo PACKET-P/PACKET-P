@@ -16,6 +16,7 @@ or socket://host:port for an emulator's UART).
 """
 import argparse
 import os
+import queue
 import struct
 import subprocess
 import sys
@@ -60,6 +61,19 @@ class Radio(threading.Thread):
         self.geom = None
         self.back = None
         self.palette = None
+        self.t_shown = 0.0          # time.monotonic() of the last frame shown
+        self.todo = queue.Queue()   # (fn, done, result) calls on the link, made between requests (call())
+
+    def call(self, fn, timeout=30.0):
+        """fn(link) on the reader's own debug link, between its requests (a port opens once); returns its result"""
+        done, result = threading.Event(), []
+        self.todo.put((fn, done, result))
+        if not done.wait(timeout):
+            raise TimeoutError("the reader made no call in %.0f s" % timeout)
+        ok, value = result[0]
+        if not ok:
+            raise value
+        return value
 
     def run(self):
         link = None
@@ -69,6 +83,13 @@ class Radio(threading.Thread):
             try:
                 if link is None:
                     link = R.DebugLink(self.port, timeout=0.5)
+                while not self.todo.empty():
+                    fn, done, result = self.todo.get()
+                    try:
+                        result.append((True, fn(link)))
+                    except Exception as e:
+                        result.append((False, e))
+                    done.set()
                 t = time.monotonic()
                 _, r = link.request(R.SCREENSHOT, struct.pack("<IB", REQ_RESTART if restart else 0, SHOT_ROWS),
                                     busy_wait=0)
@@ -186,6 +207,7 @@ class Radio(threading.Thread):
         img = self.render()
         with self.lock:
             self.image = img
+            self.t_shown = time.monotonic()
             self.shown += 1
             n = self.shown
         if self.png_dir:

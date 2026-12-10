@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
+# Logging in to a packet node (LinBPQ) from the radio's own Terminal (tools/radiovideo.py). Start on the home screen of
+# a PACKET channel with the node in range. In the emulator: emu/bpq_demo.sh (radio A on camera, radio B LinBPQ's TNC),
+# then capture with --port socket://127.0.0.1:PORT_A --react 6, and render (the default crop shows the keypad)
+# OK on the Terminal opens the callsign editor while no station has been heard (a fresh emu/bpq_demo.sh); once one has,
+# it offers a list instead ("1 Type a callsign...", then the stations heard), and the typing below would pick from it
+caption Packet Terminal
+say "This radio is on a packet channel, with a LinBPQ node in range. Let's log in to it."
+press ok
+say "Packet is {6} six on the menu, and the Terminal is {1} one."
+say "Pressing OK {ok} asks which station to connect to. I'll type the node's call sign."
+text "M0BPQ"
+say "And OK {ok} connects."
+watch 5
+say "We're connected, and the node sends its welcome. OK {ok} opens a line for a command."
+text "PORTS"
+press ok
+watch 5
+say "That's the node's list of ports. To log out, I'll send {ok} BYE."
+text "BYE"
+press ok
+watch 5
+caption
+say "The node closes the link, and the radio is back on its own."
