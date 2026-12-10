@@ -218,7 +218,7 @@ index 0000000..3f6c64e
 +}
 +#endif
 diff --git a/core/settings/settings.c b/core/settings/settings.c
-index e75e392..c07a528 100644
+index e75e392..f13506f 100644
 --- a/core/settings/settings.c
 +++ b/core/settings/settings.c
 @@ -30,7 +30,7 @@ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
@@ -226,30 +226,31 @@ index e75e392..c07a528 100644
  _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
  _Static_assert(offsetof(settings_t, aprs_chat_group) == 2u * SETTINGS_PAGE_BYTES, "page 2 starts at its first field");
 -_Static_assert(sizeof(settings_t) == 544, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
-+_Static_assert(sizeof(settings_t) == 808, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(sizeof(settings_t) == 696, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
  
  static settings_t live;			// under the quick lock
  static settings_t saved;		// what the newest record holds (or the defaults)
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index a51810a..932931a 100644
+index a51810a..6f78558 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -294,6 +294,18 @@ typedef struct {
+@@ -294,6 +294,19 @@ typedef struct {
  	int16_t clock_tz_min;		// the time zone, minutes east of UTC in standard time: -720..840 in 15s, 0 = UTC
  	uint8_t clock_dst;		// the daylight saving rule, CIVIL_DST_*: 0 off, 1 EU, 2 US
  	uint8_t clock_flags;		// SETTINGS_CLOCK_*
 +	// DM32-packet: WhatsPac (core/ui/ui_wps.c, docs/WHATSPAC-PLAN.md; appended: an older record reads "" / 0, each one's
-+	// default). Page 2 runs on into page 3
++	// default). Fills page 2 to its end
 +	char wps_target[24];		// the node or WPS station, with its path ("GB7PKT", "GB7PKT V G4XYZ"); "" not set
 +	char wps_app[8];		// the node's command for WPS: "" the default, "WPS"; "-" none (WPS has its own call)
 +	char wps_name[16];		// the name WPS shows for us: "" our callsign
 +	uint8_t wps_keepalive_min;	// a keep-alive after this many minutes with nothing sent: 0 never
 +	uint8_t wps_flags;		// 0
 +	uint8_t reserved14[2];		// 0
-+	// What the client last held, sent at the next connect so WPS sends only what's newer (ui_wps.c packs it: little
-+	// endian lm, le, led, lhts, lcts (s64 each), the channel count, then per channel cid (s32), lp, le, led (s64)); all
++	// What the client last held, sent at the next connect so WPS sends only what's newer (ui_wps.c packs it, little
++	// endian: lm, lhts, lcts (s64 each), the channel count, then per channel (up to 6) cid (s32) and lp (s64). The
++	// emoji and edit stamps aren't kept: they go as the message's and post's, as the radio shows neither yet); all
 +	// zero: none
-+	uint8_t wps_base[212];
++	uint8_t wps_base[100];
  } settings_t;
  
  // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
@@ -447,10 +448,10 @@ index 1314e08..09d556c 100644
  uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max);
 diff --git a/core/ui/ui_wps.c b/core/ui/ui_wps.c
 new file mode 100644
-index 0000000..2f53a8b
+index 0000000..b18430c
 --- /dev/null
 +++ b/core/ui/ui_wps.c
-@@ -0,0 +1,297 @@
+@@ -0,0 +1,301 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The PACKET/P Authors
 +// WhatsPac on the radio (ui_wps.h)
@@ -493,30 +494,34 @@ index 0000000..2f53a8b
 +	return p + 8;
 +}
 +
-+static void base_pack(const pkt_wps_base_t *b, uint8_t out[212])
++// Packed: lm, lhts, lcts, the channel count, then per channel cid and lp. The emoji and edit stamps (le, led) aren't
++// kept: they go as the newest message's and post's (WPS then sends only those newer), as the radio shows neither yet
++static void base_pack(const pkt_wps_base_t *b, uint8_t out[100])
 +{
-+	_Static_assert(5u * 8u + 1u + BASE_CH * 28u <= 212u, "wps_base too small");
-+	memset(out, 0, 212);
-+	uint8_t *p = put64(put64(put64(put64(put64(out, b->lm), b->le), b->led), b->lhts), b->lcts);
++	_Static_assert(3u * 8u + 1u + BASE_CH * 12u <= 100u, "wps_base too small");
++	memset(out, 0, 100);
++	uint8_t *p = put64(put64(put64(out, b->lm), b->lhts), b->lcts);
 +	uint8_t n = b->nch < BASE_CH ? b->nch : (uint8_t)BASE_CH;
 +	*p++ = n;
 +	for (uint8_t i = 0; i < n; i++) {
 +		uint32_t cid = (uint32_t)b->ch[i].cid;
 +		for (unsigned k = 0; k < 4; k++)
 +			*p++ = (uint8_t)(cid >> (8u * k));
-+		p = put64(put64(put64(p, b->ch[i].lp), b->ch[i].le), b->ch[i].led);
++		p = put64(p, b->ch[i].lp);
 +	}
 +}
 +
-+static void base_unpack(const uint8_t in[212], pkt_wps_base_t *b)
++static void base_unpack(const uint8_t in[100], pkt_wps_base_t *b)
 +{
 +	memset(b, 0, sizeof(*b));
-+	const uint8_t *p = get64(get64(get64(get64(get64(in, &b->lm), &b->le), &b->led), &b->lhts), &b->lcts);
++	const uint8_t *p = get64(get64(get64(in, &b->lm), &b->lhts), &b->lcts);
++	b->le = b->led = b->lm;
 +	uint8_t n = *p++;
 +	b->nch = n <= BASE_CH ? n : 0;
 +	for (uint8_t i = 0; i < b->nch; i++) {
 +		b->ch[i].cid = (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24);
-+		p = get64(get64(get64(p + 4, &b->ch[i].lp), &b->ch[i].le), &b->ch[i].led);
++		p = get64(p + 4, &b->ch[i].lp);
++		b->ch[i].le = b->ch[i].led = b->ch[i].lp;
 +	}
 +}
 +
@@ -796,7 +801,7 @@ index 0000000..2436f57
 +
 +#endif
 diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
-index a6d588f..c44a4e8 100644
+index a6d588f..26d4d49 100644
 --- a/docs/spec/settings-store.md
 +++ b/docs/spec/settings-store.md
 @@ -76,7 +76,7 @@ so with three pages a sector is erased about once every 42 saves.
@@ -804,7 +809,7 @@ index a6d588f..c44a4e8 100644
  
  `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
 -`SETTINGS_PAGES` is the number its size needs (3 now, 544 bytes: page 2 starts with `aprs_chat_group`); the page field allows 16 (3776 bytes). Each page is
-+`SETTINGS_PAGES` is the number its size needs (4 now, 808 bytes: page 2 starts with `aprs_chat_group`); the page field allows 16 (3776 bytes). Each page is
++`SETTINGS_PAGES` is the number its size needs (3 now, 696 bytes: page 2 starts with `aprs_chat_group`); the page field allows 16 (3776 bytes). Each page is
  a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
  
  | Rule | Why |
@@ -812,12 +817,12 @@ index a6d588f..c44a4e8 100644
  | APRS Chat group | Page 2, offset 472: `aprs_chat_group[10]`, the group APRS Chat sends to and shows (upper case letters and digits, NUL-terminated; [aprs.md](aprs.md) 14), then `reserved13[2]` (0). An older record has no page 2 and reads "": the default, `CQ` |
  | APRS message recipients | Page 2, offset 484: `aprs_msg_recent[8][7]`, the stations APRS messages went to last, newest first (the APRS message screen offers them), each the callsign as 6 characters NUL padded then the SSID; an empty callsign ends the list. An older record reads none |
  | Clock | Page 2, offsets 540-543 (DM32-packet): `clock_tz_min` (s16, the time zone in minutes east of UTC in standard time, -720..840 in 15-minute steps), `clock_dst` (the daylight saving rule: 0 off, 1 EU, 2 US), `clock_flags` (bit 0 `SETTINGS_CLOCK_NO_GPS`: GPS doesn't set the clock). An older record reads UTC, no daylight saving, GPS sync on. The time itself is in the RTC, never here |
-+| WhatsPac | Pages 2-3, offsets 544-807 (DM32-packet): `wps_target[24]` (the node or WPS station with its path), `wps_app[8]` (the node's command: "" means `WPS`, "-" none), `wps_name[16]` ("" our callsign), `wps_keepalive_min`, `wps_flags`, `reserved14[2]`, then `wps_base[212]`: the client's baseline, packed little endian (lm, le, led, lhts, lcts as s64; the channel count; up to 6 channels of cid s32, lp, le, led s64). An older record reads none set |
++| WhatsPac | Page 2, offsets 544-695 (DM32-packet): `wps_target[24]` (the node or WPS station with its path), `wps_app[8]` (the node's command: "" means `WPS`, "-" none), `wps_name[16]` ("" our callsign), `wps_keepalive_min`, `wps_flags`, `reserved14[2]`, then `wps_base[100]`: the client's baseline, packed little endian (lm, lhts, lcts as s64; the channel count; up to 6 channels of cid s32 and lp s64; the emoji and edit stamps go as the message's and post's). An older record reads none set |
  | DMR AES MI reservation | Page 1, offsets 408-411, appended after `aprs_flags3` (a record from before reads 0): `aes_mi_res`, u32, the end of the MI positions reserved for our AES overs ([dmr-voice.md](dmr-voice.md) 5.1.1). 0 = no position yet: the first AES channel with a key seeds one. Written between overs at first use after power-up and renewed as the reservation runs low. A restore while the radio runs can overwrite it; the radio writes back the in-memory end between overs. A restart before that save or a factory reset can still cause keystream reuse |
  | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
  
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
-index f8ae09b..c068bf5 100644
+index f8ae09b..1f357bd 100644
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
 @@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
@@ -825,12 +830,12 @@ index f8ae09b..c068bf5 100644
  	n_ev = 0;
  	CHECK(ui_svc_factory_reset());
 -	sim_flash_cut_after(604);	// the settings records (page 2: 88 + 4 bytes, page 1: 252 + 4, page 0: 252 + 4) go in, the native erase fails
-+	sim_flash_cut_after(888);	// the settings records (page 3: 116 + 4 bytes, pages 2, 1, 0: 252 + 4 each) go in, the native erase fails
++	sim_flash_cut_after(756);	// the settings records (page 2: 240 + 4 bytes, page 1: 252 + 4, page 0: 252 + 4) go in, the native erase fails
  	storage_job_poll();
  	sim_flash_power_on();
  	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
 diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
-index 154ec7f..a8f7e15 100644
+index 154ec7f..abc5ded 100644
 --- a/tests/host/settingsTest.c
 +++ b/tests/host/settingsTest.c
 @@ -994,8 +994,12 @@ static void test_settings_layout(void)
@@ -843,7 +848,7 @@ index 154ec7f..a8f7e15 100644
 +		{ offsetof(settings_t, wps_base), 596 },
  	};
 -	CHECK(sizeof(settings_t) == 544);
-+	CHECK(sizeof(settings_t) == 808);
++	CHECK(sizeof(settings_t) == 696);
  	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
  		if (offs[i].got != offs[i].want) {
  			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);

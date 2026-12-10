@@ -263,13 +263,21 @@ Long Left and long Right are left alone: they're the assignable side functions U
      - It leaves, then reconnects with the baseline: nothing new comes back. A compressed connect object made by our
        compressor is taken, where the I-frame boundaries fell clear of the delimiters.
    - `tests/wps_split.py` shows the delimiter split (above).
-3. **Room.**
-   - Build with CONFIG_PKT_WPS. Measure RAM and flash.
-   - Share buffers with mail (union).
-   - If it doesn't fit, go back to the connected-packet phase 0 list for what else can go out; the user decides.
-4. **Glue and the time source.**
-   - aprs_wps.c, the settings baseline, the `ue`-self clock.
-   - Debug-link fields for the session state, so the HIL test can see it.
+3. **Room. Done 2026-12-10.** `CONFIG_PKT_WPS` (needs PKT and CLOCK; on in tools/build-image.sh). Without it the
+   image is 548,388 B flash, 185,576 B RAM of 880 KB / 280 KB; the cost with it is in the PR. RAM is not short (about
+   95 KB free), so no union with mail: the two can't run at once anyway (one link), and keeping them apart keeps both
+   simple.
+4. **Glue and the time source. Done 2026-12-10 (patch 0105).**
+   - `src/pkt/pkt_wpschat.[ch]` (portable, `tests/test_wpschat.c`, 34 checks): the session plus its chats (subscribed
+     channels, then correspondents newest first), unread counts, a 40-entry history ring with our receipts, who's
+     online, the channel directory; sends stamped from the clock (refused with none); WPS's time to the clock; the
+     baseline kept at a clean close, when the link goes, and at most every 10 minutes; keep-alives.
+   - `core/ui/ui_wps.c`: on the UI task like mail (not `core/aprs`: mail's pattern), but kept open off screen; a live
+     message from someone is a toast. The baseline and the station are in `settings_t` (`wps_*`, four pages now).
+     `ui_svc_pkt_send_bytes` puts a frame on the link whole (`send_raw` cuts at 129 bytes).
+   - Debug link `DL_CMD_WPS` (get, open, close, send, subscribe, history) and `rfoundry_debug.py wps`.
+   - `emu/wps_e2e.py` (`tools/extended.sh wps-e2e`): the image in dm32dual, radio B LinBPQ's TNC, a real WPS behind
+     the node; radio A's session to live, a DM and a post acknowledged.
 5. **UI.**
    - The screens above, in the simulator first, with a WPS stand-in in ui_sim.c like the BBS one (`pkt:wps`).
    - Screenshots in docs/screens/p7_*.png.

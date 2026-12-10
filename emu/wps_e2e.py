@@ -98,7 +98,10 @@ def main():
         # A DM to ourselves (WPS sends it back), a post to channel 1 once subscribed
         dl.request(R.WPS, bytes([R.WPS_OP_SEND]) + b"M0AAA\tHello from the emulated radio")
         dl.request(R.WPS, bytes([R.WPS_OP_SUBSCRIBE]) + struct.pack("<HB", 1, 1))
-        time.sleep(3)
+        end = time.time() + 120	# the subscription's answer over AX.25 in the emulator's slower time
+        while time.time() < end and not any(" #1 " in v for k, v in get().items() if k.startswith("wps.chat.")):
+            time.sleep(2)
+        time.sleep(2)	# one request at a time: the subscribe has been taken
         dl.request(R.WPS, bytes([R.WPS_OP_SEND]) + b"#1\tA post from the emulator")
         dm_ok = post_ok = False
         end = time.time() + 180
