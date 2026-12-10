@@ -28,6 +28,8 @@ IMAGE=ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b
 # No DMR settings (user, 2026-12-09, patch 0077): privacy, emergency, roaming, Tier III trunking, GPS in calls and
 # talker alias out; the DMR-only rows (hotspot, radio checks, call alerts, data services, DMR key functions) hidden.
 # APRS starts on Europe's 144.800 (CONFIG_APRS_REGION_EU)
+# APRS transmits at 5 W until the user picks a power (CONFIG_APRS_POWER_DEFAULT=4: the DM-32's level 3, 5 W on both
+# bands; user, 2026-12-09), not at the channel's
 # The debug link's screen stream (CONFIG_SCREEN_STREAM, docs/SCREEN-CAPTURE-PLAN.md): changed rows for tools/screencap.py
 # No codec host (patch 0073): DMR voice off, the stock codec's 83 KB RAM window given back to the image (75 KB of it
 # usable: the top 8 KB is the flashing stub's load span); DMR data, APRS over DMR and the packet modes unchanged
@@ -35,7 +37,7 @@ CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_E
 CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n CONFIG_PKT_GFSK_SOFT=y CONFIG_PKT_C4_TAP=y CONFIG_CODEC_HOST=n \
 CONFIG_DMR_SMS=n CONFIG_DMR_ARS=n CONFIG_DMR_LRRP=n CONFIG_DMR_SIGNALING=n CONFIG_ZONE_SHARE=n CONFIG_APRS_DMR=n \
 CONFIG_CONTACT_EDIT=n CONFIG_DMR_PRIVACY=n CONFIG_DMR_EMERGENCY=n CONFIG_DMR_ROAMING=n CONFIG_DMR_TRUNK=n CONFIG_DMR_GPS=n \
-CONFIG_DMR_TALKER_ALIAS=n CONFIG_APRS_REGION_EU=y CONFIG_SCREEN_STREAM=y"
+CONFIG_DMR_TALKER_ALIAS=n CONFIG_APRS_REGION_EU=y CONFIG_SCREEN_STREAM=y CONFIG_APRS_POWER_DEFAULT=4"
 case ${1:-} in
 --print-config) echo "$CONFIG"; exit 0 ;;	# tools/package-release.py runs RadioFoundry's tools/release.py with it
 --print-image) echo "$IMAGE"; exit 0 ;;		# the release workflow reads the toolchain's version from it

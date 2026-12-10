@@ -1,0 +1,147 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 55d1e3b..b593e07 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1092,6 +1092,11 @@ msgctxt "APRS_TOAST_NO_SCAN_KISS"
+ msgid "No Scan while KISS is on"
+ msgstr "Sin escaneo con KISS on"
+ 
++#: core/ui/ui_aprs.c core/ui/ui_screens.c
++msgctxt "APRS_STATE_NO_SCAN_PACKET"
++msgid "No APRS scan: PACKET channel"
++msgstr "Sin escaneo APRS: canal PACKET"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_MODE_SCAN"
+ msgid "APRS scan: channel and APRS"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 18f8c23..1ee91f9 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1092,6 +1092,11 @@ msgctxt "APRS_TOAST_NO_SCAN_KISS"
+ msgid "No Scan while KISS is on"
+ msgstr "Pas de balayage avec KISS"
+ 
++#: core/ui/ui_aprs.c core/ui/ui_screens.c
++msgctxt "APRS_STATE_NO_SCAN_PACKET"
++msgid "No APRS scan: PACKET channel"
++msgstr "Pas de balayage APRS : canal PACKET"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_MODE_SCAN"
+ msgid "APRS scan: channel and APRS"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 22b5b15..e22ae4e 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1092,6 +1092,11 @@ msgctxt "APRS_TOAST_NO_SCAN_KISS"
+ msgid "No Scan while KISS is on"
+ msgstr "Niente scansione con KISS"
+ 
++#: core/ui/ui_aprs.c core/ui/ui_screens.c
++msgctxt "APRS_STATE_NO_SCAN_PACKET"
++msgid "No APRS scan: PACKET channel"
++msgstr "Niente scansione APRS: canale PACKET"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_MODE_SCAN"
+ msgid "APRS scan: channel and APRS"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 6f3f415..0737b55 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1094,6 +1094,11 @@ msgctxt "APRS_TOAST_NO_SCAN_KISS"
+ msgid "No Scan while KISS is on"
+ msgstr "KISS开时不能扫描"
+ 
++#: core/ui/ui_aprs.c core/ui/ui_screens.c
++msgctxt "APRS_STATE_NO_SCAN_PACKET"
++msgid "No APRS scan: PACKET channel"
++msgstr "PACKET信道不扫描APRS"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_MODE_SCAN"
+ msgid "APRS scan: channel and APRS"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 43f97d0..b6fa9fb 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -552,6 +552,10 @@ static void aprs_select(uint16_t i, bool hold)
+ 			v.block == APRS_NO_CALL ? TR(APRS_TOAST_SET_CALLSIGN_FIRST, "Set your callsign first") :
+ 			v.block != APRS_OK ? TR(APRS_TOAST_CANT_SEND_NOW, "Can't send now") :
+ 			skipped ? TR(APRS_TOAST_NO_SCAN_KISS, "No Scan while KISS is on") :
++#if CONFIG_PKT
++			m == APRS_MODE_SCAN && ui_view()->ch.mode == RADIO_MODE_PACKET ?
++				TR(APRS_STATE_NO_SCAN_PACKET, "No APRS scan: PACKET channel") :
++#endif
+ 			m == APRS_MODE_SCAN ? TR(APRS_TOAST_MODE_SCAN, "APRS scan: channel and APRS") :
+ 			TR(APRS_TOAST_MODE_ON, "APRS mode on: Home shows it"));
+ 		break;
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 2de660c..8edcb44 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -2460,7 +2460,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+ // tall, else one (shorter forms where it is narrow). Static: the ui task's stack is tight
+ typedef struct {
+ 	char freq[12];		// "144.390"
+-	char head[28];		// "APRS scan 144.390"; paused: "APRS scan paused"
++	char head[40];		// "APRS scan 144.390"; paused: "APRS scan paused" (a PACKET channel: why)
+ 	char counts[28];	// "Msg 1  Chat 2"
+ 	char c1[24];		// "Msg 1 Chat 2", for one line
+ 	color_t head_col, counts_col;
+@@ -2476,7 +2476,13 @@ static bool ascan_text(const radio_view_t *v, ascan_text_t *t)
+ 	t->paused = v->aprs_scan == RADIO_ASCAN_PAUSED;
+ 	sb_init(&b, t->head, sizeof t->head);
+ 	if (t->paused) {
+-		sb_str(&b, TR(HOME_STATE_APRS_SCAN_PAUSED, "APRS scan paused"));
++#if CONFIG_PKT
++		// A PACKET channel never scans (its modem has the receiver): said, not "paused" as if it would come back
++		if (v->ch.mode == RADIO_MODE_PACKET)
++			sb_str(&b, TR(APRS_STATE_NO_SCAN_PACKET, "No APRS scan: PACKET channel"));
++		else
++#endif
++			sb_str(&b, TR(HOME_STATE_APRS_SCAN_PAUSED, "APRS scan paused"));
+ 		t->head_col = t->counts_col = ui_col.warn;
+ 		return true;
+ 	}
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 84f03e4..c0bc2c7 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -687,7 +687,7 @@ APRS messages and Chat); else one line, "APRS scan 144.390 Msg N Chat N", or the
+ N" and "APRS Msg N Chat N" that fits; on a one-row area the line takes the row while the radio is idle. The lines look
+ the same on both legs (a color change on every hop flickers): the frequency in fg and the counts in the warning color
+ when anything is unread (one line: the counts' color). On the APRS leg the screens keep the selected channel's
+-settings and VFO step from the last FM-leg view (`ui_app_view_fix`), so nothing on Home moves with the hops. Paused, one line "APRS scan paused" in the warning color. The pill reads `SCAN` (`TOP_CHIP_SCAN`) instead of `IDLE`
++settings and VFO step from the last FM-leg view (`ui_app_view_fix`), so nothing on Home moves with the hops. Paused, one line "APRS scan paused" in the warning color; on a PACKET channel "No APRS scan: PACKET channel", which the APRS page's Scan step also shows there as its toast. The pill reads `SCAN` (`TOP_CHIP_SCAN`) instead of `IDLE`
+ while Scan runs, on the merged strip too, `RX APRS` while a signal holds the APRS leg, `RX` on the FM leg; paused, as
+ without Scan. The SCAN chip and the scan hint don't show (`ui_st.scanning` leaves out `scan` 4), and Scan doesn't hold
+ off the auto power off. Long Back on Home goes Home as on any channel: it doesn't stop Scan (the row does, or Chat's
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 3304510..6948dae 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -151,7 +151,8 @@ and a second after. It needs your callsign and an APRS frequency it may send on.
+   goes on.
+ - You can change channels, zones and the VFO: the scan follows the channel you pick.
+ - On a channel the scan can't watch (PACKET, DMR, P25 and other digital channels), the scan pauses: the radio stays
+-  on your channel and Home says "APRS scan paused". It goes on by itself when you pick an FM channel again.
++  on your channel and Home says "APRS scan paused" ("No APRS scan: PACKET channel" on a PACKET channel). It goes on by
++  itself when you pick an FM channel again.
+ - Home is your channel's screen, with "APRS scan 144.390" and "Msg 0  Chat 0" at the bottom (one line on small
+   screens): the APRS frequency, and the messages and Chat messages you haven't read (orange when there are any). The
+   screen stays on your channel while the radio checks the APRS frequency: nothing on it changes with each hop.
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index dfb1df4..8464c12 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -4276,6 +4276,8 @@ static bool run_token(char *t, char *err, size_t len)
+ 		aprs_sim.off = strcmp(arg, "off") == 0;
+ 		aprs_sim.no_call = strcmp(arg, "nocall") == 0;
+ 		aprs_sim.message = strcmp(arg, "message") == 0;
++		if (strcmp(arg, "nokiss") == 0)	// aprs:nokiss: KISS off (the packet build's default is on, which skips Scan)
++			aprs_sim.cfg.kiss = false;
+ 		if (aprs_sim.message)
+ 			aprs_sim.message_ms = now_ms;
+ 		aprs_sim.no_pos = strcmp(arg, "nopos") == 0;
