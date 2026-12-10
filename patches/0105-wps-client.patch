@@ -447,10 +447,10 @@ index 1314e08..09d556c 100644
  uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max);
 diff --git a/core/ui/ui_wps.c b/core/ui/ui_wps.c
 new file mode 100644
-index 0000000..c3e05e6
+index 0000000..2f53a8b
 --- /dev/null
 +++ b/core/ui/ui_wps.c
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,297 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The PACKET/P Authors
 +// WhatsPac on the radio (ui_wps.h)
@@ -461,6 +461,7 @@ index 0000000..c3e05e6
 +#include "ui_nav.h"
 +#include "ui_svc.h"
 +#include "ui_svc_aprs.h"
++#include "pkt/ax25_link.h"
 +#include "fmt.h"
 +#include "i18n.h"
 +#include "hal_time.h"

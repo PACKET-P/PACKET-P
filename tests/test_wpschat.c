@@ -164,7 +164,7 @@ int main(void)
 
 	// Many correspondents: the one heard from longest ago gives way
 	for (int i = 0; i < 20; i++) {
-		char call[10], line[160];
+		char call[16], line[160];
 		snprintf(call, sizeof call, "G%dABC", i);
 		snprintf(line, sizeof line, "{\"t\":\"m\",\"fc\":\"%s\",\"tc\":\"T3EST\",\"m\":\"x\",\"ts\":%d}\r", call,
 			 1796940000 + i);
