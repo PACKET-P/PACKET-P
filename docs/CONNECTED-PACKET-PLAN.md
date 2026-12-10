@@ -111,7 +111,7 @@ C4FSK and GFSK still pass 5/5 both ways against the hat. Network services stay u
 
 **Done 2026-12-07 (patch 0019 packet-settings):** Tools > Packet (key 9; Zones received stays on 0, Satellite moves
 after it; Hotspot and Single-freq repeater hidden when not built), with: Default mode, TXDELAY, Persistence, Slot
-time, KISS on USB (the same setting as APRS's), Session holds beacons, SSID. Stored in 8 bytes appended to
+time, KISS on USB (the same setting as APRS's), Session holds beacons (now "KISS beacon pause", patch 0096), SSID. Stored in 8 bytes appended to
 settings_t (412 -> 420; an older record reads 0 = each default: C4FSK 9600, 300 ms, 63, 100 ms, 60 s, SSID 0).
 - The default mode is a new PACKET channel's, the VFO's first and the fallback for a channel without a valid one;
   a saved KISS SETHW (0-14) on a PACKET channel also sets it.
@@ -197,6 +197,33 @@ opens. A network KISS client's return frame is still ignored (its closing would 
 On the radio: KISS on, C0 FF C0 gives the prompt, DISPLAY answers, QUIT leaves KISS off, KISS ON turns it on again;
 tools/l2_bpq_air_test.py 43/43 (two earlier runs 38/43, details not kept, and 42/43, an unanswered query with link
 retries; the test runs with KISS off, so the new code isn't on its path).
+
+**USB serial row (2026-12-10, patch 0097):** the Packet menu's "KISS on USB" is now **USB serial**: KISS, Terminal or
+Off (OK steps on, hold steps back). Terminal (`aprs_cfg_t.pkt_term`, `SETTINGS_PKT_TERM` in `pkt_flags`) makes the
+TNC2-like terminal the port's own: a letter, digit, space or Enter opens it with its banner and prompt, no Ctrl-C, and
+it never closes for being idle. KISS ON at the prompt sets the row to KISS; KISS's return frame sets it to Terminal.
+KISS and Terminal never both (KISS wins). Ctrl-C still opens the terminal for a while from KISS or Off. While the
+terminal holds the port, a CPS's letter requests reach the terminal, not the CPS: set KISS or Off to program over USB
+serial (the debug link is unaffected). APRS settings' "KISS on USB" reads Terminal in that case; turning it on is
+KISS. Debug link field `pkt_term`; host test `test_serial_terminal_mode` (aprsRadioTestPkt).
+
+**Commands on the radio's Terminal (2026-12-10, patch 0098):** disconnected, a digit key opens the editor for a command
+line (OK still opens the station list). The line runs the serial terminal's commands through a second pkt_term on the
+UI task (`aprs_host_radio_command`, `pkt_term_command`: no echo, no prompt): `C CALL V DIGI DIGI` (digipeaters, which
+the list can't give), `DISP`, `MYCALL`, `PACLEN` ... The line ("cmd: ...", in our color) and the replies go in the
+link's log (`aprs_l2_note`); a serial terminal that had read the log to the end skips them. QUIT, EXIT and KISS answer
+"?Serial port only"; MON ON|OFF "?Use Packet > Monitor". MYCALL is now for the session on both terminals (RAM,
+`aprs_l2_mycall`): `MYCALL CALL[-n]`, `MYCALL n` (the radio's callsign, SSID n), `MYCALL OFF` back to the radio's
+callsign and Packet > SSID (it used to save the SSID). Not while a link is up. Host tests
+`test_radio_terminal_commands` (aprsRadioTestPkt) and tests/test_term.c.
+
+**Settings are the radio's (2026-12-10, patch 0100):** the link runs on the PACKET channel's mode and the Packet
+settings, so the terminals no longer change them. On the serial port MODE, PACLEN, MAXframe, FRACK, RETRY and TXDELAY
+are read only: alone they show the value, with a value they answer "?Set in Packet settings" (they used to save it).
+DISPlay stays there, read only, the link's values under "From Packet settings:". MYCALL (session) and MONitor still
+set. On the radio's Terminal the command line is for what the station list can't do: Connect (with digipeaters),
+Disconnect, MYCALL and Help (short lines for the screen); DISPlay and the parameters answer "?In Packet settings",
+MONitor "?Use Packet > Monitor". tools/l2_bpq_air_test.py only reads DISPLAY, so it is unaffected.
 
 **Fixed: C4FSK frames with the P bit set were often lost live (found and fixed 2026-12-07).**
 - Symptom: connected mode with LinBPQ through the hat lost many of LinBPQ's I frames (P=1); LinBPQ polled and resent
