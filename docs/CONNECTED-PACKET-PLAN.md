@@ -217,6 +217,14 @@ link's log (`aprs_l2_note`); a serial terminal that had read the log to the end 
 callsign and Packet > SSID (it used to save the SSID). Not while a link is up. Host tests
 `test_radio_terminal_commands` (aprsRadioTestPkt) and tests/test_term.c.
 
+**Settings are the radio's (2026-12-10, patch 0100):** the link runs on the PACKET channel's mode and the Packet
+settings, so the terminals no longer change them. On the serial port MODE, PACLEN, MAXframe, FRACK, RETRY and TXDELAY
+are read only: alone they show the value, with a value they answer "?Set in Packet settings" (they used to save it).
+DISPlay stays there, read only, the link's values under "From Packet settings:". MYCALL (session) and MONitor still
+set. On the radio's Terminal the command line is for what the station list can't do: Connect (with digipeaters),
+Disconnect, MYCALL and Help (short lines for the screen); DISPlay and the parameters answer "?In Packet settings",
+MONitor "?Use Packet > Monitor". tools/l2_bpq_air_test.py only reads DISPLAY, so it is unaffected.
+
 **Fixed: C4FSK frames with the P bit set were often lost live (found and fixed 2026-12-07).**
 - Symptom: connected mode with LinBPQ through the hat lost many of LinBPQ's I frames (P=1); LinBPQ polled and resent
   every FRACK, so text took 6-45 s. Isolated (the hat sending a frame every 2.3 s): P=0 and UI 10/10, the same text

@@ -6,8 +6,9 @@
 //
 // Commands (upper or lower case, the first letters as shown in capitals are enough where a TNC2 takes them):
 //   Connect CALL [Via DIGI [DIGI]]   Disconnect      Converse (K)      MONitor ON|OFF
-//   MYcall [CALL[-n]|n|OFF] (this session)      MODE [name]      PACLEN n      MAXframe n      FRACK s      RETRY n      TXDELAY n (10 ms)
-//   DISPlay      KISS ON      QUIT      Help (?)
+//   MYcall [CALL[-n]|n|OFF] (this session)      DISPlay      KISS ON      QUIT      Help (?)
+//   Read only (the PACKET channel's mode and the Packet settings, set on the radio): MODE  PACLEN  MAXframe  FRACK
+//   RETRY  TXDELAY; with a value they answer "?Set in Packet settings"
 #ifndef PKT_TERM_H
 #define PKT_TERM_H
 
@@ -54,6 +55,8 @@ void pkt_term_input(pkt_term_t *t, const uint8_t *buf, size_t n);
 // One whole command line, as typed at the prompt but without the echo and the prompt after it (the radio's own
 // Terminal: a line from its editor, the replies through ops->write). The terminal need not be open
 void pkt_term_command(pkt_term_t *t, const char *line);
+// The parameter a word names ("PAC" -> "PACLEN", any case), else NULL
+const char *pkt_term_param(const char *w);
 // Data from the link (shown as it comes, CR as CR LF); and a poll for state changes (connected: converse mode;
 // disconnected: back to the prompt)
 void pkt_term_link_data(pkt_term_t *t, const uint8_t *data, size_t n);
