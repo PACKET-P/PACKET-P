@@ -1,0 +1,103 @@
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 1d8fe87..b6f259c 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -24,6 +24,12 @@ static uint32_t kiss_contended;
+ // The serial stream's own framing, apart from the shared decoder (another source may hold that): a FEND seen, and
+ // bytes since. Between frames the port may go to NMEA or the debug link
+ static bool ser_open, ser_data;
++#if CONFIG_PKT && CONFIG_APRS_AFSK
++// When the port's last bytes came (Ctrl-C after a FEND counts only after a pause: ctrl_c_opens)
++static uint32_t ser_last_ms;
++static bool ser_seen;
++#define CTRL_C_QUIET_MS	250u
++#endif
+ #endif
+ static char nmea[NMEA_LINE_MAX + 1];
+ static uint8_t nmea_len;
+@@ -312,6 +318,22 @@ static void serial_track(uint8_t b)
+ }
+ #endif
+ 
++#if CONFIG_PKT && CONFIG_APRS_AFSK
++// A 0x03 that opens the serial terminal (Ctrl-C). Not inside a KISS frame, and not the byte right after a FEND: KISS
++// makes that the frame's command byte, and 03 is SLOTTIME (LinBPQ sends C0 03 0A C0 at start-up; a read starting at
++// the 03 took it for Ctrl-C, the terminal held the port and KISS went quiet). After a FEND it counts only when the port
++// was quiet for CTRL_C_QUIET_MS before it: a person pauses, a KISS frame's bytes come together. Read boundaries don't
++// matter: the state is the previous byte's, kept across reads
++static bool ctrl_c_opens(uint32_t now_ms)
++{
++	if (serial_mid_frame()) {
++		return false;
++	}
++	bool after_fend = ser_open && !ser_data;
++	return !after_fend || !ser_seen || now_ms - ser_last_ms >= CTRL_C_QUIET_MS;
++}
++#endif
++
+ bool aprs_host_in_frame(void)
+ {
+ #if CONFIG_PKT && CONFIG_APRS_AFSK
+@@ -435,7 +457,12 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
+ 	if (term.ops == NULL) {
+ 		pkt_term_init(&term, &term_ops, NULL);
+ 	}
+-	if (term.open || (len > 0 && (buf[0] == 0x03 || term_mode()) && !serial_mid_frame())) {
++	bool quiet_c = len > 0 && buf[0] == 0x03 && ctrl_c_opens(now_ms);
++	if (len > 0) {
++		ser_last_ms = now_ms;
++		ser_seen = true;
++	}
++	if (term.open || quiet_c || (len > 0 && term_mode() && !serial_mid_frame())) {
+ 		bool ctrl_c = buf[0] == 0x03;
+ 		if (!term.open) {
+ 			aprs_kiss_hold(true);
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 2f6edb8..c11632c 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2080,6 +2080,36 @@ static void test_serial_terminal_mode(void)
+ // The radio's Terminal, disconnected: a typed line runs the serial terminal's commands, the line and its replies in the
+ // link's log. MYCALL is for the session only (the saved Packet SSID stays); the serial port's own commands and the
+ // monitor are refused; a serial terminal that had read everything doesn't get these lines
++// KISS's SLOTTIME (C0 03 0A C0, LinBPQ at start-up) split so a read starts at the 03: the frame's command byte, never
++// Ctrl-C; the terminal stays shut and KISS goes on. A real Ctrl-C after a pause still opens it
++static void test_kiss_slottime_not_ctrl_c(void)
++{
++	reset();
++	aprs_set_test_call("Q1TST");
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	c.kiss = true;
++	c.pkt_term = false;
++	aprs_set_cfg(&c, now);
++	static const uint8_t fend = 0xC0, rest[] = { 0x03, 0x0A, 0xC0 }, ctrl_c = 0x03;
++	(void)port_out_has("");
++	aprs_host_feed(&fend, 1, now);
++	aprs_host_feed(rest, sizeof rest, now);
++	CHECK(!port_out_has("cmd:"));
++	now += 10;
++	aprs_host_feed(&fend, 1, now);		// the same frame again, a read at each byte
++	aprs_host_feed(rest, 1, now);
++	aprs_host_feed(rest + 1, 2, now);
++	CHECK(!port_out_has("cmd:"));
++	aprs_get_cfg(&c);
++	CHECK(c.kiss);
++	now += 1000;				// a person: a pause, then Ctrl-C
++	aprs_host_feed(&ctrl_c, 1, now);
++	CHECK(port_out_has("cmd:"));
++	aprs_host_feed((const uint8_t *)"QUIT\r", 5, now);
++	(void)port_out_has("");
++}
++
+ static bool l2_log_has(uint32_t *pos, const char *needle)
+ {
+ 	static uint8_t buf[2048];
+@@ -4344,6 +4374,7 @@ int main(void)
+ 	test_msg_recent();
+ 	test_serial_terminal_mode();
+ 	test_radio_terminal_commands();
++	test_kiss_slottime_not_ctrl_c();
+ 	test_digi_mode();
+ #if CONFIG_APRS_CHAT
+ 	test_chat();

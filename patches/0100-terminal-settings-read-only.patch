@@ -1,0 +1,153 @@
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 1d8fe87..888dab6 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -76,20 +76,6 @@ static void put_u(char *out, size_t max, uint32_t v)
+ 	out[n] = '\0';
+ }
+ 
+-static uint32_t to_u(const char *s, bool *ok)
+-{
+-	uint32_t v = 0;
+-	*ok = *s != '\0';
+-	for (; *s; s++) {
+-		if (*s < '0' || *s > '9') {
+-			*ok = false;
+-			return 0;
+-		}
+-		v = v * 10u + (uint32_t)(*s - '0');
+-	}
+-	return v;
+-}
+-
+ static bool t_get(const char *name, char *out, size_t max, void *ctx)
+ {
+ 	(void)ctx;
+@@ -127,36 +113,22 @@ static bool t_get(const char *name, char *out, size_t max, void *ctx)
+ 	return true;
+ }
+ 
++// What a terminal may set (pkt_term.c): MYCALL for this session and the serial monitor. The rest is read only
+ static bool t_set(const char *name, const char *value, void *ctx)
+ {
+ 	(void)ctx;
+-	aprs_cfg_t c;
+-	aprs_get_cfg(&c);
+-	bool ok;
+-	uint32_t v = to_u(value, &ok);
+ 	if (strcmp(name, "MYCALL") == 0) {
+ 		// For this session only (user, 2026-12-10): CALL, CALL-n or n (the radio's callsign, SSID n); OFF back to
+ 		// the radio's callsign and the Packet SSID (the saved setting, Packet > SSID)
+ 		return aprs_l2_mycall(strcmp(value, "OFF") == 0 ? NULL : value);
+ 	}
+-	if (strcmp(name, "MODE") == 0) {
+-		uint8_t mode = pkt_mode_by_name(value);	// 9600CI ... or the older C4FSK ...
+-		return mode != PKT_MODE_NONE && aprs_pkt_mode_override(mode);
+-	}
+-	if (strcmp(name, "TXDELAY") == 0) {
+-		if (!ok || v < 1 || v > 100)
+-			return false;
+-		c.pkt_txdelay = (uint8_t)v;
+-		aprs_set_cfg(&c, term_ms);
+-		return true;
+-	}
+ 	if (strcmp(name, "MONITOR") == 0) {
+ 		if (strcmp(value, "ON") != 0 && strcmp(value, "OFF") != 0)
+ 			return false;
+ 		aprs_mon(value[1] == 'N');
+ 		return true;
+ 	}
+-	return ok && aprs_l2_param_set(name, v, term_ms);
++	return false;
+ }
+ 
+ static void t_leave(bool to_kiss, void *ctx)
+@@ -224,11 +196,18 @@ void aprs_host_radio_command(const char *line)
+ 	aprs_l2_note("cmd: ", 5);
+ 	aprs_l2_note(p, strlen(p));
+ 	aprs_l2_note("\r", 1);
+-	// The serial port's own commands, and the monitor (Packet > Monitor on the radio)
++	// The serial port's own commands, the monitor (Packet > Monitor on the radio), and the settings the link runs on
++	// (the PACKET channel's mode, Packet settings: user, 2026-12-10)
++	const char *param = pkt_term_param(w);
+ 	if (word_is(w, n, "QUIT", 4) || word_is(w, n, "EXIT", 4) || word_is(w, n, "KISS", 4)) {
+ 		aprs_l2_note("?Serial port only\r", 18);
+-	} else if (word_is(w, n, "MONITOR", 3) && *args != 0) {
++	} else if (word_is(w, n, "MONITOR", 3)) {
+ 		aprs_l2_note("?Use Packet > Monitor\r", 22);
++	} else if (word_is(w, n, "DISPLAY", 4) || (param != NULL && strcmp(param, "MYCALL") != 0)) {
++		aprs_l2_note("?In Packet settings\r", 20);
++	} else if (word_is(w, n, "HELP", 1) || strcmp(w, "?") == 0) {
++		static const char help[] = "Connect CALL [Via DIGI [DIGI]]\rDisconnect\rMYcall [CALL[-n]|n|OFF]\r(MYCALL lasts this session)\r";
++		aprs_l2_note(help, sizeof help - 1u);
+ 	} else {
+ 		pkt_term_command(&radio_term, p);
+ 	}
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 2f6edb8..143fa27 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2043,7 +2043,13 @@ static void test_serial_terminal_mode(void)
+ 	aprs_host_feed((const uint8_t *)"\r", 1, now);
+ 	CHECK(port_out_has("DM32-packet TNC"));	// opened by Enter: the banner and the prompt
+ 	aprs_host_feed((const uint8_t *)"DISP\r", 5, now);
+-	CHECK(port_out_has("cmd:"));
++	CHECK(port_out_has("From Packet settings"));
++	aprs_get_cfg(&c);
++	uint8_t paclen = c.pkt_paclen;
++	aprs_host_feed((const uint8_t *)"PACLEN 64\r", 10, now);	// read only: set on the radio
++	CHECK(port_out_has("?Set in Packet settings"));
++	aprs_get_cfg(&c);
++	CHECK(c.pkt_paclen == paclen);
+ 	now += 11u * 60000u;			// past the 10 minutes a Ctrl-C terminal is left open
+ 	(void)port_out_has("");
+ 	aprs_host_feed((const uint8_t *)"\r", 1, now);
+@@ -2095,10 +2101,17 @@ static void test_radio_terminal_commands(void)
+ 	uint32_t l2, mon;
+ 	aprs_pkt_log_totals(&l2, &mon);
+ 	uint32_t pos = l2;
+-	aprs_host_radio_command("disp");
+-	CHECK(l2_log_has(&pos, "cmd: disp\r") && true);
++	aprs_host_radio_command("my");
++	CHECK(l2_log_has(&pos, "cmd: my\r") && true);
+ 	pos = l2;
+ 	CHECK(l2_log_has(&pos, "MYCALL Q1TST"));
++	// The settings the link runs on are the radio's (PACKET channel, Packet settings): not here
++	aprs_host_radio_command("disp");
++	CHECK(l2_log_has(&pos, "?In Packet settings"));
++	aprs_host_radio_command("paclen 64");
++	CHECK(l2_log_has(&pos, "?In Packet settings"));
++	aprs_host_radio_command("help");
++	CHECK(l2_log_has(&pos, "Connect CALL"));
+ 	aprs_host_radio_command("my g4abc-5");
+ 	aprs_l2_view_t v;
+ 	aprs_l2_view(&v);
+@@ -2122,7 +2135,7 @@ static void test_radio_terminal_commands(void)
+ 	static const uint8_t ctrl_c = 0x03;
+ 	aprs_host_feed(&ctrl_c, 1, now);
+ 	(void)port_out_has("");
+-	aprs_host_radio_command("disp");
++	aprs_host_radio_command("my");
+ 	CHECK(!port_out_has("MYCALL"));
+ 	aprs_host_feed((const uint8_t *)"QUIT\r", 5, now);
+ 	(void)port_out_has("");
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index b0ede9e..a6b344b 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -652,9 +652,12 @@ void ui_svc_pkt_command(const char *line)
+ 	if ((line[0] == 'c' || line[0] == 'C') && line[1] == ' ') {
+ 		if (!ui_svc_pkt_connect(line + 2))
+ 			pkt_sim_put(false, "?Can't connect (not a PACKET channel, or a bad callsign)\r");
+-	} else if (strncasecmp(line, "disp", 4) == 0) {
+-		pkt_sim_put(false, "MYCALL Q0SIM-7\rMODE 9600CI (C4FSK 9600)\rTXDELAY 30\rPACLEN 128\rMAXFRAME 4\r"
+-			"FRACK 4\rRETRY 10\rMONITOR OFF\rLink: disconnected\r");
++	} else if (strncasecmp(line, "my", 2) == 0) {
++		pkt_sim_put(false, "MYCALL Q0SIM-7\r");
++	} else if (strncasecmp(line, "h", 1) == 0) {
++		pkt_sim_put(false, "Connect CALL [Via DIGI [DIGI]]\rDisconnect\rMYcall [CALL[-n]|n|OFF]\r(MYCALL lasts this session)\r");
++	} else if (strncasecmp(line, "disp", 4) == 0 || strncasecmp(line, "pac", 3) == 0) {
++		pkt_sim_put(false, "?In Packet settings\r");
+ 	} else {
+ 		pkt_sim_put(false, "?EH\r");
+ 	}

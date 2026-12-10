@@ -1,0 +1,643 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index c968c3f..74d1d74 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -168,6 +168,13 @@ uint16_t aprs_mon_log(uint32_t *pos, uint8_t *out, uint16_t max);
+ void aprs_pkt_log_totals(uint32_t *l2, uint32_t *mon);
+ // aprs_l2_send, and the text in the log too ("> text") for the radio's terminal to show what was sent
+ bool aprs_l2_send_echo(const uint8_t *data, size_t n, uint32_t now_ms);
++// Text in the log only (the radio's Terminal: a command typed there and its replies); the serial terminal, if it
++// had read everything, skips it
++void aprs_l2_note(const char *text, size_t n);
++// MYCALL for this session ("CALL", "CALL-n", or "n" for the radio's callsign with SSID n; NULL or "" back to the
++// radio's callsign and the Packet SSID), RAM only.
++// False for a bad callsign or while the link is in use
++bool aprs_l2_mycall(const char *call);
+ void aprs_l2_view(aprs_l2_view_t *v);
+ // The link's parameters, the Packet settings (saved): "PACLEN" 1-128, "MAXFRAME" 1-7, "FRACK" s 1-30, "RETRY" 1-20
+ bool aprs_l2_param_get(const char *name, uint32_t *v);
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index ea2393c..a13970d 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -949,10 +949,14 @@ static void l2_me(void)
+ 	}
+ 	if (aprs_s.l2.state == AX25_DISCONNECTED && aprs_s.me_ok) {
+ 		ax25l_addr_t me;
+-		if (ax25l_addr_parse(aprs_s.me.call, &me)) {
++		if (aprs_s.l2_mycall_on) {
++			aprs_s.l2.me = aprs_s.l2_mycall;
++		} else if (ax25l_addr_parse(aprs_s.me.call, &me)) {
+ 			me.ssid = (uint8_t)(aprs_s.cfg.pkt_ssid & 15u);
+ 			aprs_s.l2.me = me;
+ 		}
++	} else if (aprs_s.l2.state == AX25_DISCONNECTED && aprs_s.l2_mycall_on) {
++		aprs_s.l2.me = aprs_s.l2_mycall;	// no callsign set on the radio: the session's
+ 	}
+ 	// The Packet settings' link parameters (they take effect at once, on a link that is up too)
+ 	aprs_s.l2.t1_ms = (uint32_t)aprs_s.cfg.pkt_frack_s * 1000u;
+@@ -1058,6 +1062,54 @@ void aprs_pkt_log_totals(uint32_t *l2, uint32_t *mon)
+ 	UNLOCK();
+ }
+ 
++bool aprs_l2_mycall(const char *call)
++{
++	ax25l_addr_t a;
++	bool clear = call == NULL || call[0] == '\0';
++	size_t digits = 0;
++	while (!clear && call[digits] >= '0' && call[digits] <= '9') {
++		digits++;
++	}
++	LOCK();
++	if (!clear && digits > 0 && call[digits] == '\0') {
++		// An SSID alone: the radio's callsign with it
++		unsigned v = digits == 1u ? (unsigned)(call[0] - '0') :
++			     digits == 2u ? (unsigned)(call[0] - '0') * 10u + (unsigned)(call[1] - '0') : 99u;
++		bool good = v <= 15u && aprs_s.me_ok && ax25l_addr_parse(aprs_s.me.call, &a);
++		if (!good) {
++			UNLOCK();
++			return false;
++		}
++		a.ssid = (uint8_t)v;
++	} else if (!clear && !ax25l_addr_parse(call, &a)) {
++		UNLOCK();
++		return false;
++	}
++	bool ok = aprs_s.l2.state == AX25_DISCONNECTED;	// a link's own address can't change under it
++	if (ok) {
++		aprs_s.l2_mycall_on = !clear;
++		if (!clear) {
++			aprs_s.l2_mycall = a;
++		}
++		l2_me();
++		aprs_changed();
++	}
++	UNLOCK();
++	return ok;
++}
++
++void aprs_l2_note(const char *text, size_t n)
++{
++	LOCK();
++	bool caught_up = aprs_s.l2_rd == aprs_s.l2_total;	// the serial terminal had read it all: it skips the note
++	l2_put((const uint8_t *)text, n);
++	if (caught_up) {
++		aprs_s.l2_rd = aprs_s.l2_total;
++	}
++	aprs_changed();
++	UNLOCK();
++}
++
+ bool aprs_l2_send_echo(const uint8_t *data, size_t n, uint32_t now_ms)
+ {
+ 	LOCK();
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 0b2fecf..1d8fe87 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -135,13 +135,9 @@ static bool t_set(const char *name, const char *value, void *ctx)
+ 	bool ok;
+ 	uint32_t v = to_u(value, &ok);
+ 	if (strcmp(name, "MYCALL") == 0) {
+-		const char *dash = strchr(value, '-');	// a SSID, or CALL-SSID (the call is the radio's)
+-		v = to_u(dash != NULL ? dash + 1 : value, &ok);
+-		if (!ok || v > 15)
+-			return false;
+-		c.pkt_ssid = (uint8_t)v;
+-		aprs_set_cfg(&c, term_ms);
+-		return true;
++		// For this session only (user, 2026-12-10): CALL, CALL-n or n (the radio's callsign, SSID n); OFF back to
++		// the radio's callsign and the Packet SSID (the saved setting, Packet > SSID)
++		return aprs_l2_mycall(strcmp(value, "OFF") == 0 ? NULL : value);
+ 	}
+ 	if (strcmp(name, "MODE") == 0) {
+ 		uint8_t mode = pkt_mode_by_name(value);	// 9600CI ... or the older C4FSK ...
+@@ -181,6 +177,63 @@ static void t_leave(bool to_kiss, void *ctx)
+ static const pkt_term_ops_t term_ops = { t_write, t_connect, t_disconnect, t_send, t_connected, t_get, t_set,
+ 					 t_leave };
+ 
++// The radio's own Terminal: the same commands, typed in its editor while disconnected (UI task). Replies go in the
++// link's log, which the Terminal shows; the parameters and the link are the serial terminal's (both drive the one
++// link and the same settings)
++static void r_write(const char *s, size_t n, void *ctx)
++{
++	(void)ctx;
++	aprs_l2_note(s, n);
++}
++
++static void r_leave(bool to_kiss, void *ctx)
++{
++	(void)to_kiss;
++	(void)ctx;
++}
++
++static const pkt_term_ops_t radio_ops = { r_write, t_connect, t_disconnect, t_send, t_connected, t_get, t_set,
++					  r_leave };
++static pkt_term_t radio_term;
++
++// w abbreviates c, at least min letters (upper case w)
++static bool word_is(const char *w, size_t n, const char *c, size_t min)
++{
++	return n >= min && n <= strlen(c) && strncmp(w, c, n) == 0;
++}
++
++void aprs_host_radio_command(const char *line)
++{
++	if (radio_term.ops == NULL) {
++		pkt_term_init(&radio_term, &radio_ops, NULL);
++	}
++	term_ms = hal_millis();
++	char w[12];
++	size_t n = 0;
++	const char *p = line;
++	while (*p == ' ')
++		p++;
++	while (p[n] != 0 && p[n] != ' ' && n < sizeof w - 1u) {
++		w[n] = (char)(p[n] >= 'a' && p[n] <= 'z' ? p[n] - 32 : p[n]);
++		n++;
++	}
++	w[n] = 0;
++	const char *args = p + n;
++	while (*args == ' ')
++		args++;
++	aprs_l2_note("cmd: ", 5);
++	aprs_l2_note(p, strlen(p));
++	aprs_l2_note("\r", 1);
++	// The serial port's own commands, and the monitor (Packet > Monitor on the radio)
++	if (word_is(w, n, "QUIT", 4) || word_is(w, n, "EXIT", 4) || word_is(w, n, "KISS", 4)) {
++		aprs_l2_note("?Serial port only\r", 18);
++	} else if (word_is(w, n, "MONITOR", 3) && *args != 0) {
++		aprs_l2_note("?Use Packet > Monitor\r", 22);
++	} else {
++		pkt_term_command(&radio_term, p);
++	}
++}
++
+ static bool term_holds(void)
+ {
+ 	return term.open;
+diff --git a/core/aprs/aprs_host.h b/core/aprs/aprs_host.h
+index db659be..a0034f1 100644
+--- a/core/aprs/aprs_host.h
++++ b/core/aprs/aprs_host.h
+@@ -18,6 +18,9 @@ void aprs_host_start(void);
+ bool aprs_host_claims(uint8_t b);
+ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms);
+ bool aprs_host_in_frame(void);
++// The radio's Terminal (CONFIG_PKT): one line of the serial terminal's commands, typed on the radio (UI task); the
++// line ("cmd: ...") and the replies go in the link's log
++void aprs_host_radio_command(const char *line);
+ // What goes out on the port: the serial terminal's text first (CONFIG_PKT), then aprs_host_output's KISS frames
+ size_t aprs_host_port_output(uint8_t *out, size_t max);
+ // One decoded KISS frame (type byte first) from any transport: the serial / UDP port, or KISS over TCP (core/net)
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index efcb9bf..e5750fa 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -93,6 +93,10 @@ typedef struct {
+ 	// "*** " lines) for the terminal, the serial TNC and the debug link to read
+ 	ax25_link_t l2;
+ 	bool l2_accept;
++	// MYCALL for this session (a terminal's MYCALL CALL[-n], RAM only): in place of the radio's callsign and the
++	// Packet SSID until cleared or a restart
++	ax25l_addr_t l2_mycall;
++	bool l2_mycall_on;
+ 	// Both rings are logs: written over from the oldest, l2_total / mon_total bytes ever written, and each reader keeps
+ 	// where it is (the serial terminal and the debug link share l2_rd / mon_rd; the radio's screens their own)
+ 	uint8_t l2_ring[2048];
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 40ef14e..5af9fb7 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -2412,6 +2412,11 @@ msgctxt "SATELLITE_2"
+ msgid "Satellite"
+ msgstr "Satélite"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_TITLE_COMMAND"
++msgid "Command"
++msgstr "Orden"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
+ msgid "1 ABC"
+@@ -2442,6 +2447,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
+ msgid "2 abc"
+ msgstr "2 abc"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_HINT_RUN"
++msgid "{Back delete  # ABC/123/abc  OK run|Back del  # mode  OK}"
++msgstr "{Atrás borrar  # ABC/123/abc  OK ejecutar|Atrás borr.  # modo  OK}"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TEXT_HINT_KEEP"
+ msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
+@@ -4968,9 +4978,9 @@ msgid "Disconnected"
+ msgstr "Desconectado"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CONNECT"
+-msgid "OK connect  Back"
+-msgstr "OK conectar  Atrás"
++msgctxt "PACKET_HINT_CONNECT_CMD"
++msgid "{OK connect  0-9 command  Back|OK connect  0-9 cmd  Back}"
++msgstr "{OK conectar  0-9 orden  Atrás|OK conectar  0-9 cmd  Atrás}"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_HINT_CANCEL"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 0fb473b..d4fcbee 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -2412,6 +2412,11 @@ msgctxt "SATELLITE_2"
+ msgid "Satellite"
+ msgstr "Satellite"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_TITLE_COMMAND"
++msgid "Command"
++msgstr "Commande"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
+ msgid "1 ABC"
+@@ -2442,6 +2447,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
+ msgid "2 abc"
+ msgstr "2 abc"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_HINT_RUN"
++msgid "{Back delete  # ABC/123/abc  OK run|Back del  # mode  OK}"
++msgstr "{Retour effacer  # ABC/123/abc  OK exécuter|Retour eff  # mode  OK}"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TEXT_HINT_KEEP"
+ msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
+@@ -4968,9 +4978,9 @@ msgid "Disconnected"
+ msgstr "Déconnecté"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CONNECT"
+-msgid "OK connect  Back"
+-msgstr "OK connecter  Retour"
++msgctxt "PACKET_HINT_CONNECT_CMD"
++msgid "{OK connect  0-9 command  Back|OK connect  0-9 cmd  Back}"
++msgstr "{OK connecter  0-9 commande  Retour|OK connecter  0-9 cmd  Ret}"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_HINT_CANCEL"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index b3d2469..6ba981f 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -2412,6 +2412,11 @@ msgctxt "SATELLITE_2"
+ msgid "Satellite"
+ msgstr "Satellite"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_TITLE_COMMAND"
++msgid "Command"
++msgstr "Comando"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
+ msgid "1 ABC"
+@@ -2442,6 +2447,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
+ msgid "2 abc"
+ msgstr "2 abc"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_HINT_RUN"
++msgid "{Back delete  # ABC/123/abc  OK run|Back del  # mode  OK}"
++msgstr "{Indietro canc.  # ABC/123/abc  OK esegui|Indietro canc  # modo  OK}"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TEXT_HINT_KEEP"
+ msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
+@@ -4968,9 +4978,9 @@ msgid "Disconnected"
+ msgstr "Disconnesso"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CONNECT"
+-msgid "OK connect  Back"
+-msgstr "OK connetti  Indietro"
++msgctxt "PACKET_HINT_CONNECT_CMD"
++msgid "{OK connect  0-9 command  Back|OK connect  0-9 cmd  Back}"
++msgstr "{OK connetti  0-9 comando  Indietro|OK connetti  0-9 cmd  Ind}"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_HINT_CANCEL"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 8d8aea7..9296805 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -2414,6 +2414,11 @@ msgctxt "SATELLITE_2"
+ msgid "Satellite"
+ msgstr "卫星"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_TITLE_COMMAND"
++msgid "Command"
++msgstr "命令"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
+ msgid "1 ABC"
+@@ -2444,6 +2449,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
+ msgid "2 abc"
+ msgstr "2 abc"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_HINT_RUN"
++msgid "{Back delete  # ABC/123/abc  OK run|Back del  # mode  OK}"
++msgstr "{返回 删除  # ABC/123/abc  OK 执行|返回 删  # 模式  OK}"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TEXT_HINT_KEEP"
+ msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
+@@ -4970,9 +4980,9 @@ msgid "Disconnected"
+ msgstr "未连接"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_HINT_CONNECT"
+-msgid "OK connect  Back"
+-msgstr "OK 连接  返回"
++msgctxt "PACKET_HINT_CONNECT_CMD"
++msgid "{OK connect  0-9 command  Back|OK connect  0-9 cmd  Back}"
++msgstr "{OK 连接  0-9 命令  返回|OK 连接  0-9 命令  返回}"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_HINT_CANCEL"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index d6a2b3c..a63a6f7 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -51,6 +51,7 @@ WEAK uint8_t ui_svc_aprs_msg_recent(char out[][10], uint8_t max) { (void)out; (v
+ WEAK bool ui_svc_pkt_send(const char *line) { (void)line; return false; }
+ WEAK bool ui_svc_pkt_send_raw(const char *line) { (void)line; return false; }
+ WEAK void ui_svc_pkt_disconnect(void) {}
++WEAK void ui_svc_pkt_command(const char *line) { (void)line; }
+ WEAK uint8_t ui_svc_pkt_activity(char call[10], uint32_t *heard_s) { call[0] = 0; *heard_s = 0; return 0; }
+ WEAK uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max)
+ {
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index f360cef..612270f 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -2368,6 +2368,9 @@ static uint8_t satellite_text_line;
+ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
+ #if CONFIG_SATELLITE_TLE
+ 	TEXT_SATELLITE,
++#endif
++#if CONFIG_PKT
++	TEXT_COMMAND,		// the Packet Terminal's command line (ui_menus_packet_command)
+ #endif
+ 	TEXT_PREFIXES };
+ static uint8_t text_prefix;
+@@ -2447,6 +2450,15 @@ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)
+ 	text_done = done;
+ }
+ 
++#if CONFIG_PKT
++// The same for a command line (the Terminal, disconnected): titled Command, OK runs it
++void ui_menus_packet_command(char *target, uint8_t max, void (*done)(void))
++{
++	ui_menus_packet_text(target, max, false, done);
++	text_prefix = TEXT_COMMAND;
++}
++#endif
++
+ static bool text_key_fn(const input_event_t *ev);
+ 
+ // The key that opened the editor, typed in it (the Terminal opens it on a digit key: that press is the first letter)
+@@ -2501,12 +2513,15 @@ static void text_append(char c)
+ 
+ static void text_draw(void)
+ {
+-	static const tr_id_t prefixes[TEXT_PREFIXES] = { TRN(LABEL_NAME, "Name"), TRN(WORD_MESSAGE, "Message"),
++	static const tr_id_t prefixes[TEXT_PREFIXES] = { [TEXT_NAME] = TRN(LABEL_NAME, "Name"),
++		[TEXT_MESSAGE] = TRN(WORD_MESSAGE, "Message"), [TEXT_CALLSIGN] = TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
+ #if CONFIG_SATELLITE_TLE
+-		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(SATELLITE_2, "Satellite") };
+-#else
+-		TRN(TEXT_TITLE_CALLSIGN, "Callsign") };
++		[TEXT_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
++#endif
++#if CONFIG_PKT
++		[TEXT_COMMAND] = TRN(TEXT_TITLE_COMMAND, "Command"),
+ #endif
++	};
+ 	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
+ #if CONFIG_SATELLITE_TLE
+ 	static const tr_id_t satellite_titles[2][TEXT_MODES] = {
+@@ -2566,6 +2581,11 @@ static void text_draw(void)
+ 	} while (start_char < text_len + 1);
+ 
+ 	// TRN only marks the text for the catalog: tr() translates it where it is shown (list_draw did this before)
++#if CONFIG_PKT
++	if (text_prefix == TEXT_COMMAND)
++		ui_draw_hint(tr(TRN(TEXT_HINT_RUN, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK run" TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE)), false);
++	else
++#endif
+ 	if (text_prefix != TEXT_MESSAGE)
+ 		ui_draw_hint(tr(TRN(TEXT_HINT_KEEP, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK keep" TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE)), false);
+ 	else
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index c7f7db1..8ee8722 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -23,6 +23,7 @@
+ 
+ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)(void));	// ui_menus.c
+ void ui_menus_packet_text_key(const input_event_t *ev);
++void ui_menus_packet_command(char *target, uint8_t max, void (*done)(void));	// ui_menus.c
+ 
+ void item_num_set(ui_item_t *it, uint16_t n);	// ui_menus.c: 1-9, 0 for the 10th, the rest none
+ 
+@@ -338,7 +339,10 @@ static void pt_render(bool dim_sent, const char *title, const char *state, const
+ 			line[n++] = pt_text[at++];
+ 		line[n] = 0;
+ 		if (first) {
+-			kind = !dim_sent ? 3 : line[0] == '>' ? 1 : strncmp(line, "*** ", 4) == 0 ? 2 : 0;
++			kind = !dim_sent ? 3 : line[0] == '>' || strncmp(line, "cmd: ", 5) == 0 ? 1 :
++			       strncmp(line, "*** ", 4) == 0 ? 2 : 0;
++			if (kind == 1 && line[0] == 'c')
++				cur[0] = 0;	// a command typed on the radio: its replies in plain text, not a station's color
+ 			const char *sp = strrchr(line, ' ');
+ 			if (kind == 2 && strncmp(line + 4, "CONNECTED", 9) == 0 && sp != NULL && sp[1] != 0)
+ 				pt_copy(cur, sizeof cur, sp + 1);
+@@ -425,6 +429,13 @@ static void term_typed(void)
+ 	pt_follow = true;
+ }
+ 
++static void term_command(void)
++{
++	if (pt_typed[0] != 0)
++		ui_svc_pkt_command(pt_typed);	// "cmd: ..." and its replies go in the log
++	pt_follow = true;
++}
++
+ static void term_target(void)
+ {
+ 	if (pt_target[0] != 0 && !ui_svc_pkt_connect(pt_target))
+@@ -447,7 +458,8 @@ static void term_draw(void)
+ 		// "Terminal" alone at the top; "Disconnected" in the middle while the log is empty (its own "***
+ 		// DISCONNECTED" line says it after a session)
+ 		empty = TR(PACKET_STATE_DISCONNECTED, "Disconnected");
+-		hint = TR(PACKET_HINT_CONNECT, "OK connect  Back");
++		hint = TR(PACKET_HINT_CONNECT_CMD, TEXT_ALT_OPEN "OK connect  0-9 command  Back" TEXT_ALT_NEXT
++			"OK connect  0-9 cmd  Back" TEXT_ALT_CLOSE);
+ 		break;
+ 	case AX25_AWAITING_CONNECTION:
+ 		sb_str(&b, l.peer);
+@@ -482,6 +494,14 @@ static bool term_key(const input_event_t *ev)
+ 		ui_menus_packet_text_key(ev);
+ 		return true;
+ 	}
++	// Disconnected, the same opens a command line (the serial terminal's commands: C CALL V DIGI, DISPLAY, MYCALL ...)
++	if (l.state == AX25_DISCONNECTED && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 &&
++	    (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
++		pt_typed[0] = 0;
++		ui_menus_packet_command(pt_typed, sizeof pt_typed - 1u, term_command);
++		ui_menus_packet_text_key(ev);
++		return true;
++	}
+ 	if (ev->gesture != GESTURE_PRESS)
+ 		return false;
+ 	if (ev->action == ACT_SELECT) {
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index f46c541..35bcefe 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -5,6 +5,7 @@
+ #if CONFIG_APRS
+ #include "ui_svc_aprs.h"
+ #include "aprs/aprs_fmt.h"
++#include "aprs/aprs_host.h"
+ #include "ui_svc.h"
+ #include "board.h"
+ #include "storage/storage.h"
+@@ -96,6 +97,11 @@ bool ui_svc_pkt_send_raw(const char *line)
+ 	return aprs_l2_send(buf, n, hal_millis());
+ }
+ 
++void ui_svc_pkt_command(const char *line)
++{
++	aprs_host_radio_command(line);
++}
++
+ void ui_svc_pkt_disconnect(void)
+ {
+ 	aprs_l2_disconnect(hal_millis());
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index 8ce11e4..1314e08 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -43,6 +43,8 @@ void ui_svc_aprs_chat_seen(void);
+ // per frame heard) from *pos on, and the bytes ever written to each (a screen's "anything new?")
+ bool ui_svc_pkt_view(aprs_l2_view_t *v);
+ bool ui_svc_pkt_connect(const char *target);
++// A line of the serial terminal's commands (C CALL V DIGI, DISPLAY, MYCALL ...), typed in the radio's Terminal
++void ui_svc_pkt_command(const char *line);
+ uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max);	// aprs_pkt_stations: recent, then heard
+ uint8_t ui_svc_aprs_msg_recent(char out[][10], uint8_t max);	// aprs_msg_recent: the stations messaged last
+ bool ui_svc_pkt_send(const char *line);
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 3bfce9b..2f6edb8 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2077,6 +2077,57 @@ static void test_serial_terminal_mode(void)
+ 	(void)port_out_has("");
+ }
+ 
++// The radio's Terminal, disconnected: a typed line runs the serial terminal's commands, the line and its replies in the
++// link's log. MYCALL is for the session only (the saved Packet SSID stays); the serial port's own commands and the
++// monitor are refused; a serial terminal that had read everything doesn't get these lines
++static bool l2_log_has(uint32_t *pos, const char *needle)
++{
++	static uint8_t buf[2048];
++	uint16_t n = aprs_l2_log(pos, buf, sizeof(buf) - 1);
++	buf[n] = 0;
++	return strstr((const char *)buf, needle) != NULL;
++}
++
++static void test_radio_terminal_commands(void)
++{
++	reset();
++	aprs_set_test_call("Q1TST");
++	uint32_t l2, mon;
++	aprs_pkt_log_totals(&l2, &mon);
++	uint32_t pos = l2;
++	aprs_host_radio_command("disp");
++	CHECK(l2_log_has(&pos, "cmd: disp\r") && true);
++	pos = l2;
++	CHECK(l2_log_has(&pos, "MYCALL Q1TST"));
++	aprs_host_radio_command("my g4abc-5");
++	aprs_l2_view_t v;
++	aprs_l2_view(&v);
++	CHECK(strcmp(v.me, "G4ABC-5") == 0);
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	CHECK(c.pkt_ssid == 0);			// the saved SSID stays
++	aprs_host_radio_command("my 7");
++	aprs_l2_view(&v);
++	CHECK(strcmp(v.me, "Q1TST-7") == 0);
++	aprs_host_radio_command("my off");
++	aprs_l2_view(&v);
++	CHECK(strcmp(v.me, "Q1TST") == 0 || strcmp(v.me, "Q1TST-0") == 0);
++	aprs_host_radio_command("my 99");
++	CHECK(l2_log_has(&pos, "?Bad value"));
++	aprs_host_radio_command("quit");
++	CHECK(l2_log_has(&pos, "?Serial port only"));
++	aprs_host_radio_command("mon on");
++	CHECK(l2_log_has(&pos, "?Use Packet > Monitor") && !aprs_mon_on());
++	// The serial terminal, open and read to the end, skips the radio's lines
++	static const uint8_t ctrl_c = 0x03;
++	aprs_host_feed(&ctrl_c, 1, now);
++	(void)port_out_has("");
++	aprs_host_radio_command("disp");
++	CHECK(!port_out_has("MYCALL"));
++	aprs_host_feed((const uint8_t *)"QUIT\r", 5, now);
++	(void)port_out_has("");
++}
++
+ static void test_msg_recent(void)
+ {
+ 	reset();
+@@ -4292,6 +4343,7 @@ int main(void)
+ 	test_packet_stations();
+ 	test_msg_recent();
+ 	test_serial_terminal_mode();
++	test_radio_terminal_commands();
+ 	test_digi_mode();
+ #if CONFIG_APRS_CHAT
+ 	test_chat();
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 4afb9c1..b0ede9e 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -643,6 +643,23 @@ bool ui_svc_pkt_connect(const char *target)
+ 	return true;
+ }
+ 
++// A command typed in the Terminal (disconnected): the line and a few of the serial terminal's replies
++void ui_svc_pkt_command(const char *line)
++{
++	pkt_sim_put(false, "cmd: ");
++	pkt_sim_put(false, line);
++	pkt_sim_put(false, "\r");
++	if ((line[0] == 'c' || line[0] == 'C') && line[1] == ' ') {
++		if (!ui_svc_pkt_connect(line + 2))
++			pkt_sim_put(false, "?Can't connect (not a PACKET channel, or a bad callsign)\r");
++	} else if (strncasecmp(line, "disp", 4) == 0) {
++		pkt_sim_put(false, "MYCALL Q0SIM-7\rMODE 9600CI (C4FSK 9600)\rTXDELAY 30\rPACLEN 128\rMAXFRAME 4\r"
++			"FRACK 4\rRETRY 10\rMONITOR OFF\rLink: disconnected\r");
++	} else {
++		pkt_sim_put(false, "?EH\r");
++	}
++}
++
+ // The BBS's answer to a line (the mail client's commands)
+ static const struct {
+ 	uint16_t num;
