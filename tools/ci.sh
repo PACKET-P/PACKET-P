@@ -54,11 +54,12 @@ step_packet_tests() {
 }
 
 # The host tests the patch series touches: APRS and the packet modes (aprsRadioTestPkt and its variants), the radio
-# core, the settings layout (a settings_t change), the air interface, the debug link, the codeplug and the UI flows.
+# core, the settings layout (a settings_t change), the air interface, the debug link, the codeplug, the UI flows and
+# the wall clock (patch 0102).
 # Not the whole suite: nxdnEngineTest and p25TrunkTest don't link with P25/NXDN's soft modem as the patches leave it,
 # and check-run expects aprsRadioTestPktDiag in a run group (known, docs/RELEASE-AND-TEST-PLAN.md)
 RF_TESTS="aprsTest aprsRadioTest aprsRadioTestPkt aprsRadioTestPktGs aprsRadioTestPktNarrow radioCoreTest settingsTest \
-airSoftmodemTest debuglinkTest codeplugTest uiFlowTest"
+airSoftmodemTest debuglinkTest codeplugTest uiFlowTest clockTest"
 step_rf_tests() {
 	make -C build/rf/tests/host -j"$JOBS" $RF_TESTS
 	fail=0

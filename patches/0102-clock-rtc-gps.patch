@@ -1,0 +1,3224 @@
+diff --git a/Makefile b/Makefile
+index 7e8b8bf..8089ef3 100644
+--- a/Makefile
++++ b/Makefile
+@@ -126,6 +126,9 @@ endif
+ ifeq ($(CONFIG_PKT),y)
+ CORE_DIRS += core/pkt
+ endif
++ifeq ($(CONFIG_CLOCK),y)
++CORE_DIRS += core/time
++endif
+ ifeq ($(CONFIG_AIR),y)
+ CORE_DIRS += core/air core/fec
+ endif
+diff --git a/boards/dm32/board.c b/boards/dm32/board.c
+index 9c6ccf1..d86e846 100644
+--- a/boards/dm32/board.c
++++ b/boards/dm32/board.c
+@@ -154,6 +154,9 @@ const board_t board = {
+ #endif
+ #if CONFIG_GPS
+ 	.gps = &hrc_gps,	// CAP_GPS: the module is fitted, but say so only once it has been heard
++#endif
++#if CONFIG_CLOCK
++	.rtc = &hrc_rtc,	// the coin cell keeps it through power-off (unmeasured: docs/CLOCK-PLAN.md H4)
+ #endif
+ 	.system = &hrc_system,
+ 	.chip_reg = dm32_chip_reg,
+diff --git a/config/features.mk b/config/features.mk
+index b715b72..0ece7b5 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -326,6 +326,9 @@ CONFIG_APRS_CHAT ?= n
+ # the modem's 4FSK), GFSK 4800 and QPSK 3600 (FM audio), AFSK 1200 IL2P; the APRS setting "Modem" and KISS SETHW pick
+ # one. Needs APRS_RX; brings the air interface
+ CONFIG_PKT ?= n
++# A wall clock (DM32-packet, docs/CLOCK-PLAN.md): UTC kept in the board's RTC (board.rtc, hal_rtc.h), set from GPS,
++# the CPS, the debug link or Settings > Clock; local time from a zone and daylight saving rule (core/time)
++CONFIG_CLOCK ?= n
+ # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
+ # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
+ # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
+@@ -391,7 +394,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+diff --git a/core/app/app.c b/core/app/app.c
+index 28e7d83..d9fddaf 100644
+--- a/core/app/app.c
++++ b/core/app/app.c
+@@ -29,6 +29,9 @@
+ #include "ui/ui.h"
+ #include "ui/ui_svc.h"
+ #include "config.h"
++#if CONFIG_CLOCK
++#include "time/clock.h"
++#endif
+ #if CONFIG_HOSTLINK
+ #include "hostlink/hostlink.h"
+ #endif
+@@ -120,6 +123,12 @@ static void startup_task(void *arg)
+ 	board.radio->init();
+ 	radio_core_start();
+ 	input_start();
++#if CONFIG_CLOCK
++	// After radio_core_start (it hands the clock its lock), before the UI: the first screens have the time
++	clock_config(SETTINGS_FIELD(clock_tz_min), SETTINGS_FIELD(clock_dst),
++		     (SETTINGS_FIELD(clock_flags) & SETTINGS_CLOCK_NO_GPS) == 0);
++	clock_init(board.rtc, hal_millis());
++#endif
+ 	ui_start();
+ #if CONFIG_HOSTLINK
+ 	// The two fields read in place: a settings copy here would stay on this task's stack under the radio core's
+@@ -143,6 +152,9 @@ static void startup_task(void *arg)
+ 	for (;;) {
+ 		hal_delay_ms(HOUSEKEEPING_MS);
+ 		settings_poll(hal_millis());	// saves here, so no other task waits for the flash
++#if CONFIG_CLOCK
++		clock_poll(hal_millis());	// and the RTC's reads and writes (core/time/clock.c)
++#endif
+ 		storage_job_poll();		// and the codeplug writes the UI asks for (save to channel, factory reset)
+ 		accept_sync();
+ 		if (!board.power->switch_on() || radio_power_off_wanted()) {
+diff --git a/core/config.h b/core/config.h
+index 46c6cfa..f8d6084 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -346,6 +346,10 @@
+ #ifndef CONFIG_PKT
+ #define CONFIG_PKT			0
+ #endif
++// A wall clock in the board's RTC, set from GPS, the CPS, the debug link or the user (core/time, DM32-packet)
++#ifndef CONFIG_CLOCK
++#define CONFIG_CLOCK			0
++#endif
+ // DM32-packet bench commands (transmit waveform experiments) and the software modulator's extra figures
+ #ifndef CONFIG_PKT_BENCH
+ #define CONFIG_PKT_BENCH		0
+diff --git a/core/cps/cps_openfw.c b/core/cps/cps_openfw.c
+index 2e97781..7abe3f7 100644
+--- a/core/cps/cps_openfw.c
++++ b/core/cps/cps_openfw.c
+@@ -13,6 +13,10 @@
+ #include "codeplug/codeplug_kv.h"
+ #include "settings/settings.h"
+ #include "storage/storage.h"
++#if CONFIG_CLOCK
++#include "time/clock.h"
++#include "hal_time.h"
++#endif
+ 
+ #ifndef RFOUNDRY_GIT
+ #define RFOUNDRY_GIT "unknown"
+@@ -496,6 +500,12 @@ static void cmd_control(void)
+ 		case 2:		// save the settings and the VFOs (the image shows the live VFO anyway)
+ 			settings_flush();
+ 			break;
++#if CONFIG_CLOCK
++		case 7:		// set the clock: Unix time UTC, little endian, bytes 3-6 (open-firmware-cps.md)
++			(void)clock_set((uint32_t)req[3] | (uint32_t)req[4] << 8 | (uint32_t)req[5] << 16 |
++					(uint32_t)req[6] << 24, hal_millis(), CLOCK_SRC_CPS);
++			break;
++#endif
+ 		default:	// LEDs, AMBE mode, sound buffers, clock, wait: nothing to do here
+ 			break;
+ 		}
+diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
+index 744635a..1102f08 100644
+--- a/core/debuglink/debuglink.c
++++ b/core/debuglink/debuglink.c
+@@ -941,6 +941,12 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
+ 		return debuglink_cmd_chip_reg(req, len, out, cap);
+ 	case DL_CMD_HWOPT:
+ 		return debuglink_cmd_hwopt(req, len, out, cap);
++	case DL_CMD_CLOCK:
++#if CONFIG_CLOCK
++		return debuglink_cmd_clock(req, len, out, cap);
++#else
++		return status_only(out, DL_ST_UNAVAILABLE);
++#endif
+ 	case DL_CMD_SATELLITE:
+ 		return debuglink_cmd_satellite(req, len, out, cap);
+ #if CONFIG_AIR_RAW
+diff --git a/core/debuglink/debuglink.h b/core/debuglink/debuglink.h
+index 40b1550..5a045c5 100644
+--- a/core/debuglink/debuglink.h
++++ b/core/debuglink/debuglink.h
+@@ -254,6 +254,8 @@ size_t debuglink_cmd_watchdog(const uint8_t *req, uint16_t len, uint8_t *out, si
+ void debuglink_watchdog_service(void);
+ // The board's hardware options (debuglink_hwopt.c, docs/spec/debuglink.md 3.25, hal_hwopt.h): DL_CMD_HWOPT
+ size_t debuglink_cmd_hwopt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
++// DL_CMD_CLOCK: the wall clock and its RTC (debuglink_clock.c, CONFIG_CLOCK)
++size_t debuglink_cmd_clock(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+ // DL_CMD_SUPPORT: the support info (debuglink_support.c, CONFIG_SUPPORT_INFO)
+ size_t debuglink_cmd_support(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+ 
+diff --git a/core/debuglink/debuglink_clock.c b/core/debuglink/debuglink_clock.c
+new file mode 100644
+index 0000000..4943d08
+--- /dev/null
++++ b/core/debuglink/debuglink_clock.c
+@@ -0,0 +1,77 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The wall clock on the debug link (DL_CMD_CLOCK, CONFIG_CLOCK; DM32-packet docs/CLOCK-PLAN.md 7): read it with its
++// RTC and GPS counters, set it, clear it, and reach the RTC's registers for the bench checks.
++#include "config.h"
++#if CONFIG_CLOCK
++#include "board.h"
++#include "hal_time.h"
++#include "debuglink/debuglink.h"
++#include "debuglink/debuglink_proto.h"
++#include "debuglink/dl_fmt.h"
++#include "settings/settings.h"
++#include "time/clock.h"
++
++static size_t get(uint8_t *out, size_t cap)
++{
++	dl_text_t t;
++	out[0] = DL_ST_OK;
++	dl_text_init(&t, (char *)out + 1, cap - 1);
++	clock_now_t n;
++	bool valid = clock_now(&n);
++	dl_text(&t, "clock.built=1\nclock.valid=%u\n", valid ? 1u : 0u);
++	if (valid) {
++		civil_t c;
++		char d[12], h[12];
++		civil_split(n.unix_s + (uint32_t)clock_offset_s(n.unix_s), &c);
++		civil_fmt_date(d, &c);
++		civil_fmt_hms(h, &c);
++		dl_text(&t, "clock.unix=%lu\nclock.ms=%u\nclock.src=%u\nclock.age_s=%lu\nclock.local=%s %s\n",
++			(unsigned long)n.unix_s, n.ms, n.src, (unsigned long)n.age_s, d, h);
++	}
++	dl_text(&t, "clock.tz_min=%d\nclock.dst=%u\nclock.gps_sync=%u\n", SETTINGS_FIELD(clock_tz_min),
++		SETTINGS_FIELD(clock_dst), (SETTINGS_FIELD(clock_flags) & SETTINGS_CLOCK_NO_GPS) ? 0u : 1u);
++	clock_stats_t s;
++	clock_stats(&s);
++	dl_text(&t, "rtc.present=%u\nrtc.ok=%u\nrtc.reads=%lu\nrtc.writes=%lu\nrtc.errors=%lu\nrtc.off_ms=%ld\n"
++		"gps.seen=%lu\ngps.used=%lu\n", clock_rtc() != NULL ? 1u : 0u, s.rtc_ok ? 1u : 0u,
++		(unsigned long)s.rtc_reads, (unsigned long)s.rtc_writes, (unsigned long)s.rtc_errors, (long)s.rtc_off_ms,
++		(unsigned long)s.gps_seen, (unsigned long)s.gps_used);
++	return 1 + t.len;
++}
++
++size_t debuglink_cmd_clock(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
++{
++	if (len == 1 && req[0] == DL_CLOCK_OP_GET)
++		return get(out, cap);
++	if (len == 5 && req[0] == DL_CLOCK_OP_SET) {
++		uint32_t u = (uint32_t)req[1] | (uint32_t)req[2] << 8 | (uint32_t)req[3] << 16 | (uint32_t)req[4] << 24;
++		out[0] = clock_set(u, hal_millis(), CLOCK_SRC_HOST) ? DL_ST_OK : DL_ST_REFUSED;
++		return 1;
++	}
++	if (len == 1 && req[0] == DL_CLOCK_OP_CLEAR) {
++		clock_clear();
++		out[0] = DL_ST_OK;
++		return 1;
++	}
++	if ((len == 2 || len == 3) && req[0] == DL_CLOCK_OP_RAW) {
++		// On the debug link's task, not the housekeeping one: a bench access, with nothing else using I2C2 then but
++		// clock_poll's rare reads. Use it with the clock idle (no set pending)
++		const hal_rtc_t *r = clock_rtc();
++		uint8_t v = 0;
++		if (r == NULL || r->raw == NULL) {
++			out[0] = DL_ST_UNAVAILABLE;
++			return 1;
++		}
++		if (!r->raw(req[1], len == 3 ? (int16_t)req[2] : -1, &v)) {
++			out[0] = DL_ST_REFUSED;
++			return 1;
++		}
++		out[0] = DL_ST_OK;
++		out[1] = v;
++		return 2;
++	}
++	out[0] = DL_ST_BAD_ARG;
++	return 1;
++}
++#endif
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 4dc5703..0dd7259 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -42,6 +42,15 @@ enum {
+ 	DL_CMD_SATELLITE	= 0x26,	// selected satellite TLE records (debuglink_satellite.c; CONFIG_SATELLITE_TLE, 3.30)
+ 	DL_CMD_DETOUR		= 0x27,	// temporary settings a deadline reverts (CONFIG_DEBUGLINK_DMRIP; dl_dmrip.h, 7.4)
+ 	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
++	DL_CMD_CLOCK		= 0x29,	// the wall clock and its RTC: get, set, clear, raw (CONFIG_CLOCK; debuglink_clock.c)
++};
++
++// DL_CMD_CLOCK operations (first payload byte; DM32-packet docs/CLOCK-PLAN.md 7). Little endian
++enum {
++	DL_CLOCK_OP_GET		= 0,	// none -> key=value text: clock.*, rtc.*, gps.*
++	DL_CLOCK_OP_SET		= 1,	// unix u32 (UTC) -> none: set as a computer's time (refused before the image's day)
++	DL_CLOCK_OP_CLEAR	= 2,	// none -> none: no time, and the RTC marked not set
++	DL_CLOCK_OP_RAW		= 3,	// reg u8 [, value u8 to write] -> the register's value u8 (an RTC register, 0x00-0x17)
+ };
+ 
+ // DL_CMD_DMRIP operations (first payload byte; docs/spec/debuglink.md 7.5)
+diff --git a/core/position/position.c b/core/position/position.c
+index 7764942..15bc6a2 100644
+--- a/core/position/position.c
++++ b/core/position/position.c
+@@ -5,6 +5,9 @@
+ #include <string.h>
+ #include "position/position.h"
+ #include "position/nmea.h"
++#if CONFIG_CLOCK
++#include "time/clock.h"
++#endif
+ #include "board.h"
+ 
+ typedef struct {
+@@ -378,6 +381,18 @@ void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
+ 		UNLOCK();
+ 		return;
+ 	}
++#if CONFIG_CLOCK
++	if (x.kind == NMEA_RMC) {
++		// For the clock (core/time): only what passed the GPS-off rule above; it checks the time in its own poll
++		clock_rmc_t r = { x.fix, x.date_valid ? x.date : 0, 0, gps };
++		r.hms = x.utc_valid ? x.utc_hms : 0;
++		if (!x.utc_valid)
++			r.date = 0;
++		UNLOCK();
++		clock_rmc(&r, now_ms);
++		LOCK();
++	}
++#endif
+ #if CONFIG_GPS && CONFIG_POSITION_HOST
+ 	fix_t *f = gps ? &p.gps : &p.host;
+ #elif CONFIG_GPS
+diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
+index b205084..2e6dcc4 100644
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -29,6 +29,9 @@
+ #if CONFIG_POSITION
+ #include "position/position.h"
+ #endif
++#if CONFIG_CLOCK
++#include "time/clock.h"
++#endif
+ #if CONFIG_SATELLITE_TLE
+ #include "satellite/service.h"
+ #endif
+@@ -400,6 +403,9 @@ void radio_core_start(void)
+ #if CONFIG_POSITION
+ 	position_set_lock(copy_lock, copy_unlock);
+ #endif
++#if CONFIG_CLOCK
++	clock_set_lock(copy_lock, copy_unlock);
++#endif
+ #if CONFIG_DMR_DATA_CORE
+ 	dmrDataServiceSetLock(data_lock, data_unlock);
+ #endif
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+index 4dc774c..e75e392 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -30,7 +30,7 @@ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
+ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
+ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+ _Static_assert(offsetof(settings_t, aprs_chat_group) == 2u * SETTINGS_PAGE_BYTES, "page 2 starts at its first field");
+-_Static_assert(sizeof(settings_t) == 540, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(sizeof(settings_t) == 544, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+ 
+ static settings_t live;			// under the quick lock
+ static settings_t saved;		// what the newest record holds (or the defaults)
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index edbbbf9..5b7614f 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -290,6 +290,10 @@ typedef struct {
+ 	// callsign 6 characters NUL padded then the SSID; an empty callsign ends the list (appended: an older record has
+ 	// none)
+ 	uint8_t aprs_msg_recent[8][7];
++	// DM32-packet: the clock (core/time, docs/CLOCK-PLAN.md 4; appended: an older record reads 0, each one's default)
++	int16_t clock_tz_min;		// the time zone, minutes east of UTC in standard time: -720..840 in 15s, 0 = UTC
++	uint8_t clock_dst;		// the daylight saving rule, CIVIL_DST_*: 0 off, 1 EU, 2 US
++	uint8_t clock_flags;		// SETTINGS_CLOCK_*
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+@@ -301,6 +305,7 @@ typedef struct {
+ #define SETTINGS_PAGE_SHIFT	12	// a record's layout field: the page in bits 12-15, the layout in bits 0-11
+ // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
+ // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
++#define SETTINGS_CLOCK_NO_GPS		0x01u	// clock_flags: GPS doesn't set the clock (Settings > Clock > Sync from GPS off)
+ #define SETTINGS_PKT_BUSY_CARRIER	0x01u	// pkt_flags: a baseband mode's CSMA also waits for a carrier
+ #define SETTINGS_CP_ACCEPTED		0x01u
+ #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
+diff --git a/core/time/civil.c b/core/time/civil.c
+new file mode 100644
+index 0000000..0875d8a
+--- /dev/null
++++ b/core/time/civil.c
+@@ -0,0 +1,154 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Calendar dates and local time (civil.h). The date conversions are the well-known days-from-civil method (shifted
++// to a year starting in March, so February's leap day falls last), written here for 32-bit integers.
++#include "time/civil.h"
++
++#define DAY_S	86400u
++
++int32_t civil_days(int32_t y, uint32_t mo, uint32_t d)
++{
++	y -= mo <= 2u;
++	int32_t era = (y >= 0 ? y : y - 399) / 400;
++	uint32_t yoe = (uint32_t)(y - era * 400);				// 0..399
++	uint32_t mp = (mo + 9u) % 12u;						// March = 0
++	uint32_t doy = (153u * mp + 2u) / 5u + d - 1u;				// 0..365
++	uint32_t doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;		// 0..146096
++	return era * 146097 + (int32_t)doe - 719468;
++}
++
++void civil_from_days(int32_t days, civil_t *c)
++{
++	int32_t z = days + 719468;
++	int32_t era = (z >= 0 ? z : z - 146096) / 146097;
++	uint32_t doe = (uint32_t)(z - era * 146097);
++	uint32_t yoe = (doe - doe / 1460u + doe / 36524u - doe / 146096u) / 365u;
++	uint32_t doy = doe - (365u * yoe + yoe / 4u - yoe / 100u);
++	uint32_t mp = (5u * doy + 2u) / 153u;
++	c->d = (uint8_t)(doy - (153u * mp + 2u) / 5u + 1u);
++	c->mo = (uint8_t)(mp < 10u ? mp + 3u : mp - 9u);
++	c->y = (uint16_t)((int32_t)yoe + era * 400 + (c->mo <= 2u));
++	c->wday = (uint8_t)((uint32_t)(days % 7 + 11) % 7u);	// 1970-01-01 was a Thursday (4)
++}
++
++void civil_split(uint32_t unix_s, civil_t *c)
++{
++	civil_from_days((int32_t)(unix_s / DAY_S), c);
++	uint32_t t = unix_s % DAY_S;
++	c->h = (uint8_t)(t / 3600u);
++	c->mi = (uint8_t)(t / 60u % 60u);
++	c->s = (uint8_t)(t % 60u);
++}
++
++uint32_t civil_unix(const civil_t *c)
++{
++	return (uint32_t)civil_days(c->y, c->mo, c->d) * DAY_S + c->h * 3600u + c->mi * 60u + c->s;
++}
++
++bool civil_valid(const civil_t *c)
++{
++	static const uint8_t mdays[12] = { 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
++	if (c->y < 1970u || c->y > 2149u || c->mo < 1u || c->mo > 12u || c->d < 1u || c->d > mdays[c->mo - 1u] ||
++	    c->h > 23u || c->mi > 59u || c->s > 59u)
++		return false;
++	bool leap = (c->y % 4u == 0 && c->y % 100u != 0) || c->y % 400u == 0;
++	return !(c->mo == 2u && c->d == 29u && !leap);
++}
++
++// The day of the n-th (1..) Sunday of a month, or of its last (n = 0)
++static int32_t sunday(uint32_t y, uint32_t mo, uint32_t n)
++{
++	int32_t first = civil_days((int32_t)y, mo, 1);
++	int32_t sun = first + (int32_t)((7u - (uint32_t)((first % 7 + 11) % 7)) % 7u);	// the first Sunday
++	if (n != 0)
++		return sun + 7 * (int32_t)(n - 1u);
++	int32_t next = civil_days((int32_t)(mo == 12u ? y + 1u : y), mo == 12u ? 1u : mo + 1u, 1);
++	while (sun + 7 < next)
++		sun += 7;
++	return sun;
++}
++
++bool civil_dst_on(uint32_t utc, int16_t tz_min, uint8_t rule)
++{
++	civil_t c;
++	civil_split(utc, &c);
++	if (rule == CIVIL_DST_EU) {
++		uint32_t start = (uint32_t)sunday(c.y, 3, 0) * DAY_S + 3600u;	// 01:00 UTC
++		uint32_t end = (uint32_t)sunday(c.y, 10, 0) * DAY_S + 3600u;
++		return utc >= start && utc < end;
++	}
++	if (rule == CIVIL_DST_US) {
++		// In local standard time: from 02:00 on the second Sunday of March to 01:00 (02:00 daylight) on the first of
++		// November
++		uint32_t std = utc + (uint32_t)((int32_t)tz_min * 60);
++		civil_split(std, &c);
++		uint32_t start = (uint32_t)sunday(c.y, 3, 2) * DAY_S + 7200u;
++		uint32_t end = (uint32_t)sunday(c.y, 11, 1) * DAY_S + 3600u;
++		return std >= start && std < end;
++	}
++	return false;
++}
++
++int32_t civil_offset_s(uint32_t utc, int16_t tz_min, uint8_t rule)
++{
++	return (int32_t)tz_min * 60 + (civil_dst_on(utc, tz_min, rule) ? 3600 : 0);
++}
++
++uint32_t civil_local_to_utc(uint32_t local, int16_t tz_min, uint8_t rule)
++{
++	uint32_t std = local - (uint32_t)((int32_t)tz_min * 60);
++	uint32_t dst = std - 3600u;
++	return rule != CIVIL_DST_OFF && civil_dst_on(dst, tz_min, rule) ? dst : std;
++}
++
++static char *two(char *p, uint32_t v)
++{
++	p[0] = (char)('0' + v / 10u % 10u);
++	p[1] = (char)('0' + v % 10u);
++	return p + 2;
++}
++
++size_t civil_fmt_hm(char *buf, const civil_t *c)
++{
++	char *p = two(buf, c->h);
++	*p++ = ':';
++	p = two(p, c->mi);
++	*p = 0;
++	return (size_t)(p - buf);
++}
++
++size_t civil_fmt_hms(char *buf, const civil_t *c)
++{
++	size_t n = civil_fmt_hm(buf, c);
++	buf[n] = ':';
++	two(buf + n + 1, c->s);
++	buf[n + 3] = 0;
++	return n + 3;
++}
++
++size_t civil_fmt_date(char *buf, const civil_t *c)
++{
++	char *p = two(buf, c->y / 100u);
++	p = two(p, c->y % 100u);
++	*p++ = '-';
++	p = two(p, c->mo);
++	*p++ = '-';
++	p = two(p, c->d);
++	*p = 0;
++	return (size_t)(p - buf);
++}
++
++size_t civil_fmt_tz(char *buf, int16_t tz_min)
++{
++	uint32_t a = (uint32_t)(tz_min < 0 ? -tz_min : tz_min);
++	char *p = buf;
++	*p++ = 'U';
++	*p++ = 'T';
++	*p++ = 'C';
++	*p++ = tz_min < 0 ? '-' : '+';
++	p = two(p, a / 60u);
++	*p++ = ':';
++	p = two(p, a % 60u);
++	*p = 0;
++	return (size_t)(p - buf);
++}
+diff --git a/core/time/civil.h b/core/time/civil.h
+new file mode 100644
+index 0000000..4a6dfee
+--- /dev/null
++++ b/core/time/civil.h
+@@ -0,0 +1,47 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Calendar dates and local time for the clock (clock.h): Unix seconds to and from a date and time of day, the time
++// zone and the daylight saving rules (DM32-packet docs/CLOCK-PLAN.md 4). Pure C, no state.
++#ifndef TIME_CIVIL_H
++#define TIME_CIVIL_H
++
++#include <stdint.h>
++#include <stdbool.h>
++#include <stddef.h>
++
++typedef struct {
++	uint16_t y;		// 1970..2149
++	uint8_t mo, d;		// 1..12, 1..31
++	uint8_t h, mi, s;
++	uint8_t wday;		// 0 Sunday
++} civil_t;
++
++// Daylight saving rules: none, the EU's (last Sunday of March to the last of October, 01:00 UTC) and the US's (second
++// Sunday of March 02:00 to the first of November 02:00, local)
++enum { CIVIL_DST_OFF, CIVIL_DST_EU, CIVIL_DST_US, CIVIL_DST_COUNT };
++#define CIVIL_TZ_MIN	(-720)		// UTC-12:00
++#define CIVIL_TZ_MAX	840		// UTC+14:00, in 15 minute steps (+05:45, +12:45)
++
++// Days since 1970-01-01 of a date (month 1..12), and back
++int32_t civil_days(int32_t y, uint32_t mo, uint32_t d);
++void civil_from_days(int32_t days, civil_t *c);
++void civil_split(uint32_t unix_s, civil_t *c);
++uint32_t civil_unix(const civil_t *c);
++// The date is a real one (February 29th in leap years only), the time of day in range
++bool civil_valid(const civil_t *c);
++
++// Daylight saving in force at a UTC time, for a zone (minutes east of UTC, standard time) and rule
++bool civil_dst_on(uint32_t utc, int16_t tz_min, uint8_t rule);
++// Local time = UTC + this, seconds
++int32_t civil_offset_s(uint32_t utc, int16_t tz_min, uint8_t rule);
++// Local time (as if it were UTC) back to UTC. In the hour that repeats in the autumn, the first (daylight) one
++uint32_t civil_local_to_utc(uint32_t local, int16_t tz_min, uint8_t rule);
++
++// "14:05", "14:05:23", "2026-12-10", "UTC+05:45" (24 hours only). Each returns the length written; buf holds
++// at least 12 bytes
++size_t civil_fmt_hm(char *buf, const civil_t *c);
++size_t civil_fmt_hms(char *buf, const civil_t *c);
++size_t civil_fmt_date(char *buf, const civil_t *c);
++size_t civil_fmt_tz(char *buf, int16_t tz_min);
++
++#endif
+diff --git a/core/time/clock.c b/core/time/clock.c
+new file mode 100644
+index 0000000..8e27233
+--- /dev/null
++++ b/core/time/clock.c
+@@ -0,0 +1,412 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The wall clock (clock.h; DM32-packet docs/CLOCK-PLAN.md 2-3).
++//
++// The anchor (a Unix second true at a hal_millis() reading) is all the other tasks touch, under the lock. clock_poll
++// runs on the housekeeping task and alone talks to the RTC: it writes the RTC after a set, aligns the anchor to the
++// RTC's second at start, keeps the anchor on the RTC (a better crystal than the CPU's) while GPS isn't leading, and
++// applies the GPS rules: two agreeing sentences move the anchor; the RTC follows only an offset of 2 s or more seen
++// three times a minute apart, after 15 minutes of fix (the receiver's leap seconds) unless it is a minute or more,
++// and small corrections at most every 6 hours.
++#include "config.h"
++#if CONFIG_CLOCK
++#include <string.h>
++#include "time/clock.h"
++#include "hal_time.h"
++
++#ifndef RFOUNDRY_GIT_TIME
++#define RFOUNDRY_GIT_TIME 0u
++#endif
++#define DAY_S			86400u
++#define FLOOR_MIN_DAY		20089u		// 2025-01-01
++#define REBASE_MS		3600000u	// the anchor moves on hourly, far from hal_millis' 49-day wrap
++#define CHECK_MS		600000u		// the anchor checked against the RTC
++#define GPS_CHECK_MS		60000u		// ... and the RTC against GPS while it leads
++#define GPS_FRESH_MS		5000u		// GPS leads while its sentences keep coming
++#define GPS_SETTLE_MS		900000u		// 15 min of fix before a small RTC correction (leap seconds)
++#define GPS_SMALL_EVERY_MS	21600000u	// small corrections at most every 6 h
++#define GPS_BIG_S		60
++#define EDGE_MS			150u		// the RTC is loaded this soon after the anchor's second turns
++#define ALIGN_TICKS		15u		// polls watching for the RTC's second to turn, at start
++
++static void nolock(void) {}
++static void (*lock_fn)(void) = nolock, (*unlock_fn)(void) = nolock;
++#define LOCK()		lock_fn()
++#define UNLOCK()	unlock_fn()
++
++// Shared, under the lock
++static struct {
++	bool valid;
++	uint32_t base_unix, base_ms;	// base_unix was true at hal_millis() == base_ms
++	uint8_t src;
++	uint32_t set_ms;
++	bool write_rtc, clear_rtc;	// for clock_poll
++	bool rmc_new;
++	clock_rmc_t rmc;
++	uint32_t rmc_ms;
++	int16_t tz;
++	uint8_t dst;
++	bool gps_sync;
++	bool rtc_ok;
++} s;
++
++// clock_poll's own
++static const hal_rtc_t *rtc;
++static uint8_t align_left;
++static uint32_t align_unix;
++static uint32_t check_ms, rebase_ms;
++static bool cand_ok;
++static int64_t cand_key;		// a candidate's Unix ms at hal_millis() 0: two agreeing ones are a pair
++static uint32_t cand_ms, fix_since_ms, gps_lead_ms, small_write_ms;
++static bool gps_leads;
++static int32_t off_last;
++static uint8_t off_count;
++static clock_stats_t st;
++
++void clock_set_lock(void (*lock)(void), void (*unlock)(void))
++{
++	lock_fn = lock != NULL ? lock : nolock;
++	unlock_fn = unlock != NULL ? unlock : nolock;
++}
++
++uint32_t clock_floor_unix(void)
++{
++	uint32_t day = (uint32_t)(RFOUNDRY_GIT_TIME / DAY_S);
++	return ((day > FLOOR_MIN_DAY ? day : FLOOR_MIN_DAY) - 1u) * DAY_S;
++}
++
++void clock_config(int16_t tz_min, uint8_t dst, bool gps_sync)
++{
++	if (tz_min < CIVIL_TZ_MIN || tz_min > CIVIL_TZ_MAX || tz_min % 15 != 0)
++		tz_min = 0;
++	LOCK();
++	s.tz = tz_min;
++	s.dst = dst < CIVIL_DST_COUNT ? dst : CIVIL_DST_OFF;
++	s.gps_sync = gps_sync;
++	UNLOCK();
++}
++
++// Under the lock
++static void anchor(uint32_t unix_s, uint32_t at_ms, uint8_t src, uint32_t now_ms)
++{
++	s.valid = true;
++	s.base_unix = unix_s;
++	s.base_ms = at_ms;
++	s.src = src;
++	s.set_ms = now_ms;
++}
++
++static void read_anchor(uint32_t now_ms, clock_now_t *o)
++{
++	uint32_t el = now_ms - s.base_ms;
++	o->unix_s = s.base_unix + el / 1000u;
++	o->ms = (uint16_t)(el % 1000u);
++	o->src = s.src;
++	o->age_s = (now_ms - s.set_ms) / 1000u;
++}
++
++bool clock_now(clock_now_t *out)
++{
++	uint32_t now = hal_millis();
++	LOCK();
++	bool ok = s.valid;
++	if (ok)
++		read_anchor(now, out);
++	UNLOCK();
++	return ok;
++}
++
++uint32_t clock_unix(void)
++{
++	clock_now_t n;
++	return clock_now(&n) ? n.unix_s : 0;
++}
++
++uint64_t clock_unix_ms(void)
++{
++	clock_now_t n;
++	return clock_now(&n) ? (uint64_t)n.unix_s * 1000u + n.ms : 0;
++}
++
++uint32_t clock_unix_at(uint32_t ms)
++{
++	uint32_t now = hal_millis();
++	clock_now_t n;
++	if (!clock_now(&n))
++		return 0;
++	uint32_t ago_s = (now - ms) / 1000u;
++	return ago_s < n.unix_s ? n.unix_s - ago_s : 0;
++}
++
++int32_t clock_offset_s(uint32_t utc)
++{
++	LOCK();
++	int16_t tz = s.tz;
++	uint8_t dst = s.dst;
++	UNLOCK();
++	return civil_offset_s(utc, tz, dst);
++}
++
++uint32_t clock_local_to_utc(uint32_t local)
++{
++	LOCK();
++	int16_t tz = s.tz;
++	uint8_t dst = s.dst;
++	UNLOCK();
++	return civil_local_to_utc(local, tz, dst);
++}
++
++bool clock_local(civil_t *out, clock_now_t *now)
++{
++	clock_now_t n;
++	if (!clock_now(&n))
++		return false;
++	civil_split(n.unix_s + (uint32_t)clock_offset_s(n.unix_s), out);
++	if (now != NULL)
++		*now = n;
++	return true;
++}
++
++bool clock_set(uint32_t unix_s, uint32_t at_ms, uint8_t src)
++{
++	if (unix_s < clock_floor_unix() || src == CLOCK_SRC_NONE || src >= CLOCK_SRC_COUNT)
++		return false;
++	uint32_t now = hal_millis();
++	LOCK();
++	// The network's time is good to a few seconds at best: only when there is none, or only another network one
++	bool ok = src != CLOCK_SRC_NETWORK || !s.valid || s.src == CLOCK_SRC_NETWORK;
++	if (ok) {
++		anchor(unix_s, at_ms, src, now);
++		s.write_rtc = src != CLOCK_SRC_RTC && (src != CLOCK_SRC_NETWORK || !s.rtc_ok);
++	}
++	UNLOCK();
++	return ok;
++}
++
++void clock_clear(void)
++{
++	LOCK();
++	s.valid = false;
++	s.src = CLOCK_SRC_NONE;
++	s.write_rtc = false;
++	s.clear_rtc = true;
++	UNLOCK();
++}
++
++void clock_rmc(const clock_rmc_t *r, uint32_t now_ms)
++{
++	LOCK();
++	s.rmc = *r;
++	s.rmc_ms = now_ms;
++	s.rmc_new = true;
++	UNLOCK();
++}
++
++void clock_stats(clock_stats_t *out)
++{
++	LOCK();
++	st.rtc_ok = s.rtc_ok;
++	UNLOCK();
++	st.rtc_errors = rtc != NULL && rtc->errors != NULL ? rtc->errors() : 0;
++	*out = st;
++}
++
++const hal_rtc_t *clock_rtc(void) { return rtc; }
++
++static bool rtc_read(uint32_t *t)
++{
++	if (rtc == NULL)
++		return false;
++	st.rtc_reads++;
++	return rtc->read(t);
++}
++
++static void set_rtc_ok(bool ok)
++{
++	LOCK();
++	s.rtc_ok = ok;
++	UNLOCK();
++}
++
++void clock_init(const hal_rtc_t *board_rtc, uint32_t now_ms)
++{
++	rtc = board_rtc;
++	check_ms = rebase_ms = now_ms;
++	uint32_t t;
++	if (rtc_read(&t) && t >= clock_floor_unix()) {
++		LOCK();
++		if (!s.valid)		// a set that came first stands
++			anchor(t, now_ms, CLOCK_SRC_RTC, now_ms);
++		s.rtc_ok = true;
++		UNLOCK();
++		align_left = ALIGN_TICKS;	// the RTC has no sub-second readout: find its second's edge
++		align_unix = t;
++	}
++}
++
++// ddmmyy + hhmmss as Unix time; false for what can't be a real time now
++static bool rmc_unix(const clock_rmc_t *r, uint32_t *out)
++{
++	civil_t c = { 0 };
++	c.d = (uint8_t)(r->date / 10000u);
++	c.mo = (uint8_t)(r->date / 100u % 100u);
++	c.y = (uint16_t)(2000u + r->date % 100u);
++	c.h = (uint8_t)(r->hms / 10000u);
++	c.mi = (uint8_t)(r->hms / 100u % 100u);
++	c.s = (uint8_t)(r->hms % 100u);
++	if (c.y < 2025u || c.y > 2099u || !civil_valid(&c))
++		return false;
++	*out = civil_unix(&c);
++	return *out >= clock_floor_unix();	// a GPS week rollover goes back about 19.6 years: below the floor
++}
++
++static void gps_candidate(const clock_rmc_t *r, uint32_t ms)
++{
++	uint32_t t;
++	if (!r->fix || r->date == 0 || !rmc_unix(r, &t))
++		return;
++	st.gps_seen++;
++	uint32_t at = ms - CLOCK_GPS_LATENCY_MS;
++	int64_t key = (int64_t)t * 1000 - (int64_t)at;
++	bool pair = cand_ok && (key - cand_key <= 1000 && cand_key - key <= 1000);
++	if (!cand_ok || ms - cand_ms > GPS_FRESH_MS)
++		fix_since_ms = ms;	// the fix starts (again)
++	cand_ok = true;
++	cand_key = key;
++	cand_ms = ms;
++	if (!pair)
++		return;
++	LOCK();
++	bool use = s.gps_sync;
++	if (use) {
++		anchor(t, at, r->gps ? CLOCK_SRC_GPS : CLOCK_SRC_HOST, ms);
++		if (!s.rtc_ok)
++			s.write_rtc = true;	// an RTC not set takes the first pair
++	}
++	UNLOCK();
++	if (use) {
++		st.gps_used++;
++		if (!gps_leads)
++			check_ms = ms - GPS_CHECK_MS;	// compare with the RTC at the next poll
++		gps_leads = true;
++		gps_lead_ms = ms;
++	}
++}
++
++// The RTC against GPS, once a minute while it leads (offset in whole seconds: the RTC has no finer readout)
++static void gps_rtc_rule(int32_t off, uint32_t now_ms)
++{
++	int32_t a = off < 0 ? -off : off;
++	if (a < 2) {
++		off_count = 0;
++		return;
++	}
++	int32_t d = off - off_last;
++	off_count = (uint8_t)(off_count != 0 && d >= -1 && d <= 1 ? off_count + 1u : 1u);
++	off_last = off;
++	if (off_count < 3)
++		return;
++	bool big = a >= GPS_BIG_S;
++	if (!big && now_ms - fix_since_ms < GPS_SETTLE_MS)
++		return;
++	if (!big && small_write_ms != 0 && now_ms - small_write_ms < GPS_SMALL_EVERY_MS)
++		return;
++	if (!big)
++		small_write_ms = now_ms != 0 ? now_ms : 1u;
++	off_count = 0;
++	LOCK();
++	s.write_rtc = true;
++	UNLOCK();
++}
++
++void clock_poll(uint32_t now_ms)
++{
++	LOCK();
++	bool rmc_new = s.rmc_new, clear = s.clear_rtc;
++	clock_rmc_t r = s.rmc;
++	uint32_t rmc_ms = s.rmc_ms;
++	s.rmc_new = false;
++	s.clear_rtc = false;
++	UNLOCK();
++
++	if (clear) {
++		if (rtc != NULL && rtc->invalidate != NULL)
++			rtc->invalidate();
++		set_rtc_ok(false);
++		align_left = 0;
++		gps_leads = cand_ok = false;
++		off_count = 0;
++		small_write_ms = 0;
++	}
++	if (rmc_new)
++		gps_candidate(&r, rmc_ms);
++	if (gps_leads && now_ms - gps_lead_ms > GPS_FRESH_MS)
++		gps_leads = false;
++
++	clock_now_t n;
++	LOCK();
++	bool valid = s.valid;
++	if (valid)
++		read_anchor(now_ms, &n);
++	if (valid && now_ms - rebase_ms >= REBASE_MS) {
++		s.base_unix = n.unix_s;
++		s.base_ms = now_ms - n.ms;
++		rebase_ms = now_ms;
++	}
++	bool write = valid && s.write_rtc && n.ms < EDGE_MS;	// just after the second turns
++	if (write)
++		s.write_rtc = false;
++	UNLOCK();
++	if (!valid)
++		return;
++
++	if (write && rtc != NULL) {
++		bool ok = rtc->write(n.unix_s);
++		st.rtc_writes++;
++		set_rtc_ok(ok);
++		align_left = 0;
++		check_ms = now_ms;
++		return;
++	}
++
++	if (align_left != 0) {
++		uint32_t t;
++		align_left--;
++		if (!rtc_read(&t)) {
++			align_left = 0;
++		} else if (t != align_unix) {
++			align_left = 0;
++			LOCK();
++			if (s.src == CLOCK_SRC_RTC) {
++				s.base_unix = t;	// the RTC's second turned between this poll and the last
++				s.base_ms = now_ms;
++			}
++			UNLOCK();
++		}
++		return;
++	}
++
++	if (rtc != NULL && now_ms - check_ms >= (gps_leads ? GPS_CHECK_MS : CHECK_MS)) {
++		check_ms = now_ms;
++		uint32_t t;
++		if (!rtc_read(&t)) {
++			set_rtc_ok(false);
++			LOCK();
++			s.write_rtc = true;	// lost or never set: give it the time in use
++			UNLOCK();
++			return;
++		}
++		set_rtc_ok(true);
++		int32_t off = (int32_t)(t - n.unix_s);
++		st.rtc_off_ms = off * 1000;
++		if (gps_leads) {
++			gps_rtc_rule(off, now_ms);
++		} else if (off >= 2 || off <= -2) {
++			LOCK();
++			if (!s.write_rtc)
++				s.base_unix += (uint32_t)off;	// the CPU's crystal drifted from the RTC's: follow the RTC
++			UNLOCK();
++		}
++	}
++}
++#endif
+diff --git a/core/time/clock.h b/core/time/clock.h
+new file mode 100644
+index 0000000..f6ec28c
+--- /dev/null
++++ b/core/time/clock.h
+@@ -0,0 +1,72 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The wall clock (CONFIG_CLOCK, DM32-packet docs/CLOCK-PLAN.md): UTC to the millisecond, from an anchor (a Unix time
++// that was true at a hal_millis() reading) set by the board's RTC at start, by GPS, the CPS, the debug link, the user
++// or the network. The RTC (board.rtc) keeps it through power-off; only clock_poll, on the housekeeping task, talks to
++// it, so the sets from other tasks only move the anchor and leave the RTC write to it.
++#ifndef TIME_CLOCK_H
++#define TIME_CLOCK_H
++
++#include <stdint.h>
++#include <stdbool.h>
++#include "hal_rtc.h"
++#include "time/civil.h"
++
++typedef enum {
++	CLOCK_SRC_NONE, CLOCK_SRC_RTC, CLOCK_SRC_GPS, CLOCK_SRC_CPS, CLOCK_SRC_HOST, CLOCK_SRC_USER, CLOCK_SRC_NETWORK,
++	CLOCK_SRC_COUNT
++} clock_src_t;
++
++typedef struct {
++	uint32_t unix_s;	// UTC
++	uint16_t ms;		// 0..999
++	uint8_t src;		// clock_src_t: what set the time in use
++	uint32_t age_s;		// since that set
++} clock_now_t;
++
++// The board GPS's RMC sentences, the parts the clock reads (position_nmea copies them in)
++typedef struct {
++	bool fix;		// status A
++	uint32_t date;		// ddmmyy, 0 unknown
++	uint32_t hms;		// hhmmss
++	bool gps;		// the board's module (false: NMEA from a host)
++} clock_rmc_t;
++
++typedef struct {
++	bool rtc_ok;		// the RTC holds a time we trust
++	uint32_t rtc_reads, rtc_writes, rtc_errors;
++	uint32_t gps_seen, gps_used;	// RMC candidates, and the agreeing pairs the time followed
++	int32_t rtc_off_ms;	// the RTC less the time in use at the last check (GPS leading), 0 unknown
++} clock_stats_t;
++
++// The sentence's delay after the second it names: no PPS, 9600 baud (unmeasured: docs/CLOCK-PLAN.md H8)
++#define CLOCK_GPS_LATENCY_MS	150u
++
++void clock_set_lock(void (*lock)(void), void (*unlock)(void));
++// The time zone (minutes east, standard time), the daylight saving rule (CIVIL_DST_*) and whether GPS may set the
++// clock: at start from the settings, then on each change
++void clock_config(int16_t tz_min, uint8_t dst, bool gps_sync);
++// At start, after the settings: the RTC's time, when it holds one (rtc NULL: none)
++void clock_init(const hal_rtc_t *rtc, uint32_t now_ms);
++// The housekeeping task's poll (100 ms): every RTC access happens here
++void clock_poll(uint32_t now_ms);
++
++bool clock_now(clock_now_t *out);	// false: no time (show none, stamp none)
++uint32_t clock_unix(void);		// 0 = none
++uint64_t clock_unix_ms(void);		// 0 = none
++uint32_t clock_unix_at(uint32_t ms);	// a hal_millis() stamp from this power cycle as Unix time, 0 = none
++// Local time now, after the zone and daylight saving; false when there is no time
++bool clock_local(civil_t *out, clock_now_t *now);
++int32_t clock_offset_s(uint32_t utc);	// local = utc + this
++uint32_t clock_local_to_utc(uint32_t local);
++
++// unix_s was the time at hal_millis() == at_ms. False when refused: before the image's day, or a network time while
++// a better one is in use
++bool clock_set(uint32_t unix_s, uint32_t at_ms, uint8_t src);
++void clock_clear(void);			// no time, and the RTC marked not set (debug link, tests)
++void clock_rmc(const clock_rmc_t *r, uint32_t now_ms);	// any task: a sentence, checked later in clock_poll
++void clock_stats(clock_stats_t *out);
++const hal_rtc_t *clock_rtc(void);	// the board's RTC the clock was started with (debug link raw access), or NULL
++uint32_t clock_floor_unix(void);	// times before this are refused (the image's day)
++
++#endif
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 6bb3473..836f622 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1332,6 +1332,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+ msgstr "Un grupo: letras y dígitos"
+ 
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_RTC"
++msgid "Clock chip"
++msgstr "Chip de reloj"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_HOST"
++msgid "Computer"
++msgstr "Ordenador"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_USER"
++msgid "By hand"
++msgstr "A mano"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_NETWORK"
++msgid "Network"
++msgstr "Red"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_TIME"
++msgid "Time"
++msgstr "Hora"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_LABEL_DATE"
++msgid "Date"
++msgstr "Fecha"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_LABEL_SET_BY"
++msgid "Set by"
++msgstr "Fijada por"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++msgctxt "VALUE_NOT_SET"
++msgid "Not set"
++msgstr "Sin definir"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_DATE_FIRST"
++msgid "Set the date first"
++msgstr "Fija primero la fecha"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_WHOLE_DATE"
++msgid "Type the whole date"
++msgstr "Escribe la fecha entera"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_REFUSED"
++msgid "Not a date the clock takes"
++msgstr "El reloj no acepta esa fecha"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_SET"
++msgid "Clock set"
++msgstr "Reloj ajustado"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_TIME_RANGE"
++msgid "Up to 23:59"
++msgstr "Hasta 23:59"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_DATE_RANGE"
++msgid "Not a real date"
++msgstr "No es una fecha real"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c
++msgctxt "CLOCK_TITLE"
++msgid "Clock"
++msgstr "Reloj"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++msgctxt "HINT_OK_CHANGE_BACK"
++msgid "OK change  Back"
++msgstr "OK cambiar  Atrás"
++
+ #: core/ui/ui_dual.c core/ui/ui_screens.c
+ msgctxt "HOME_CHIP_AIR_BAND_AM"
+ msgid "Air Band AM"
+@@ -3302,11 +3382,6 @@ msgctxt "MYID_LABEL_DMR_ID"
+ msgid "DMR ID"
+ msgstr "ID DMR"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_position.c
+-msgctxt "VALUE_NOT_SET"
+-msgid "Not set"
+-msgstr "Sin definir"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "SET_ROW_CALLSIGN_AND_NAME"
+ msgid "Callsign & name"
+@@ -4492,6 +4567,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
+ msgid "Freq trim"
+ msgstr "Ajuste frec"
+ 
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_TIME_ZONE"
++msgid "Time zone"
++msgstr "Zona horaria"
++
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_DST"
++msgid "Daylight saving"
++msgstr "Horario de verano"
++
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_GPS_SYNC"
++msgid "Sync from GPS"
++msgstr "Sincronizar con GPS"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_ROW_SOUND"
+ msgid "Sound"
+@@ -4732,11 +4822,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
+ msgid "Settings are saved as you change them"
+ msgstr "Los ajustes se guardan al cambiarlos"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_position.c
+-msgctxt "HINT_OK_CHANGE_BACK"
+-msgid "OK change  Back"
+-msgstr "OK cambiar  Atrás"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "RESET_ROW_KEEP"
+ msgid "No, keep settings"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 02d1e8b..7d0dec9 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1332,6 +1332,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+ msgstr "Un groupe : lettres et chiffres"
+ 
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_RTC"
++msgid "Clock chip"
++msgstr "Puce horloge"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_HOST"
++msgid "Computer"
++msgstr "Ordinateur"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_USER"
++msgid "By hand"
++msgstr "À la main"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_NETWORK"
++msgid "Network"
++msgstr "Réseau"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_TIME"
++msgid "Time"
++msgstr "Heure"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_LABEL_DATE"
++msgid "Date"
++msgstr "Date"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_LABEL_SET_BY"
++msgid "Set by"
++msgstr "Réglée par"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++msgctxt "VALUE_NOT_SET"
++msgid "Not set"
++msgstr "Non défini"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_DATE_FIRST"
++msgid "Set the date first"
++msgstr "Réglez d'abord la date"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_WHOLE_DATE"
++msgid "Type the whole date"
++msgstr "Tapez la date entière"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_REFUSED"
++msgid "Not a date the clock takes"
++msgstr "Date refusée par l'horloge"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_SET"
++msgid "Clock set"
++msgstr "Horloge réglée"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_TIME_RANGE"
++msgid "Up to 23:59"
++msgstr "Jusqu'à 23:59"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_DATE_RANGE"
++msgid "Not a real date"
++msgstr "Date impossible"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c
++msgctxt "CLOCK_TITLE"
++msgid "Clock"
++msgstr "Horloge"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++msgctxt "HINT_OK_CHANGE_BACK"
++msgid "OK change  Back"
++msgstr "OK modif  Retour"
++
+ #: core/ui/ui_dual.c core/ui/ui_screens.c
+ msgctxt "HOME_CHIP_AIR_BAND_AM"
+ msgid "Air Band AM"
+@@ -3302,11 +3382,6 @@ msgctxt "MYID_LABEL_DMR_ID"
+ msgid "DMR ID"
+ msgstr "ID DMR"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_position.c
+-msgctxt "VALUE_NOT_SET"
+-msgid "Not set"
+-msgstr "Non défini"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "SET_ROW_CALLSIGN_AND_NAME"
+ msgid "Callsign & name"
+@@ -4492,6 +4567,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
+ msgid "Freq trim"
+ msgstr "Ajustement fréq."
+ 
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_TIME_ZONE"
++msgid "Time zone"
++msgstr "Fuseau horaire"
++
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_DST"
++msgid "Daylight saving"
++msgstr "Heure d'été"
++
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_GPS_SYNC"
++msgid "Sync from GPS"
++msgstr "Synchro GPS"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_ROW_SOUND"
+ msgid "Sound"
+@@ -4732,11 +4822,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
+ msgid "Settings are saved as you change them"
+ msgstr "Sauvegarde auto param"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_position.c
+-msgctxt "HINT_OK_CHANGE_BACK"
+-msgid "OK change  Back"
+-msgstr "OK modif  Retour"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "RESET_ROW_KEEP"
+ msgid "No, keep settings"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 3383a55..f6ba8eb 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1332,6 +1332,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+ msgstr "Un gruppo: lettere e cifre"
+ 
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_RTC"
++msgid "Clock chip"
++msgstr "Chip orologio"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_HOST"
++msgid "Computer"
++msgstr "Computer"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_USER"
++msgid "By hand"
++msgstr "A mano"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_NETWORK"
++msgid "Network"
++msgstr "Rete"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_TIME"
++msgid "Time"
++msgstr "Ora"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_LABEL_DATE"
++msgid "Date"
++msgstr "Data"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_LABEL_SET_BY"
++msgid "Set by"
++msgstr "Impostata da"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++msgctxt "VALUE_NOT_SET"
++msgid "Not set"
++msgstr "Non impostato"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_DATE_FIRST"
++msgid "Set the date first"
++msgstr "Imposta prima la data"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_WHOLE_DATE"
++msgid "Type the whole date"
++msgstr "Scrivi la data intera"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_REFUSED"
++msgid "Not a date the clock takes"
++msgstr "Data non accettata"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_SET"
++msgid "Clock set"
++msgstr "Orologio impostato"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_TIME_RANGE"
++msgid "Up to 23:59"
++msgstr "Fino a 23:59"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_DATE_RANGE"
++msgid "Not a real date"
++msgstr "Data non valida"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c
++msgctxt "CLOCK_TITLE"
++msgid "Clock"
++msgstr "Orologio"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++msgctxt "HINT_OK_CHANGE_BACK"
++msgid "OK change  Back"
++msgstr "OK cambia  Indietro"
++
+ #: core/ui/ui_dual.c core/ui/ui_screens.c
+ msgctxt "HOME_CHIP_AIR_BAND_AM"
+ msgid "Air Band AM"
+@@ -3302,11 +3382,6 @@ msgctxt "MYID_LABEL_DMR_ID"
+ msgid "DMR ID"
+ msgstr "ID DMR"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_position.c
+-msgctxt "VALUE_NOT_SET"
+-msgid "Not set"
+-msgstr "Non impostato"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "SET_ROW_CALLSIGN_AND_NAME"
+ msgid "Callsign & name"
+@@ -4492,6 +4567,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
+ msgid "Freq trim"
+ msgstr "Trim freq."
+ 
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_TIME_ZONE"
++msgid "Time zone"
++msgstr "Fuso orario"
++
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_DST"
++msgid "Daylight saving"
++msgstr "Ora legale"
++
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_GPS_SYNC"
++msgid "Sync from GPS"
++msgstr "Sincronizza da GPS"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_ROW_SOUND"
+ msgid "Sound"
+@@ -4732,11 +4822,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
+ msgid "Settings are saved as you change them"
+ msgstr "Le impostazioni si salvano al cambio"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_position.c
+-msgctxt "HINT_OK_CHANGE_BACK"
+-msgid "OK change  Back"
+-msgstr "OK cambia  Indietro"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "RESET_ROW_KEEP"
+ msgid "No, keep settings"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index ef7b871..880803c 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1334,6 +1334,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+ msgstr "组名：ABC和数字"
+ 
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_RTC"
++msgid "Clock chip"
++msgstr "RTC"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_HOST"
++msgid "Computer"
++msgstr "电脑"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_USER"
++msgid "By hand"
++msgstr "用户"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_SRC_NETWORK"
++msgid "Network"
++msgstr "网络"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_TIME"
++msgid "Time"
++msgstr "时间"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_LABEL_DATE"
++msgid "Date"
++msgstr "日期"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_LABEL_SET_BY"
++msgid "Set by"
++msgstr "来源"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++msgctxt "VALUE_NOT_SET"
++msgid "Not set"
++msgstr "未设置"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_DATE_FIRST"
++msgid "Set the date first"
++msgstr "请先设置日期"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_WHOLE_DATE"
++msgid "Type the whole date"
++msgstr "请输入全部日期"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_REFUSED"
++msgid "Not a date the clock takes"
++msgstr "时钟不接受该日期"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_SET"
++msgid "Clock set"
++msgstr "时钟已设置"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_TIME_RANGE"
++msgid "Up to 23:59"
++msgstr "最大 23:59"
++
++#: core/ui/ui_clock.c
++msgctxt "CLOCK_TOAST_DATE_RANGE"
++msgid "Not a real date"
++msgstr "日期无效"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c
++msgctxt "CLOCK_TITLE"
++msgid "Clock"
++msgstr "时钟"
++
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++msgctxt "HINT_OK_CHANGE_BACK"
++msgid "OK change  Back"
++msgstr "OK 改  返回"
++
+ #: core/ui/ui_dual.c core/ui/ui_screens.c
+ msgctxt "HOME_CHIP_AIR_BAND_AM"
+ msgid "Air Band AM"
+@@ -3304,11 +3384,6 @@ msgctxt "MYID_LABEL_DMR_ID"
+ msgid "DMR ID"
+ msgstr "DMR ID"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_position.c
+-msgctxt "VALUE_NOT_SET"
+-msgid "Not set"
+-msgstr "未设置"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "SET_ROW_CALLSIGN_AND_NAME"
+ msgid "Callsign & name"
+@@ -4494,6 +4569,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
+ msgid "Freq trim"
+ msgstr "频率微调"
+ 
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_TIME_ZONE"
++msgid "Time zone"
++msgstr "时区"
++
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_DST"
++msgid "Daylight saving"
++msgstr "夏令时"
++
++#: core/ui/ui_menus.c
++msgctxt "CLOCK_LABEL_GPS_SYNC"
++msgid "Sync from GPS"
++msgstr "GPS 同步"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_ROW_SOUND"
+ msgid "Sound"
+@@ -4734,11 +4824,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
+ msgid "Settings are saved as you change them"
+ msgstr "设置更改即保存"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_position.c
+-msgctxt "HINT_OK_CHANGE_BACK"
+-msgid "OK change  Back"
+-msgstr "OK 改  返回"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "RESET_ROW_KEEP"
+ msgid "No, keep settings"
+diff --git a/core/ui/ui_clock.c b/core/ui/ui_clock.c
+new file mode 100644
+index 0000000..62052b0
+--- /dev/null
++++ b/core/ui/ui_clock.c
+@@ -0,0 +1,212 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Settings > Clock > Time (CONFIG_CLOCK, DM32-packet docs/CLOCK-PLAN.md 5): the local time and date, and what set
++// them. OK on Time or Date opens it for typing: the digits fill "hh:mm" or "YYYY-MM-DD" from the left, BACK takes
++// the last one back (or leaves, with none typed), OK sets the clock by hand. Time keeps the date, and its seconds
++// start at 0; Date keeps the time of day. The time is local: the zone and daylight saving are applied.
++#include "config.h"
++#if CONFIG_CLOCK
++#include "ui_nav.h"
++#include "ui_svc.h"
++#include "fmt.h"
++#include "i18n.h"
++
++enum { CK_TIME, CK_DATE, CK_SRC, CK_COUNT };
++#define DIGITS_MAX	8u
++
++static bool ck_editing;
++static uint8_t ck_n;			// digits typed
++static char ck_digits[DIGITS_MAX];
++
++static uint8_t ck_total(uint16_t row) { return row == CK_TIME ? 4u : 8u; }
++
++static uint32_t ck_num(uint8_t from, uint8_t count)
++{
++	uint32_t v = 0;
++	for (uint8_t k = from; k < from + count; k++)
++		v = v * 10u + (k < ck_n ? (uint32_t)(ck_digits[k] - '0') : 0u);
++	return v;
++}
++
++static void two(sbuf_t *b, uint32_t v)
++{
++	sb_chr(b, (char)('0' + v / 10u % 10u));
++	sb_chr(b, (char)('0' + v % 10u));
++}
++
++// The editor: the digits typed, underscores for the rest
++static void ck_typed(sbuf_t *b, uint16_t row)
++{
++	static const char time_fmt[] = "##:##", date_fmt[] = "####-##-##";
++	const char *f = row == CK_TIME ? time_fmt : date_fmt;
++	uint8_t k = 0;
++	for (; *f; f++) {
++		if (*f != '#') {
++			sb_chr(b, *f);
++		} else {
++			sb_chr(b, k < ck_n ? ck_digits[k] : '_');
++			k++;
++		}
++	}
++}
++
++static const char *src_name(uint8_t src)
++{
++	switch (src) {
++	case 1: return TR(CLOCK_SRC_RTC, "Clock chip");
++	case 2: return "GPS";
++	case 3: return "CPS";
++	case 4: return TR(CLOCK_SRC_HOST, "Computer");
++	case 5: return TR(CLOCK_SRC_USER, "By hand");
++	case 6: return TR(CLOCK_SRC_NETWORK, "Network");
++	default: return "-";
++	}
++}
++
++static uint16_t ck_count(void) { return CK_COUNT; }
++
++static void ck_item(uint16_t i, ui_item_t *it)
++{
++	static const tr_id_t names[] = {
++		TRN(CLOCK_LABEL_TIME, "Time"), TRN(CLOCK_LABEL_DATE, "Date"), TRN(CLOCK_LABEL_SET_BY, "Set by"),
++	};
++	str_copy(it->label, sizeof it->label, tr(names[i]));
++	it->num = (char)('1' + i);
++	sbuf_t b;
++	sb_init(&b, it->value, sizeof it->value);
++	if (ck_editing && i == ui_frame()->focus) {
++		ck_typed(&b, i);
++		it->flags |= UI_ITEM_EDIT;
++		return;
++	}
++	ui_clock_t c;
++	if (!ui_svc_clock(&c)) {
++		sb_str(&b, i == CK_SRC ? "-" : TR(VALUE_NOT_SET, "Not set"));
++		return;
++	}
++	if (i == CK_TIME) {
++		two(&b, c.h);
++		sb_chr(&b, ':');
++		two(&b, c.mi);
++		sb_chr(&b, ':');
++		two(&b, c.s);
++	} else if (i == CK_DATE) {
++		two(&b, c.y / 100u);
++		two(&b, c.y % 100u);
++		sb_chr(&b, '-');
++		two(&b, c.mo);
++		sb_chr(&b, '-');
++		two(&b, c.d);
++	} else {
++		sb_str(&b, src_name(c.src));
++		it->flags |= UI_ITEM_DIM;	// shown, not changed
++	}
++}
++
++static bool ck_save(uint16_t row)
++{
++	ui_clock_t c;
++	bool have = ui_svc_clock(&c);
++	if (row == CK_TIME) {
++		if (!have) {
++			ui_toast(TR(CLOCK_TOAST_DATE_FIRST, "Set the date first"));
++			return false;
++		}
++		c.h = (uint8_t)ck_num(0, 2);
++		c.mi = (uint8_t)ck_num(2, 2);
++		c.s = 0;
++	} else {
++		if (ck_n < 8u) {
++			ui_toast(TR(CLOCK_TOAST_WHOLE_DATE, "Type the whole date"));
++			return false;
++		}
++		if (!have)
++			c.h = c.mi = c.s = 0;
++		c.y = (uint16_t)ck_num(0, 4);
++		c.mo = (uint8_t)ck_num(4, 2);
++		c.d = (uint8_t)ck_num(6, 2);
++	}
++	if (!ui_svc_clock_set(&c)) {
++		ui_toast(TR(CLOCK_TOAST_REFUSED, "Not a date the clock takes"));
++		return false;
++	}
++	ui_toast(TR(CLOCK_TOAST_SET, "Clock set"));
++	return true;
++}
++
++static void ck_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	if (i == CK_SRC)
++		return;
++	if (!ck_editing) {
++		ck_editing = true;
++		ck_n = 0;
++	} else if (ck_n == 0 || ck_save(i)) {
++		ck_editing = false;	// nothing typed: no change
++	}
++	ui_dirty();
++}
++
++// A digit refused as typed: past 23:59, a month past 12, a day past 31
++static bool ck_digit_ok(uint16_t row, uint8_t at, char d)
++{
++	uint8_t v = (uint8_t)(d - '0');
++	if (row == CK_TIME) {
++		if (at == 0)
++			return v <= 2u;
++		if (at == 1)
++			return ck_digits[0] < '2' || v <= 3u;
++		return at != 2 || v <= 5u;
++	}
++	if (at == 4)
++		return v <= 1u;
++	if (at == 5)
++		return ck_digits[4] == '0' ? v >= 1u : v <= 2u;
++	if (at == 6)
++		return v <= 3u;
++	if (at == 7)
++		return ck_digits[6] == '0' ? v >= 1u : ck_digits[6] < '3' || v <= 1u;
++	return true;
++}
++
++static bool ck_key(const input_event_t *ev)
++{
++	uint16_t row = ui_frame()->focus;
++	if (!ck_editing)
++		return false;
++	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
++	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
++		char d = (char)('0' + (ev->action - ACT_DIGIT_0));
++		if (ck_n < ck_total(row)) {
++			if (ck_digit_ok(row, ck_n, d))
++				ck_digits[ck_n++] = d;
++			else
++				ui_toast(row == CK_TIME ? TR(CLOCK_TOAST_TIME_RANGE, "Up to 23:59") :
++					 TR(CLOCK_TOAST_DATE_RANGE, "Not a real date"));
++		}
++		ui_dirty();
++		return true;
++	}
++	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
++		if (ck_n != 0)
++			ck_n--;
++		else
++			ck_editing = false;
++		ui_dirty();
++		return true;
++	}
++	if ((ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) && press)
++		return true;	// the focus stays on the row being typed
++	return false;	// OK: ck_select saves
++}
++
++static void ck_enter(void) { ck_editing = false; }
++
++const ui_scr_def_t ui_clock_screen = {
++	.name = "clock", .flags = SF_LIST | SF_NUMBERED,
++	.prefix = TRN(CLOCK_TITLE, "Clock"),
++	.hint = TRN(HINT_OK_CHANGE_BACK, "OK change  Back"),
++	.count = ck_count, .item = ck_item, .select = ck_select, .key = ck_key, .enter = ck_enter,
++};
++#endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index f360cef..5d6298b 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -72,6 +72,7 @@ extern const ui_scr_def_t ui_pkt_mail_screen, ui_pkt_mail_read_screen, ui_pkt_li
+ #endif
+ #if CONFIG_POSITION
+ extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
++extern const ui_scr_def_t ui_clock_screen;	// ui_clock.c (CONFIG_CLOCK)
+ #endif
+ extern const ui_scr_def_t ui_gps_screen;	// ui_gps.c
+ #if CONFIG_SATELLITE_TLE
+@@ -6912,7 +6913,7 @@ static const ui_scr_def_t tools_screen = {
+ 
+ typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
+ enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
+-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
++	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE, SA_CLOCK };	// signaling tone steps, by sig_event_t
+ 
+ typedef struct {
+ 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
+@@ -7420,6 +7421,19 @@ static const set_item_t s_advanced[] = {
+ #endif
+ };
+ 
++#if CONFIG_CLOCK
++// The clock (DM32-packet docs/CLOCK-PLAN.md 5): the time in use (its own page sets it), the zone, daylight saving,
++// and whether GPS sets it. 24 hours only
++static const int16_t v_dst[] = { 0, 1, 2 };
++static const tr_id_t n_dst[] = { TRN(VALUE_OFF, "Off"), TRX(CLOCK_DST_EU, "EU"), TRX(CLOCK_DST_US, "US") };
++static const set_item_t s_clock[] = {
++	ACTION(TRN(CLOCK_LABEL_TIME, "Time"), "clock date set time", SA_CLOCK),
++	NUMBER(TRN(CLOCK_LABEL_TIME_ZONE, "Time zone"), "UTC offset", UI_SET_CLOCK_TZ, -720, 840, 15, NULL),
++	LIST(TRN(CLOCK_LABEL_DST, "Daylight saving"), "summer time DST", UI_SET_CLOCK_DST, v_dst, n_dst),
++	TOGGLE(TRN(CLOCK_LABEL_GPS_SYNC, "Sync from GPS"), NULL, UI_SET_CLOCK_GPS),
++};
++#endif
++
+ #define GROUP(nm, a)		{ nm, nm, a, sizeof a / sizeof a[0] }
+ #define GROUP_T(nm, t, a)	{ nm, t, a, sizeof a / sizeof a[0] }
+ static const set_group_t groups[] = {
+@@ -7438,6 +7452,10 @@ static const set_group_t groups[] = {
+ 	GROUP_T(TRN(SET_ROW_POWER_SAVING, "Power saving"), TRN(SET_TITLE_POWER_SAVING, "Power Saving"), s_power),
+ 	GROUP(TRN(SET_ROW_KEYS, "Keys"), s_keys), GROUP(TRN(WORD_KEY_LOCK, "Key lock"), s_lock),
+ 	GROUP_T(TRN(SET_ROW_MY_RADIO, "My radio"), TRN(SET_TITLE_MY_RADIO, "My Radio"), s_my_radio),
++#if CONFIG_CLOCK
++	// After My radio: no group before it moves key, and the last two (reached by Up from the top) stay last
++	GROUP(TRN(CLOCK_TITLE, "Clock"), s_clock),
++#endif
+ #if CONFIG_SIG_TONES
+ 	GROUP_T(TRN(SET_ROW_SIGNALING_TONES, "Signaling tones"), TRN(SET_TITLE_SIGNALING_TONES, "Signaling Tones"),
+ 		s_sigtones),
+@@ -7858,6 +7876,18 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
+ 			sb_ppm(&b, v);
+ 			break;
+ 		}
++#endif
++#if CONFIG_CLOCK
++		if (s->id == UI_SET_CLOCK_TZ) {	// "UTC+05:45"
++			uint32_t a = (uint32_t)(v < 0 ? -v : v);
++			sb_str(&b, v < 0 ? "UTC-" : "UTC+");
++			sb_chr(&b, (char)('0' + a / 600u % 10u));
++			sb_chr(&b, (char)('0' + a / 60u % 10u));
++			sb_chr(&b, ':');
++			sb_chr(&b, (char)('0' + a % 60u / 10u));
++			sb_chr(&b, (char)('0' + a % 10u));
++			break;
++		}
+ #endif
+ 		sb_i32(&b, v);
+ 		if (s->unit != NULL)
+@@ -7981,6 +8011,28 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
+ 	}
+ }
+ 
++#if CONFIG_CLOCK
++// Settings > Clock's Time row: "2026-12-10 14:05", or "Not set"
++static void clock_row_text(char *out, size_t len)
++{
++	sbuf_t b;
++	sb_init(&b, out, len);
++	ui_clock_t c;
++	if (!ui_svc_clock(&c)) {
++		sb_str(&b, TR(VALUE_NOT_SET, "Not set"));
++		return;
++	}
++	const uint8_t f[] = { (uint8_t)(c.y / 100u), (uint8_t)(c.y % 100u), c.mo, c.d, c.h, c.mi };
++	static const char sep[] = "\0-- :";
++	for (uint8_t k = 0; k < 6; k++) {
++		if (k >= 2)
++			sb_chr(&b, sep[k - 1]);
++		sb_chr(&b, (char)('0' + f[k] / 10u));
++		sb_chr(&b, (char)('0' + f[k] % 10u));
++	}
++}
++#endif
++
+ static void group_item(uint16_t i, ui_item_t *it)
+ {
+ 	const set_item_t *s = set_item_at(i);
+@@ -7992,6 +8044,10 @@ static void group_item(uint16_t i, ui_item_t *it)
+ 		set_value_text(s, edit ? set_value : ui_svc_setting_get(s->id), it->value, sizeof it->value);
+ 	else if (s->id == SA_LANGUAGE)
+ 		str_copy(it->value, sizeof it->value, lang_name(lang_current()));
++#if CONFIG_CLOCK
++	else if (s->id == SA_CLOCK)
++		clock_row_text(it->value, sizeof it->value);
++#endif
+ #if CONFIG_SIG_TONES
+ 	else if (s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE)
+ 		sc_summary(it->value, sizeof it->value, (uint8_t)(s->id - SA_SIG_BEGIN));
+@@ -8094,6 +8150,9 @@ static void group_select(uint16_t i, bool hold)
+ #if CONFIG_POSITION
+ 		case SA_FIXED_POS: ui_push(SCR_FIXED_POS, 0); break;
+ #endif
++#if CONFIG_CLOCK
++		case SA_CLOCK: ui_push(SCR_CLOCK, 0); break;
++#endif
+ #if CONFIG_POSITION && CONFIG_GPS && CONFIG_SATELLITE_TLE
+ 		case SA_SAVE_GPS_POS:
+ 			ui_toast(ui_svc_position_save_gps() ? TR(GPS_POSITION_SAVED, "GPS position saved") : TR(NO_CURRENT_GPS_FIX, "No current GPS fix"));
+@@ -8660,6 +8719,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ 	[SCR_APRS_CHAT] = &ui_aprs_chat_screen,
+ #endif
+ 	[SCR_ABOUT] = &about_screen,
++#if CONFIG_CLOCK
++	[SCR_CLOCK] = &ui_clock_screen,
++#endif
+ #if CONFIG_POSITION
+ 	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
+ #endif
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index d135e8f..508915d 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -57,6 +57,9 @@ typedef enum {
+ 	SCR_PKT_LINK,			// its Link settings: FRACK, RETRY, MAXFRAME, PACLEN
+ 	SCR_PKT_PICK,			// a station to connect to (arg 0) or for the Mail BBS (arg 1): typed, recent, heard
+ #endif
++#if CONFIG_CLOCK
++	SCR_CLOCK,			// Settings > Clock > Time: the local time and date, set by hand (ui_clock.c)
++#endif
+ #if CONFIG_BACKLIGHT_TEST
+ 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
+ #endif
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+index 9af4cd9..7a06381 100644
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -465,9 +465,23 @@ typedef enum {
+ 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
+ 	// UI_SIG_STEP(event, step, Hz, ms). Write only
+ 	UI_SET_SIG_STEP,
++	// The clock (Settings > Clock, CONFIG_CLOCK; settings_t.clock_*): the time zone in minutes east of UTC (standard
++	// time, -720..840 in 15s), the daylight saving rule (0 off, 1 EU, 2 US), GPS sets the clock 1 / 0
++	UI_SET_CLOCK_TZ, UI_SET_CLOCK_DST, UI_SET_CLOCK_GPS,
+ 	UI_SET_COUNT
+ } ui_setting_t;
+ 
++// --- The clock (CONFIG_CLOCK, core/time/clock.h) ---
++// Local time, after the zone and daylight saving. src is what set it, clock_src_t's numbering: 1 the RTC, 2 GPS,
++// 3 the CPS, 4 a computer, 5 by hand, 6 the network
++typedef struct {
++	uint16_t y;
++	uint8_t mo, d, h, mi, s;
++	uint8_t src;
++} ui_clock_t;
++bool ui_svc_clock(ui_clock_t *out);		// false: the clock has no time
++bool ui_svc_clock_set(const ui_clock_t *local);	// set by hand from a local date and time; false if refused
++
+ // The value of UI_SET_SIG_STEP: the frequency in bits 0-11, the length in 10 ms units in 12-18, the step in 19-22, the event in 23-24
+ #define UI_SIG_STEP(ev, k, hz, ms)	((int32_t)(((hz) & 0xFFFu) | ((((ms) / 10u) & 0x7Fu) << 12) | (((k) & 15u) << 19) | (((ev) & 3u) << 23)))
+ 
+diff --git a/core/ui/ui_svc_clock.c b/core/ui/ui_svc_clock.c
+new file mode 100644
+index 0000000..c1372f0
+--- /dev/null
++++ b/core/ui/ui_svc_clock.c
+@@ -0,0 +1,33 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The clock's UI calls (ui_svc.h): local time from the clock service (core/time/clock.h), and a set by hand.
++#include "config.h"
++#if CONFIG_CLOCK
++#include "ui_svc.h"
++#include "hal_time.h"
++#include "time/clock.h"
++
++bool ui_svc_clock(ui_clock_t *out)
++{
++	civil_t c;
++	clock_now_t n;
++	if (!clock_local(&c, &n))
++		return false;
++	out->y = c.y;
++	out->mo = c.mo;
++	out->d = c.d;
++	out->h = c.h;
++	out->mi = c.mi;
++	out->s = c.s;
++	out->src = n.src;
++	return true;
++}
++
++bool ui_svc_clock_set(const ui_clock_t *local)
++{
++	civil_t c = { local->y, local->mo, local->d, local->h, local->mi, local->s, 0 };
++	if (!civil_valid(&c))
++		return false;
++	return clock_set(clock_local_to_utc(civil_unix(&c)), hal_millis(), CLOCK_SRC_USER);
++}
++#endif
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index 8eb4f1a..62c2013 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -26,6 +26,9 @@
+ #include "dmr/dmr_emergency.h"	// the emergency tone (Settings > Sound); stubs without CONFIG_DMR_EMERGENCY
+ #include "hal_time.h"
+ #include "config.h"
++#if CONFIG_CLOCK
++#include "time/clock.h"
++#endif
+ #if CONFIG_HOSTLINK
+ #include "hostlink/hostlink.h"
+ #endif
+@@ -295,6 +298,18 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
+ 		uint16_t ms = SETTINGS_FIELD(repeat_ms);
+ 		return ms != 0 ? ms : ui_svc_ram_get(id);
+ 	}
++#if CONFIG_CLOCK
++	case UI_SET_CLOCK_TZ: {
++		int16_t tz = SETTINGS_FIELD(clock_tz_min);
++		return tz >= CIVIL_TZ_MIN && tz <= CIVIL_TZ_MAX && tz % 15 == 0 ? tz : 0;
++	}
++	case UI_SET_CLOCK_DST: {
++		uint8_t dst = SETTINGS_FIELD(clock_dst);
++		return dst < CIVIL_DST_COUNT ? dst : CIVIL_DST_OFF;
++	}
++	case UI_SET_CLOCK_GPS:
++		return (SETTINGS_FIELD(clock_flags) & SETTINGS_CLOCK_NO_GPS) == 0;
++#endif
+ 	case UI_SET_GPS:
+ 		return SETTINGS_FIELD(gps) != 0;
+ 	case UI_SET_POS_FORMAT: {
+@@ -564,6 +579,27 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+ 		}
+ 		settings_end(hal_millis());
+ 		return true;
++#if CONFIG_CLOCK
++	case UI_SET_CLOCK_TZ:
++	case UI_SET_CLOCK_DST:
++	case UI_SET_CLOCK_GPS: {
++		if (id == UI_SET_CLOCK_TZ && (value < CIVIL_TZ_MIN || value > CIVIL_TZ_MAX || value % 15 != 0))
++			return false;
++		st = settings_begin();
++		if (id == UI_SET_CLOCK_TZ)
++			st->clock_tz_min = (int16_t)value;
++		else if (id == UI_SET_CLOCK_DST)
++			st->clock_dst = (uint8_t)(value >= 0 && value < CIVIL_DST_COUNT ? value : CIVIL_DST_OFF);
++		else
++			st->clock_flags = (uint8_t)(value ? st->clock_flags & ~SETTINGS_CLOCK_NO_GPS :
++						    st->clock_flags | SETTINGS_CLOCK_NO_GPS);
++		int16_t tz = st->clock_tz_min;
++		uint8_t dst = st->clock_dst, flags = st->clock_flags;
++		settings_end(hal_millis());
++		clock_config(tz, dst, (flags & SETTINGS_CLOCK_NO_GPS) == 0);	// in force now
++		return true;
++	}
++#endif
+ 	case UI_SET_LANGUAGE:
+ 		if (value < 0 || value > 0xFFFF)
+ 			return false;
+diff --git a/core/ui/ui_svc_stub.c b/core/ui/ui_svc_stub.c
+index d1619f6..8b0d22e 100644
+--- a/core/ui/ui_svc_stub.c
++++ b/core/ui/ui_svc_stub.c
+@@ -106,6 +106,8 @@ WEAK uint8_t ui_svc_ars_state(void) { return UI_ARS_OFF; }
+ WEAK bool ui_svc_position(ui_position_t *out) { (void)out; return false; }
+ #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
+ WEAK bool ui_svc_position_save_gps(void) { return false; }
++WEAK bool ui_svc_clock(ui_clock_t *out) { (void)out; return false; }
++WEAK bool ui_svc_clock_set(const ui_clock_t *local) { (void)local; return false; }
+ #endif
+ #if CONFIG_SATELLITE_TLE
+ WEAK uint8_t ui_svc_satellite_count(void) { return 0; }
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index 5a3482a..a6d588f 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -76,7 +76,7 @@ so with three pages a sector is erased about once every 42 saves.
+ ### 2.1 Pages
+ 
+ `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
+-`SETTINGS_PAGES` is the number its size needs (3 now, 540 bytes: page 2 starts with `aprs_chat_group`); the page field allows 16 (3776 bytes). Each page is
++`SETTINGS_PAGES` is the number its size needs (3 now, 544 bytes: page 2 starts with `aprs_chat_group`); the page field allows 16 (3776 bytes). Each page is
+ a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
+ 
+ | Rule | Why |
+@@ -177,6 +177,7 @@ callsign. The own DMR ID is always the codeplug's.
+ | signaling tones | Page 1, offsets 400-405: `sig_dmr[3]` and `sig_fm[3]`, where the start, end and idle tone sound in DMR and in FM (0 default, 1 off, 2 speaker, 3 on air, 4 speaker + air). Older records read these as 0, the radio's own tone. Offset 399 is `aprs_cp_freq` ([aprs.md](aprs.md) 11); offset 406 is `aprs_modem` ([aprs.md](aprs.md) 11) and 407 `aprs_flags3` (was `reserved11`, so an older record reads 0): bit 0 `SETTINGS_APRS3_SCAN`, APRS mode's Scan with `aprs_flags2` bit 7 (Hold without it; [aprs.md](aprs.md) 9.3), the other bits 0. The chains of steps are not here: each event's is its codeplug record (`CODEPLUG_KEY_SIG_BEGIN` + event, [codeplug-settings.md](codeplug-settings.md) 3.3), read at start and on every change, so `settings_t` copies on task stacks stay small. `radio_settings_t.sig_dmr`, `sig_fm`, `sig_hz`, `sig_ms` ([radio-features.md](radio-features.md) 4.3) |
+ | APRS Chat group | Page 2, offset 472: `aprs_chat_group[10]`, the group APRS Chat sends to and shows (upper case letters and digits, NUL-terminated; [aprs.md](aprs.md) 14), then `reserved13[2]` (0). An older record has no page 2 and reads "": the default, `CQ` |
+ | APRS message recipients | Page 2, offset 484: `aprs_msg_recent[8][7]`, the stations APRS messages went to last, newest first (the APRS message screen offers them), each the callsign as 6 characters NUL padded then the SSID; an empty callsign ends the list. An older record reads none |
++| Clock | Page 2, offsets 540-543 (DM32-packet): `clock_tz_min` (s16, the time zone in minutes east of UTC in standard time, -720..840 in 15-minute steps), `clock_dst` (the daylight saving rule: 0 off, 1 EU, 2 US), `clock_flags` (bit 0 `SETTINGS_CLOCK_NO_GPS`: GPS doesn't set the clock). An older record reads UTC, no daylight saving, GPS sync on. The time itself is in the RTC, never here |
+ | DMR AES MI reservation | Page 1, offsets 408-411, appended after `aprs_flags3` (a record from before reads 0): `aes_mi_res`, u32, the end of the MI positions reserved for our AES overs ([dmr-voice.md](dmr-voice.md) 5.1.1). 0 = no position yet: the first AES channel with a key seeds one. Written between overs at first use after power-up and renewed as the reservation runs low. A restore while the radio runs can overwrite it; the radio writes back the in-memory end between overs. A restart before that save or a factory reset can still cause keystream reuse |
+ | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
+ 
+diff --git a/hal/board.h b/hal/board.h
+index 684010e..78ce235 100644
+--- a/hal/board.h
++++ b/hal/board.h
+@@ -22,6 +22,7 @@
+ #include "hal_netif.h"
+ #include "hal_bcast.h"
+ #include "hal_gps.h"
++#include "hal_rtc.h"
+ #include "hal_afsk.h"
+ #include "hal_air.h"
+ #include "hal_baseband.h"
+@@ -154,6 +155,8 @@ typedef struct {
+ 	const hal_baseband_t *baseband;
+ 	// Optional, with CAP_GPS: the GPS receiver (hal_gps.h); NULL when not built
+ 	const hal_gps_t *gps;
++	// Optional, with CONFIG_CLOCK: a real-time clock the firmware can set (hal_rtc.h); NULL when not built or none
++	const hal_rtc_t *rtc;
+ 	// Optional: a second receiver, so dual watch hears both channels at once (hal_rx2.h); NULL on one-receiver radios
+ 	const hal_rx2_t *rx2;
+ 	// Optional: bench access to the radio's RF chip registers (the debug link's CHIP_REG, docs/spec/debuglink.md
+diff --git a/hal/hal_rtc.h b/hal/hal_rtc.h
+new file mode 100644
+index 0000000..0b867a8
+--- /dev/null
++++ b/hal/hal_rtc.h
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// A real-time clock the firmware can set (CONFIG_CLOCK, core/time/clock.h): it keeps UTC as Unix seconds through
++// power-off when the board backs it with a cell. Only the clock service calls it, from the housekeeping task, so a
++// driver needs no lock of its own.
++#ifndef HAL_RTC_H
++#define HAL_RTC_H
++
++#include <stdint.h>
++#include <stdbool.h>
++
++typedef struct {
++	// The time now. False: never set, lost (its valid flag clear), implausible, or a bus error
++	bool (*read)(uint32_t *unix_s);
++	// Load unix_s and mark it valid. The chip counts from the load, so call it on a second edge
++	bool (*write)(uint32_t unix_s);
++	// Mark the time not set (the debug link's "clock clear"; tests)
++	void (*invalidate)(void);
++	// Bench access to the chip's own registers (the debug link's "clock raw"): writes wr when wr >= 0, then reads.
++	// False for a register the chip doesn't have, or a bus error
++	bool (*raw)(uint8_t reg, int16_t wr, uint8_t *rd);
++	// Bus errors since start (time-outs): a dead chip shows here
++	uint32_t (*errors)(void);
++} hal_rtc_t;
++
++#endif
+diff --git a/platform/hrc7000/platform.h b/platform/hrc7000/platform.h
+index cd440dc..1a98e4d 100644
+--- a/platform/hrc7000/platform.h
++++ b/platform/hrc7000/platform.h
+@@ -12,6 +12,7 @@
+ #include "hal_flash.h"
+ #include "hal_input.h"
+ #include "hal_gps.h"
++#include "hal_rtc.h"
+ 
+ #define REG32(a)		(*(volatile uint32_t *)(uintptr_t)(a))
+ 
+@@ -405,5 +406,6 @@ typedef struct {
+ } hrc_gps_cfg_t;
+ void hrc_gps_init(const hrc_gps_cfg_t *cfg);
+ extern const hal_gps_t hrc_gps;	// board_t.gps: once heard, the module's power follows the setting
++extern const hal_rtc_t hrc_rtc;	// board_t.rtc (CONFIG_CLOCK): the chip's RTC on I2C2 (rtc_hrc.c)
+ 
+ #endif
+diff --git a/platform/hrc7000/rtc_hrc.c b/platform/hrc7000/rtc_hrc.c
+new file mode 100644
+index 0000000..01c89bb
+--- /dev/null
++++ b/platform/hrc7000/rtc_hrc.c
+@@ -0,0 +1,149 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The HR_C7000's RTC on its internal I2C2 (docs/spec/hardware-dm32.md 3.3): board.rtc (hal_rtc.h). The bus is polled,
++// every wait bounded, so a silent RTC costs a few ms and counts an error rather than hanging the housekeeping task
++// that alone calls it (core/time/clock.c). The register sequences are rtc_hrc_seq.c.
++#include "config.h"
++#if CONFIG_CLOCK
++#include "platform.h"
++#include "hal_time.h"
++#include "rtc_hrc_seq.h"
++
++#define I2C2_BASE	0x14080000u
++#define I2C_CON		REG32(I2C2_BASE + 0x00)
++#define I2C_TAR		REG32(I2C2_BASE + 0x04)
++#define I2C_DATA_CMD	REG32(I2C2_BASE + 0x10)
++#define I2C_FS_HCNT	REG32(I2C2_BASE + 0x1C)
++#define I2C_FS_LCNT	REG32(I2C2_BASE + 0x20)
++#define I2C_INTR_MASK	REG32(I2C2_BASE + 0x30)
++#define I2C_RX_TL	REG32(I2C2_BASE + 0x38)
++#define I2C_TX_TL	REG32(I2C2_BASE + 0x3C)
++#define I2C_CLR_INTR	REG32(I2C2_BASE + 0x40)
++#define I2C_ENABLE	REG32(I2C2_BASE + 0x6C)
++#define I2C_STATUS	REG32(I2C2_BASE + 0x70)
++#define I2C_EN_STATUS	REG32(I2C2_BASE + 0x9C)
++#define I2C_START	REG32(I2C2_BASE + 0xA0)		// not a DesignWare register: the HR_C7000's transfer start
++#define ST_ACTIVITY	0x01u
++#define ST_TFE		0x04u				// transmit FIFO empty
++#define ST_RFNE		0x08u				// receive FIFO not empty
++#define RTC_ADDR	0x70u				// 1110000b
++#define WAIT_US		2000u
++
++#ifndef RFOUNDRY_GIT_TIME
++#define RFOUNDRY_GIT_TIME 0u
++#endif
++#define FLOOR_MIN_DAY	20089u				// 2025-01-01
++
++static bool bus_ready, started;
++static uint32_t errors;
++
++static bool wait_for(uint32_t mask, uint32_t want, volatile uint32_t *reg)
++{
++	uint32_t t0 = hal_micros();
++	while ((*reg & mask) != want) {
++		if (hal_micros() - t0 > WAIT_US) {
++			errors++;
++			return false;
++		}
++	}
++	return true;
++}
++
++static void bus_setup(void)
++{
++	I2C_ENABLE = 0;
++	I2C_CON = 0x65;			// master, fast mode, restart allowed, slave off
++	I2C_INTR_MASK = 0x40;
++	I2C_FS_HCNT = 0x61;		// about 400 kHz from the 84 MHz APB
++	I2C_FS_LCNT = 0x68;
++	I2C_TX_TL = 6;
++	I2C_RX_TL = 6;
++	bus_ready = true;
++}
++
++static void open_transfer(void)
++{
++	if (!bus_ready)
++		bus_setup();
++	I2C_ENABLE = 0;
++	(void)I2C_CLR_INTR;
++	I2C_TAR = RTC_ADDR;
++	I2C_ENABLE = 1;
++}
++
++static bool close_transfer(bool ok)
++{
++	I2C_START = 0;
++	I2C_ENABLE = 0;
++	return wait_for(1u, 0u, &I2C_EN_STATUS) && ok;
++}
++
++static bool bus_wr(uint8_t reg, uint8_t v)
++{
++	open_transfer();
++	I2C_DATA_CMD = reg;
++	I2C_DATA_CMD = v;
++	I2C_START = 1;
++	return close_transfer(wait_for(ST_ACTIVITY | ST_TFE, ST_TFE, &I2C_STATUS));
++}
++
++static bool bus_rd(uint8_t reg, uint8_t *v)
++{
++	for (uint8_t k = 0; k < 16 && (I2C_STATUS & ST_RFNE); k++)
++		(void)I2C_DATA_CMD;	// a stale byte from a transfer that timed out
++	open_transfer();
++	I2C_DATA_CMD = reg;
++	I2C_DATA_CMD = 0x100;		// read one byte
++	I2C_START = 1;
++	bool ok = wait_for(ST_RFNE, ST_RFNE, &I2C_STATUS);
++	if (ok)
++		*v = (uint8_t)I2C_DATA_CMD;
++	return close_transfer(ok);
++}
++
++static const rtc_seq_t seq_template = { bus_rd, bus_wr, hal_delay_ms, 0 };
++
++static rtc_seq_t seq(void)
++{
++	rtc_seq_t s = seq_template;
++	uint32_t day = (uint32_t)(RFOUNDRY_GIT_TIME / 86400u);
++	s.floor_day = (day > FLOOR_MIN_DAY ? day : FLOOR_MIN_DAY) - 1u;	// the image's day, less one for its time zone
++	return s;
++}
++
++static bool rtc_read(uint32_t *unix_s)
++{
++	rtc_seq_t s = seq();
++	if (!started) {
++		started = true;
++		if (!rtc_seq_start(&s))
++			return false;
++	}
++	return rtc_seq_read(&s, unix_s);
++}
++
++static bool rtc_write(uint32_t unix_s)
++{
++	rtc_seq_t s = seq();
++	started = true;
++	return rtc_seq_load(&s, unix_s);
++}
++
++static void rtc_invalidate(void)
++{
++	(void)bus_wr(RTC_REG_VSTAT, 0);
++}
++
++static bool rtc_raw(uint8_t reg, int16_t wr, uint8_t *rd)
++{
++	if (reg > RTC_REG_LAST)
++		return false;
++	if (wr >= 0 && !bus_wr(reg, (uint8_t)wr))
++		return false;
++	return bus_rd(reg, rd);
++}
++
++static uint32_t rtc_errors(void) { return errors; }
++
++const hal_rtc_t hrc_rtc = { rtc_read, rtc_write, rtc_invalidate, rtc_raw, rtc_errors };
++#endif
+diff --git a/platform/hrc7000/rtc_hrc_seq.c b/platform/hrc7000/rtc_hrc_seq.c
+new file mode 100644
+index 0000000..759975a
+--- /dev/null
++++ b/platform/hrc7000/rtc_hrc_seq.c
+@@ -0,0 +1,96 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The HR_C7000 RTC's register sequences (rtc_hrc_seq.h). No MMIO here: the host tests run it against a model.
++#include "config.h"
++#if CONFIG_CLOCK
++#include "rtc_hrc_seq.h"
++
++#define DAY_S		86400u
++#define DAYS_SPAN	36525u		// 100 years past the floor
++#define LOAD_POLL_MS	10u		// CCR's load bit clears within a 1 Hz tick or so; checked each ms, then given up
++
++bool rtc_seq_regs_to_unix(const rtc_seq_t *o, const uint8_t r[5], uint32_t *unix_s)
++{
++	uint32_t s = r[0] & 0x3Fu, m = r[1] & 0x3Fu, h = r[2] & 0x1Fu;
++	uint32_t d = (uint32_t)r[3] | (uint32_t)r[4] << 8;
++	if (s > 59u || m > 59u || h > 23u || d < o->floor_day || d > o->floor_day + DAYS_SPAN)
++		return false;
++	*unix_s = d * DAY_S + h * 3600u + m * 60u + s;
++	return true;
++}
++
++bool rtc_seq_unix_to_regs(uint32_t unix_s, uint8_t r[5])
++{
++	uint32_t d = unix_s / DAY_S, t = unix_s % DAY_S;
++	if (d > 0xFFFFu)
++		return false;
++	r[0] = (uint8_t)(t % 60u);
++	r[1] = (uint8_t)(t / 60u % 60u);
++	r[2] = (uint8_t)(t / 3600u);
++	r[3] = (uint8_t)d;
++	r[4] = (uint8_t)(d >> 8);
++	return true;
++}
++
++static bool read_regs(const rtc_seq_t *o, uint8_t r[5])
++{
++	for (uint8_t k = 0; k < 5; k++)
++		if (!o->rd((uint8_t)(RTC_REG_VAL_S + k), &r[k]))
++			return false;
++	return true;
++}
++
++bool rtc_seq_read(const rtc_seq_t *o, uint32_t *unix_s)
++{
++	uint8_t vstat;
++	if (!o->rd(RTC_REG_VSTAT, &vstat) || (vstat & 1u) == 0)
++		return false;
++	for (uint8_t tries = 0; tries < 3; tries++) {
++		uint8_t r[5], s2;
++		if (!read_regs(o, r) || !o->rd(RTC_REG_VAL_S, &s2))
++			return false;
++		if ((s2 & 0x3Fu) == (r[0] & 0x3Fu))	// no carry between the reads
++			return rtc_seq_regs_to_unix(o, r, unix_s);
++	}
++	return false;
++}
++
++bool rtc_seq_load(const rtc_seq_t *o, uint32_t unix_s)
++{
++	uint8_t r[5];
++	if (!rtc_seq_unix_to_regs(unix_s, r) || !o->wr(RTC_REG_VSTAT, 0))
++		return false;
++	for (uint8_t k = 0; k < 5; k++)
++		if (!o->wr((uint8_t)(RTC_REG_LOAD_S + k), r[k]))
++			return false;
++	if (!o->wr(RTC_REG_CCR, RTC_CCR_RUN | RTC_CCR_LOAD))	// never the interrupt enable (bit 0): no alarm here
++		return false;
++	uint8_t ccr = RTC_CCR_LOAD;
++	for (uint32_t ms = 0; ms < LOAD_POLL_MS && (ccr & RTC_CCR_LOAD); ms++) {
++		if (!o->rd(RTC_REG_CCR, &ccr))
++			return false;
++		if (ccr & RTC_CCR_LOAD)
++			o->delay_ms(1);
++	}
++	// A load bit that never cleared still leaves the registers loaded at the next tick: marked valid either way, and
++	// the next read says whether it took
++	return o->wr(RTC_REG_VSTAT, 1);
++}
++
++bool rtc_seq_start(const rtc_seq_t *o)
++{
++	uint32_t t;
++	uint8_t ccr;
++	if (rtc_seq_read(o, &t) && o->rd(RTC_REG_CCR, &ccr)) {
++		if ((ccr & RTC_CCR_RUN) == 0)
++			(void)o->wr(RTC_REG_CCR, RTC_CCR_RUN);	// valid but stopped: run on from where it is
++		return true;
++	}
++	(void)o->wr(RTC_REG_SOFT_RST, 0);
++	o->delay_ms(25);	// the reset's synchronous release takes 23.44 ms at the counter's 128 Hz
++	(void)o->wr(RTC_REG_SOFT_RST, 1);
++	(void)o->wr(RTC_REG_CCR, 0);
++	(void)o->wr(RTC_REG_VSTAT, 0);
++	return false;
++}
++#endif
+diff --git a/platform/hrc7000/rtc_hrc_seq.h b/platform/hrc7000/rtc_hrc_seq.h
+new file mode 100644
+index 0000000..2294954
+--- /dev/null
++++ b/platform/hrc7000/rtc_hrc_seq.h
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The HR_C7000 RTC's register sequences (docs/spec/hardware-dm32.md 3.3; the chip's document 2, 4.9), apart from the
++// I2C bus that carries them (rtc_hrc.c) so the host tests run them against a model. Registers are plain binary:
++// seconds, minutes, hours, then a 16-bit day count, here days since 1970-01-01.
++#ifndef RTC_HRC_SEQ_H
++#define RTC_HRC_SEQ_H
++
++#include <stdint.h>
++#include <stdbool.h>
++
++enum {
++	RTC_REG_VAL_S = 0x00, RTC_REG_VAL_D_H = 0x04, RTC_REG_LOAD_S = 0x0C, RTC_REG_CCR = 0x11, RTC_REG_VSTAT = 0x12,
++	RTC_REG_SOFT_RST = 0x17, RTC_REG_LAST = 0x17,
++};
++#define RTC_CCR_RUN	0x02u
++#define RTC_CCR_LOAD	0x04u		// self-clearing
++
++typedef struct {
++	bool (*rd)(uint8_t reg, uint8_t *v);
++	bool (*wr)(uint8_t reg, uint8_t v);
++	void (*delay_ms)(uint32_t ms);
++	// The first day a time may fall on (days since 1970): earlier is junk, a counter that restarted, or a cell that
++	// lost power with the valid flag kept. The last is 100 years on
++	uint32_t floor_day;
++} rtc_seq_t;
++
++// The five value registers (S, M, H, D_L, D_H) as Unix time; false if out of range or outside the plausible days
++bool rtc_seq_regs_to_unix(const rtc_seq_t *o, const uint8_t r[5], uint32_t *unix_s);
++// Unix time as the five load registers; false past the 16-bit day count (2149)
++bool rtc_seq_unix_to_regs(uint32_t unix_s, uint8_t r[5]);
++// The time now: the valid flag set, and a read that didn't straddle a second (S read again; each register is its own
++// bus transaction)
++bool rtc_seq_read(const rtc_seq_t *o, uint32_t *unix_s);
++// Load a time: the valid flag cleared first and set last, so a power cut mid-load leaves "not set" (4.9.3.1 step 7)
++bool rtc_seq_load(const rtc_seq_t *o, uint32_t unix_s);
++// At start: true when the RTC holds a plausible time and runs. Otherwise the datasheet's first power-up reset (soft
++// reset, counter stopped, valid flag clear) and false: no made-up date is loaded
++bool rtc_seq_start(const rtc_seq_t *o);
++
++#endif
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index f69b5dd..0595705 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -773,7 +773,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
+ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_aprs_chat.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
+            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
+            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
+-           $(CORE)/support/support_info.c sim/ui_sim.c sim/ui_png.c
++           $(CORE)/support/support_info.c $(CORE)/ui/ui_clock.c $(CORE)/time/civil.c sim/ui_sim.c sim/ui_png.c
+ # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
+ ABOUT_H := out/gen/rfoundry_about.h
+ $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
+@@ -784,7 +784,7 @@ TESTS   += uiFlowTest uiFlowTestNoColor uiSim
+ TESTS   += uiFlowTestSatellite
+ 
+ uiFlowTest: uiFlowTest.c $(UIDEPS)
+-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_APRS_CHAT=1 -o $@ uiFlowTest.c $(UIAPP) -lz
++	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_APRS_CHAT=1 -DCONFIG_CLOCK=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+ 
+ # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
+ # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
+@@ -809,7 +809,7 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
+ # DM32-packet: the simulator with the packet modes (PACKET channels and VFO, their quick tiles and editor rows) for the
+ # screenshots in DM32-packet docs/screens
+ uiSimPkt: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c
+-	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_PKT=1 -DCONFIG_APRS_CHAT=1 -o $@ uiSim.c $(UIAPP) $(CJK) \
++	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_PKT=1 -DCONFIG_APRS_CHAT=1 -DCONFIG_CLOCK=1 -o $@ uiSim.c $(UIAPP) $(CJK) \
+ 		$(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c -lz
+ 
+ # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
+@@ -1523,6 +1523,14 @@ endif
+ STORE   := $(CORE)/storage/storage.c $(CORE)/settings/settings.c sim/sim_flash.c
+ TESTS   += settingsTest
+ 
++# DM32-packet: the wall clock (CONFIG_CLOCK): the calendar and daylight saving, the HR_C7000 RTC's register sequences
++# against a model, and the clock service's sources and GPS rules (docs/CLOCK-PLAN.md)
++TESTS   += clockTest
++clockTest: clockTest.c $(CORE)/time/civil.c $(CORE)/time/clock.c $(ROOT)/platform/hrc7000/rtc_hrc_seq.c \
++		$(wildcard $(CORE)/time/*.h) $(ROOT)/platform/hrc7000/rtc_hrc_seq.h $(ROOT)/hal/hal_rtc.h
++	$(CC) $(CFLAGS) $(CORE_HAL) -I$(ROOT)/platform/hrc7000 -DCONFIG_CLOCK=1 -o $@ clockTest.c $(CORE)/time/civil.c \
++		$(CORE)/time/clock.c $(ROOT)/platform/hrc7000/rtc_hrc_seq.c
++
+ settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
+ 
+diff --git a/tests/host/clockTest.c b/tests/host/clockTest.c
+new file mode 100644
+index 0000000..e0fa9a7
+--- /dev/null
++++ b/tests/host/clockTest.c
+@@ -0,0 +1,395 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The wall clock (CONFIG_CLOCK, DM32-packet docs/CLOCK-PLAN.md): the calendar and daylight saving maths (core/time/
++// civil.c), the HR_C7000 RTC's register sequences against a model of the chip (platform/hrc7000/rtc_hrc_seq.c), and
++// the clock service (core/time/clock.c) with a fake RTC and a fake hal_millis: the sources, the floor, the network's
++// place, the RTC writes on a second edge, and the GPS rules.
++#include <stdio.h>
++#include <string.h>
++#include "time/civil.h"
++#include "time/clock.h"
++#include "rtc_hrc_seq.h"
++
++static int failures;
++#define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
++
++static uint32_t now_ms = 1000;
++uint32_t hal_millis(void) { return now_ms; }
++
++// --- civil.c ---
++
++static void test_civil(void)
++{
++	civil_t c;
++	CHECK(civil_days(1970, 1, 1) == 0);
++	CHECK(civil_days(2026, 12, 10) == 20797);
++	CHECK(civil_days(2024, 2, 29) == 19782);
++	CHECK(civil_days(2000, 3, 1) == 11017);
++	CHECK(civil_days(2149, 6, 6) == 65535);
++	for (int32_t d = 0; d <= 65535; d++) {
++		civil_from_days(d, &c);
++		if (civil_days(c.y, c.mo, c.d) != d) {
++			CHECK(!"days round trip");
++			break;
++		}
++	}
++	civil_from_days(20797, &c);
++	CHECK(c.y == 2026 && c.mo == 12 && c.d == 10 && c.wday == 4);	// a Thursday
++	civil_from_days(11017, &c);
++	CHECK(c.wday == 3);
++	civil_split(1796911530u, &c);
++	CHECK(c.h == 14 && c.mi == 5 && c.s == 30 && civil_unix(&c) == 1796911530u);
++
++	civil_t v = { 2024, 2, 29, 0, 0, 0, 0 };
++	CHECK(civil_valid(&v));
++	v.y = 2025;
++	CHECK(!civil_valid(&v));
++	v.y = 2100;
++	CHECK(!civil_valid(&v));	// not a leap year
++	v.y = 2000;
++	CHECK(civil_valid(&v));
++	civil_t w = { 2026, 4, 31, 0, 0, 0, 0 };
++	CHECK(!civil_valid(&w));
++	w.d = 30;
++	w.h = 24;
++	CHECK(!civil_valid(&w));
++
++	char b[16];
++	civil_split(1796911530u, &c);
++	CHECK(civil_fmt_hm(b, &c) == 5 && strcmp(b, "14:05") == 0);
++	CHECK(civil_fmt_hms(b, &c) == 8 && strcmp(b, "14:05:30") == 0);
++	CHECK(civil_fmt_date(b, &c) == 10 && strcmp(b, "2026-12-10") == 0);
++	civil_fmt_tz(b, 345);
++	CHECK(strcmp(b, "UTC+05:45") == 0);
++	civil_fmt_tz(b, -210);
++	CHECK(strcmp(b, "UTC-03:30") == 0);
++	civil_fmt_tz(b, 0);
++	CHECK(strcmp(b, "UTC+00:00") == 0);
++}
++
++static void test_dst(void)
++{
++	// EU 2026: from 29 March 01:00 UTC to 25 October 01:00 UTC
++	const uint32_t eu_on = 1774746000u, eu_off = 1792890000u;
++	CHECK(!civil_dst_on(eu_on - 1, 0, CIVIL_DST_EU));
++	CHECK(civil_dst_on(eu_on, 0, CIVIL_DST_EU));
++	CHECK(civil_dst_on(eu_off - 1, 60, CIVIL_DST_EU));	// the same instant in every EU zone
++	CHECK(!civil_dst_on(eu_off, 60, CIVIL_DST_EU));
++	CHECK(!civil_dst_on(eu_on + 86400, 0, CIVIL_DST_OFF));
++	CHECK(civil_offset_s(eu_on, 60, CIVIL_DST_EU) == 7200);
++	CHECK(civil_offset_s(eu_on - 1, 60, CIVIL_DST_EU) == 3600);
++	// The UK's autumn hour 01:00-02:00 local happens twice: the first, in daylight time
++	uint32_t local = eu_off + 30 * 60;		// 01:30 local
++	CHECK(civil_local_to_utc(local, 0, CIVIL_DST_EU) == eu_off - 30 * 60);
++	CHECK(civil_local_to_utc(local + 3600, 0, CIVIL_DST_EU) == eu_off + 3600 + 30 * 60);	// 02:30, standard
++	// Spring: 01:30 local doesn't exist; it reads as standard time
++	CHECK(civil_local_to_utc(eu_on + 30 * 60, 0, CIVIL_DST_EU) == eu_on + 30 * 60);
++	// US 2026 Eastern: from 8 March 02:00 EST (07:00 UTC) to 1 November 02:00 EDT (06:00 UTC)
++	const uint32_t us_on = 1772953200u, us_off = 1793512800u;
++	CHECK(!civil_dst_on(us_on - 1, -300, CIVIL_DST_US));
++	CHECK(civil_dst_on(us_on, -300, CIVIL_DST_US));
++	CHECK(civil_dst_on(us_off - 1, -300, CIVIL_DST_US));
++	CHECK(!civil_dst_on(us_off, -300, CIVIL_DST_US));
++	CHECK(civil_offset_s(us_on, -300, CIVIL_DST_US) == -14400);
++	// Pacific: the change is local, three hours later in UTC
++	CHECK(!civil_dst_on(us_on, -480, CIVIL_DST_US));
++	CHECK(civil_dst_on(us_on + 3 * 3600, -480, CIVIL_DST_US));
++}
++
++// --- rtc_hrc_seq.c against a model of the chip ---
++
++static struct {
++	uint8_t r[0x18];
++	uint32_t ticks;		// value registers counted on this many times before the next read of S
++	int carry_at;		// read count at which a second passes (straddle test), -1 none
++	int reads;
++	bool dead;
++} m;
++
++static void model_tick(void)
++{
++	uint32_t t = (uint32_t)(m.r[3] | m.r[4] << 8) * 86400u + m.r[2] * 3600u + m.r[1] * 60u + m.r[0] + 1u;
++	uint8_t v[5];
++	rtc_seq_unix_to_regs(t, v);
++	memcpy(m.r, v, 5);
++}
++
++static bool m_rd(uint8_t reg, uint8_t *v)
++{
++	if (m.dead || reg > 0x17)
++		return false;
++	if (m.carry_at >= 0 && m.reads++ == m.carry_at)
++		model_tick();
++	*v = m.r[reg];
++	if (reg == RTC_REG_CCR)
++		m.r[reg] = (uint8_t)(m.r[reg] & ~RTC_CCR_LOAD);	// the load bit clears by the next look
++	return true;
++}
++
++static bool m_wr(uint8_t reg, uint8_t v)
++{
++	if (m.dead || reg > 0x17)
++		return false;
++	m.r[reg] = v;
++	if (reg == RTC_REG_CCR && (v & RTC_CCR_LOAD))
++		memcpy(m.r, m.r + RTC_REG_LOAD_S, 5);
++	if (reg == RTC_REG_SOFT_RST && v == 0)
++		memset(m.r, 0, RTC_REG_SOFT_RST);
++	return true;
++}
++
++static void m_delay(uint32_t ms) { (void)ms; }
++
++static void test_rtc_seq(void)
++{
++	rtc_seq_t o = { m_rd, m_wr, m_delay, 20088 };
++	uint32_t t = 0;
++	memset(&m, 0, sizeof m);
++	m.carry_at = -1;
++	m.r[RTC_REG_SOFT_RST] = 1;
++
++	CHECK(!rtc_seq_read(&o, &t));			// never set
++	CHECK(!rtc_seq_start(&o));			// reset, stopped, not set
++	CHECK(m.r[RTC_REG_CCR] == 0 && m.r[RTC_REG_VSTAT] == 0 && m.r[RTC_REG_SOFT_RST] == 1);
++	CHECK(rtc_seq_load(&o, 1796911530u));
++	CHECK(m.r[RTC_REG_VSTAT] == 1 && (m.r[RTC_REG_CCR] & RTC_CCR_RUN) && !(m.r[RTC_REG_CCR] & 1u));
++	CHECK(rtc_seq_read(&o, &t) && t == 1796911530u);
++	CHECK(rtc_seq_start(&o));			// valid at the next start: left alone
++	m.r[RTC_REG_CCR] = 0;
++	CHECK(rtc_seq_start(&o) && (m.r[RTC_REG_CCR] & RTC_CCR_RUN));	// valid but stopped: runs on
++
++	// A second passes between the reads: the read is taken again
++	m.reads = 0;
++	m.carry_at = 2;
++	CHECK(rtc_seq_read(&o, &t) && t == 1796911531u);
++	m.carry_at = -1;
++
++	// Implausible: a day before the floor, junk, the flag clear
++	uint8_t old[5] = { 0, 0, 0, 0x10, 0x00 };
++	CHECK(!rtc_seq_regs_to_unix(&o, old, &t));
++	uint8_t junk[5] = { 61, 0, 0, 0x40, 0x51 };
++	CHECK(!rtc_seq_regs_to_unix(&o, junk, &t));
++	m.r[RTC_REG_VSTAT] = 0;
++	CHECK(!rtc_seq_read(&o, &t));
++	uint8_t r5[5];
++	CHECK(rtc_seq_unix_to_regs(UINT32_MAX, r5) && (r5[3] | r5[4] << 8) == 49710);	// 2106: within the day count
++	m.dead = true;
++	CHECK(!rtc_seq_read(&o, &t) && !rtc_seq_load(&o, 1796911530u));
++}
++
++// --- clock.c with a fake RTC ---
++
++static struct {
++	bool valid;
++	uint32_t unix_s, at_ms;		// valid from at_ms on, counting
++	uint32_t writes, invalidates;
++	bool fail;
++} fr;
++
++static bool fr_read(uint32_t *t)
++{
++	if (fr.fail || !fr.valid)
++		return false;
++	*t = fr.unix_s + (now_ms - fr.at_ms) / 1000u;
++	return true;
++}
++static bool fr_write(uint32_t t)
++{
++	fr.valid = true;
++	fr.unix_s = t;
++	fr.at_ms = now_ms;
++	fr.writes++;
++	return true;
++}
++static void fr_invalidate(void) { fr.valid = false; fr.invalidates++; }
++static uint32_t fr_errors(void) { return 0; }
++static const hal_rtc_t fake_rtc = { fr_read, fr_write, fr_invalidate, NULL, fr_errors };
++
++#define T0	1796911530u		// 2026-12-10 14:05:30 UTC
++
++// Run the 100 ms housekeeping poll for a while
++static void run(uint32_t ms)
++{
++	for (uint32_t end = now_ms + ms; now_ms < end;) {
++		now_ms += 100;
++		clock_poll(now_ms);
++	}
++}
++
++static void rmc_at(uint32_t unix_s, bool fix)
++{
++	civil_t c;
++	civil_split(unix_s, &c);
++	clock_rmc_t r = { fix, (uint32_t)c.d * 10000u + c.mo * 100u + c.y % 100u,
++			  (uint32_t)c.h * 10000u + c.mi * 100u + c.s, true };
++	clock_rmc(&r, now_ms);
++}
++
++static void restart(bool rtc_valid, uint32_t rtc_unix)
++{
++	clock_clear();
++	clock_poll(now_ms);	// takes the clear (and invalidates the old RTC, so set it after)
++	memset(&fr, 0, sizeof fr);
++	fr.valid = rtc_valid;
++	fr.unix_s = rtc_unix;
++	fr.at_ms = now_ms;
++	clock_config(0, CIVIL_DST_OFF, true);
++	clock_init(&fake_rtc, now_ms);
++}
++
++static void test_clock_sources(void)
++{
++	clock_now_t n;
++	restart(false, 0);
++	CHECK(!clock_now(&n) && clock_unix() == 0 && clock_unix_ms() == 0);
++
++	// A set by hand: in use at once, written to the RTC just after the next second turns
++	CHECK(!clock_set(1600000000u, now_ms, CLOCK_SRC_USER));	// 2020: before the floor
++	CHECK(clock_set(T0, now_ms, CLOCK_SRC_USER));
++	CHECK(clock_now(&n) && n.unix_s == T0 && n.src == CLOCK_SRC_USER);
++	run(1100);
++	CHECK(fr.writes == 1 && fr.valid);
++	uint32_t t;
++	CHECK(fr_read(&t) && (t == clock_unix() || t + 1 == clock_unix()));
++
++	// The network doesn't replace a better time; it does when there is none
++	CHECK(!clock_set(T0 + 50, now_ms, CLOCK_SRC_NETWORK));
++	restart(false, 0);
++	CHECK(clock_set(T0 + 50, now_ms, CLOCK_SRC_NETWORK));
++	CHECK(clock_now(&n) && n.src == CLOCK_SRC_NETWORK);
++	run(1100);
++	CHECK(fr.writes == 1);			// an RTC not set takes it
++
++	// At start, from the RTC
++	restart(true, T0 + 1000);
++	CHECK(clock_now(&n) && n.src == CLOCK_SRC_RTC && n.unix_s == T0 + 1000);
++	CHECK(clock_unix_at(now_ms - 5000) == T0 + 995);
++	run(2000);
++	CHECK(fr.writes == 0);			// read only
++	clock_stats_t st;
++	clock_stats(&st);
++	CHECK(st.rtc_ok && st.rtc_reads >= 2);
++
++	// An RTC whose time is before the floor counts as none
++	restart(true, 1600000000u);
++	CHECK(!clock_now(&n));
++
++	// Local time: UTC+01:00, EU summer time in July
++	restart(true, 1783000000u);		// 2026-07-02
++	clock_config(60, CIVIL_DST_EU, true);
++	civil_t c;
++	CHECK(clock_local(&c, &n));
++	civil_t u;
++	civil_split(n.unix_s, &u);
++	CHECK((c.h + 24 - u.h) % 24 == 2);
++	clock_config(60, CIVIL_DST_OFF, true);
++	CHECK(clock_local(&c, NULL) && (c.h + 24 - u.h) % 24 == 1);
++	CHECK(clock_local_to_utc(n.unix_s + 3600) == n.unix_s);
++
++	// Clear: no time, and the RTC told
++	clock_clear();
++	run(200);
++	CHECK(!clock_now(&n) && fr.invalidates == 1);
++}
++
++static void test_clock_follows_rtc(void)
++{
++	// The CPU's crystal drifts from the RTC's: the 10-minute check moves the anchor to the RTC
++	restart(true, T0);
++	run(2000);
++	fr.unix_s += 3;				// the RTC 3 s ahead of the anchor now
++	run(600000);
++	uint32_t t;
++	CHECK(fr_read(&t) && clock_unix() == t);
++	CHECK(fr.writes == 0);
++}
++
++static void test_clock_gps(void)
++{
++	clock_now_t n;
++	clock_stats_t st;
++	// No RTC time: the first agreeing pair sets the time and the RTC
++	restart(false, 0);
++	rmc_at(T0, true);
++	run(1000);
++	CHECK(!clock_now(&n));			// one sentence alone: not yet
++	rmc_at(T0 + 1, true);
++	run(100);
++	CHECK(clock_now(&n) && n.src == CLOCK_SRC_GPS);
++	CHECK(n.unix_s == T0 + 1 || n.unix_s == T0 + 2);
++	run(1100);
++	CHECK(fr.writes == 1);
++
++	// Sentences that can't be the time: no fix, the rollover's date 19.6 years back, one that disagrees
++	restart(false, 0);
++	rmc_at(T0, false);
++	run(1000);
++	rmc_at(T0 + 1, false);
++	run(1000);
++	CHECK(!clock_now(&n));
++	rmc_at(T0 - 619315200u, true);
++	run(1000);
++	rmc_at(T0 - 619315199u, true);
++	run(1000);
++	CHECK(!clock_now(&n));
++	rmc_at(T0, true);
++	run(1000);
++	rmc_at(T0 + 30, true);			// a corrupted second sentence
++	run(1000);
++	CHECK(!clock_now(&n));
++
++	// Sync from GPS off: the time stays
++	restart(true, T0);
++	clock_config(0, CIVIL_DST_OFF, false);
++	rmc_at(T0 + 100, true);
++	run(1000);
++	rmc_at(T0 + 101, true);
++	run(1000);
++	CHECK(clock_now(&n) && n.src == CLOCK_SRC_RTC);
++
++	// The RTC 5 s off GPS: RAM follows at once, the RTC only after 15 minutes of fix and three checks
++	restart(true, T0 - 5);
++	run(2000);
++	uint32_t g = clock_unix() + 5;
++	for (int k = 0; k < 14 * 60; k++) {	// 14 minutes of sentences, one a second
++		rmc_at(g + (uint32_t)k, true);
++		run(1000);
++	}
++	CHECK(clock_now(&n) && n.src == CLOCK_SRC_GPS);
++	CHECK(fr.writes == 0);
++	clock_stats(&st);
++	CHECK(st.rtc_off_ms <= -4000 && st.rtc_off_ms >= -6000);
++	for (int k = 14 * 60; k < 20 * 60; k++) {
++		rmc_at(g + (uint32_t)k, true);
++		run(1000);
++	}
++	CHECK(fr.writes == 1);
++	uint32_t t;
++	CHECK(fr_read(&t) && (t == clock_unix() || t + 1 == clock_unix()));
++
++	// A big error (a wrong hand set): written after the three checks, without waiting for the 15 minutes
++	restart(true, T0 - 600);
++	run(2000);
++	g = clock_unix() + 600;
++	for (int k = 0; k < 5 * 60 && fr.writes == 0; k++) {
++		rmc_at(g + (uint32_t)k, true);
++		run(1000);
++	}
++	CHECK(fr.writes == 1);
++}
++
++int main(void)
++{
++	test_civil();
++	test_dst();
++	test_rtc_seq();
++	test_clock_sources();
++	test_clock_follows_rtc();
++	test_clock_gps();
++	if (failures) {
++		printf("clockTest: %d failure(s)\n", failures);
++		return 1;
++	}
++	printf("clockTest: all passed\n");
++	return 0;
++}
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index aedb864..f8ae09b 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
+ 	CHECK(settings_flush());
+ 	n_ev = 0;
+ 	CHECK(ui_svc_factory_reset());
+-	sim_flash_cut_after(600);	// the settings records (page 2: 84 + 4 bytes, page 1: 252 + 4, page 0: 252 + 4) go in, the native erase fails
++	sim_flash_cut_after(604);	// the settings records (page 2: 88 + 4 bytes, page 1: 252 + 4, page 0: 252 + 4) go in, the native erase fails
+ 	storage_job_poll();
+ 	sim_flash_power_on();
+ 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 173d7aa..154ec7f 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -990,8 +990,12 @@ static void test_settings_layout(void)
+ 		{ offsetof(settings_t, reserved13), 482 },
+ 		// The stations APRS messages went to (DM32-packet), appended: an older record has none
+ 		{ offsetof(settings_t, aprs_msg_recent), 484 },
++		// The clock (DM32-packet), appended: an older record reads UTC, no daylight saving, GPS sync on
++		{ offsetof(settings_t, clock_tz_min), 540 },
++		{ offsetof(settings_t, clock_dst), 542 },
++		{ offsetof(settings_t, clock_flags), 543 },
+ 	};
+-	CHECK(sizeof(settings_t) == 540);
++	CHECK(sizeof(settings_t) == 544);
+ 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
+ 		if (offs[i].got != offs[i].want) {
+ 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 4afb9c1..3a8b255 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -2771,6 +2771,42 @@ enum { SIM_GPS_NONE, SIM_GPS_SEARCH, SIM_GPS_FIX };
+ static uint8_t sim_gps;
+ static const hal_gps_t sim_gps_hal;	// every hook NULL: fitted, always on
+ 
++#if CONFIG_CLOCK
++#include "time/civil.h"
++// The clock (DM32-packet, ui_svc_clock): "clock:2026-12-10T14:05:30Z" sets it (src 2, GPS), "clock:none" clears
++// it; it runs on from the set with the sim's time. Local time from the stored zone and daylight saving rule
++static struct {
++	bool valid;
++	uint32_t unix_s, at_ms;
++	uint8_t src;
++} sim_clock;
++
++bool ui_svc_clock(ui_clock_t *out)
++{
++	if (!sim_clock.valid)
++		return false;
++	uint32_t u = sim_clock.unix_s + (now_ms - sim_clock.at_ms) / 1000u;
++	civil_t c;
++	civil_split(u + (uint32_t)civil_offset_s(u, (int16_t)ui_svc_setting_get(UI_SET_CLOCK_TZ),
++						  (uint8_t)ui_svc_setting_get(UI_SET_CLOCK_DST)), &c);
++	*out = (ui_clock_t){ c.y, c.mo, c.d, c.h, c.mi, c.s, sim_clock.src };
++	return true;
++}
++
++bool ui_svc_clock_set(const ui_clock_t *l)
++{
++	civil_t c = { l->y, l->mo, l->d, l->h, l->mi, l->s, 0 };
++	if (!civil_valid(&c) || c.y < 2025u)
++		return false;
++	sim_clock.unix_s = civil_local_to_utc(civil_unix(&c), (int16_t)ui_svc_setting_get(UI_SET_CLOCK_TZ),
++					      (uint8_t)ui_svc_setting_get(UI_SET_CLOCK_DST));
++	sim_clock.at_ms = now_ms;
++	sim_clock.src = 5;	// by hand
++	sim_clock.valid = true;
++	return true;
++}
++#endif
++
+ bool ui_svc_position(ui_position_t *out)
+ {
+ 	memset(out, 0, sizeof(*out));
+@@ -3142,6 +3178,9 @@ void ui_svc_next_aes_key(channel_t *c)
+ void sim_reset(const sim_geom_t *g, sim_map_t map)
+ {
+ 	emergency_on = false;
++#if CONFIG_CLOCK
++	sim_clock.valid = false;
++#endif
+ 	sim_foreign = sim_held = false;
+ 	disp.width = g->w;
+ 	disp.height = g->h;
+@@ -3260,6 +3299,11 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
+ 	vol_held = false;
+ 	ui_svc_setting_set(UI_SET_KNOB_WHEN_LOCKED, 1);
+ 	board.hwopts = NULL;
++#if CONFIG_CLOCK
++	ui_svc_setting_set(UI_SET_CLOCK_TZ, 0);	// the clock's defaults: UTC, no daylight saving, GPS sync on
++	ui_svc_setting_set(UI_SET_CLOCK_DST, 0);
++	ui_svc_setting_set(UI_SET_CLOCK_GPS, 1);
++#endif
+ 	board.hwopt_count = 0;
+ 	hwopt_val[0] = HWOPT_NONE;
+ 	hwopt_val[1] = 0;
+@@ -4467,6 +4511,28 @@ static bool run_token(char *t, char *err, size_t len)
+ 		}
+ 		return true;
+ 	}
++#if CONFIG_CLOCK
++	if (strcmp(t, "clock") == 0 && arg != NULL) {	// clock:YYYY-MM-DDThh:mm:ssZ (UTC, set by GPS) or clock:none
++		unsigned y, mo, d, h, mi, s;
++		if (strcmp(arg, "none") == 0) {
++			sim_clock.valid = false;
++		} else if (sscanf(arg, "%u-%u-%uT%u:%u:%u", &y, &mo, &d, &h, &mi, &s) == 6) {
++			civil_t c = { (uint16_t)y, (uint8_t)mo, (uint8_t)d, (uint8_t)h, (uint8_t)mi, (uint8_t)s, 0 };
++			sim_clock = (typeof(sim_clock)){ true, civil_unix(&c), now_ms, 2 };
++		} else {
++			snprintf(err, len, "clock: YYYY-MM-DDThh:mm:ssZ or none");
++			return false;
++		}
++		advance(200);
++		return true;
++	}
++	if ((strcmp(t, "tz") == 0 || strcmp(t, "dst") == 0) && arg != NULL) {	// tz:MINUTES, dst:off|eu|us
++		int v = t[0] == 't' ? atoi(arg) : strcmp(arg, "eu") == 0 ? 1 : strcmp(arg, "us") == 0 ? 2 : 0;
++		ui_svc_setting_set(t[0] == 't' ? UI_SET_CLOCK_TZ : UI_SET_CLOCK_DST, v);
++		advance(200);
++		return true;
++	}
++#endif
+ 	if (strcmp(t, "gps") == 0 && arg != NULL) {	// gps:none, gps:off, gps:search, gps:fix (above ui_svc_position)
+ 		// Settings > Location > GPS: flows share the store
+ 		ui_svc_setting_set(UI_SET_GPS, strcmp(arg, "off") != 0);
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 342aa93..3360ece 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -41,6 +41,13 @@ typedef struct {
+ 	bool writes;		// the flow saves on purpose (else: zero codeplug writes)
+ } flow_t;
+ 
++// One more Up from the bottom of Settings to the groups above My radio: the DM32-packet clock's group follows it
++#if CONFIG_CLOCK
++#define CLOCK_UP	" up"
++#else
++#define CLOCK_UP	""
++#endif
++
+ #define CALLER	"call:9991234,91,g wait:11000 "
+ // 143 characters (UI_MSG_TEXT_MAX), the last word LAST
+ #define LONG_TEXT	"Your_Special_Configuration_is:_Active_SMS:_LONG_SMS_Delay:_2.5_s_Retries:_3_Language:_English_" \
+@@ -1109,6 +1116,28 @@ static const flow_t flows[] = {
+ 	{ "L latitude after a refused digit", "ok 7 5 down down ok", "1 9 5 ok", "pos_lat=900000000", 4, false },
+ 	{ "L latitude BACK takes a digit back", "ok 7 5 down down ok", "1 3 9 back 3 ok", "pos_lat=330000000", 6, false },
+ 	{ "L latitude BACK leaves unchanged", "ok 7 5 down down ok", "1 1 back back", "pos_lat=0 screen=fixed-pos", 4, false },
++#if CONFIG_CLOCK
++	// Settings > Clock (DM32-packet, ui_clock.c): above Advanced, so two Ups from the top. Its Time row shows the time
++	// in use; its page sets the date, then the time, by hand. 24 hours, the zone and daylight saving applied
++	{ "CK clock group", "", "ok 7 up up up", "focus=Clock", 5, false },
++	{ "CK clock not set", "ok 7 up up up ok", "", "shows=Not_set focus=Time", 0, false },
++	{ "CK clock page", "ok 7 up up up ok", "ok", "screen=clock shows=Not_set shows=Set_by", 1, false },
++	{ "CK the time needs a date", "ok 7 up up up ok ok", "ok 1 4 0 5 ok", "toast=Set_the_date_first", 6, false },
++	{ "CK set the date", "ok 7 up up up ok ok", "down ok 2 0 2 6 1 2 1 0 ok", "toast=Clock_set shows=2026-12-10 shows=By_hand", 11, false },
++	{ "CK set the time", "ok 7 up up up ok ok down ok 2 0 2 6 1 2 1 0 ok up", "ok 1 4 0 5 ok", "shows=14:05:0", 6, false },
++	{ "CK the date while typed", "ok 7 up up up ok ok down ok", "2 0 2 6 1", "shows=2026-1 focus=Date", 5, false },
++	{ "CK month past 12 refused", "ok 7 up up up ok ok down ok", "2 0 2 6 1 3", "toast=Not_a_real_date", 6, false },
++	{ "CK hour past 23 refused", "ok 7 up up up ok ok", "ok 2 4", "toast=Up_to_23:59", 3, false },
++	{ "CK a part date isn't set", "ok 7 up up up ok ok down ok", "2 0 2 6 ok", "toast=Type_the_whole_date", 5, false },
++	{ "CK BACK leaves the date unchanged", "ok 7 up up up ok ok down ok", "2 back back", "shows=Not_set screen=clock", 3, false },
++	{ "CK the group shows the time", "clock:2026-12-10T14:05:30Z ok 7 up up up ok", "", "shows=2026-12-10_14:05", 0, false },
++	{ "CK time zone shows UTC", "ok 7 up up up ok", "down", "shows=UTC+00:00 focus=Time_zone", 1, false },
++	{ "CK time zone an hour east", "ok 7 up up up ok down", "ok up up up up ok", "shows=UTC+01:00", 6, false },
++	{ "CK the zone moves the time", "clock:2026-12-10T14:05:30Z tz:60 ok 7 up up up ok", "", "shows=2026-12-10_15:05", 0, false },
++	{ "CK summer time on top", "clock:2026-07-10T14:05:30Z tz:60 dst:eu ok 7 up up up ok", "", "shows=2026-07-10_16:05", 0, false },
++	{ "CK daylight saving EU", "ok 7 up up up ok down down", "ok", "shows=EU", 1, false },
++	{ "CK sync from GPS off", "ok 7 up up up ok down down down", "ok", "shows=Off focus=Sync_from_GPS", 1, false },
++#endif
+ 	// Tools > Position's pages (CONFIG_GPS_SKY, ui_gps.c): Up / Down or the digits turn them
+ 	{ "G GPS status page", "", "ok 6 2", "shows=3D_Fix", 3, false },
+ 	{ "G GPS sky page", "ok 6 2", "down", "screen=gps shows=Sky", 1, false },
+@@ -1769,7 +1798,7 @@ static const flow_t flows_f[] = {
+ 	  "writes=1 toast=Saved_channel_3", 1, true },
+ #endif
+ 	// No programmable keys: the Keys group ends at its three general rows (ui.md 3.1)
+-	{ "F no key rows without keys", "ok up ok up up up up up ok", "down down down", "focus=Long hides=Key_1", 3, false },
++	{ "F no key rows without keys", "ok up ok up up up up up" CLOCK_UP " ok", "down down down", "focus=Long hides=Key_1", 3, false },
+ #if CONFIG_ZONE_EDIT
+ 	// No CONTEXT: long OK opens a zone's list in Zones and Channel actions in the list (information-architecture 7.5)
+ 	{ "F 23 move the channel in use down", "", "ok down down down down ok long:ok long:ok down ok",
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index f1ccd2f..0977dda 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -109,6 +109,8 @@ HWOPT_OP_LIST, HWOPT_OP_SET = range(2)
+ AIR = 0x24                          # the air interface on the bench (CONFIG_AIR_RAW; docs/spec/debuglink.md 3.28)
+ AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, AIR_OP_CLOSE, AIR_OP_RX_READ, \
+     AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
++CLOCK = 0x29                        # the wall clock and its RTC (CONFIG_CLOCK; DM32-packet docs/CLOCK-PLAN.md 7)
++CLOCK_OP_GET, CLOCK_OP_SET, CLOCK_OP_CLEAR, CLOCK_OP_RAW = range(4)
+ SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
+ SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
+ AIR_OPEN_SOFT = 0x01
+@@ -377,7 +379,7 @@ def find_cables():
+ 
+ 
+ # Commands (and their ops) that only read: everything else restarts the radio or changes it
+-READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
++READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "clock": ("get", "dump"), "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
+              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
+              "aprobe": ("status", "reg", "samples", "ram", "watch")}
+@@ -3088,6 +3090,35 @@ def cmd_hwopt(link, a):
+     return 0
+ 
+ 
++def cmd_clock(link, a):
++    """The wall clock: get (the default), set [now|UNIX], clear, raw REG [VALUE], dump (RTC registers 0x00-0x17)"""
++    if a.op == "get":
++        for line in link.request(CLOCK, bytes([CLOCK_OP_GET]))[1].decode("ascii", "replace").splitlines():
++            print(line)
++        return 0
++    if a.op == "set":
++        u = int(time.time()) if a.args in ([], ["now"]) else int(a.args[0], 0)
++        link.request(CLOCK, bytes([CLOCK_OP_SET]) + struct.pack("<I", u))
++        print(f"clock set to {u} ({time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(u))} UTC)")
++        return 0
++    if a.op == "clear":
++        link.request(CLOCK, bytes([CLOCK_OP_CLEAR]))
++        print("clock cleared (no time; the RTC marked not set)")
++        return 0
++    if a.op == "raw":
++        if not a.args:
++            print("clock raw: REG [VALUE]", file=sys.stderr)
++            return 2
++        req = bytes([CLOCK_OP_RAW, int(a.args[0], 0)]) + (bytes([int(a.args[1], 0)]) if len(a.args) > 1 else b"")
++        print(f"rtc[0x{req[1]:02X}] = 0x{link.request(CLOCK, req)[1][0]:02X}")
++        return 0
++    # dump: every register, read only
++    for reg in range(0x18):
++        v = link.request(CLOCK, bytes([CLOCK_OP_RAW, reg]))[1][0]
++        print(f"rtc[0x{reg:02X}] = 0x{v:02X} ({v})")
++    return 0
++
++
+ def cmd_support(link, a):
+     for k, v in link.support().items():
+         print(f"{k}={v}")
+@@ -3475,6 +3506,9 @@ def main(argv=None):
+     p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
+     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
+     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
++    p = sub.add_parser("clock", help="the wall clock: get, set [now|UNIX], clear, raw REG [VALUE], dump (CONFIG_CLOCK)")
++    p.add_argument("op", nargs="?", default="get", choices=["get", "set", "clear", "raw", "dump"])
++    p.add_argument("args", nargs="*")
+     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
+     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_AIR_RAW builds; docs/spec/debuglink.md 3.28)")
+     p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])
+@@ -3608,6 +3642,8 @@ def main(argv=None):
+                 return cmd_watchdog(link, a)
+             elif a.cmd == "hwopt":
+                 return cmd_hwopt(link, a)
++            elif a.cmd == "clock":
++                return cmd_clock(link, a)
+             elif a.cmd == "support":
+                 return cmd_support(link, a)
+             elif a.cmd == "air":
