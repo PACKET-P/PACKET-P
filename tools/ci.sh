@@ -8,7 +8,8 @@
 #   prepare       build/rf and build/rf-pin (tools/prepare.sh)
 #   refs          the reference clones the packet tests read (tools/fetch-refs.sh pymodem pdn-soundmodem)
 #   packet-tests  make -C tests test against build/rf-pin
-#   rf-tests      RadioFoundry's host tests that cover what the patches change, on build/rf
+#   rf-tests      RadioFoundry's host tests that cover what the patches change, on build/rf, and the packet
+#                 screens' simulator checks (run-packet-ui)
 #   image         tools/build-image.sh, zero warnings, and the image's checks
 set -eu
 cd "$(dirname "$0")/.."
@@ -68,6 +69,11 @@ step_rf_tests() {
 		(cd build/rf/tests/host && "./$t") >"build/rf/tests/host/$t.log" 2>&1 || { fail=1; echo "FAILED: $t"; }
 		tail -n 3 "build/rf/tests/host/$t.log"
 	done
+	# The packet build's screens: uiSimPkt scripts with expect: checks (tests/host's run-packet-ui)
+	echo "== run-packet-ui"
+	make -C build/rf/tests/host -s run-packet-ui >build/rf/tests/host/run-packet-ui.log 2>&1 ||
+		{ fail=1; echo "FAILED: run-packet-ui"; }
+	tail -n 3 build/rf/tests/host/run-packet-ui.log
 	return $fail
 }
 

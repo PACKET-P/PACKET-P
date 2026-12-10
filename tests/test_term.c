@@ -46,7 +46,7 @@ static bool get(const char *name, char *o, size_t max, void *c)
 static bool set(const char *name, const char *v, void *c)
 {
 	(void)c;
-	if (strcmp(name, "PACLEN") == 0 && strcmp(v, "999") == 0)
+	if (strcmp(name, "MYCALL") == 0 && strcmp(v, "NOCALL-99") == 0)
 		return false;
 	snprintf(setname, sizeof setname, "%s", name);
 	snprintf(setval, sizeof setval, "%s", v);
@@ -93,15 +93,21 @@ int main(void)
 	CHECK(!t.converse && strstr(outbuf, "cmd:") != NULL, "disconnected: the prompt");
 	outn = 0;
 	type(&t, "txdelay 20\r");
-	CHECK(strcmp(setname, "TXDELAY") == 0 && strcmp(setval, "20") == 0 && strstr(outbuf, "TXDELAY 20"), "TXDELAY set");
+	CHECK(setname[0] == 0 && strstr(outbuf, "?Set in Packet settings"), "TXDELAY is read only (%s)", setname);
+	outn = 0;
+	type(&t, "txd\r");
+	CHECK(strstr(outbuf, "TXDELAY ") != NULL, "TXDELAY shows ('%s')", outbuf);
 	outn = 0;
 	type(&t, "mon on\r");
 	CHECK(strcmp(setname, "MONITOR") == 0 && strcmp(setval, "ON") == 0, "MON ON (%s %s)", setname, setval);
-	type(&t, "mode gfsk\r");
-	CHECK(strcmp(setname, "MODE") == 0 && strcmp(setval, "GFSK") == 0, "MODE");
 	outn = 0;
-	type(&t, "paclen 999\r");
+	type(&t, "mode gfsk\r");
+	CHECK(strcmp(setname, "MONITOR") == 0 && strstr(outbuf, "?Set in Packet settings"), "MODE is read only");
+	outn = 0;
+	type(&t, "my nocall-99\r");
 	CHECK(strstr(outbuf, "?Bad value") != NULL, "a refused value");
+	CHECK(pkt_term_param("maxf") != NULL && strcmp(pkt_term_param("maxf"), "MAXFRAME") == 0 && pkt_term_param("x") == NULL,
+	      "pkt_term_param");
 	outn = 0;
 	type(&t, "my\r");
 	CHECK(strstr(outbuf, "MYCALL G0ABC-7") != NULL, "MYCALL shows ('%s')", outbuf);
@@ -115,6 +121,14 @@ int main(void)
 	CHECK(strstr(outbuf, "?Connect to whom") != NULL, "connect without a callsign");
 	type(&t, "kiss on\r");
 	CHECK(left && left_kiss && !t.open, "KISS ON leaves");
+	// One whole line (the radio's Terminal): no echo, no prompt, the terminal closed
+	outn = 0;
+	pkt_term_command(&t, "  c gb7pkt v digi-1\r");
+	CHECK(strcmp(target, "GB7PKT DIGI-1") == 0 && outn == 0, "a command line connects ('%s', %u out)", target,
+	      (unsigned)outn);
+	outn = 0;
+	pkt_term_command(&t, "disp");
+	CHECK(strstr(outbuf, "MYCALL G0ABC-7\r\n") != NULL && strstr(outbuf, "cmd:") == NULL, "DISPLAY, no prompt");
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
 	return fails != 0;
 }

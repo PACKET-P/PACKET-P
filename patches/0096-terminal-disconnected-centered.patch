@@ -1,0 +1,168 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 6bb3473..fab1083 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -4898,9 +4898,9 @@ msgid "Default mode"
+ msgstr "Modo predeterminado"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_SESSION_HOLD"
+-msgid "Session holds beacons"
+-msgstr "Sesión retiene balizas"
++msgctxt "PACKET_LABEL_BEACON_PAUSE"
++msgid "KISS beacon pause"
++msgstr "Pausa baliza KISS"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MAIL_BBS"
+@@ -4982,11 +4982,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
+ msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
+ msgstr "{0-9/OK escribir  # desconectar  Atrás|0-9 escr  # fin  Atrás}"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TERM_EMPTY"
+-msgid "OK connects to a station on this PACKET channel"
+-msgstr "OK conecta con una estación en este canal PACKET"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_PICK_TYPE"
+ msgid "Type a callsign..."
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 02d1e8b..fd246d7 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -4898,9 +4898,9 @@ msgid "Default mode"
+ msgstr "Mode par défaut"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_SESSION_HOLD"
+-msgid "Session holds beacons"
+-msgstr "Session retient balises"
++msgctxt "PACKET_LABEL_BEACON_PAUSE"
++msgid "KISS beacon pause"
++msgstr "Pause balise KISS"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MAIL_BBS"
+@@ -4982,11 +4982,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
+ msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
+ msgstr "{0-9/OK saisir  # déconnecter  Retour|0-9 saisir  # fin  Ret}"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TERM_EMPTY"
+-msgid "OK connects to a station on this PACKET channel"
+-msgstr "OK se connecte à une station sur ce canal PACKET"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_PICK_TYPE"
+ msgid "Type a callsign..."
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 3383a55..8472a2c 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -4898,9 +4898,9 @@ msgid "Default mode"
+ msgstr "Modo predefinito"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_SESSION_HOLD"
+-msgid "Session holds beacons"
+-msgstr "Sessione trattiene beacon"
++msgctxt "PACKET_LABEL_BEACON_PAUSE"
++msgid "KISS beacon pause"
++msgstr "Pausa beacon KISS"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MAIL_BBS"
+@@ -4982,11 +4982,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
+ msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
+ msgstr "{0-9/OK scrivi  # disconnetti  Indietro|0-9 scrivi  # fine  Indietro}"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TERM_EMPTY"
+-msgid "OK connects to a station on this PACKET channel"
+-msgstr "OK si connette a una stazione su questo canale PACKET"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_PICK_TYPE"
+ msgid "Type a callsign..."
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index ef7b871..d2fa6bf 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -4900,9 +4900,9 @@ msgid "Default mode"
+ msgstr "默认模式"
+ 
+ #: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_SESSION_HOLD"
+-msgid "Session holds beacons"
+-msgstr "会话暂停信标"
++msgctxt "PACKET_LABEL_BEACON_PAUSE"
++msgid "KISS beacon pause"
++msgstr "KISS 信标暂停"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MAIL_BBS"
+@@ -4984,11 +4984,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
+ msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
+ msgstr "{0-9/OK 输入  # 断开  返回|0-9 输入  # 断开  返回}"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_TERM_EMPTY"
+-msgid "OK connects to a station on this PACKET channel"
+-msgstr "按 OK 连接此 PACKET 信道上的电台"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_PICK_TYPE"
+ msgid "Type a callsign..."
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index a24880b..17421ce 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -75,7 +75,7 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 		[PK_MON] = TRN(PACKET_LABEL_MONITOR, "Monitor"), [PK_MAIL] = TRN(PACKET_LABEL_MAIL, "Mail"),
+ 		[PK_MODE] = TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"),
+ 		[PK_KISS] = TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"),
+-		[PK_HOLD] = TRN(PACKET_LABEL_SESSION_HOLD, "Session holds beacons"), [PK_SSID] = TRX(APRS_LABEL_SSID, "SSID"),
++		[PK_HOLD] = TRN(PACKET_LABEL_BEACON_PAUSE, "KISS beacon pause"), [PK_SSID] = TRX(APRS_LABEL_SSID, "SSID"),
+ 		[PK_BBS] = TRN(PACKET_LABEL_MAIL_BBS, "Mail BBS"),
+ 		[PK_LINK] = TRN(PACKET_LABEL_LINK_SETTINGS, "Link settings"),
+ 		[PK_TXDELAY] = TRX(PACKET_LABEL_TXDELAY, "TXDELAY"), [PK_PERSIST] = TRN(PACKET_LABEL_PERSISTENCE, "Persistence"),
+@@ -298,8 +298,13 @@ static void pt_render(bool dim_sent, const char *title, const char *state, const
+ 	pt_max = (uint16_t)(pt_lines > rows ? pt_lines - rows : 0);
+ 	if (pt_follow || pt_first > pt_max)
+ 		pt_first = pt_max;
+-	if (pt_lines == 0)
++	if (pt_lines == 0 && dim_sent && empty != NULL) {
++		// The Terminal's state alone ("Disconnected") centered in the space below the title (user, 2026-12-10)
++		const font_t *m = L->small;
++		gfx_text(m, (w - gfx_text_width(m, empty)) / 2, y + (y_end - y - m->h) / 2, empty, ui_col.dim);
++	} else if (pt_lines == 0 && empty != NULL) {
+ 		gfx_text(f, 0, y, empty, ui_col.dim);
++	}
+ 	// Station colors as APRS Chat's (ui_station_color). The Terminal, two colors (user, 2026-12-09): what we sent
+ 	// ("> text") in ours, the station's replies in its color (the station of the last "*** CONNECTED to CALL" before
+ 	// them, else the link's peer); the link's events dim. The Monitor colors callsigns only, the text stays plain: the
+@@ -428,9 +433,12 @@ static void term_draw(void)
+ 	sbuf_t b;
+ 	sb_init(&b, state, sizeof state);
+ 	const char *hint;
++	const char *empty = NULL;	// with nothing in the log yet, in the middle of the screen
+ 	switch (l.state) {
+ 	case AX25_DISCONNECTED:
+-		sb_str(&b, TR(PACKET_STATE_DISCONNECTED, "Disconnected"));
++		// "Terminal" alone at the top; "Disconnected" in the middle while the log is empty (its own "***
++		// DISCONNECTED" line says it after a session)
++		empty = TR(PACKET_STATE_DISCONNECTED, "Disconnected");
+ 		hint = TR(PACKET_HINT_CONNECT, "OK connect  Back");
+ 		break;
+ 	case AX25_AWAITING_CONNECTION:
+@@ -448,8 +456,7 @@ static void term_draw(void)
+ 			"0-9 type  # end  Back" TEXT_ALT_CLOSE);
+ 		break;
+ 	}
+-	pt_draw(false, TR(PACKET_LABEL_TERMINAL, "Terminal"), state,
+-		TR(PACKET_TERM_EMPTY, "OK connects to a station on this PACKET channel"), hint);
++	pt_draw(false, TR(PACKET_LABEL_TERMINAL, "Terminal"), state[0] != 0 ? state : NULL, empty, hint);
+ }
+ 
+ static bool term_key(const input_event_t *ev)

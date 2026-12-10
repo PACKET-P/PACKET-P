@@ -1,0 +1,622 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index d677f67..172dd45 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -151,6 +151,7 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
+ 	c->pkt_maxframe = aprs_pkt_maxframe_ok(s->pkt_maxframe) ? s->pkt_maxframe : APRS_PKT_MAXFRAME_DEFAULT;
+ 	c->pkt_paclen = aprs_pkt_paclen_ok(s->pkt_paclen) ? s->pkt_paclen : APRS_PKT_PACLEN_DEFAULT;
+ 	c->pkt_busy_carrier = (s->pkt_flags & SETTINGS_PKT_BUSY_CARRIER) != 0;
++	c->pkt_term = (s->pkt_flags & SETTINGS_PKT_TERM) != 0 && !c->kiss;
+ 	// The Mail BBS: a callsign's letters, digits and '-' up to its NUL, else none
+ 	c->pkt_bbs[0] = 0;
+ 	for (size_t i = 0; i < sizeof(c->pkt_bbs); i++) {
+@@ -210,7 +211,8 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
+ 	s->pkt_retry = c->pkt_retry;
+ 	s->pkt_maxframe = c->pkt_maxframe;
+ 	s->pkt_paclen = c->pkt_paclen;
+-	s->pkt_flags = (uint8_t)((s->pkt_flags & ~SETTINGS_PKT_BUSY_CARRIER) | (c->pkt_busy_carrier ? SETTINGS_PKT_BUSY_CARRIER : 0u));
++	s->pkt_flags = (uint8_t)((s->pkt_flags & ~(SETTINGS_PKT_BUSY_CARRIER | SETTINGS_PKT_TERM)) |
++				 (c->pkt_busy_carrier ? SETTINGS_PKT_BUSY_CARRIER : 0u) | (c->pkt_term ? SETTINGS_PKT_TERM : 0u));
+ #endif
+ #if CONFIG_APRS_CHAT
+ 	memset(s->aprs_chat_group, 0, sizeof(s->aprs_chat_group));
+@@ -503,6 +505,9 @@ void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms)
+ 	if (v.mode == APRS_MODE_SCAN && v.kiss) {
+ 		v.mode = APRS_MODE_HOLD;
+ 	}
++#if CONFIG_PKT
++	v.pkt_term = v.pkt_term && !v.kiss;	// the one serial port: KISS or the terminal
++#endif
+ 	settings_t *s = settings_begin();
+ 	cfg_to_settings(&v, s);
+ 	settings_end(now_ms);
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 513cd2f..c968c3f 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -101,6 +101,10 @@ typedef struct {
+ 	uint8_t pkt_maxframe;	// 1-7
+ 	uint8_t pkt_paclen;	// 1-128
+ 	bool pkt_busy_carrier;	// a baseband mode's CSMA also waits for a carrier (else the decoder only)
++	// The serial port is the TNC2-like terminal (the Packet menu's USB serial: Terminal): its prompt answers whatever
++	// is typed, no Ctrl-C needed, and it never closes for being idle. Never with kiss (USB serial: KISS); both set,
++	// KISS wins (aprs_set_cfg)
++	bool pkt_term;
+ #endif
+ #if CONFIG_APRS_CHAT
+ 	char chat_group[APRS_CHAT_GROUP_MAX + 1];	// APRS Chat's group, the addressee (aprs.md 14): upper case letters and
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 0c43ac3..0b2fecf 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -172,7 +172,7 @@ static void t_leave(bool to_kiss, void *ctx)
+ 		aprs_cfg_t c;
+ 		aprs_get_cfg(&c);
+ 		if (!c.kiss) {
+-			c.kiss = true;
++			c.kiss = true;		// and USB serial's Terminal off (aprs_set_cfg)
+ 			aprs_set_cfg(&c, term_ms);
+ 		}
+ 	}
+@@ -186,6 +186,14 @@ static bool term_holds(void)
+ 	return term.open;
+ }
+ 
++// USB serial: Terminal (aprs_cfg_t.pkt_term): the terminal is the port's own, opened by whatever is typed
++static bool term_mode(void)
++{
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	return c.pkt_term;
++}
++
+ // The terminal's turn on each pass of the host link task: the link's data and the monitor into its output, state
+ // changes, and the idle close
+ static void term_poll(void)
+@@ -205,7 +213,7 @@ static void term_poll(void)
+ 		}
+ 	}
+ 	pkt_term_poll(&term);
+-	if (term_ms - term.idle_ms > TERM_IDLE_MS) {
++	if (term_ms - term.idle_ms > TERM_IDLE_MS && !term_mode()) {
+ 		term.open = false;
+ 		t_leave(false, NULL);
+ 	}
+@@ -218,6 +226,13 @@ bool aprs_host_claims(uint8_t b)
+ 	if (b == 0x03) {
+ 		return true;	// Ctrl-C: the serial terminal
+ 	}
++	// USB serial on Terminal: a line's start typed (a letter, a digit, Enter, a space) opens it. Not every byte: the
++	// PPP engine asks here too (ppp_foreign_start), and its frames start with bytes no one types first
++	uint8_t lower = (uint8_t)(b | 0x20);
++	if (((lower >= 'a' && lower <= 'z') || (b >= '0' && b <= '9') || b == '\r' || b == '\n' || b == ' ') &&
++	    term_mode()) {
++		return true;
++	}
+ #endif
+ #if CONFIG_APRS_AFSK
+ 	return aprs_host_enabled() && (b == KISS_FEND || b == '$');
+@@ -294,8 +309,9 @@ static void kiss_return(uint32_t now_ms)
+ {
+ 	aprs_cfg_t c;
+ 	aprs_get_cfg(&c);
+-	if (c.kiss) {
++	if (c.kiss || !c.pkt_term) {
+ 		c.kiss = false;
++		c.pkt_term = true;	// USB serial: Terminal, as a TNC2 out of KISS stays at its prompt
+ 		aprs_set_cfg(&c, now_ms);
+ 	}
+ 	if (term.ops == NULL) {
+@@ -366,9 +382,13 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
+ 	if (term.ops == NULL) {
+ 		pkt_term_init(&term, &term_ops, NULL);
+ 	}
+-	if (term.open || (len > 0 && buf[0] == 0x03 && !serial_mid_frame())) {
++	if (term.open || (len > 0 && (buf[0] == 0x03 || term_mode()) && !serial_mid_frame())) {
++		bool ctrl_c = buf[0] == 0x03;
+ 		if (!term.open) {
+ 			aprs_kiss_hold(true);
++			if (!ctrl_c) {
++				pkt_term_open(&term);	// USB serial on Terminal: the prompt, then what was typed
++			}
+ 		}
+ 		term.idle_ms = now_ms;
+ 		pkt_term_input(&term, buf, len);
+@@ -409,11 +429,10 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
+ 	}
+ }
+ 
+-#if CONFIG_HOSTLINK
+-#if CONFIG_PKT && CONFIG_APRS_AFSK
+ // The terminal's text first, then the KISS output (held while the terminal is open)
+-static size_t host_output(uint8_t *out, size_t max)
++size_t aprs_host_port_output(uint8_t *out, size_t max)
+ {
++#if CONFIG_PKT && CONFIG_APRS_AFSK
+ 	term_poll();
+ 	size_t n = 0;
+ 	while (n < max && term_len > 0) {
+@@ -424,17 +443,16 @@ static size_t host_output(uint8_t *out, size_t max)
+ 	if (n > 0) {
+ 		return n;
+ 	}
++#endif
+ 	return aprs_host_output(out, max);
+ }
+-#else
+-#define host_output aprs_host_output
+-#endif
+ 
++#if CONFIG_HOSTLINK
+ static const hostlink_tnc_t tnc = {
+ 	.claims = aprs_host_claims,
+ 	.feed = aprs_host_feed,
+ 	.in_frame = aprs_host_in_frame,
+-	.output = host_output,
++	.output = aprs_host_port_output,
+ #if CONFIG_PKT && CONFIG_APRS_AFSK
+ 	.holds = term_holds,
+ #endif
+diff --git a/core/aprs/aprs_host.h b/core/aprs/aprs_host.h
+index 9d44bec..db659be 100644
+--- a/core/aprs/aprs_host.h
++++ b/core/aprs/aprs_host.h
+@@ -18,6 +18,8 @@ void aprs_host_start(void);
+ bool aprs_host_claims(uint8_t b);
+ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms);
+ bool aprs_host_in_frame(void);
++// What goes out on the port: the serial terminal's text first (CONFIG_PKT), then aprs_host_output's KISS frames
++size_t aprs_host_port_output(uint8_t *out, size_t max);
+ // One decoded KISS frame (type byte first) from any transport: the serial / UDP port, or KISS over TCP (core/net)
+ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms);
+ 
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index c500ad2..89a1d8d 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -116,7 +116,7 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+ 		dl_text(t, "set.pkt_bbs=%s\n", c.pkt_bbs);
+ 		dl_text(t, "set.pkt_frack_s=%u\nset.pkt_retry=%u\nset.pkt_maxframe=%u\nset.pkt_paclen=%u\n", c.pkt_frack_s,
+ 			c.pkt_retry, c.pkt_maxframe, c.pkt_paclen);
+-		dl_text(t, "set.pkt_busy_carrier=%u\n", c.pkt_busy_carrier ? 1u : 0u);
++		dl_text(t, "set.pkt_busy_carrier=%u\nset.pkt_term=%u\n", c.pkt_busy_carrier ? 1u : 0u, c.pkt_term ? 1u : 0u);
+ 		dl_text(t, "pkt.l2_state=%s\npkt.l2_me=%s\npkt.l2_peer=%s\npkt.l2_accept=%u\npkt.l2_unread=%u\n",
+ 			l2.state < 5 ? l2s[l2.state] : "?", l2.me, l2.peer, l2.accept, l2.unread);
+ 		dl_text(t, "pkt.l2_i_in=%u\npkt.l2_i_out=%u\npkt.l2_retries=%u\npkt.l2_lost=%u\n", (unsigned)l2.i_in,
+@@ -337,6 +337,13 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+ 		}
+ 		c.pkt_busy_carrier = val != 0;
+ 		break;
++	case DL_APRS_F_PKT_TERM:
++		if (val > 1u) {
++			return DL_ST_BAD_ARG;
++		}
++		c.pkt_term = val != 0;
++		c.kiss = c.kiss && !c.pkt_term;
++		break;
+ 	case DL_APRS_F_QPSK_RX_FLAT:
+ 	case DL_APRS_F_QPSK_TX_FLAT:
+ 		return val <= 1u && aprs_qdiag_set((uint8_t)(field - DL_APRS_F_QPSK_RX_FLAT), val != 0) ? DL_ST_OK
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 4dc5703..9f25d53 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -296,6 +296,7 @@ enum {
+ 	// CONFIG_PKT_DIAG (DM32-packet's QPSK receive diagnostics, RAM only; view section pkt_diag): 0/1
+ 	DL_APRS_F_QPSK_RX_FLAT,		// the receive band-pass off while QPSK 3600 listens (hal_afsk_t.rx_flat)
+ 	DL_APRS_F_QPSK_TX_FLAT,		// QPSK 3600 sent with no band-pass and no pre-emphasis (aprs_rf_job_t.flat)
++	DL_APRS_F_PKT_TERM,		// CONFIG_PKT: USB serial is the TNC2-like terminal, 0/1 (saved; 1 turns KISS off)
+ };
+ 
+ // DL_CMD_SNMP operations (first payload byte; docs/spec/debuglink.md 3.17)
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index edbbbf9..2f22e97 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -302,6 +302,7 @@ typedef struct {
+ // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
+ // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
+ #define SETTINGS_PKT_BUSY_CARRIER	0x01u	// pkt_flags: a baseband mode's CSMA also waits for a carrier
++#define SETTINGS_PKT_TERM		0x02u	// pkt_flags: the serial port is the TNC2-like terminal (USB serial: Terminal)
+ #define SETTINGS_CP_ACCEPTED		0x01u
+ #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
+ #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index fab1083..40ef14e 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1037,7 +1037,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+ msgid "Send via"
+ msgstr "Enviar por"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
++#: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_KISS_ON_USB"
+ msgid "KISS on USB"
+ msgstr "KISS por USB"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "NMEA por USB"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "Sí"
+@@ -1097,6 +1097,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+ msgid "As channel"
+ msgstr "Como canal"
+ 
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminal"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WORD_SCAN"
+ msgid "Scan"
+@@ -4877,11 +4882,6 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Codeplug anterior"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "Terminal"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MONITOR"
+ msgid "Monitor"
+@@ -4897,6 +4897,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+ msgstr "Modo predeterminado"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_USB_SERIAL"
++msgid "USB serial"
++msgstr "Serie USB"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_BEACON_PAUSE"
+ msgid "KISS beacon pause"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index fd246d7..0fb473b 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1037,7 +1037,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+ msgid "Send via"
+ msgstr "Envoyer via"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
++#: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_KISS_ON_USB"
+ msgid "KISS on USB"
+ msgstr "KISS via USB"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "NMEA sur USB"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "Activé"
+@@ -1097,6 +1097,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+ msgid "As channel"
+ msgstr "Selon canal"
+ 
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminal"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WORD_SCAN"
+ msgid "Scan"
+@@ -4877,11 +4882,6 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Ancien codeplug"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "Terminal"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MONITOR"
+ msgid "Monitor"
+@@ -4897,6 +4897,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+ msgstr "Mode par défaut"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_USB_SERIAL"
++msgid "USB serial"
++msgstr "Série USB"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_BEACON_PAUSE"
+ msgid "KISS beacon pause"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 8472a2c..b3d2469 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1037,7 +1037,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+ msgid "Send via"
+ msgstr "Invia via"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
++#: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_KISS_ON_USB"
+ msgid "KISS on USB"
+ msgstr "KISS su USB"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "NMEA su USB"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "Sì"
+@@ -1097,6 +1097,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+ msgid "As channel"
+ msgstr "Come canale"
+ 
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminale"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WORD_SCAN"
+ msgid "Scan"
+@@ -4877,11 +4882,6 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Codeplug precedente"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "Terminale"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MONITOR"
+ msgid "Monitor"
+@@ -4897,6 +4897,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+ msgstr "Modo predefinito"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_USB_SERIAL"
++msgid "USB serial"
++msgstr "Seriale USB"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_BEACON_PAUSE"
+ msgid "KISS beacon pause"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index d2fa6bf..8d8aea7 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1039,7 +1039,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+ msgid "Send via"
+ msgstr "发送方式"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
++#: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_KISS_ON_USB"
+ msgid "KISS on USB"
+ msgstr "USB KISS"
+@@ -1089,7 +1089,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "USB NMEA"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "开"
+@@ -1099,6 +1099,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+ msgid "As channel"
+ msgstr "按信道"
+ 
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "终端"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WORD_SCAN"
+ msgid "Scan"
+@@ -4879,11 +4884,6 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "旧电台频率"
+ 
+-#: core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "终端"
+-
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MONITOR"
+ msgid "Monitor"
+@@ -4899,6 +4899,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+ msgid "Default mode"
+ msgstr "默认模式"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_USB_SERIAL"
++msgid "USB serial"
++msgstr "USB 串口"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_BEACON_PAUSE"
+ msgid "KISS beacon pause"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index fbb26bc..d6a2b3c 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -415,7 +415,14 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		break;
+ 	}
+ #endif
++#if CONFIG_PKT
++	case AP_KISS:	// the Packet menu's USB serial: Terminal there is KISS off here, said so
++		sb_str(&b, c.kiss ? TR(VALUE_ON, "On") : c.pkt_term ? TR(PACKET_LABEL_TERMINAL, "Terminal") :
++				    TR(VALUE_OFF, "Off"));
++		break;
++#else
+ 	case AP_KISS: sb_str(&b, c.kiss ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
++#endif
+ 	case AP_SYMBOL: {
+ 		// "Person /[": the name, then the two characters other stations' maps go by
+ 		uint8_t k = symbol_index(&c);
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 17421ce..c7f7db1 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -74,7 +74,7 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 	static const tr_id_t names[PK_ALL] = { [PK_TERM] = TRN(PACKET_LABEL_TERMINAL, "Terminal"),
+ 		[PK_MON] = TRN(PACKET_LABEL_MONITOR, "Monitor"), [PK_MAIL] = TRN(PACKET_LABEL_MAIL, "Mail"),
+ 		[PK_MODE] = TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"),
+-		[PK_KISS] = TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"),
++		[PK_KISS] = TRN(PACKET_LABEL_USB_SERIAL, "USB serial"),
+ 		[PK_HOLD] = TRN(PACKET_LABEL_BEACON_PAUSE, "KISS beacon pause"), [PK_SSID] = TRX(APRS_LABEL_SSID, "SSID"),
+ 		[PK_BBS] = TRN(PACKET_LABEL_MAIL_BBS, "Mail BBS"),
+ 		[PK_LINK] = TRN(PACKET_LABEL_LINK_SETTINGS, "Link settings"),
+@@ -101,7 +101,9 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 	case PK_TXDELAY: sb_ms(&b, c.pkt_txdelay * 10u); break;
+ 	case PK_PERSIST: sb_u32(&b, c.pkt_persist, 1); break;
+ 	case PK_SLOT: sb_ms(&b, c.pkt_slot * 10u); break;
+-	case PK_KISS: sb_str(&b, c.kiss ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
++	case PK_KISS:	// what the USB serial port speaks: KISS, the TNC2-like terminal, or neither
++		sb_str(&b, c.kiss ? "KISS" : c.pkt_term ? TR(PACKET_LABEL_TERMINAL, "Terminal") : TR(VALUE_OFF, "Off"));
++		break;
+ 	case PK_HOLD:
+ 		sb_u32(&b, c.pkt_hold_s, 1);
+ 		sb_str(&b, " s");
+@@ -167,7 +169,13 @@ static void row_select(uint16_t i, bool hold)
+ 	case PK_TXDELAY: c.pkt_txdelay = step(txdelays, sizeof txdelays, c.pkt_txdelay, hold); break;
+ 	case PK_PERSIST: c.pkt_persist = step(persists, sizeof persists, c.pkt_persist, hold); break;
+ 	case PK_SLOT: c.pkt_slot = step(slots, sizeof slots, c.pkt_slot, hold); break;
+-	case PK_KISS: c.kiss = !c.kiss; break;
++	case PK_KISS: {	// KISS, Terminal, Off (hold: back)
++		uint8_t at = c.kiss ? 0u : c.pkt_term ? 1u : 2u;
++		at = (uint8_t)((at + (hold ? 2u : 1u)) % 3u);
++		c.kiss = at == 0u;
++		c.pkt_term = at == 1u;
++		break;
++	}
+ 	case PK_HOLD: c.pkt_hold_s = step(holds, sizeof holds, c.pkt_hold_s, hold); break;
+ 	case PK_SSID: c.pkt_ssid = (uint8_t)((c.pkt_ssid + (hold ? 15u : 1u)) % 16u); break;
+ 	case PK_FRACK: c.pkt_frack_s = step(fracks, sizeof fracks, c.pkt_frack_s, hold); break;
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index ee7ddf0..4e71cc6 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -42,7 +42,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | SmartBeaconing | More often when you move fast, at once after a turn, rarely when you stand still |
+ | Send via | AFSK (on FM), DMR, or both |
+ | Symbol | How your position shows on other stations' maps: Person (the default), Car, Van, Truck, Motorcycle, Bicycle, RV, Boat, Sailboat, House or Portable, with its APRS code (Person is `/[`). **OK** steps on, holding **OK** steps back |
+-| KISS on USB | The radio works as a KISS TNC for APRS programs on the computer |
++| KISS on USB | The radio works as a KISS TNC for APRS programs on the computer. On a packet build it reads Terminal when the Packet menu's USB serial is set to its TNC2-like terminal; turning it on sets USB serial to KISS |
+ | Chat group | The group Chat sends to and shows: CQ by default. Press **OK**, type 1 to 9 letters and digits (ALL and QST are other common groups), press **OK** |
+ | Digipeater | Pass on other stations' packets (radios that can receive APRS): Off (the default), Fill-in (only packets asking for WIDE1-1, for filling a gap near you) or Wide (WIDE1-1 and WIDE2-1 or WIDE2-2). Fill-in or Wide sets APRS mode to Hold too, from Scan as well: the digipeater runs inside Hold (see Digipeater mode below). Off leaves APRS mode on. It adds its callsign to the path and sends each packet once. **OK** steps on, holding **OK** steps back. Dimmed on radios that can't send APRS over the air |
+ | Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign. On the message screen, start typing with the digit keys to write the callsign (while there is none) or the text. Below an empty callsign it lists the stations you messaged last, then those whose messages are in Messages, then those heard in Chat, to pick one |
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 587c427..3bfce9b 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2015,6 +2015,68 @@ static void test_packet_stations(void)
+ 
+ // The stations APRS messages went to (aprs_msg_recent, DM32-packet): newest first, each once, the oldest dropped past
+ // APRS_MSG_RECENT, saved with the settings and back after a restart
++// USB serial on Terminal (the Packet menu): the serial port's own TNC2-like terminal. What is typed opens it with no
++// Ctrl-C, it never closes for being idle, KISS ON leaves for KISS, and KISS's return frame comes back to it
++static bool port_out_has(const char *needle)	// what the port sends: the serial terminal's text too
++{
++	static uint8_t buf[2048];
++	size_t n = 0, k;
++	while (n < sizeof(buf) - 1 && (k = aprs_host_port_output(buf + n, sizeof(buf) - 1 - n)) > 0) {
++		n += k;
++	}
++	buf[n] = 0;
++	return strstr((const char *)buf, needle) != NULL;
++}
++
++static void test_serial_terminal_mode(void)
++{
++	reset();
++	aprs_set_test_call("Q1TST");
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	c.kiss = false;
++	c.pkt_term = true;
++	aprs_set_cfg(&c, now);
++	aprs_get_cfg(&c);
++	CHECK(c.pkt_term && !c.kiss && (SETTINGS_FIELD(pkt_flags) & SETTINGS_PKT_TERM) != 0);
++	CHECK(aprs_host_claims('d') && aprs_host_claims('\r') && !aprs_host_claims('~') && !aprs_host_claims(0xC0));
++	aprs_host_feed((const uint8_t *)"\r", 1, now);
++	CHECK(port_out_has("DM32-packet TNC"));	// opened by Enter: the banner and the prompt
++	aprs_host_feed((const uint8_t *)"DISP\r", 5, now);
++	CHECK(port_out_has("cmd:"));
++	now += 11u * 60000u;			// past the 10 minutes a Ctrl-C terminal is left open
++	(void)port_out_has("");
++	aprs_host_feed((const uint8_t *)"\r", 1, now);
++	CHECK(!port_out_has("DM32-packet TNC"));	// still open: no banner again
++	// Both set, KISS wins
++	aprs_get_cfg(&c);
++	c.kiss = true;
++	aprs_set_cfg(&c, now);
++	aprs_get_cfg(&c);
++	CHECK(c.kiss && !c.pkt_term && (SETTINGS_FIELD(pkt_flags) & SETTINGS_PKT_TERM) == 0);
++	c.kiss = false;
++	c.pkt_term = true;
++	aprs_set_cfg(&c, now);
++	aprs_host_feed((const uint8_t *)"KISS ON\r", 8, now);	// to KISS: the setting follows
++	aprs_get_cfg(&c);
++	CHECK(c.kiss && !c.pkt_term);
++	CHECK(!aprs_host_claims('d'));
++	static const uint8_t ret[] = { 0xC0, 0xFF, 0xC0 };	// KISS's return frame: back to Terminal
++	aprs_host_feed(ret, sizeof ret, now);
++	aprs_get_cfg(&c);
++	CHECK(!c.kiss && c.pkt_term);
++	CHECK(port_out_has("cmd:"));
++	aprs_host_feed((const uint8_t *)"QUIT\r", 5, now);	// closes; the next line opens it again
++	(void)port_out_has("");
++	aprs_host_feed((const uint8_t *)"\r", 1, now);
++	CHECK(port_out_has("DM32-packet TNC"));
++	aprs_host_feed((const uint8_t *)"QUIT\r", 5, now);
++	aprs_get_cfg(&c);
++	c.pkt_term = false;	// as the other tests expect
++	aprs_set_cfg(&c, now);
++	(void)port_out_has("");
++}
++
+ static void test_msg_recent(void)
+ {
+ 	reset();
+@@ -4229,6 +4291,7 @@ int main(void)
+ #endif
+ 	test_packet_stations();
+ 	test_msg_recent();
++	test_serial_terminal_mode();
+ 	test_digi_mode();
+ #if CONFIG_APRS_CHAT
+ 	test_chat();
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index f1ccd2f..ecc036c 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -180,7 +180,9 @@ APRS_FIELDS = {name: i for i, name in enumerate(
+      # APRS mode (aprs.md 9.2, 9.3): 0 off, 1 Hold, 2 Scan (APRS_MODES); off and Scan turn the digipeater off
+      "mode",
+      # QPSK 3600's receive diagnostics (DM32-packet, CONFIG_PKT_DIAG=y images; RAM only): 0/1
+-     "qpsk_rx_flat", "qpsk_tx_flat"])}
++     "qpsk_rx_flat", "qpsk_tx_flat",
++     # USB serial is the TNC2-like terminal (DM32-packet): 0/1, saved; 1 turns KISS off
++     "pkt_term"])}
+ APRS_MODES = {"off": 0, "hold": 1, "scan": 2}
+ # The packet modems (CONFIG_PKT; NinoTNC's mode numbers): names for "aprs set modem|modem_tmp NAME"
+ APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3, "gfsk9600": 2, "c4fsk19200": 1,
