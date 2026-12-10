@@ -254,7 +254,26 @@ static void test_absent(void)
 	run(4000u * 12u);
 	CHECK(A.l.state == AX25_DISCONNECTED && A.nev == 1 && A.ev[0] == AX25_EV_FAILED, "no answer: failed (state %d)",
 	      A.l.state);
-	CHECK(A.frames_out == A.l.n2 + 1u, "SABM once and n2 retries (%u)", A.frames_out);
+	CHECK(A.frames_out == A.l.n2, "n2 SABMs in all, the first counted (%u)", A.frames_out);
+}
+
+// A user's cancel while our SABM is unanswered stops at once, silently; a disconnect waits for the answer
+static void test_cancel(void)
+{
+	setup();
+	ax25_link_connect(&A.l, "G9XYZ", 0, NULL, 0, now);
+	unsigned sent = A.frames_out;
+	ax25_link_abort(&A.l, now);
+	run(4000u * 12u);
+	CHECK(A.l.state == AX25_DISCONNECTED && A.nev == 1 && A.ev[0] == AX25_EV_DISCONNECTED && A.frames_out == sent,
+	      "abort: disconnected, no more frames (%u)", A.frames_out);
+	setup();
+	ax25_link_connect(&A.l, "G9XYZ", 0, NULL, 0, now);
+	ax25_link_disconnect(&A.l, now);
+	CHECK(A.l.state == AX25_AWAITING_CONNECTION && A.l.disc_held, "disconnect: held while the SABM is unanswered");
+	run(4000u * 12u);
+	CHECK(A.l.state == AX25_DISCONNECTED && A.frames_out == A.l.n2, "disconnect held: the SABMs run out (%u)",
+	      A.frames_out);
 }
 
 static void test_refused(void)
@@ -306,6 +325,7 @@ int main(void)
 		loss_pct = 0;
 	}
 	test_absent();
+	test_cancel();
 	test_refused();
 	test_digi();
 	test_reset_and_disc_from_peer();

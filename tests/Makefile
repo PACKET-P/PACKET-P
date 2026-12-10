@@ -165,7 +165,17 @@ caps: $(B)/decode_air_s8 $(B)/decode_raw
 		if [ "$$got" -ge "$$want" ]; then echo "PASS caps/$$f (pkt_gfsk tap): $$got frames"; \
 		else echo "FAIL caps/$$f (pkt_gfsk tap): $$got frames, want $$want"; fail=1; fi; done; exit $$fail
 
-.PHONY: interop-bpq interop-mail interop-wps
+# The link layer against ax25sdl's golden traces: AX.25 2.2 exchanges whose expected frames come from the spec's prose
+# (packet-net/ax25sdl, ref/ax25sdl from tools/fetch-refs.sh; tests/sdl_traces.py says which apply to our 2.0 link)
+AX25SDL ?= ../ref/ax25sdl
+$(B)/sdl_driver: sdl_driver.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ sdl_driver.c ../src/pkt/ax25_link.c
+
+sdl-traces: $(B)/sdl_driver
+	python3 sdl_traces.py $(B)/sdl_driver $(AX25SDL)/traces
+
+.PHONY: interop-bpq interop-mail interop-wps sdl-traces
 interop-bpq: $(B)/link_kiss_peer
 	python3 link_bpq.py $(B)/link_kiss_peer
 
