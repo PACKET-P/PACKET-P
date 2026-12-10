@@ -1,0 +1,193 @@
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 7847fa7..ea2393c 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -529,6 +529,18 @@ static uint8_t modem_aprs(void)
+ 	return aprs_s.modem_tmp != 0 ? aprs_s.modem_tmp : aprs_s.cfg.modem;
+ }
+ 
++// The APRS frequency's width, receive and send: with the packet modes its modem's, as a PACKET channel's
++// (pkt_mode_wide: 25 kHz for the 9600 and 19200 modes, 12.5 kHz for AFSK 1200 and the rest; user, 2026-12-10), without
++// them the setting (aprs_cfg_t.narrow)
++static bool narrow_aprs(void)
++{
++#if CONFIG_PKT
++	return !pkt_mode_wide(modem_aprs());
++#else
++	return aprs_s.cfg.narrow;
++#endif
++}
++
+ #if CONFIG_PKT
+ // The PACKET channel's mode: a SETHW override, the channel's own, else the setting's (lock held)
+ static uint8_t modem_channel(void)
+@@ -2281,7 +2293,7 @@ uint8_t aprs_hold_active(uint32_t *hz, bool *narrow)
+ 	uint8_t why = hold_reasons();
+ 	if (why != 0) {
+ 		*hz = aprs_cfg_freq(&aprs_s.cfg);
+-		*narrow = aprs_s.cfg.narrow;
++		*narrow = narrow_aprs();
+ 	}
+ 	return why;
+ }
+@@ -2422,7 +2434,8 @@ static void route_head(route_t *r)
+ 	}
+ 	r->modem = r->ch ? modem_channel() : modem_aprs();
+ 	r->hz = r->ch ? aprs_s.ch_tx_hz : aprs_cfg_freq(&aprs_s.cfg);
+-	r->narrow = r->ch ? !pkt_mode_wide(r->modem) : aprs_s.cfg.narrow;	// a PACKET channel's width is its mode's
++	r->narrow = r->ch ? !pkt_mode_wide(r->modem) : narrow_aprs();	// a PACKET channel's width is its mode's, APRS's
++										// its modem's (packet builds)
+ 	r->txdelay = r->ch ? aprs_s.cfg.pkt_txdelay : aprs_s.cfg.txdelay;
+ 	r->persist = r->ch ? aprs_s.cfg.pkt_persist : 0u;
+ 	r->slot_ms = r->ch ? (uint16_t)(aprs_s.cfg.pkt_slot * 10u) : 0u;
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index ba014dd..fbb26bc 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -901,10 +901,12 @@ void ui_aprs_mode_draw(void)
+ #if CONFIG_PKT
+ 		const pkt_mode_info_t *mi = pkt_mode_info(c.modem);
+ 		sb_str(&b, mi != NULL ? mi->name : pkt_mode_short(c.modem));
++		bool narrow = !pkt_mode_wide(c.modem);	// the width follows the modem (aprs_ax25.c narrow_aprs)
+ #else
+ 		sb_str(&b, "AFSK 1200");
++		bool narrow = c.narrow;
+ #endif
+-		sb_str(&b, c.narrow ? "  12.5 kHz" : "  25 kHz");
++		sb_str(&b, narrow ? "  12.5 kHz" : "  25 kHz");
+ 	}
+ 	y = mode_line(L->small, y, end, buf, v->state == RS_TX_DENIED ? ui_col.warn : ui_col.dim);
+ 	if (digi)
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index f525c71..7ae5d72 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -280,7 +280,8 @@ The radio core's APRS block (`radio_sm.c`, `aprs_*`): when a frame waits (`aprs_
+ it takes the job (`aprs_rf_take`: the queued frames, ours and the host's, up to 2 back to back in 480 B (section 9); 1
+ flag between them, a TX delay of flags before, 3 after), and:
+ 
+-1. LISTEN: tunes the APRS frequency (25 kHz, or 12.5 kHz when narrow is set), 50 ms to settle, then 100 ms slots with
++1. LISTEN: tunes the APRS frequency (25 kHz, or 12.5 kHz when narrow is set; in the packet builds the width follows
++   APRS's modem, as a PACKET channel's: 12.5 kHz for AFSK 1200, 25 kHz for the 9600 and 19200 modes), 50 ms to settle, then 100 ms slots with
+    p-persistence 64/256 while the squelch is closed; gives up after 10 s (`rf_busy`, retried later).
+ 2. KEYUP: keys the FM transmitter on the APRS frequency at APRS's own power level when one is set (`aprs_power`:
+    n = the board's level n - 1), else at the radio's current level (a temporary change included, as for PTT).
+@@ -472,7 +473,7 @@ The override, the satellite session's pattern (`hold_apply`, the first thing `tu
+ | | |
+ |---|---|
+ | Wanted, not on | `view.ch`'s `rx_hz tx_hz rx_tone tx_tone mode bw kind` saved in `hold_saved`; `hold_on` set |
+-| Wanted | `view.ch` gets the APRS frequency both ways, FM, 25 kHz (12.5 kHz with narrow set, as the transmit job), no tones, no channel kind; `view.aprs_hold` and `view.digi` set from the reasons |
++| Wanted | `view.ch` gets the APRS frequency both ways, FM, 25 kHz (12.5 kHz with narrow set, as the transmit job; the packet builds: the modem's width, `narrow_aprs`), no tones, no channel kind; `view.aprs_hold` and `view.digi` set from the reasons |
+ | Not wanted, on | the saved fields back into `view.ch`, the temporary flags worked out again |
+ 
+ Only `view.ch` changes. The zone, the position in it, the channel number and name, the VFO's own settings
+@@ -523,7 +524,8 @@ Packets heard and repeated are `rx_frames` and `digi_sent`.
+ Host tests: `aprsRadioTest` and `aprsRadioTestPkt*` `test_digi_mode` (the digipeater turning APRS mode on, the APRS
+ frequency in FM over a narrow repeater channel with tones, receive running, channel, VFO, width and scan requests
+ refused and counted, a power change taken, PTT denied with `TXDENY_DIGI`, a fill-in packet repeated there and logged,
+-another logged as not repeated, the narrow setting followed, back after a restart, APRS mode off: the digipeater off,
++another logged as not repeated, the narrow setting followed (in the packet builds the modem's width: 19200 C4FSK wide,
++AFSK 1200 narrow), back after a restart, APRS mode off: the digipeater off,
+ the channel exactly as it was with the power change kept, the receive path released before the board left the APRS
+ frequency); `test_aprs_mode` (over a narrow repeater channel with tones, and in the packet builds over a PACKET
+ channel too: the APRS frequency in FM, 25 kHz, no tones, receive running with the receive setting off, a direct
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 85d6efd..e216ef7 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -125,7 +125,7 @@ Home shows APRS mode instead of the channel:
+ |---|---|
+ | Title | APRS mode |
+ | Frequency | The APRS frequency, green while a signal comes in, red while the radio sends |
+-| Modem | How packets go out and the width (AFSK 1200, 25 kHz) |
++| Modem | How packets go out and the width, which follows the modem (AFSK 1200, 12.5 kHz) |
+ | Digipeater | Digipeater Fill-in or Wide, while the digipeater is on |
+ | Messages / Chat | Messages and Chat messages you haven't read; orange when there are any |
+ | Heard | Packets heard since power-up, and with the digipeater the packets it repeated |
+@@ -140,7 +140,7 @@ With APRS mode off and the radio not on the APRS frequency anyway, the APRS page
+ ## APRS scan
+ 
+ With **APRS mode** set to Scan, the radio watches two frequencies as dual watch does: your channel and the APRS
+-frequency (in FM, 12.5 kHz wide with APRS narrow set). It listens to each for a moment in turn, and stays on one
++frequency (in FM, as wide as the APRS modem needs: 12.5 kHz for AFSK 1200). It listens to each for a moment in turn, and stays on one
+ while something is heard there: a packet on the APRS frequency is heard to its end, a call on your channel to its end
+ and a second after. It needs your callsign and an APRS frequency it may send on.
+ 
+@@ -173,7 +173,7 @@ With **Digipeater** set to Fill-in or Wide, the radio becomes a digipeater. The
+ (above): turning it on sets APRS mode to Hold (from Scan too), and Hold's rules apply. It needs your callsign and an APRS frequency
+ it may send on; until then the setting waits and the radio works as usual.
+ 
+-- The radio listens in FM on the APRS frequency (12.5 kHz wide with APRS narrow set) and repeats the packets the
++- The radio listens in FM on the APRS frequency (as wide as the APRS modem needs: 12.5 kHz for AFSK 1200) and repeats the packets the
+   setting asks for. Your own beacons follow **Automatic beacons** as usual.
+ - Refused changes say "Digipeater on: turn it off first", and PTT says "Digipeater on: PTT off".
+ - Home shows APRS mode with a line "Digipeater Fill-in" or "Digipeater Wide", and the packets it repeated.
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 01afc23..587c427 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -3238,6 +3238,10 @@ static void test_kiss_shared_decoder(void)
+ // channel is selected, refuses channel changes (counted for the UI's toast) and PTT (TXDENY_DIGI), repeats there, comes
+ // back to it after a restart, and when turned off is on the channel exactly as it was (repeater split, narrow width,
+ // tones, a power change made meanwhile kept)
++// The APRS frequency's width with the default modem, AFSK 1200: with the packet modes the modem's (narrow, as a PACKET
++// channel's), without them the setting (wide)
++#define APRS_BW	(CONFIG_PKT ? RADIO_BW_12K5 : RADIO_BW_25K)
++
+ static void test_digi_mode(void)
+ {
+ 	static const subtone_t t100 = { TONE_CTCSS, 1000 };
+@@ -3260,7 +3264,7 @@ static void test_digi_mode(void)
+ 	c.digi = 1;	// fill-in
+ 	aprs_set_cfg(&c, now);
+ 	run(200);
+-	CHECK(sm.view.digi && hw.rx_hz == APRS_HZ && hw.rx_bw == RADIO_BW_25K && board_mode_now == RADIO_MODE_FM);
++	CHECK(sm.view.digi && hw.rx_hz == APRS_HZ && hw.rx_bw == APRS_BW && board_mode_now == RADIO_MODE_FM);
+ 	aprs_get_cfg(&c);
+ 	CHECK(c.mode && sm.view.aprs_hold == (RADIO_HOLD_DIGI | RADIO_HOLD_MODE));	// the digipeater runs in APRS mode
+ 	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.rx_tone.type == TONE_NONE && sm.view.ch.tx_hz == APRS_HZ);
+@@ -3277,7 +3281,7 @@ static void test_digi_mode(void)
+ 	req(RREQ_VFO_SET, 146000000);
+ 	req(RREQ_BANDWIDTH, RADIO_BW_12K5);
+ 	req(RREQ_SCAN, RSCAN_ZONE);
+-	CHECK(sm.view.zone_pos == 0 && !sm.view.vfo && hw.rx_hz == APRS_HZ && hw.rx_bw == RADIO_BW_25K);
++	CHECK(sm.view.zone_pos == 0 && !sm.view.vfo && hw.rx_hz == APRS_HZ && hw.rx_bw == APRS_BW);
+ 	CHECK(sm.view.digi_refused == (uint8_t)(refused + 5u) && !scan_on(&sm.scan));
+ 	// Power is the radio's: allowed, and kept when the channel comes back
+ 	req(RREQ_POWER, 1);
+@@ -3302,6 +3306,17 @@ static void test_digi_mode(void)
+ 	rx_line("Q2DEF>APZTST,WIDE2-2:>status");
+ 	CHECK(aprs_digi_log(lg, APRS_DIGI_LOG) == 2 && strcmp(lg[0].call, "Q2DEF") == 0 && !lg[0].repeated &&
+ 	      lg[1].repeated);
++#if CONFIG_PKT
++	// The width follows APRS's modem: 19200 C4FSK is wide, AFSK 1200 narrow again (the narrow setting is not used)
++	c.modem = PKT_MODE_C4FSK19200;
++	aprs_set_cfg(&c, now);
++	run(100);
++	CHECK(hw.rx_hz == APRS_HZ && hw.rx_bw == RADIO_BW_25K);
++	c.modem = PKT_MODE_AFSK1200;
++	aprs_set_cfg(&c, now);
++	run(100);
++	CHECK(hw.rx_hz == APRS_HZ && hw.rx_bw == RADIO_BW_12K5);
++#endif
+ 	// Narrow APRS: the receiver follows
+ 	c.narrow = true;
+ 	aprs_set_cfg(&c, now);
+@@ -3521,7 +3536,7 @@ static void aprs_mode_over(bool packet)
+ 	c.mode = true;
+ 	aprs_set_cfg(&c, now);
+ 	run(300);
+-	CHECK(sm.view.aprs_hold == RADIO_HOLD_MODE && !sm.view.digi && hw.rx_hz == APRS_HZ && hw.rx_bw == RADIO_BW_25K);
++	CHECK(sm.view.aprs_hold == RADIO_HOLD_MODE && !sm.view.digi && hw.rx_hz == APRS_HZ && hw.rx_bw == APRS_BW);
+ 	CHECK(board_mode_now == RADIO_MODE_FM && sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.rx_tone.type == TONE_NONE);
+ 	CHECK(aprs_rx_listening() && aprs_rx_freq() == APRS_HZ && !sm.view.temporary);
+ 	aprs_get_view(&v);
+@@ -3779,7 +3794,7 @@ static void test_aprs_scan(void)
+ 	for (int i = 0; i < 20 && hw.rx_hz != APRS_HZ; i++) {
+ 		run(RADIO_POLL_MS);
+ 	}
+-	CHECK(hw.rx_hz == APRS_HZ && hw.rx_bw == RADIO_BW_25K && sm.view.aprs_scan == RADIO_ASCAN_APRS && aprs_rx_listening());
++	CHECK(hw.rx_hz == APRS_HZ && hw.rx_bw == APRS_BW && sm.view.aprs_scan == RADIO_ASCAN_APRS && aprs_rx_listening());
+ 	CHECK(sm.view.zone_pos == 0 && strcmp(sm.view.ch.name, "Home") == 0 && !sm.view.temporary);
+ 	aprs_get_view(&v);
+ 	CHECK(v.listening);
