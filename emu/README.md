@@ -98,3 +98,56 @@ frequency.
   200 us settle guards against is not modelled.
 - The emulator's FM TX still needs the FD6818 in TX (`state 0xC1FE`) with bandwidth `0x3028` or `0x4008`.
 - DMR PHY / air-session timing is incomplete (no `SYS_PHY_RDY`).
+
+## LinBPQ demo: a radio logging in to a node (`bpq_demo.sh`)
+
+For demo videos (`tools/radiovideo.py`, script `tools/demos/bpq-terminal.txt`) with no hardware: emulated radio A uses
+its own Packet Terminal to log in to a LinBPQ node, over `dm32dual`'s virtual RF to emulated radio B, which is
+LinBPQ's KISS TNC.
+
+```
+radio A (on camera, M0AAA) ~~RF~~ radio B (KISS TNC, M0BPQ) --TCP KISS-- LinBPQ (node M0BPQ, tests/bpq/bpq32.cfg)
+   ^ debug link: radiovideo.py presses keys, reads the screen
+```
+
+**Run it** (needs `dm32dual` and `linbpq` from `ci/build-tools.sh`, and an image built with `CONFIG_SCREEN_STREAM` for
+the capture, as `tools/build-image.sh` builds):
+
+```
+emu/bpq_demo.sh                      # boots both radios (30 s), sets them up, starts LinBPQ; Ctrl-C stops it all
+                                     # (LinBPQ takes a few seconds to exit: wait before starting it again)
+tools/radiovideo.py capture tools/demos/bpq-terminal.txt --port socket://127.0.0.1:5601 --out take --react 6
+tools/radiovideo.py render take --out bpq-terminal.mp4
+```
+
+- Environment: `EMU`, `FW` (the image without `.bin` / `.elf`), `TOOLS` (RadioFoundry's `tools`), `LINBPQ`, `WORK`
+  (LinBPQ's folder and the logs), `PORT_A` / `PORT_B` (the radios' UARTs, 5601 / 5602), `BPQ_TELNET` / `BPQ_HTTP`
+  (LinBPQ's console and web ports, 8010 / 8080), `MODE` (KISS SETHW, 6 = AFSK 1200).
+- On the shared build VM, use ports of your own and a folder of your own, for example:
+  `EMU=/root/DM32EMU/build/dm32dual FW=/root/screencap/fw/build/rfoundry_dm32_packet TOOLS=/root/screencap/fw/build/rf/tools LINBPQ=/root/ct/build/ci-tools/linbpq WORK=/root/screencap/bpq/work PORT_A=41781 PORT_B=41782 BPQ_TELNET=41790 BPQ_HTTP=41791 sh emu/bpq_demo.sh`,
+  then tunnel A's port to the laptop (`ssh -L 41781:127.0.0.1:41781 ...`) and capture there.
+- LinBPQ's console: telnet to `BPQ_TELNET`, user `test`, password `test` (`MH 1` lists what port 1 heard, `STATS`
+  its frame counts).
+- Start fresh for each take. A radio's Terminal remembers its lines, and once a station is heard, OK on the Terminal
+  offers a list (`1 Type a callsign...`, then the stations) instead of going straight to the callsign editor, which
+  the script expects.
+
+**What `bpq_demo_setup.py` sets, and why** (each found the hard way, 2026-12-10):
+
+1. **A**: a test callsign (M0AAA) and its channel in PACKET mode, AFSK 1200 (a temporary change: Back on the home
+   screen drops it, so the script never presses Back there).
+2. **B** gets **the node's callsign** (M0BPQ) and **a PACKET channel**. A radio sends a host's frame only with its own
+   callsign as the source, any SSID (station identification, `aprs_host_frame()`), and connected-mode frames only from
+   a PACKET channel; on an FM channel it is an APRS TNC and sends UI frames only. Otherwise B drops all of LinBPQ's
+   frames (`aprs.host_in` counts up, `aprs.rf_sent` stays 0): LinBPQ hears A's SABMs but A never hears a UA.
+3. **LinBPQ's `KISSOPTIONS=NOPARAMS`**. LinBPQ's start-up KISS parameters include SLOTTIME, `C0 03 xx C0`. The
+   radio reads the `03` right after a FEND as Ctrl-C and opens its serial terminal (`aprs_host_feed()`, `buf[0] ==
+   0x03 && !serial_mid_frame()`), which then holds the KISS output: B hears A but passes nothing to LinBPQ
+   (`aprs.host_out` stays put; a CR on B's port answers `cmd:`). A firmware bug: it hits a real radio used as
+   LinBPQ's TNC too. The setup also checks B's port for a `cmd:` prompt and sends `KISS ON` if it finds one.
+4. **Longer LinBPQ timers** (`FRACK=20000`, `RETRIES=10`): LinBPQ times on the wall clock, and two radios in one
+   `dm32dual` without the idle skip run at about 0.3x it, so A answers late by LinBPQ's clock and the link drops
+   (seen after a few frames with the test config's 4 s).
+
+The idle skip stays off (`--no-idle-skip`): with it the radios run well ahead of the wall clock, and the UI's own
+timeouts fire between the capture's key presses.

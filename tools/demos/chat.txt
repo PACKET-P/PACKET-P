@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
+# A two-way packet chat between two radios (tools/radiovideo.py). Render landscape with the keypad in:
+#   render TAKE --out chat.mp4 --size 1920x1080
+# On real radios: both on the same APRS frequency with a callsign set. In the emulator, two radios on one virtual RF
+# channel (emu/README.md dm32dual, run with --no-idle-skip), set up first over the debug link:
+#   dl.aprs_test_call("M0AAA"); dl.aprs_set("rx", 1); dl.aprs_set("region", 6); dl.aprs_set("freq_hz", 145500000)
+# (M0BBB on B), then capture with --port A=socket://127.0.0.1:PORT_A --port B=socket://127.0.0.1:PORT_B --react 6
+name A Radio A: M0AAA
+name B Radio B: M0BBB
+layout both
+caption Packet chat, radio to radio
+say "Here are two radios on the same frequency. On each, open the menu and pick Chat."
+press ok
+press 2
+B: press ok
+B: press 2
+say "On A, press {A:ok} OK and type a message."
+text "Hi B"
+say "OK {A:ok} sends it."
+watch 6
+say "B receives the message and replies: {B:ok} OK, then the message."
+B: text "Hello A 73"
+B: press ok
+watch 6
+caption
+say "Both screens now show the whole conversation."

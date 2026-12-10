@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
+# Two radios (tools/radiovideo.py capture --port A=... --port B=...). Landscape: render --size 1920x1080 --crop 395:965
+name A Radio A: G4ABC
+name B Radio B: M0XYZ
+layout A
+say "This is radio A. Press {ok} OK to open its menu."
+say "Down {down} to Chat."
+layout both
+say "Here's a second radio, B, beside it."
+say "On B, press {B:ok} OK, and {B:2} two for Chat."
+B: press back
+say "A goes back {A:back} home as well."
+layout B 0.8
+say "And now B on its own: {B:back} back home."

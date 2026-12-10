@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
+say "This is PACKET P, running on a Baofeng DM-32."
+caption The menu
+say "Press {ok} OK to open the menu."
+say "Move {down} down to Chat, and {down} down once more to Zones."
+say "{ok} OK opens the zone list."
+say "A {long back} long press on Back goes straight home."
+caption Typing a frequency
+say "From the home screen, just type a frequency: {1} one, {4} four, {5} five."
+say "And {back} Back deletes a digit."
