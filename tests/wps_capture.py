@@ -12,7 +12,7 @@ and the largest.
 import base64, json, os, shutil, socket, subprocess, sys, tempfile, time, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-WPS_DIR = os.environ.get("WPS_DIR", "wps")
+WPS_DIR = os.environ.get("WPS_DIR", os.path.join(HERE, "..", "ref", "wps"))	# tools/fetch-refs.sh wps
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "wps", "fixtures")
 PORT = json.load(open(os.path.join(HERE, "wps", "env.json")))["socketTcpPort"]
 

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
 # WhatsPac on the radio: plan
 
 Status (2026-12-10): phases 1 and 2 done (captures; the portable core with host and LinBPQ interop tests), not yet
@@ -292,7 +294,8 @@ whatspyc's `WHATSPAC` line UI and use it as text. Worth one on-air try, to see r
 3. **Clock.** Answered by docs/CLOCK-PLAN.md: the RTC, GPS (only while it's on for position) and the `ue`-self
    time are all sources of one time service.
 4. **App code.** Ask k-ahn2 for one (e.g. `DM3`) so WPS can tell us about versions?
-5. **Branch.** This plan is on `whatspac`. Firmware work goes on the same branch, with patch numbers after every
-   branch's highest (0102 at present, the clock; WhatsPac's first patch is 0103).
+5. **Branch and patch number.** This plan is on `whatspac`. Firmware work goes on the same branch. Its first patch takes
+   the number after the highest on main and every branch at the time (0105 now: 0104 is the AX.25 cancel), not 0103:
+   prepare.sh applies patches in number order, so a 0103 would land before 0104 and could break its context.
 6. **Compression.** Keep the radio's sends plain (the default now), or report the split-delimiter drop to WPS first and
    compress once it's fixed? Plain costs about 300 B once a session.

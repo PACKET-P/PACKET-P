@@ -187,7 +187,7 @@ $(B)/mail_bpq: mail_bpq.c ../src/pkt/ax25_link.c ../src/pkt/pkt_mail.c ../src/pk
 interop-mail: $(B)/mail_bpq
 	python3 mail_bpq.py $(B)/mail_bpq
 
-# The WhatsPac client against a real WPS behind LinBPQ (tests/wps_bpq.py; WPS_DIR: a WPS checkout, tested at 5fd2305)
+# The WhatsPac client against a real WPS behind LinBPQ (tests/wps_bpq.py; WPS from tools/fetch-refs.sh wps, or WPS_DIR=)
 $(B)/wps_bpq: wps_bpq.c ../src/pkt/ax25_link.c $(WPS_SRC) ../src/pkt/ax25_link.h ../src/pkt/pkt_wps.h
 	mkdir -p $(B)
 	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I../src/pkt -o $@ wps_bpq.c ../src/pkt/ax25_link.c $(WPS_SRC)
