@@ -176,17 +176,21 @@ static void clear_link(ax25_link_t *l)
 {
 	l->vs = l->vr = l->va = 0;
 	l->rc = 0;
-	l->peer_busy = l->reject_sent = l->ack_pending = false;
+	l->peer_busy = l->reject_sent = l->ack_pending = l->disc_held = false;
 	l->t1_at = l->t2_at = l->t3_at = 0;
 	memset(l->slot_len, 0, sizeof l->slot_len);
 }
 
 static void to_disconnected(ax25_link_t *l, ax25_event_t ev)
 {
+	bool held = l->disc_held;
 	clear_link(l);
 	l->r_len = 0;
 	l->state = AX25_DISCONNECTED;
 	event(l, ev);
+	// A disconnect held while our SABM was unanswered: Disconnected takes it and confirms (figc4.1 t01)
+	if (held && ev != AX25_EV_DISCONNECTED)
+		event(l, AX25_EV_DISCONNECTED);
 }
 
 // ---- I frames ----
@@ -263,7 +267,18 @@ static void establish(ax25_link_t *l, uint32_t now)
 	clear_link(l);
 	out(l, true, C_SABM | PF, NULL, 0);
 	t1_start(l, now);
+	l->rc = 1;		// RC counts the tries, this the first: N2 tries in all (AX.25 2.2 figc4.7 Establish Data Link)
 	l->state = AX25_AWAITING_CONNECTION;
+}
+
+// DISC, and wait for its answer: RC from 0, so N2 + 1 DISCs in all (figc4.4 t01, figc4.3's T1 expiry)
+static void release(ax25_link_t *l, uint32_t now)
+{
+	clear_link(l);
+	l->r_len = 0;
+	out(l, true, C_DISC | PF, NULL, 0);
+	t1_start(l, now);
+	l->state = AX25_AWAITING_RELEASE;
 }
 
 // ---- API ----
@@ -303,19 +318,23 @@ void ax25_link_disconnect(ax25_link_t *l, uint32_t now_ms)
 {
 	switch (l->state) {
 	case AX25_AWAITING_CONNECTION:
-		to_disconnected(l, AX25_EV_DISCONNECTED);
+		l->disc_held = true;	// figc4.2's save: the SABM's answer decides (6.3.1, 6.3.4)
 		break;
 	case AX25_CONNECTED:
 	case AX25_TIMER_RECOVERY:
-		clear_link(l);
-		l->r_len = 0;
-		out(l, true, C_DISC | PF, NULL, 0);
-		t1_start(l, now_ms);
-		l->state = AX25_AWAITING_RELEASE;
+		release(l, now_ms);
 		break;
 	default:
 		break;
 	}
+}
+
+void ax25_link_abort(ax25_link_t *l, uint32_t now_ms)
+{
+	if (l->state == AX25_AWAITING_CONNECTION)
+		to_disconnected(l, AX25_EV_DISCONNECTED);
+	else
+		ax25_link_disconnect(l, now_ms);
 }
 
 size_t ax25_link_room(const ax25_link_t *l)
@@ -377,19 +396,26 @@ bool ax25_link_rx(ax25_link_t *l, const uint8_t *f, size_t n, uint32_t now)
 	switch (l->state) {
 	case AX25_AWAITING_CONNECTION:
 		if (base == C_UA) {
+			bool held = l->disc_held;
 			clear_link(l);
 			l->state = AX25_CONNECTED;
 			t3_start(l, now);
 			event(l, AX25_EV_CONNECTED);
-			push(l, now);
+			if (held)
+				release(l, now);	// the disconnect held while we waited
+			else
+				push(l, now);
 		} else if (base == C_DM) {
 			to_disconnected(l, AX25_EV_BUSY);
 		} else if (base == C_SABM) {
+			bool held = l->disc_held;
 			out(l, false, C_UA | (pf ? PF : 0u), NULL, 0);	// both called at once
 			clear_link(l);
 			l->state = AX25_CONNECTED;
 			t3_start(l, now);
 			event(l, AX25_EV_CONNECTED);
+			if (held)
+				release(l, now);
 		}
 		return true;
 	case AX25_AWAITING_RELEASE:
@@ -407,6 +433,7 @@ bool ax25_link_rx(ax25_link_t *l, const uint8_t *f, size_t n, uint32_t now)
 	if (base == C_DISC) {
 		out(l, false, C_UA | (pf ? PF : 0u), NULL, 0);
 		to_disconnected(l, AX25_EV_DISCONNECTED);
+		t1_start(l, now);	// figc4.4 t19 (Stop T3, Start T1): it runs out in Disconnected, which ignores it
 		return true;
 	}
 	if (base == C_DM) {
@@ -414,14 +441,17 @@ bool ax25_link_rx(ax25_link_t *l, const uint8_t *f, size_t n, uint32_t now)
 		return true;
 	}
 	if (base == C_SABM) {
+		// The peer reset the link (figc4.4 t13, 6.3.5): DL-ERROR (F); with frames lost (sent unacknowledged or
+		// queued) the queue is discarded and layer 3 told of a new connection
+		bool lost = l->va != l->vs || l->r_len != 0;
 		out(l, false, C_UA | (pf ? PF : 0u), NULL, 0);
-		uint16_t keep = l->r_len;
 		clear_link(l);
-		l->r_len = keep;
+		l->r_len = 0;
 		l->state = AX25_CONNECTED;
 		t3_start(l, now);
 		event(l, AX25_EV_RESET);
-		push(l, now);
+		if (lost)
+			event(l, AX25_EV_CONNECTED);
 		return true;
 	}
 	if (base == C_FRMR || base == C_UA) {
@@ -493,6 +523,11 @@ bool ax25_link_rx(ax25_link_t *l, const uint8_t *f, size_t n, uint32_t now)
 	if (type == C_REJ) {
 		resend_from(l, nr, now);
 	}
+	if (l->peer_busy) {
+		if (l->t1_at == 0)
+			t1_start(l, now);	// poll it when T1 runs out (figc4.7 Check I Frame Acknowledged)
+		l->t3_at = 0;
+	}
 	push(l, now);
 	return true;
 }
@@ -505,7 +540,7 @@ void ax25_link_tick(ax25_link_t *l, uint32_t now)
 		l->t1_at = 0;
 		switch (l->state) {
 		case AX25_AWAITING_CONNECTION:
-			if (l->rc >= l->n2) {	// N2 retries after the first try (AX.25 2.2 C4.3, TNC2 RETRY)
+			if (l->rc >= l->n2) {	// N2 tries in all, the first counted (AX.25 2.2 6.7.1.3, figc4.2/4.3)
 				to_disconnected(l, AX25_EV_FAILED);
 			} else {
 				l->rc++;
@@ -515,7 +550,7 @@ void ax25_link_tick(ax25_link_t *l, uint32_t now)
 			}
 			break;
 		case AX25_AWAITING_RELEASE:
-			if (l->rc >= l->n2) {	// N2 retries after the first try (AX.25 2.2 C4.3, TNC2 RETRY)
+			if (l->rc >= l->n2) {	// N2 tries in all, the first counted (AX.25 2.2 6.7.1.3, figc4.2/4.3)
 				to_disconnected(l, AX25_EV_DISCONNECTED);
 			} else {
 				l->rc++;
@@ -531,7 +566,7 @@ void ax25_link_tick(ax25_link_t *l, uint32_t now)
 			l->retries++;
 			break;
 		case AX25_TIMER_RECOVERY:
-			if (l->rc >= l->n2) {	// N2 retries after the first try (AX.25 2.2 C4.3, TNC2 RETRY)
+			if (l->rc >= l->n2) {	// N2 tries in all, the first counted (AX.25 2.2 6.7.1.3, figc4.2/4.3)
 				out(l, false, C_DM, NULL, 0);
 				to_disconnected(l, AX25_EV_FAILED);
 			} else {

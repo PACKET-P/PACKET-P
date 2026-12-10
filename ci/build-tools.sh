@@ -28,7 +28,7 @@ BPQ_REV=bddf032
 
 APT="git ca-certificates build-essential pkg-config python3 python3-venv ninja-build cmake flex bison \
 libglib2.0-dev libpixman-1-dev zlib1g-dev libpaho-mqtt-dev libjansson-dev libminiupnpc-dev libconfig-dev libpcap-dev \
-python3-serial"
+python3-serial python3-yaml"
 if [ "${1:-}" = --apt ]; then
 	echo "$APT"
 	exit 0
