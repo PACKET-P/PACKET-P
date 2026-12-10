@@ -158,11 +158,27 @@ static void command(pkt_term_t *t, char *s)
 		t->ops->leave(false, t->ctx);
 	} else if (is(s, "HELP", 1) || strcmp(s, "?") == 0) {
 		put(t, "Connect CALL [Via DIGI [DIGI]]  Disconnect  Converse (K)  MONitor ON|OFF\r\n"
-		       "MYcall [SSID]  MODE [9600CI|4800GI|3600QI|1200AI|1200A]  PACLEN n  MAXframe n  FRACK s\r\n"
+		       "MYcall [CALL[-n]|n|OFF]  MODE [9600CI|4800GI|3600QI|1200AI|1200A]  PACLEN n  MAXframe n  FRACK s\r\n"
 		       "RETRY n  TXDELAY n (10 ms)  DISPlay  KISS ON  QUIT   Ctrl-C: back here from converse\r\n");
 	} else {
 		put(t, "?EH\r\n");
 	}
+}
+
+void pkt_term_command(pkt_term_t *t, const char *line)
+{
+	char s[PKT_TERM_LINE];
+	size_t n = strlen(line);
+	if (n > sizeof s - 1u)
+		n = sizeof s - 1u;
+	memcpy(s, line, n);
+	s[n] = '\0';
+	while (n > 0 && (s[n - 1u] == '\r' || s[n - 1u] == '\n'))
+		s[--n] = '\0';
+	char *p = s;
+	while (isspace((unsigned char)*p))
+		p++;
+	command(t, p);
 }
 
 void pkt_term_input(pkt_term_t *t, const uint8_t *buf, size_t n)

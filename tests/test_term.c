@@ -115,6 +115,14 @@ int main(void)
 	CHECK(strstr(outbuf, "?Connect to whom") != NULL, "connect without a callsign");
 	type(&t, "kiss on\r");
 	CHECK(left && left_kiss && !t.open, "KISS ON leaves");
+	// One whole line (the radio's Terminal): no echo, no prompt, the terminal closed
+	outn = 0;
+	pkt_term_command(&t, "  c gb7pkt v digi-1\r");
+	CHECK(strcmp(target, "GB7PKT DIGI-1") == 0 && outn == 0, "a command line connects ('%s', %u out)", target,
+	      (unsigned)outn);
+	outn = 0;
+	pkt_term_command(&t, "disp");
+	CHECK(strstr(outbuf, "MYCALL G0ABC-7\r\n") != NULL && strstr(outbuf, "cmd:") == NULL, "DISPLAY, no prompt");
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
 	return fails != 0;
 }

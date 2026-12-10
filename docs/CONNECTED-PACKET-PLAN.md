@@ -207,6 +207,16 @@ terminal holds the port, a CPS's letter requests reach the terminal, not the CPS
 serial (the debug link is unaffected). APRS settings' "KISS on USB" reads Terminal in that case; turning it on is
 KISS. Debug link field `pkt_term`; host test `test_serial_terminal_mode` (aprsRadioTestPkt).
 
+**Commands on the radio's Terminal (2026-12-10, patch 0098):** disconnected, a digit key opens the editor for a command
+line (OK still opens the station list). The line runs the serial terminal's commands through a second pkt_term on the
+UI task (`aprs_host_radio_command`, `pkt_term_command`: no echo, no prompt): `C CALL V DIGI DIGI` (digipeaters, which
+the list can't give), `DISP`, `MYCALL`, `PACLEN` ... The line ("cmd: ...", in our color) and the replies go in the
+link's log (`aprs_l2_note`); a serial terminal that had read the log to the end skips them. QUIT, EXIT and KISS answer
+"?Serial port only"; MON ON|OFF "?Use Packet > Monitor". MYCALL is now for the session on both terminals (RAM,
+`aprs_l2_mycall`): `MYCALL CALL[-n]`, `MYCALL n` (the radio's callsign, SSID n), `MYCALL OFF` back to the radio's
+callsign and Packet > SSID (it used to save the SSID). Not while a link is up. Host tests
+`test_radio_terminal_commands` (aprsRadioTestPkt) and tests/test_term.c.
+
 **Fixed: C4FSK frames with the P bit set were often lost live (found and fixed 2026-12-07).**
 - Symptom: connected mode with LinBPQ through the hat lost many of LinBPQ's I frames (P=1); LinBPQ polled and resent
   every FRACK, so text took 6-45 s. Isolated (the hat sending a frame every 2.3 s): P=0 and UI 10/10, the same text
