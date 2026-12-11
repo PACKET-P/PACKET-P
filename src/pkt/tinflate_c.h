@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Zlib
-// tinf 1.2.1 (github.com/jibsen/tinf, 57ffa1f) tinflate.c, unchanged but for these two lines (docs/BORROWED.md); compiled through pkt_inflate.c
+// tinf 1.2.1 (github.com/jibsen/tinf, 57ffa1f) tinflate.c, unchanged but for these two lines and TINF_DATA_STORAGE
+// below (docs/BORROWED.md); compiled through pkt_inflate.c
 /*
  * tinflate - tiny inflate
  *
@@ -559,7 +560,7 @@ void tinf_init(void)
 int tinf_uncompress(void *dest, unsigned int *destLen,
                     const void *source, unsigned int sourceLen)
 {
-	struct tinf_data d;
+	TINF_DATA_STORAGE struct tinf_data d;	/* PACKET/P: static, off the caller's stack (pkt_inflate.c) */
 	int bfinal;
 
 	/* Initialise data */

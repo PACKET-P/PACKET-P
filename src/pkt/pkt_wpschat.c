@@ -249,7 +249,7 @@ static void incoming(pkt_wchat_t *w, uint8_t chat, int64_t ts_ms, const char *fr
 			m->flags |= PKT_WCHAT_ACKED;	// WPS has it, as it sent it back
 		return;
 	}
-	char shown[PKT_WCHAT_TEXT];
+	static char shown[PKT_WCHAT_TEXT];	// off the stack: the radio's UI task runs this (one at a time)
 	(void)pkt_emoji_to_text(text, shown, sizeof shown);	// emoji as emoticons: the font has none
 	m = add_msg(w, chat, ts_ms, from, shown,
 		    (uint8_t)((ours ? PKT_WCHAT_OURS | PKT_WCHAT_ACKED : 0) | (batch ? PKT_WCHAT_BATCH : 0)));
@@ -476,7 +476,7 @@ bool pkt_wchat_send(pkt_wchat_t *w, uint8_t chat, const char *text, uint32_t now
 	if (now == 0)
 		return false;	// no time: WPS orders by the sender's stamp, so none rather than a wrong one
 	pkt_wchat_chat_t *c = &w->chat[chat];
-	char sent[PKT_WPS_TEXT * 2];
+	static char sent[PKT_WPS_TEXT * 2];	// off the stack, as shown in incoming()
 	(void)pkt_emoji_from_text(text, sent, sizeof sent);	// typed emoticons go as emoji (we keep what was typed)
 	int64_t ts_ms;
 	bool ok;

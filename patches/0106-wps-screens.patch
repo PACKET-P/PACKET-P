@@ -1793,7 +1793,7 @@ index 0000000..d19ca7a
 +}
 +#endif
 diff --git a/core/ui/ui_wps.c b/core/ui/ui_wps.c
-index b18430c..a19fce2 100644
+index b18430c..a937f0a 100644
 --- a/core/ui/ui_wps.c
 +++ b/core/ui/ui_wps.c
 @@ -194,6 +194,75 @@ bool ui_wps_subscribe(int32_t cid, bool on, int32_t fetch)
@@ -1872,7 +1872,7 @@ index b18430c..a19fce2 100644
  // --- the debug link's requests ---
  
  static struct {
-@@ -280,15 +349,20 @@ static void do_request(void)
+@@ -280,22 +349,30 @@ static void do_request(void)
  
  // --- the tick ---
  
@@ -1887,16 +1887,17 @@ index b18430c..a19fce2 100644
  	do_request();
 -	if (!pkt_wchat_open_now(&wc))
 -		return false;
+-	uint8_t buf[128];
 +	if (!pkt_wchat_open_now(&wc)) {
 +		if (wc.changes == seen)
 +			return false;
 +		seen = wc.changes;	// the session just ended: its screens show it
 +		return ui_whatspac_screen(scr);
 +	}
- 	uint8_t buf[128];
++	static uint8_t buf[128];	// off the UI task's stack (stack-check.md)
  	uint16_t n;
  	while ((n = ui_svc_pkt_log(false, &log_pos, buf, sizeof buf)) != 0)
-@@ -296,6 +370,9 @@ bool ui_wps_tick(uint8_t scr)
+ 		pkt_wchat_rx(&wc, buf, n, ui_st.now_ms);
  	aprs_l2_view_t l;
  	(void)ui_svc_pkt_view(&l);
  	pkt_wchat_poll(&wc, l.state == AX25_CONNECTED || l.state == AX25_TIMER_RECOVERY, ui_st.now_ms);

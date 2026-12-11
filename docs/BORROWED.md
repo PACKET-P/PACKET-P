@@ -18,7 +18,7 @@ Used as test data only, not code: pdn-soundmodem's recorded samples (`ref/pdn-so
 
 - **tinf 1.2.1** (Jørgen Ibsen, github.com/jibsen/tinf at 57ffa1f, zlib licence: `src/pkt/tinf_LICENSE`): the WhatsPac
   client's inflate. `src/pkt/tinf.h`, `tinfzlib.c`, `tinf_adler32.c` (its `adler32.c`) and `tinflate_c.h` (its
-  `tinflate.c`, built through `src/pkt/pkt_inflate.c`) are unchanged but for two added comment lines at the top of each
+  `tinflate.c`, built through `src/pkt/pkt_inflate.c`) are unchanged but for two added comment lines at the top of each, and in `tinflate_c.h` one word: its decoder state is `TINF_DATA_STORAGE` (static in `pkt_inflate.c`, so it isn't 1.6 KB on the radio's UI task stack)
   (the SPDX identifier and where it came from), which the licence's "altered source versions must be plainly marked"
   covers.
 - The WhatsPac client's compressor (`src/pkt/pkt_deflate.c`) and JSON code (`src/pkt/pkt_json.c`) are our own, written
