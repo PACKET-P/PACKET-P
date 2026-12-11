@@ -35,6 +35,7 @@ enum {
 	PKT_WCHAT_OURS = 0x01,		// we sent it
 	PKT_WCHAT_ACKED = 0x02,		// WPS has it (mr / cpr)
 	PKT_WCHAT_BATCH = 0x04,		// from the catch-up, not live
+	PKT_WCHAT_LATE = 0x08,		// live, but older than one its chat had: the history puts it in time order
 };
 
 typedef struct {

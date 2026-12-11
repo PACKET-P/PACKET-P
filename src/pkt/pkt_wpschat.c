@@ -219,22 +219,25 @@ static pkt_wchat_msg_t *add_msg(pkt_wchat_t *w, uint8_t chat, int64_t ts_ms, con
 
 uint8_t pkt_wchat_history(const pkt_wchat_t *w, uint8_t chat, const pkt_wchat_msg_t **out, uint8_t max)
 {
+	// The chat's messages in time order (one that came late goes where its stamp puts it; the same stamp: the order
+	// they came), the newest max of them
+	static const pkt_wchat_msg_t *all[PKT_WCHAT_HIST];	// off the stack: the radio's UI task runs this
 	uint8_t total = 0;
-	for (uint8_t k = 0; k < w->hcount; k++)
-		if (w->hist[(w->hhead + k) % PKT_WCHAT_HIST].chat == chat)
-			total++;
-	uint8_t skip = total > max ? (uint8_t)(total - max) : 0, n = 0;
-	for (uint8_t k = 0; k < w->hcount && n < max; k++) {
+	for (uint8_t k = 0; k < w->hcount; k++) {
 		const pkt_wchat_msg_t *m = &w->hist[(w->hhead + k) % PKT_WCHAT_HIST];
 		if (m->chat != chat)
 			continue;
-		if (skip) {
-			skip--;
-			continue;
+		uint8_t at = total++;
+		while (at > 0 && all[at - 1u]->ts_ms > m->ts_ms) {
+			all[at] = all[at - 1u];
+			at--;
 		}
-		out[n++] = m;
+		all[at] = m;
 	}
-	return n;
+	uint8_t skip = total > max ? (uint8_t)(total - max) : 0;
+	for (uint8_t k = skip; k < total; k++)
+		out[k - skip] = all[k];
+	return (uint8_t)(total - skip);
 }
 
 // A message or post in: the history (once: our own come back in batches), the unread count, a live one notified
@@ -249,10 +252,12 @@ static void incoming(pkt_wchat_t *w, uint8_t chat, int64_t ts_ms, const char *fr
 			m->flags |= PKT_WCHAT_ACKED;	// WPS has it, as it sent it back
 		return;
 	}
+	bool late = !batch && ts_ms < w->chat[chat].last_ms;	// before add_msg moves last_ms
 	static char shown[PKT_WCHAT_TEXT];	// off the stack: the radio's UI task runs this (one at a time)
 	(void)pkt_emoji_to_text(text, shown, sizeof shown);	// emoji as emoticons: the font has none
 	m = add_msg(w, chat, ts_ms, from, shown,
-		    (uint8_t)((ours ? PKT_WCHAT_OURS | PKT_WCHAT_ACKED : 0) | (batch ? PKT_WCHAT_BATCH : 0)));
+		    (uint8_t)((ours ? PKT_WCHAT_OURS | PKT_WCHAT_ACKED : 0) | (batch ? PKT_WCHAT_BATCH : 0) |
+			      (late ? PKT_WCHAT_LATE : 0)));
 	if (!ours) {
 		w->chat[chat].unread++;
 		if (!batch && w->ops->notify)

@@ -150,6 +150,19 @@ int main(void)
 	CHECK(n == 4 && (h[3]->flags & PKT_WCHAT_ACKED) && strcmp(h[3]->text, "Morning all") == 0);
 	CHECK(w.chat[dm].unread == 0);	// our own don't count
 
+	// One that comes late (a slow path): notified as late, and put in time order, not at the end
+	f.notes = 0;
+	const char *slow = "{\"t\":\"m\",\"fc\":\"M8ABC\",\"tc\":\"T3EST\",\"m\":\"Sent first\",\"ts\":1796939475}\r";
+	pkt_wchat_rx(&w, (const uint8_t *)slow, strlen(slow), now += 100);
+	n = pkt_wchat_history(&w, dm, h, 8);
+	CHECK(f.notes == 1 && n == 5);
+	if (n == 5) {
+		CHECK(strcmp(h[0]->text, "Sent first") == 0 && (h[0]->flags & PKT_WCHAT_LATE));
+		CHECK(h[0]->ts_ms <= h[1]->ts_ms && h[1]->ts_ms <= h[2]->ts_ms && h[3]->ts_ms <= h[4]->ts_ms);
+		CHECK(strcmp(h[4]->text, "Hi Alfred :)") == 0);	// ours, the newest, still last
+	}
+	pkt_wchat_read(&w, dm);
+
 	// Subscribe: a new channel chat; unsubscribe: it goes, and from the baseline
 	feed("subscribe", now += 100);
 	uint8_t c3 = pkt_wchat_find_channel(&w, 3);
