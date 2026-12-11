@@ -47,11 +47,12 @@ step_prepare() {
 }
 
 step_refs() {
-	tools/fetch-refs.sh pymodem pdn-soundmodem
+	tools/fetch-refs.sh pymodem pdn-soundmodem ax25sdl
 }
 
 step_packet_tests() {
 	make -C tests -j"$JOBS" test RF="$PWD/build/rf-pin" RUN=
+	make -C tests sdl-traces	# the link layer against ax25sdl's golden traces (ref/ax25sdl)
 }
 
 # The host tests the patch series touches: APRS and the packet modes (aprsRadioTestPkt and its variants), the radio

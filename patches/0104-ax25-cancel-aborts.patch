@@ -1,0 +1,14 @@
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index a13970d..36c8ec9 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1016,7 +1016,8 @@ bool aprs_l2_send(const uint8_t *data, size_t n, uint32_t now_ms)
+ void aprs_l2_disconnect(uint32_t now_ms)
+ {
+ 	LOCK();
+-	ax25_link_disconnect(&aprs_s.l2, now_ms);
++	// A connect not yet answered stops at once (the Terminal's "# cancel"); a link that is up sends DISC
++	ax25_link_abort(&aprs_s.l2, now_ms);
+ 	UNLOCK();
+ }
+ 

@@ -10,7 +10,8 @@
 //   ax25_link_send(&l, data, n, now)                  queued, segmented into I frames of paclen
 //   ax25_link_rx(&l, frame, n, now)                   every frame heard (it takes those for this link)
 //   ax25_link_tick(&l, now)                           every few tens of ms: T1, T2, T3
-//   ax25_link_disconnect(&l, now)                     DISC; AX25_EV_DISCONNECTED
+//   ax25_link_disconnect(&l, now)                     DISC; AX25_EV_DISCONNECTED (held while our SABM is unanswered)
+//   ax25_link_abort(&l, now)                          the same, but a connect still unanswered just stops: no frame
 //
 // Incoming connections: a SABM to our address is taken when accept is set (ax25_link_t.accept), answered DM otherwise.
 #ifndef AX25_LINK_H
@@ -48,7 +49,8 @@ typedef enum {
 	AX25_EV_DISCONNECTED,	// either end's DISC, or a DM
 	AX25_EV_FAILED,		// no answer after the retries (connect or link failure)
 	AX25_EV_BUSY,		// the peer answered our SABM with DM
-	AX25_EV_RESET,		// the peer reset the link (a SABM while connected)
+	AX25_EV_RESET,		// the peer reset the link (a SABM while connected): AX.25 2.2's DL-ERROR (F); followed by
+				// AX25_EV_CONNECTED when frames were lost (sent and unacknowledged, or queued)
 } ax25_event_t;
 
 typedef struct {
@@ -80,6 +82,7 @@ typedef struct {
 	bool peer_busy;		// RNR heard
 	bool reject_sent;	// a REJ out, waiting for the frame it asked for
 	bool ack_pending;	// an I frame in to acknowledge
+	bool disc_held;		// a disconnect asked for while our SABM is unanswered: acted on when it is (UA or DM)
 	uint32_t t1_at, t2_at, t3_at;	// deadlines; 0 = stopped
 	// Sent and not acknowledged, by N(S)
 	uint8_t slot_len[8];
@@ -94,7 +97,11 @@ typedef struct {
 void ax25_link_init(ax25_link_t *l, const ax25_link_ops_t *ops, void *ctx, const char *call, uint8_t ssid);
 bool ax25_link_connect(ax25_link_t *l, const char *call, uint8_t ssid, const ax25l_addr_t *digis, uint8_t ndigis,
 		       uint32_t now_ms);
+// Disconnect. While our SABM is still unanswered the request is held (AX.25 2.2 figc4.2's save): a UA brings the
+// link up and DISC follows, a DM or the retries running out end it
 void ax25_link_disconnect(ax25_link_t *l, uint32_t now_ms);
+// Disconnect, but a connect still unanswered stops at once without a frame (a user's cancel)
+void ax25_link_abort(ax25_link_t *l, uint32_t now_ms);
 // Bytes queued (all or none): false when they don't fit or the link isn't up
 bool ax25_link_send(ax25_link_t *l, const uint8_t *data, size_t n, uint32_t now_ms);
 size_t ax25_link_room(const ax25_link_t *l);

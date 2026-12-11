@@ -172,6 +172,22 @@ joins it in phase 4; a Home chip for "held" comes with phase 2's UI work.
   BYE; the node connects to the DM-32, text each way, the DM-32 disconnects: 14/14, twice. A few T1 retries per run
   (tune with the phase 5 link settings).
 
+**Checked against ax25sdl (2026-12-10, branch ax25_sdl, patch 0104):** `make -C tests sdl-traces` replays
+packet-net/ax25sdl's golden traces (AX.25 2.2 exchanges whose expected frames, primitives, state, sequence variables and
+timers come from the spec's prose; pinned in tools/fetch-refs.sh) against src/pkt/ax25_link through tests/sdl_driver.c.
+CI runs it in the packet-tests step. 13 of the 25 apply to a 2.0 modulo-8 link (the rest need SABME/modulo 128, XID,
+SREJ or our own receiver busy); two SABME traces run for information (we answer DM). The first run failed 6; all 13
+pass now. Fixed:
+- A disconnect asked for while our SABM is unanswered is held (figc4.2's save): UA brings the link up and DISC
+  follows, DM ends it. `ax25_link_abort` keeps the old immediate stop, which the radio's cancel uses (patch 0104).
+- RNR: a busy peer is polled when T1 runs out (T1 started, T3 stopped), not left to T3.
+- RC counts tries from the first SABM: N2 SABMs in all (was N2 + 1). A DISC's RC starts at 0, so N2 + 1 DISCs, as
+  figc4.4 t01 and figc4.3 draw.
+- A held disconnect that a DM or the retries end is also confirmed (figc4.1 t01): a second event, DISCONNECTED.
+- A SABM while connected raises the reset (DL-ERROR) alone; a new connection only when frames were lost, and then the
+  queue goes (6.3.5).
+- A DISC received while connected leaves T1 running into Disconnected, as figc4.4 t19 draws (harmless).
+
 ### Phase 5: TNC behaviour, UI and serial
 
 Serial:
