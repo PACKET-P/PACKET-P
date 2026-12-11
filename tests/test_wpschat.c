@@ -122,6 +122,8 @@ int main(void)
 	pkt_wchat_read(&w, dm);
 	CHECK(w.chat[dm].unread == 0 && pkt_wchat_unread(&w) == 3);
 
+	CHECK(strcmp(w.chat[dm].name, "Alfred") == 0);	// from the enquiry's answer, before the chat was made
+
 	// The order: channels first, then correspondents
 	uint8_t order[PKT_WCHAT_CHATS];
 	uint8_t no = pkt_wchat_order(&w, order);

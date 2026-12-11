@@ -200,7 +200,7 @@ Agreed with the user 2026-12-10. The mock-ups, drawn with the radio's fonts at 2
 | Left / Right | jump between the Channels and Messages headings | previous / next chat, in list order, wrapping |
 | `#` | More menu | More menu |
 | Back | leave (the session stays up) | back to the chats list |
-| Long Back | next chat with unread messages ("No new messages" if none) | the same |
+| Long OK | next chat with unread messages ("No new messages" if none) | free (later: pick a message) |
 
 Long Left and long Right are left alone: they're the assignable side functions USER_1 and USER_4.
 
@@ -283,10 +283,13 @@ Long Left and long Right are left alone: they're the assignable side functions U
    - Debug link `DL_CMD_WPS` (get, open, close, send, subscribe, history) and `rfoundry_debug.py wps`.
    - `emu/wps_e2e.py` (`tools/extended.sh wps-e2e`): the image in dm32dual, radio B LinBPQ's TNC, a real WPS behind
      the node; radio A's session to live, a DM and a post acknowledged.
-5. **UI.**
-   - The screens above, in the simulator first, with a WPS stand-in in ui_sim.c like the BBS one (`pkt:wps`).
-   - Screenshots in docs/screens/p7_*.png.
-   - Translations into the .po files.
+5. **UI. Done 2026-12-11 (patch 0106).** `core/ui/ui_whatspac.c`: Packet > WhatsPac (row 4; no station yet: its
+   settings first), the chats list, a chat, More, Channels, Who's online, WhatsPac settings, as the mock-ups. One change
+   from the plan: **long Back stays Home and long # the talk target picker**, as on every screen (ui_app.c's global
+   keys), so the next unread chat is long OK on the list, or More > Next unread. The simulator's WPS stand-in
+   (`pkt:wps`, a real chat session fed canned WPS lines; `pkt:wpsset` the station only) drives `run-packet-ui`'s
+   WhatsPac script in CI. Screens: docs/screens/p7_wps_*.png and p7_packet_menu_wps.png. Translated into es, fr, it,
+   zh. Correspondents get the names WPS sent before their chat existed (a 16-name cache in the chat layer).
 6. **On air.**
    - The test station: LinBPQ + WPS where the mail BBS (2E0SIP-1) runs.
    - Radio as 2E0SIP-n, 438.800, 1200A or 9600CI. Connect, sync, send a DM to a whatspyc user and back, post, receive

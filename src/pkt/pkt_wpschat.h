@@ -26,6 +26,7 @@ extern "C" {
 #define PKT_WCHAT_DIR		24u	// the channel directory (WPS's channel list)
 #define PKT_WCHAT_ONLINE	16u
 #define PKT_WCHAT_NAME		24u
+#define PKT_WCHAT_NAMES		16u	// names WPS told us (he), for correspondents' chats made later
 #define PKT_WCHAT_SAVE_MS	600000u	// the baseline kept at most this often while it changes
 #define PKT_WCHAT_NONE		0xFFu
 
@@ -79,6 +80,11 @@ typedef struct {
 	uint8_t ndir;
 	char online[PKT_WCHAT_ONLINE][PKT_WPS_CALL];
 	uint8_t nonline;
+	struct {
+		char call[PKT_WPS_CALL];
+		char name[PKT_WCHAT_NAME];
+	} names[PKT_WCHAT_NAMES];	// a ring: the oldest goes
+	uint8_t nnames, names_at;
 	uint32_t keepalive_ms;		// send a keep-alive after this long with nothing sent (0 never)
 	uint32_t last_tx;
 	bool base_dirty;

@@ -85,6 +85,31 @@ static uint8_t channel_chat(pkt_wchat_t *w, int32_t cid)
 	return i;
 }
 
+static const char *name_of(const pkt_wchat_t *w, const char *call)
+{
+	for (uint8_t i = 0; i < w->nnames; i++)
+		if (same_call(w->names[i].call, call))
+			return w->names[i].name;
+	return "";
+}
+
+static void name_keep(pkt_wchat_t *w, const char *call, const char *name)
+{
+	uint8_t i = 0;
+	while (i < w->nnames && !same_call(w->names[i].call, call))
+		i++;
+	if (i == w->nnames) {
+		if (w->nnames < PKT_WCHAT_NAMES) {
+			i = w->nnames++;
+		} else {
+			i = w->names_at;
+			w->names_at = (uint8_t)((w->names_at + 1u) % PKT_WCHAT_NAMES);
+		}
+		copy_text(w->names[i].call, sizeof w->names[i].call, call);
+	}
+	copy_text(w->names[i].name, sizeof w->names[i].name, name);
+}
+
 uint8_t pkt_wchat_dm(pkt_wchat_t *w, const char *call)
 {
 	for (uint8_t i = 0; i < PKT_WCHAT_CHATS; i++)
@@ -95,6 +120,7 @@ uint8_t pkt_wchat_dm(pkt_wchat_t *w, const char *call)
 		return i;
 	w->chat[i].kind = PKT_WCHAT_DM;
 	copy_text(w->chat[i].call, sizeof w->chat[i].call, call);
+	copy_text(w->chat[i].name, sizeof w->chat[i].name, name_of(w, call));	// WPS may have named them before
 	for (char *p = w->chat[i].call; *p; p++)
 		if (*p >= 'a' && *p <= 'z')
 			*p = (char)(*p - 32);
@@ -318,6 +344,9 @@ static void ev(const pkt_wps_ev_t *e, void *ctx)
 		w->base_dirty = true;	// the list's timestamp (lcts), so the next connect doesn't fetch it again
 		break;
 	case PKT_WPS_EV_HAM:
+	case PKT_WPS_EV_USER:
+		if (e->name[0] && (e->type == PKT_WPS_EV_HAM || e->flag))
+			name_keep(w, e->from, e->name);
 		for (uint8_t i = 0; i < PKT_WCHAT_CHATS; i++)
 			if (w->chat[i].kind == PKT_WCHAT_DM && same_call(w->chat[i].call, e->from) && e->name[0])
 				copy_text(w->chat[i].name, sizeof w->chat[i].name, e->name);
