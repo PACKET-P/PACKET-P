@@ -2,7 +2,7 @@
 <!-- Copyright (c) 2026 The PACKET/P Authors -->
 # DM32-packet: next work
 
-Open, in the user's order of preference (2026-12-11): 20, 18, 19, 16, 21 (17 done on branch side-keys). Also still to test: 10 (Dire Wolf and a
+Open, in the user's order of preference (2026-12-11): 20, 17, 19, 16, 21 (18 done on branch power-off-disc). Also still to test: 10 (Dire Wolf and a
 stock NinoTNC). Done and removed items keep their numbers. Items 1-5 done 2026-12-07 (patches 0031-0035;
 docs/CONNECTED-PACKET-PLAN.md "The user's list"). Add items below.
 
@@ -110,7 +110,8 @@ docs/CONNECTED-PACKET-PLAN.md "The user's list"). Add items below.
     "APRS mode" function, so a side key turns it Off <-> Hold in one press. Needs a key function in `core/input/keyassign` (its settings field and
     the codeplug's), the key menu's rows and translations. For now APRS mode is quick settings tile 9 (`*` 9: Off,
     Hold, Scan; patch 0114), and APRS Chat turns it to Hold when opened.
-18. **A clean disconnect at power-off** (user, 2026-12-10). A connected link (Frames, Mail, Terminal) sends DISC
+18. *(done, patch 0116, 2026-12-11; branch power-off-disc; not yet tried on the radio)* **A clean disconnect at
+    power-off** (user, 2026-12-10). A connected link (Frames, Mail, Terminal) sends DISC
     before the power latch drops, instead of leaving the node to time it out (minutes of T1 retries; WPS shows us
     online until then). The DM-32's knob is read on a GPIO and `power_off()` (core/app/app.c) already waits up to 3 s
     (`POWER_OFF_DEREG_MS`) for DMR's ARS deregistration: a step of its own beside that, let go at the UA or after about
