@@ -310,13 +310,6 @@ Long Left and long Right are left alone: they're the assignable side functions U
        lands above the newest where it could be missed. The display can't invert, so no flash.
 7. **Later.** Reactions (send), edits, replies, message text kept in flash, and nearest-node suggestions from GPS
    (connected-packet plan, mail section).
-   - **A serial WhatsPac client.** WhatsPac on the radio's USB serial port, for a terminal program on a laptop or
-     phone: the same session and chats (`pkt_wpschat`), typed as lines, with a bigger screen and keyboard than the
-     radio's. Commands along the lines of `/chats`, `/open N`, `/dm CALL`, `/join CHANNEL`, `/leave`; the open chat's
-     messages as `14:05 G4XYZ: text`. Optional ANSI colors: each callsign in its station color, as on the radio
-     (`ui_station_color`'s palette as the nearest of the 256-color set), our own in our color, a channel's name
-     dim, late messages marked. Off by default, for terminals without ANSI. Shares the port with KISS and the serial
-     terminal (phase 5 of the connected-packet plan), so it is one more mode of that port, not a second port.
    - **A clean disconnect at power-off.** Switching the radio off mid-session leaves the node to time the link out
      (minutes of T1 retries, and WPS shows us online until then). The DM-32's knob doesn't cut the supply: the
      firmware sees it on a GPIO and holds the power latch until `power_off()` (core/app/app.c) lets go, which already
@@ -328,6 +321,38 @@ Long Left and long Right are left alone: they're the assignable side functions U
 
 **A zero-code option now.** The radio's Terminal, from patch 0098, can already connect to a BPQ node offering
 whatspyc's `WHATSPAC` line UI and use it as text. Worth one on-air try, to see real traffic and timing before phase 1.
+
+## The serial chat client (patch 0111)
+
+WhatsPac and APRS Chat from a terminal program on the USB serial port, for a bigger screen and keyboard than the
+radio's. `CHAT` (or `WPS`) at the TNC prompt hands the port to it; `/quit` or Ctrl-C hands it back. It sees the same
+session and chats as the radio's screens, at the same time.
+
+| Part | Where | What |
+|---|---|---|
+| Client | `src/pkt/pkt_cterm.[ch]` | Portable: line editing, commands, both looks, the status bar. `tests/test_cterm.c` |
+| Port bridge | `core/aprs/aprs_host.c` | Two rings between the host link task and the UI task; `CHAT` in `pkt_term` |
+| Glue | `core/ui/ui_chatterm.c` | On the UI task beside the session: WhatsPac's chats, then APRS Chat's group |
+| Switch | `CONFIG_PKT_CHAT_TERM` | On in `tools/build-image.sh` |
+
+- **Typing.** A line goes to the open chat. Backspace, Ctrl-U (the line), Ctrl-L (redraw), Ctrl-C (quit). Arrow keys
+  and other escape sequences are ignored.
+- **Commands.** `/chats` (`/c`), `/open N|#channel|CALL|aprs` (`/o`), `/next` (`/n`), `/history [N]` (`/h`),
+  `/ansi on|off`, `/redraw`, `/quit` (`/q`). WhatsPac's: `/connect`, `/disconnect`, `/status`, `/channels`,
+  `/join #NAME`, `/part #NAME`, `/online`. `/open CALL` makes a direct-message chat if there isn't one.
+- **Plain** (the default): ASCII only, a character past it shown as `?`. A message from another chat is prefixed
+  `[#channel]`, or `(direct)` after a correspondent's name. What you type stays on screen as typed.
+- **ANSI** (`/ansi on`, kept in `settings_t.pkt_flags` bit 2): UTF-8, callsigns in the radio's station colors (the
+  nearest of the 256-color set), times dim, a reverse-video header per chat. A message arriving mid-line is printed
+  above it and the line redrawn; a line sent is replaced by the message as stamped.
+- **Status bar** (ANSI): the bottom row shows the open chat, the others with something new, and WhatsPac's state. A
+  serial terminal never says its size or that it was resized, so the client asks with the cursor position report
+  (`ESC 7 ESC[999;999H ESC[6n ESC 8 ESC[6n`: the far corner's position is the size, then where the cursor really is)
+  at open, on Ctrl-L or `/redraw`, when a chat is opened, and every 15 s while nothing is typed. The replies are taken
+  out of the input. It then sets a scroll region above the bottom row. A terminal that doesn't answer gets no bar and
+  just scrolls.
+- **Pacing.** History goes out a message at a time as the port's 2 KB ring has room, so a long chat never overflows
+  it.
 
 ## Open questions
 

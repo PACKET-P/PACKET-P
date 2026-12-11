@@ -35,13 +35,15 @@ IMAGE=ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b
 # debug link or Settings > Clock; 24 hours, a time zone and daylight saving; not shown in the status bar (user)
 # WhatsPac (CONFIG_PKT_WPS, patch 0105, docs/WHATSPAC-PLAN.md): a WPS session on the connected-mode link, driven over
 # the debug link until its screens come (plan phase 5)
+# The serial chat client (CONFIG_PKT_CHAT_TERM, patch 0111): WhatsPac and APRS Chat on the USB serial port, CHAT at the
+# TNC prompt; plain ASCII or ANSI with a status bar
 # No codec host (patch 0073): DMR voice off, the stock codec's 83 KB RAM window given back to the image (75 KB of it
 # usable: the top 8 KB is the flashing stub's load span); DMR data, APRS over DMR and the packet modes unchanged
 CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_ES=n CONFIG_DUAL_WATCH=n CONFIG_STUB_ENTRY=y \
 CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n CONFIG_PKT_GFSK_SOFT=y CONFIG_PKT_C4_TAP=y CONFIG_CODEC_HOST=n \
 CONFIG_DMR_SMS=n CONFIG_DMR_ARS=n CONFIG_DMR_LRRP=n CONFIG_DMR_SIGNALING=n CONFIG_ZONE_SHARE=n CONFIG_APRS_DMR=n \
 CONFIG_CONTACT_EDIT=n CONFIG_DMR_PRIVACY=n CONFIG_DMR_EMERGENCY=n CONFIG_DMR_ROAMING=n CONFIG_DMR_TRUNK=n CONFIG_DMR_GPS=n \
-CONFIG_DMR_TALKER_ALIAS=n CONFIG_APRS_REGION_EU=y CONFIG_SCREEN_STREAM=y CONFIG_APRS_POWER_DEFAULT=4 CONFIG_CLOCK=y CONFIG_PKT_WPS=y"
+CONFIG_DMR_TALKER_ALIAS=n CONFIG_APRS_REGION_EU=y CONFIG_SCREEN_STREAM=y CONFIG_APRS_POWER_DEFAULT=4 CONFIG_CLOCK=y CONFIG_PKT_WPS=y CONFIG_PKT_CHAT_TERM=y"
 case ${1:-} in
 --print-config) echo "$CONFIG"; exit 0 ;;	# tools/package-release.py runs RadioFoundry's tools/release.py with it
 --print-image) echo "$IMAGE"; exit 0 ;;		# the release workflow reads the toolchain's version from it

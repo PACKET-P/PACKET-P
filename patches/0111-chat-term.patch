@@ -1,0 +1,867 @@
+diff --git a/config/features.mk b/config/features.mk
+index 4516546..1ec0ff3 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -332,6 +332,9 @@ CONFIG_CLOCK ?= n
+ # The WhatsPac client (DM32-packet, docs/WHATSPAC-PLAN.md): a WPS session over the radio's connected-mode link, run on
+ # the UI task (core/ui/ui_wps.c, src/pkt/pkt_wpschat.c). Needs PKT (the link) and CLOCK (WPS orders by the sender's time)
+ CONFIG_PKT_WPS ?= n
++# The serial chat client (DM32-packet, docs/WHATSPAC-PLAN.md, src/pkt/pkt_cterm.c, core/ui/ui_chatterm.c): WhatsPac and
++# APRS Chat from a terminal program on the USB serial port (CHAT at the TNC prompt). Needs PKT (the serial terminal)
++CONFIG_PKT_CHAT_TERM ?= n
+ # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
+ # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
+ # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
+@@ -397,7 +400,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_WPS GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_WPS PKT_CHAT_TERM GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+@@ -469,6 +472,7 @@ $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,DMR),,x)),$(error CONF
+ $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,DEBUGLINK),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_DEBUGLINK=y))
+ $(if $(and $(call feature_on,APRS_CHAT),$(if $(call feature_on,APRS_RX),,x)),$(error CONFIG_APRS_CHAT=y needs CONFIG_APRS_RX=y))
+ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
++$(if $(and $(call feature_on,PKT_CHAT_TERM),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_CHAT_TERM=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_WPS),$(if $(and $(call feature_on,PKT),$(call feature_on,CLOCK)),,x)),$(error CONFIG_PKT_WPS=y needs CONFIG_PKT=y and CONFIG_CLOCK=y))
+ $(if $(and $(call feature_on,PKT_DIAG),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_DIAG=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_CODEC_HOST=y (its PCM goes in the codec window)))
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 17f9d38..76e89b0 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -152,8 +152,108 @@ static void t_leave(bool to_kiss, void *ctx)
+ 	}
+ }
+ 
++#if CONFIG_PKT_CHAT_TERM
++// The serial chat client (CHAT at the prompt; core/ui/ui_chatterm.c runs it on the UI task). Two rings between the
++// tasks: in (typed: this task writes, the UI task reads) and out (its text: the UI task writes, this task reads). Each
++// position has one writer; the open and close counts too (opens here, closes the UI task's)
++#define CHAT_IN		256u
++#define CHAT_OUT	2048u
++static uint8_t chat_in[CHAT_IN], chat_out[CHAT_OUT];
++static volatile uint16_t chat_in_w, chat_in_r, chat_out_w, chat_out_r;
++static volatile uint32_t chat_opens, chat_closes;
++static bool chat_was_on;	// this task's: the prompt back once the client quits
++
++static bool chat_on(void) { return chat_opens != chat_closes; }
++
++static bool t_chat(void *ctx)
++{
++	(void)ctx;
++	chat_was_on = true;
++	__asm__ volatile("" ::: "memory");
++	chat_opens++;
++	return true;
++}
++
++uint32_t aprs_host_chat_opens(void) { return chat_opens; }
++
++void aprs_host_chat_closed(uint32_t opens)
++{
++	__asm__ volatile("" ::: "memory");
++	chat_closes = opens;
++}
++
++size_t aprs_host_chat_input(uint8_t *out, size_t max)
++{
++	size_t n = 0;
++	uint16_t r = chat_in_r;
++	while (n < max && r != chat_in_w) {
++		out[n++] = chat_in[r];
++		r = (uint16_t)((r + 1u) % CHAT_IN);
++	}
++	__asm__ volatile("" ::: "memory");
++	chat_in_r = r;
++	return n;
++}
++
++size_t aprs_host_chat_room(void)
++{
++	return (size_t)((chat_out_r + CHAT_OUT - chat_out_w - 1u) % CHAT_OUT);
++}
++
++size_t aprs_host_chat_write(const char *s, size_t n)
++{
++	size_t room = aprs_host_chat_room(), k = 0;
++	uint16_t w = chat_out_w;
++	for (; k < n && k < room; k++) {
++		chat_out[w] = (uint8_t)s[k];
++		w = (uint16_t)((w + 1u) % CHAT_OUT);
++	}
++	__asm__ volatile("" ::: "memory");
++	chat_out_w = w;
++	return k;
++}
++
++static void chat_typed(const uint8_t *buf, size_t len)
++{
++	uint16_t w = chat_in_w;
++	for (size_t i = 0; i < len; i++) {
++		uint16_t next = (uint16_t)((w + 1u) % CHAT_IN);
++		if (next == chat_in_r)
++			break;		// typed faster than the UI task takes it: the rest goes
++		chat_in[w] = buf[i];
++		w = next;
++	}
++	__asm__ volatile("" ::: "memory");
++	chat_in_w = w;
++}
++
++// The client's text out; once it has quit, the link's data it held back dropped and the TNC prompt again
++static size_t chat_output(uint8_t *out, size_t max)
++{
++	size_t n = 0;
++	uint16_t r = chat_out_r;
++	while (n < max && r != chat_out_w) {
++		out[n++] = chat_out[r];
++		r = (uint16_t)((r + 1u) % CHAT_OUT);
++	}
++	__asm__ volatile("" ::: "memory");
++	chat_out_r = r;
++	if (n == 0 && chat_was_on && !chat_on()) {
++		chat_was_on = false;
++		uint8_t drop[64];
++		while (aprs_l2_read(drop, sizeof drop) != 0) {
++		}
++		pkt_term_open(&term);
++	}
++	return n;
++}
++#define CHAT_OP	t_chat
++#else
++#define CHAT_OP	NULL
++#endif
++
+ static const pkt_term_ops_t term_ops = { t_write, t_connect, t_disconnect, t_send, t_connected, t_get, t_set,
+-					 t_leave };
++					 t_leave, CHAT_OP };
+ 
+ // The radio's own Terminal: the same commands, typed in its editor while disconnected (UI task). Replies go in the
+ // link's log, which the Terminal shows; the parameters and the link are the serial terminal's (both drive the one
+@@ -171,7 +271,7 @@ static void r_leave(bool to_kiss, void *ctx)
+ }
+ 
+ static const pkt_term_ops_t radio_ops = { r_write, t_connect, t_disconnect, t_send, t_connected, t_get, t_set,
+-					  r_leave };
++					  r_leave, NULL };	// CHAT: the serial port's only
+ static pkt_term_t radio_term;
+ 
+ // w abbreviates c, at least min letters (upper case w)
+@@ -205,7 +305,7 @@ void aprs_host_radio_command(const char *line)
+ 	// The serial port's own commands, the monitor (Packet > Monitor on the radio), and the settings the link runs on
+ 	// (the PACKET channel's mode, Packet settings: user, 2026-12-10)
+ 	const char *param = pkt_term_param(w);
+-	if (word_is(w, n, "QUIT", 4) || word_is(w, n, "EXIT", 4) || word_is(w, n, "KISS", 4)) {
++	if (word_is(w, n, "QUIT", 4) || word_is(w, n, "EXIT", 4) || word_is(w, n, "KISS", 4) || word_is(w, n, "CHAT", 4)) {
+ 		aprs_l2_note("?Serial port only\r", 18);
+ 	} else if (word_is(w, n, "MONITOR", 3)) {
+ 		aprs_l2_note("?Use Packet > Monitor\r", 22);
+@@ -436,6 +536,13 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
+ 	if (term.ops == NULL) {
+ 		pkt_term_init(&term, &term_ops, NULL);
+ 	}
++#if CONFIG_PKT_CHAT_TERM
++	if (chat_on()) {
++		term.idle_ms = now_ms;
++		chat_typed(buf, len);	// the chat client's, Ctrl-C too (its /quit)
++		return;
++	}
++#endif
+ 	bool quiet_c = len > 0 && buf[0] == 0x03 && ctrl_c_opens(now_ms);
+ 	if (len > 0) {
+ 		ser_last_ms = now_ms;
+@@ -492,6 +599,13 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
+ size_t aprs_host_port_output(uint8_t *out, size_t max)
+ {
+ #if CONFIG_PKT && CONFIG_APRS_AFSK
++#if CONFIG_PKT_CHAT_TERM
++	if (chat_on() || chat_was_on) {
++		size_t c = chat_output(out, max);
++		if (c > 0 || chat_on())
++			return c;	// the terminal (and the link's data to it) waits while the chat client has the port
++	}
++#endif
+ 	term_poll();
+ 	size_t n = 0;
+ 	while (n < max && term_len > 0) {
+diff --git a/core/aprs/aprs_host.h b/core/aprs/aprs_host.h
+index a0034f1..146a60a 100644
+--- a/core/aprs/aprs_host.h
++++ b/core/aprs/aprs_host.h
+@@ -10,6 +10,7 @@
+ #include <stdint.h>
+ #include <stdbool.h>
+ #include <stddef.h>
++#include "config.h"
+ 
+ // From hostlink_start
+ void aprs_host_start(void);
+@@ -23,6 +24,15 @@ bool aprs_host_in_frame(void);
+ void aprs_host_radio_command(const char *line);
+ // What goes out on the port: the serial terminal's text first (CONFIG_PKT), then aprs_host_output's KISS frames
+ size_t aprs_host_port_output(uint8_t *out, size_t max);
++#if CONFIG_PKT_CHAT_TERM
++// The serial chat client's side of the port (CHAT at the terminal's prompt; core/ui/ui_chatterm.c runs it on the UI
++// task). The host link task puts what is typed in and takes the client's text out; one writer each side
++uint32_t aprs_host_chat_opens(void);			// counts CHATs; the client is on while it differs from closes
++void aprs_host_chat_closed(uint32_t opens);		// the client quit (UI task): the TNC prompt comes back
++size_t aprs_host_chat_input(uint8_t *out, size_t max);	// what was typed (UI task)
++size_t aprs_host_chat_write(const char *s, size_t n);	// the client's text: what fitted (UI task)
++size_t aprs_host_chat_room(void);
++#endif
+ // One decoded KISS frame (type byte first) from any transport: the serial / UDP port, or KISS over TCP (core/net)
+ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms);
+ 
+diff --git a/core/config.h b/core/config.h
+index 70fd68f..34deeb1 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -357,6 +357,13 @@
+ #if CONFIG_PKT_WPS && !(CONFIG_PKT && CONFIG_CLOCK)
+ #error "CONFIG_PKT_WPS needs CONFIG_PKT and CONFIG_CLOCK"
+ #endif
++// The serial chat client: WhatsPac and APRS Chat from a terminal program (core/ui/ui_chatterm.c; needs PKT)
++#ifndef CONFIG_PKT_CHAT_TERM
++#define CONFIG_PKT_CHAT_TERM		0
++#endif
++#if CONFIG_PKT_CHAT_TERM && !CONFIG_PKT
++#error "CONFIG_PKT_CHAT_TERM needs CONFIG_PKT"
++#endif
+ // DM32-packet bench commands (transmit waveform experiments) and the software modulator's extra figures
+ #ifndef CONFIG_PKT_BENCH
+ #define CONFIG_PKT_BENCH		0
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index f990805..e69123a 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -329,6 +329,7 @@ typedef struct {
+ #define SETTINGS_WPS_SOUND_OFF		0x02u
+ #define SETTINGS_PKT_BUSY_CARRIER	0x01u	// pkt_flags: a baseband mode's CSMA also waits for a carrier
+ #define SETTINGS_PKT_TERM		0x02u	// pkt_flags: the serial port is the TNC2-like terminal (USB serial: Terminal)
++#define SETTINGS_PKT_CHAT_ANSI		0x04u	// pkt_flags: the serial chat client in ANSI (colors, UTF-8), else plain ASCII
+ #define SETTINGS_CP_ACCEPTED		0x01u
+ #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
+ #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
+diff --git a/core/ui/ui_chatterm.c b/core/ui/ui_chatterm.c
+new file mode 100644
+index 0000000..1880d31
+--- /dev/null
++++ b/core/ui/ui_chatterm.c
+@@ -0,0 +1,504 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// The serial chat client (CONFIG_PKT_CHAT_TERM, DM32-packet docs/WHATSPAC-PLAN.md): src/pkt/pkt_cterm.c on the USB
++// serial port, CHAT at the TNC prompt. It runs here, on the UI task, beside the WhatsPac session (ui_wps.c) and APRS
++// Chat's screen, so it reads their chats without locks; the port's bytes come and go through aprs_host.c's rings.
++// The chats: WhatsPac's, in the radio's order (ids its chat slots), then APRS Chat's group (CHAT_APRS).
++#include "config.h"
++
++#if CONFIG_PKT_CHAT_TERM
++#include <string.h>
++#include "ui_chatterm.h"
++#include "ui_nav.h"
++#include "ui_svc.h"
++#include "ui_svc_aprs.h"
++#include "ui_screens.h"
++#include "aprs/aprs_host.h"
++#include "pkt/pkt_cterm.h"
++#include "settings/settings.h"
++#include "fmt.h"
++#include "hal_time.h"
++#if CONFIG_PKT_WPS
++#include "ui_wps.h"
++#endif
++#if CONFIG_CLOCK
++#include "time/clock.h"
++#endif
++
++#define CHAT_APRS	0xFEu
++
++static pkt_cterm_t term;
++static uint32_t started;		// aprs_host_chat_opens() when the client last opened
++static bool inited;
++#if CONFIG_PKT_WPS
++static uint8_t wps_state = 0xFF;	// the session's state last said
++#endif
++#if CONFIG_APRS_CHAT
++static uint32_t aprs_serial;		// APRS Chat's count of stored messages, last seen
++#endif
++
++static size_t c_write(const char *s, size_t n, void *ctx) { (void)ctx; return aprs_host_chat_write(s, n); }
++static size_t c_room(void *ctx) { (void)ctx; return aprs_host_chat_room(); }
++
++static void upper(char *s)
++{
++	for (; *s; s++)
++		if (*s >= 'a' && *s <= 'z')
++			*s = (char)(*s - 32);
++}
++
++static uint8_t c_list(uint8_t *ids, uint8_t max, void *ctx)
++{
++	(void)ctx;
++	uint8_t n = 0;
++#if CONFIG_PKT_WPS
++	uint8_t order[PKT_WCHAT_CHATS];
++	uint8_t k = pkt_wchat_order(ui_wps(), order);
++	for (uint8_t i = 0; i < k && n < max; i++)
++		ids[n++] = order[i];
++#endif
++#if CONFIG_APRS_CHAT
++	if (n < max)
++		ids[n++] = CHAT_APRS;
++#endif
++	return n;
++}
++
++static bool c_chat(uint8_t id, pkt_cterm_chat_t *out, void *ctx)
++{
++	(void)ctx;
++	memset(out, 0, sizeof *out);
++#if CONFIG_APRS_CHAT
++	if (id == CHAT_APRS) {
++		static aprs_view_t v;	// off the UI task's stack, as every buffer here (the UI task only)
++		static aprs_cfg_t c;
++		(void)ui_svc_aprs_view(&v);
++		ui_svc_aprs_cfg(&c);
++		out->kind = PKT_CTERM_GROUP;
++		str_copy(out->name, sizeof out->name, "APRS Chat");
++		str_copy(out->detail, sizeof out->detail, c.chat_group);
++		out->unread = v.chat_unread;
++		return true;
++	}
++#endif
++#if CONFIG_PKT_WPS
++	const pkt_wchat_t *w = ui_wps();
++	if (id < PKT_WCHAT_CHATS && w->chat[id].kind != 0) {
++		const pkt_wchat_chat_t *c = &w->chat[id];
++		out->kind = c->kind == PKT_WCHAT_CHANNEL ? PKT_CTERM_CHANNEL : PKT_CTERM_DM;
++		if (c->kind == PKT_WCHAT_CHANNEL) {
++			str_copy(out->name, sizeof out->name, c->name[0] ? c->name : "channel");
++		} else {
++			str_copy(out->name, sizeof out->name, c->call);
++			str_copy(out->detail, sizeof out->detail, c->name);
++		}
++		out->unread = c->unread;
++		return true;
++	}
++#endif
++	return false;
++}
++
++#if CONFIG_PKT_WPS
++static const pkt_wchat_msg_t *hist[PKT_WCHAT_HIST];	// the open chat's, in time order (off the stack)
++static uint8_t hist_n, hist_chat = 0xFF;
++static uint32_t hist_changes;
++
++static void wps_history(uint8_t id)
++{
++	const pkt_wchat_t *w = ui_wps();
++	if (id != hist_chat || w->changes != hist_changes) {
++		hist_n = pkt_wchat_history(w, id, hist, PKT_WCHAT_HIST);
++		hist_chat = id;
++		hist_changes = w->changes;
++	}
++}
++#endif
++
++#if CONFIG_APRS_CHAT
++static aprs_chat_t aprs_line;	// the one last read (pkt_cterm_msg_t points into it)
++
++static int64_t aprs_when(uint32_t stored_ms)
++{
++#if CONFIG_CLOCK
++	uint32_t now = clock_unix();
++	if (now == 0)
++		return 0;
++	uint32_t ago = (hal_millis() - stored_ms) / 1000u;
++	return (int64_t)(now - ago) * 1000;
++#else
++	(void)stored_ms;
++	return 0;
++#endif
++}
++#endif
++
++static uint8_t c_count(uint8_t id, void *ctx)
++{
++	(void)ctx;
++#if CONFIG_APRS_CHAT
++	if (id == CHAT_APRS)
++		return ui_svc_aprs_chat_count();
++#endif
++#if CONFIG_PKT_WPS
++	wps_history(id);
++	return hist_n;
++#else
++	return 0;
++#endif
++}
++
++static bool c_message(uint8_t id, uint8_t k, pkt_cterm_msg_t *out, void *ctx)
++{
++	(void)ctx;
++#if CONFIG_APRS_CHAT
++	if (id == CHAT_APRS) {
++		if (!ui_svc_aprs_chat_get(k, &aprs_line))
++			return false;
++		out->from = aprs_line.from;
++		out->text = aprs_line.text;
++		out->ts_ms = aprs_when(aprs_line.ms);
++		out->flags = aprs_line.ours ? PKT_CTERM_OURS : 0;
++		return true;
++	}
++#endif
++#if CONFIG_PKT_WPS
++	wps_history(id);
++	if (k >= hist_n)
++		return false;
++	const pkt_wchat_msg_t *m = hist[k];
++	out->from = m->from;
++	out->text = m->text;
++	out->ts_ms = m->ts_ms;
++	out->flags = (uint8_t)((m->flags & PKT_WCHAT_OURS ? PKT_CTERM_OURS : 0) |
++			       (m->flags & PKT_WCHAT_LATE ? PKT_CTERM_LATE : 0) |
++			       ((m->flags & (PKT_WCHAT_OURS | PKT_WCHAT_ACKED)) == PKT_WCHAT_OURS ? PKT_CTERM_WAITING : 0));
++	return true;
++#else
++	return false;
++#endif
++}
++
++static bool c_send(uint8_t id, const char *text, void *ctx)
++{
++	(void)ctx;
++#if CONFIG_APRS_CHAT
++	if (id == CHAT_APRS) {
++		if (ui_svc_aprs_chat_send(text)) {
++			static aprs_view_t v;
++			(void)ui_svc_aprs_view(&v);
++			aprs_serial = v.chat_serial;	// ours: shown as sent, not again as one in
++			return true;
++		}
++		pkt_cterm_say(&term, "Not sent: APRS Chat needs a group, ASCII text up to 67 characters, and the air free");
++		return false;
++	}
++#endif
++#if CONFIG_PKT_WPS
++	if (!pkt_wchat_ready(ui_wps())) {
++		pkt_cterm_say(&term, "Not connected to WhatsPac: /connect");
++		return false;
++	}
++	if (!ui_wps_send(id, text)) {
++		pkt_cterm_say(&term, "Not sent");
++		return false;
++	}
++	return true;
++#else
++	(void)id;
++	(void)text;
++	return false;
++#endif
++}
++
++static void c_read(uint8_t id, void *ctx)
++{
++	(void)ctx;
++#if CONFIG_APRS_CHAT
++	if (id == CHAT_APRS) {
++		ui_svc_aprs_chat_seen();
++		return;
++	}
++#endif
++#if CONFIG_PKT_WPS
++	ui_wps_read(id);
++#endif
++}
++
++static uint8_t c_find(const char *name, void *ctx)
++{
++	(void)ctx;
++	char n[PKT_CTERM_NAME];
++	str_copy(n, sizeof n, name[0] == '#' ? name + 1 : name);
++#if CONFIG_APRS_CHAT
++	char u[PKT_CTERM_NAME];
++	str_copy(u, sizeof u, n);
++	upper(u);
++	if (strcmp(u, "APRS") == 0 || strcmp(u, "APRS CHAT") == 0 || strcmp(u, "CHAT") == 0)
++		return CHAT_APRS;
++#endif
++#if CONFIG_PKT_WPS
++	const pkt_wchat_t *w = ui_wps();
++	for (uint8_t i = 0; i < PKT_WCHAT_CHATS; i++)
++		if (w->chat[i].kind == PKT_WCHAT_CHANNEL && strcmp(w->chat[i].name, n) == 0)
++			return i;
++	if (name[0] != '#') {
++		upper(n);
++		bool digit = false;
++		for (const char *p = n; *p; p++)
++			digit |= *p >= '0' && *p <= '9';
++		if (digit && strlen(n) >= 3)	// a callsign: their chat, made if new
++			return ui_wps_dm(n);
++	}
++#endif
++	return PKT_CTERM_NONE;
++}
++
++static void c_when(int64_t ms, char *out, size_t cap, void *ctx)
++{
++	(void)ctx;
++#if CONFIG_PKT_WPS
++	ui_wps_when(ms, out, cap);
++#else
++	(void)ms;
++	if (cap)
++		out[0] = 0;
++#endif
++}
++
++static uint32_t c_color(const char *call, void *ctx)
++{
++	(void)ctx;
++	if (!ui_station_colors())
++		return PKT_CTERM_COLOR_NONE;
++	char base[12];
++	str_copy(base, sizeof base, call);
++	char *dash = strchr(base, '-');
++	if (dash != NULL)
++		*dash = 0;		// a station's color is its callsign's, whatever the SSID
++	color_t c = ui_station_color(base);
++	uint32_t r = (c >> 11) & 0x1Fu, g = (c >> 5) & 0x3Fu, b = c & 0x1Fu;
++	return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
++}
++
++#if CONFIG_PKT_WPS
++static const char *const states[] = { "Not connected", "Connecting", "At the node", "Starting WPS", "Logging in",
++				      "Catching up", "Online", "Leaving", "Not connected" };
++
++static void say_status(pkt_cterm_t *t)
++{
++	const pkt_wchat_t *w = ui_wps();
++	static char s[96];
++	sbuf_t b;
++	sb_init(&b, s, sizeof s);
++	sb_str(&b, "WhatsPac: ");
++	sb_str(&b, w->wps.status[0] ? w->wps.status : states[w->wps.state < 9 ? w->wps.state : 0]);
++	pkt_cterm_say(t, s);
++}
++#endif
++
++static bool c_command(pkt_cterm_t *t, const char *name, const char *args, void *ctx)
++{
++	(void)ctx;
++#if CONFIG_PKT_WPS
++	const pkt_wchat_t *w = ui_wps();
++	if (strcmp(name, "CONNECT") == 0) {
++		if (pkt_wchat_open_now(w)) {
++			say_status(t);
++		} else {
++			static ui_wps_cfg_t c;
++			ui_wps_get_cfg(&c);
++			if (c.target[0] == 0) {
++				pkt_cterm_say(t, "Set the WhatsPac station first (on the radio: Packet > WhatsPac > Settings)");
++			} else if (!ui_wps_open()) {
++				pkt_cterm_say(t, "Can't connect: the link is in use, or no callsign set");
++			} else {
++				static char s[64];
++				sbuf_t b;
++				sb_init(&b, s, sizeof s);
++				sb_str(&b, "Connecting to ");
++				sb_str(&b, c.target);
++				if (c.via[0]) {
++					sb_str(&b, ", then ");
++					sb_str(&b, c.via);
++				}
++				pkt_cterm_say(t, s);
++			}
++		}
++		return true;
++	}
++	if (strcmp(name, "DISCONNECT") == 0) {
++		ui_wps_close();
++		pkt_cterm_say(t, "Leaving WhatsPac");
++		return true;
++	}
++	if (strcmp(name, "STATUS") == 0) {
++		say_status(t);
++		return true;
++	}
++	if (strcmp(name, "ONLINE") == 0) {
++		static char s[96];
++		sbuf_t b;
++		sb_init(&b, s, sizeof s);
++		sb_str(&b, w->nonline ? "Online:" : "Nobody online (or not connected)");
++		for (uint8_t i = 0; i < w->nonline; i++) {
++			sb_chr(&b, ' ');
++			sb_str(&b, w->online[i]);
++		}
++		pkt_cterm_say(t, s);
++		return true;
++	}
++	if (strcmp(name, "CHANNELS") == 0) {
++		if (w->ndir == 0)
++			pkt_cterm_say(t, "No channel list yet: WPS sends it at connect");
++		for (uint8_t i = 0; i < w->ndir; i++) {
++			static char s[64];
++			bool in = pkt_wchat_find_channel(w, w->dir[i].cid) != PKT_WCHAT_NONE;
++			sbuf_t b;
++			sb_init(&b, s, sizeof s);
++			sb_str(&b, in ? "* #" : "  #");
++			sb_str(&b, w->dir[i].name);
++			pkt_cterm_say(t, s);
++		}
++		return true;
++	}
++	if (strcmp(name, "JOIN") == 0 || strcmp(name, "PART") == 0) {
++		bool join = name[0] == 'J';
++		const char *n = args[0] == '#' ? args + 1 : args;
++		for (uint8_t i = 0; i < w->ndir; i++)
++			if (strcmp(w->dir[i].name, n) == 0) {
++				bool ok = ui_wps_subscribe(w->dir[i].cid, join, join ? 10 : 0);
++				pkt_cterm_say(t, !ok ? "Not now (not connected?)" : join ? "Joining" : "Leaving the channel");
++				return true;
++			}
++		pkt_cterm_say(t, "No such channel (/channels)");
++		return true;
++	}
++#else
++	(void)t;
++	(void)name;
++	(void)args;
++#endif
++	return false;
++}
++
++static void c_help(pkt_cterm_t *t, void *ctx)
++{
++	(void)ctx;
++#if CONFIG_PKT_WPS
++	static const char *const lines[] = {
++		"WhatsPac:",
++		"  /connect  /disconnect  /status      the session, to the station set on the radio",
++		"  /channels  /join #NAME  /part #NAME  /online",
++		"  /open CALL                          a direct message (a new chat if need be)",
++	};
++	for (size_t i = 0; i < sizeof lines / sizeof lines[0]; i++) {
++		(void)c_write(lines[i], strlen(lines[i]), NULL);
++		(void)c_write("\r\n", 2, NULL);
++	}
++#endif
++#if CONFIG_APRS_CHAT
++	static const char aprs[] = "APRS Chat: /open aprs (the group set on the radio; 67 ASCII characters a line)\r\n";
++	(void)c_write(aprs, sizeof aprs - 1u, NULL);
++#endif
++	(void)t;
++}
++
++static void c_ansi(bool on, void *ctx)
++{
++	(void)ctx;
++	settings_t *st = settings_begin();
++	st->pkt_flags = (uint8_t)(on ? st->pkt_flags | SETTINGS_PKT_CHAT_ANSI : st->pkt_flags & ~SETTINGS_PKT_CHAT_ANSI);
++	settings_end(hal_millis());
++}
++
++static void c_quit(void *ctx)
++{
++	(void)ctx;
++	aprs_host_chat_closed(started);
++}
++
++// The status bar's end: WhatsPac's session ("WhatsPac: Online", "WhatsPac: Not connected")
++static void c_status(char *out, size_t cap, void *ctx)
++{
++	(void)ctx;
++#if CONFIG_PKT_WPS
++	const pkt_wchat_t *w = ui_wps();
++	sbuf_t b;
++	sb_init(&b, out, cap);
++	sb_str(&b, "WhatsPac: ");
++	sb_str(&b, w->wps.state == PKT_WPS_LIVE ? "Online" : states[w->wps.state < 9 ? w->wps.state : 0]);
++#else
++	if (cap)
++		out[0] = 0;
++#endif
++}
++
++static const pkt_cterm_ops_t ops = { c_write, c_room, c_list, c_chat, c_count, c_message, c_send, c_read, c_find,
++				     c_when, c_color, c_command, c_help, c_ansi, c_quit, c_status };
++
++void ui_chatterm_tick(void)
++{
++	uint32_t opens = aprs_host_chat_opens();
++	if (opens != started) {
++		started = opens;
++		const settings_t *st = settings_begin();
++		bool ansi = (st->pkt_flags & SETTINGS_PKT_CHAT_ANSI) != 0;
++		settings_end(hal_millis());
++		if (!inited) {
++			pkt_cterm_init(&term, &ops, NULL, ansi);
++			inited = true;
++		}
++		term.ansi = ansi;
++		term.now_ms = hal_millis();
++#if CONFIG_APRS_CHAT
++		static aprs_view_t v0;
++		(void)ui_svc_aprs_view(&v0);
++		aprs_serial = v0.chat_serial;
++#endif
++		pkt_cterm_open(&term);
++#if CONFIG_PKT_WPS
++		wps_state = ui_wps()->wps.state;
++		say_status(&term);
++#endif
++	}
++	if (!inited || !term.open)
++		return;
++	static uint8_t in[64];	// off the UI task's stack
++	size_t n;
++	while (term.open && (n = aprs_host_chat_input(in, sizeof in)) != 0)
++		pkt_cterm_input(&term, in, n);
++	if (!term.open)
++		return;
++	pkt_cterm_poll(&term, hal_millis());
++#if CONFIG_PKT_WPS
++	const pkt_wchat_t *w = ui_wps();
++	if (w->wps.state != wps_state) {
++		wps_state = w->wps.state;
++		say_status(&term);
++	}
++#endif
++#if CONFIG_APRS_CHAT
++	static aprs_view_t v;
++	(void)ui_svc_aprs_view(&v);
++	if (v.chat_serial != aprs_serial) {
++		aprs_serial = v.chat_serial;
++		uint8_t k = ui_svc_aprs_chat_count();
++		if (k > 0 && ui_svc_aprs_chat_get((uint8_t)(k - 1u), &aprs_line) && !aprs_line.ours) {
++			pkt_cterm_msg_t m = { aprs_line.from, aprs_line.text, aprs_when(aprs_line.ms), 0 };
++			pkt_cterm_incoming(&term, CHAT_APRS, &m);
++		}
++	}
++#endif
++}
++
++#if CONFIG_PKT_WPS
++void ui_chatterm_wps(uint8_t chat, const pkt_wchat_msg_t *m)
++{
++	if (!inited || !term.open)
++		return;
++	pkt_cterm_msg_t c = { m->from, m->text, m->ts_ms, (uint8_t)(m->flags & PKT_WCHAT_LATE ? PKT_CTERM_LATE : 0) };
++	pkt_cterm_incoming(&term, chat, &c);
++}
++#endif
++#endif
+diff --git a/core/ui/ui_chatterm.h b/core/ui/ui_chatterm.h
+new file mode 100644
+index 0000000..a7f5dc3
+--- /dev/null
++++ b/core/ui/ui_chatterm.h
+@@ -0,0 +1,20 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// The serial chat client (CONFIG_PKT_CHAT_TERM): WhatsPac and APRS Chat on the USB serial port (ui_chatterm.c)
++#ifndef UI_CHATTERM_H
++#define UI_CHATTERM_H
++
++#include <stdint.h>
++#include "config.h"
++
++#if CONFIG_PKT_CHAT_TERM
++// The UI's tick (ui_packet_changed): CHAT typed at the TNC prompt, what was typed since, more history, news
++void ui_chatterm_tick(void);
++#if CONFIG_PKT_WPS
++#include "pkt/pkt_wpschat.h"
++// A live WhatsPac message (ui_wps.c's notify), for the client if it is open
++void ui_chatterm_wps(uint8_t chat, const pkt_wchat_msg_t *m);
++#endif
++#endif
++
++#endif
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index cfc868d..1ba1370 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -8,6 +8,7 @@
+ // Above them (phase 5): Terminal, the radio's own AX.25 link on the PACKET channel (connect, what came in, a line typed
+ // and sent, disconnect), and Monitor, the frames heard, a line each. Mail (phase 6): a BPQ-style BBS's messages for
+ // us (src/pkt/pkt_mail.c on the same link): list, read, reply, write, delete; the BBS is the Mail BBS setting.
++#include "ui_chatterm.h"
+ #include <string.h>
+ #include "ui_nav.h"
+ #include "ui_svc_aprs.h"
+@@ -926,6 +927,9 @@ static bool mail_tick(uint8_t scr)
+ // The UI's tick: a log screen redraws when its log grew or the link changed; Mail when its client moved on
+ bool ui_packet_changed(uint8_t scr)
+ {
++#if CONFIG_PKT_CHAT_TERM
++	ui_chatterm_tick();	// the serial chat client, whatever the screen
++#endif
+ #if CONFIG_PKT_WPS
+ 	if (ui_wps_tick(scr))	// the WhatsPac session runs on, whatever the screen
+ 		return true;
+diff --git a/core/ui/ui_wps.c b/core/ui/ui_wps.c
+index 950995c..76ee425 100644
+--- a/core/ui/ui_wps.c
++++ b/core/ui/ui_wps.c
+@@ -5,6 +5,7 @@
+ #if CONFIG_PKT_WPS
+ #include <string.h>
+ #include "ui_wps.h"
++#include "ui_chatterm.h"
+ #include "ui_nav.h"
+ #include "ui_svc.h"
+ #include "ui_svc_aprs.h"
+@@ -96,6 +97,9 @@ static void w_notify(const pkt_wchat_chat_t *c, const pkt_wchat_msg_t *m, void *
+ {
+ 	(void)ctx;
+ 	ui_whatspac_notify((uint8_t)(c - wc.chat), c, m);
++#if CONFIG_PKT_CHAT_TERM
++	ui_chatterm_wps((uint8_t)(c - wc.chat), m);
++#endif
+ }
+ 
+ static const pkt_wchat_ops_t ops = { w_connect, w_disconnect, w_send, w_now, w_time, w_save, w_notify };
+@@ -121,9 +125,10 @@ bool ui_wps_open(void)
+ 	init();
+ 	if (pkt_wchat_open_now(&wc))
+ 		return true;
+-	char target[sizeof(((settings_t *)0)->wps_target)], app[sizeof(((settings_t *)0)->wps_app)];
+-	char name[sizeof(((settings_t *)0)->wps_name)], via[sizeof(((settings_t *)0)->wps_via)];
+-	pkt_wps_base_t base;
++	// Off the UI task's stack (the serial chat client's /connect reaches here deep in its own calls: stack-check.md)
++	static char target[sizeof(((settings_t *)0)->wps_target)], app[sizeof(((settings_t *)0)->wps_app)];
++	static char name[sizeof(((settings_t *)0)->wps_name)], via[sizeof(((settings_t *)0)->wps_via)];
++	static pkt_wps_base_t base;
+ 	const settings_t *st = settings_begin();
+ 	str_copy(target, sizeof target, st->wps_target);
+ 	str_copy(app, sizeof app, st->wps_app);
+@@ -136,20 +141,20 @@ bool ui_wps_open(void)
+ 		ui_toast(TR(WPS_TOAST_SET_STATION, "Set the WhatsPac station"));
+ 		return false;
+ 	}
+-	aprs_l2_view_t l;
++	static aprs_l2_view_t l;
+ 	(void)ui_svc_pkt_view(&l);
+ 	if (l.state != AX25_DISCONNECTED) {
+ 		ui_toast(TR(PACKET_TOAST_LINK_BUSY, "The link is in use: end it in Terminal"));
+ 		return false;
+ 	}
+-	aprs_view_t v;
++	static aprs_view_t v;
+ 	(void)ui_svc_aprs_view(&v);
+ 	if (v.call[0] == 0) {
+ 		ui_toast(TR(WPS_TOAST_NO_CALL, "Set your callsign first"));
+ 		return false;
+ 	}
+ 	// The commands, one at each node's prompt: via's at the first ("C SIPBPQ"), then WPS's at its node
+-	char cmds[sizeof via + sizeof app + 4];
++	static char cmds[sizeof via + sizeof app + 4];
+ 	sbuf_t cb;
+ 	sb_init(&cb, cmds, sizeof cmds);
+ 	if (via[0] && strchr(via, ' ') == NULL)
