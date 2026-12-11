@@ -1,0 +1,279 @@
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index fa13e60..bad79b9 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -307,8 +307,8 @@ void aprs_host_radio_command(const char *line)
+ 	aprs_l2_note("cmd: ", 5);
+ 	aprs_l2_note(p, strlen(p));
+ 	aprs_l2_note("\r", 1);
+-	// The serial port's own commands, the monitor (Packet > Monitor on the radio), and the settings the link runs on
+-	// (the PACKET channel's mode, Packet settings: user, 2026-12-10)
++	// The serial port's own commands, the monitor (Tools > Packet Monitor on the radio), and the settings the link runs
++	// on (the PACKET channel's mode, Settings > Packet: user, 2026-12-10)
+ 	const char *param = pkt_term_param(w);
+ 	if (word_is(w, n, "QUIT", 4) || word_is(w, n, "EXIT", 4) || word_is(w, n, "KISS", 4) || word_is(w, n, "WPS", 3) ||
+ 	    word_is(w, n, "FRAMES", 5) || word_is(w, n, "ACHAT", 5) || word_is(w, n, "APRSCHAT", 5)) {
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index b44d494..6db4501 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1237,9 +1237,9 @@ bool ui_talk_step(int dir)
+ #endif
+ 
+ #if CONFIG_APRS_RX
+-// APRS mode's Home (docs/spec/aprs.md 9.2): OK the menu (Tools > APRS turns it off), quick settings, the power key;
+-// whatever would tune elsewhere (the channel and VFO keys, digits, the knob, the zone keys) only says why not. Long
+-// Back (ui_app_key) asks to stop it
++// APRS mode's Home (docs/spec/aprs.md 9.2): OK the menu (the APRS page turns it off; with the packet modes quick tile 9
++// too), quick settings, the power key; whatever would tune elsewhere (the channel and VFO keys, digits, the knob, the
++// zone keys) only says why not. Long Back (ui_app_key) asks to stop it
+ static bool aprs_home_key(const input_event_t *ev)
+ {
+ 	bool press = ev->gesture == GESTURE_PRESS;
+@@ -1612,8 +1612,10 @@ static void quick_activate(int tile)
+ 	char label[20], value[12];
+ 	ui_st.quick_focus = (uint8_t)tile;
+ 	uint8_t kind = ui_quick_kind(tile, view);
+-	// APRS mode: power, squelch, monitor and brightness only; the rest would retune or key (aprs.md 9.2)
+-	if (kind != QT_POWER && kind != QT_SQUELCH && kind != QT_MONITOR && kind != QT_BRIGHTNESS && ui_aprs_refuse())
++	// APRS mode: power, squelch, monitor, brightness and APRS mode itself only; the rest would retune or key (aprs.md
++	// 9.2)
++	if (kind != QT_POWER && kind != QT_SQUELCH && kind != QT_MONITOR && kind != QT_BRIGHTNESS &&
++	    (!CONFIG_PKT || kind != QT_APRS) && ui_aprs_refuse())
+ 		return;
+ 	if (!ui_quick_tile(tile, view, &ui_st, label, sizeof label, value, sizeof value)) {
+ 		quick_unavailable(kind);
+@@ -1690,6 +1692,10 @@ static void quick_activate(int tile)
+ 		quick_monitor(kind);
+ 		break;
+ #if CONFIG_PKT
++	case QT_APRS:
++		if (!ui_aprs_mode_next())
++			quick_unavailable(kind);
++		break;
+ 	case QT_PKT_MODE: {
+ 		// The next packet mode the radio carries, after the one in use (a SETHW override included)
+ 		aprs_view_t av;
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 20121f2..25547c3 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// APRS (Tools > APRS; with the packet modes the main menu) (docs/spec/aprs.md 10): what APRS is doing (callsign, frequency, position, next beacon, or why nothing
++// APRS (Tools > APRS; with the packet modes Settings > APRS) (docs/spec/aprs.md 10): what APRS is doing (callsign, frequency, position, next beacon, or why nothing
+ // can be sent) and the everyday choices, one row each: send now, automatic beacons, the frequency (region), the RF
+ // power (as the channel, or a level of its own), the digipeater path (the hops), our SSID, the interval, SmartBeaconing, the
+ // way out (radio / DMR / both), KISS on the host port, APRS mode, the digipeater and the stations heard (receive builds). Where the position
+@@ -68,7 +68,7 @@ enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SM
+ // "Send via" only when there is a choice (both backends built)
+ static const uint8_t rows[] = {
+ #if CONFIG_APRS_CHAT && !CONFIG_PKT
+-	AP_CHAT,	// first: what the page is opened for most (aprs.md 14); with the packet modes it is the main menu's 3
++	AP_CHAT,	// first: what the page is opened for most (aprs.md 14); with the packet modes the main menu's 5
+ #endif
+ #if CONFIG_APRS_AFSK && CONFIG_APRS_RX
+ 	AP_MODE,	// near the top: whether the radio hears APRS at all (aprs.md 9.2)
+@@ -478,6 +478,43 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 	}
+ }
+ 
++// APRS mode set to m: the digipeater (Hold only) off otherwise, and the toast that says what happened or why it can't
++// work yet; the caller stores c. skipped: Scan was passed over for KISS
++static void mode_apply(aprs_cfg_t *c, const aprs_view_t *v, uint8_t m, bool skipped)
++{
++	c->mode = m;
++	if (m != APRS_MODE_HOLD) {
++		c->digi = APRS_DIGI_OFF;
++	}
++	ui_toast(m == APRS_MODE_OFF ? TR(APRS_TOAST_MODE_OFF, "APRS mode off") :
++		v->block == APRS_NO_CALL ? TR(APRS_TOAST_SET_CALLSIGN_FIRST, "Set your callsign first") :
++		v->block != APRS_OK ? TR(APRS_TOAST_CANT_SEND_NOW, "Can't send now") :
++		skipped ? TR(APRS_TOAST_NO_SCAN_KISS, "No Scan while KISS is on") :
++#if CONFIG_PKT
++		m == APRS_MODE_SCAN && ui_view()->ch.mode == RADIO_MODE_PACKET ?
++			TR(APRS_STATE_NO_SCAN_PACKET, "No APRS scan: PACKET channel") :
++#endif
++		m == APRS_MODE_SCAN ? TR(APRS_TOAST_MODE_SCAN, "APRS scan: channel and APRS") :
++		TR(APRS_TOAST_MODE_ON, "APRS mode on: Home shows it"));
++}
++
++bool ui_aprs_mode_next(void)
++{
++	aprs_view_t v;
++	aprs_cfg_t c;
++	if (!ui_svc_aprs_view(&v) || !rf_send())
++		return false;
++	ui_svc_aprs_cfg(&c);
++	// The quick tile's order: on (Hold) first, as most turn it on to hear APRS; Scan next; then off
++	uint8_t m = c.mode == APRS_MODE_OFF ? APRS_MODE_HOLD : c.mode == APRS_MODE_HOLD ? APRS_MODE_SCAN : APRS_MODE_OFF;
++	bool skipped = m == APRS_MODE_SCAN && c.kiss;
++	if (skipped)
++		m = APRS_MODE_OFF;
++	mode_apply(&c, &v, m, skipped);
++	ui_svc_aprs_set_cfg(&c);
++	return true;
++}
++
+ void ui_aprs_send_position(void)
+ {
+ 	aprs_view_t v;
+@@ -610,20 +647,7 @@ static void aprs_select(uint16_t i, bool hold)
+ 		if (skipped) {
+ 			m = order[(at + 2u * step) % APRS_MODE_COUNT];
+ 		}
+-		c.mode = m;
+-		if (m != APRS_MODE_HOLD) {
+-			c.digi = APRS_DIGI_OFF;
+-		}
+-		ui_toast(m == APRS_MODE_OFF ? TR(APRS_TOAST_MODE_OFF, "APRS mode off") :
+-			v.block == APRS_NO_CALL ? TR(APRS_TOAST_SET_CALLSIGN_FIRST, "Set your callsign first") :
+-			v.block != APRS_OK ? TR(APRS_TOAST_CANT_SEND_NOW, "Can't send now") :
+-			skipped ? TR(APRS_TOAST_NO_SCAN_KISS, "No Scan while KISS is on") :
+-#if CONFIG_PKT
+-			m == APRS_MODE_SCAN && ui_view()->ch.mode == RADIO_MODE_PACKET ?
+-				TR(APRS_STATE_NO_SCAN_PACKET, "No APRS scan: PACKET channel") :
+-#endif
+-			m == APRS_MODE_SCAN ? TR(APRS_TOAST_MODE_SCAN, "APRS scan: channel and APRS") :
+-			TR(APRS_TOAST_MODE_ON, "APRS mode on: Home shows it"));
++		mode_apply(&c, &v, m, skipped);
+ 		break;
+ 	}
+ 	case AP_DIGI:
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 2f65dbb..4b46699 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -171,6 +171,9 @@ const char *ui_aprs_listen_warning(void);
+ // Send the position now, with the toast that says it went or why not (the APRS page's former row; with the packet
+ // modes, Tools > Send APRS Beacon)
+ void ui_aprs_send_position(void);
++// APRS mode's next state, Off -> Hold -> Scan -> Off (Scan skipped while KISS is on), with the toast the APRS page's
++// row gives (quick tile 9 in the packet build). False: no APRS transmit path here
++bool ui_aprs_mode_next(void);
+ #if CONFIG_PKT_WPS
+ // The main menu's Frames (DM32-packet, ui_packet.c): its chats, or its settings while no station is set; the unread
+ // count
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 2f3ddb1..f8c7f7b 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -3894,15 +3894,22 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
+ 
+ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
+ {
++#if CONFIG_PKT
++	// DM32-packet: APRS mode on tile 9 whatever the channel, so * 9 is always it (user, 2026-12-11); brightness is in
++	// Settings > Display
++#define QT_TILE9	QT_APRS
++#else
++#define QT_TILE9	QT_BRIGHTNESS
++#endif
+ 	static const uint8_t fm[UI_QUICK_TILES] = {
+-		QT_POWER, QT_SQUELCH, QT_TONE, QT_MODE, QT_MONITOR, QT_VOX, QT_SCAN, QT_BANDWIDTH, QT_BRIGHTNESS,
++		QT_POWER, QT_SQUELCH, QT_TONE, QT_MODE, QT_MONITOR, QT_VOX, QT_SCAN, QT_BANDWIDTH, QT_TILE9,
+ 	};
+ 	static const uint8_t dmr[UI_QUICK_TILES] = {
+-		QT_POWER, QT_TIMESLOT, QT_CC, QT_MODE, QT_HEAR_ALL, QT_PRIVACY, QT_SCAN, QT_TALK_TO, QT_BRIGHTNESS,
++		QT_POWER, QT_TIMESLOT, QT_CC, QT_MODE, QT_HEAR_ALL, QT_PRIVACY, QT_SCAN, QT_TALK_TO, QT_TILE9,
+ 	};
+ 	// A PACKET channel (DM32-packet): its packet mode where FM has the tone, the tone where FM has VOX
+ 	static const uint8_t pkt[UI_QUICK_TILES] = {
+-		QT_POWER, QT_SQUELCH, QT_PKT_MODE, QT_MODE, QT_MONITOR, QT_TONE, QT_SCAN, QT_BANDWIDTH, QT_BRIGHTNESS,
++		QT_POWER, QT_SQUELCH, QT_PKT_MODE, QT_MODE, QT_MONITOR, QT_TONE, QT_SCAN, QT_BANDWIDTH, QT_TILE9,
+ 	};
+ 	if (pos < 0 || pos >= UI_QUICK_TILES)
+ 		return QT_POWER;
+@@ -3939,6 +3946,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
+ #endif
+ 		[QT_BANDWIDTH] = TRN(QUICK_LABEL_WIDTH, "Width"), [QT_BRIGHTNESS] = TRN(QUICK_LABEL_BRIGHT, "Bright"),
+ 		[QT_PKT_MODE] = TRN(QUICK_LABEL_PACKET, "Packet"),
++		[QT_APRS] = TRX(WORD_APRS, "APRS"),
+ 		[QT_TIMESLOT] = TRN(QUICK_LABEL_TIMESLOT, TEXT_ALT_OPEN "Timeslot" TEXT_ALT_NEXT "Slot" TEXT_ALT_CLOSE),
+ 		[QT_CC] = TRN(QUICK_LABEL_COLOR, "Color"),
+ 		[QT_HEAR_ALL] = TRN(QUICK_LABEL_DMON, TEXT_ALT_OPEN "Digital monitor"
+@@ -4042,6 +4050,18 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
+ 		sb_str(&b, pkt_mode_short(pkt_mode_ok(m) ? m : 0xFFu));
+ 		return v->ch.mode == RADIO_MODE_PACKET;
+ 	}
++#endif
++#if CONFIG_PKT
++	case QT_APRS: {
++		aprs_cfg_t c;
++		aprs_view_t av;
++		if (!ui_svc_aprs_view(&av))
++			return false;	// no APRS in this build
++		ui_svc_aprs_cfg(&c);
++		sb_str(&b, c.mode == APRS_MODE_SCAN ? TR(WORD_SCAN, "Scan") :
++			   c.mode == APRS_MODE_HOLD ? TR(APRS_VALUE_HOLD, "Hold") : TR(VALUE_OFF, "Off"));
++		return true;
++	}
+ #endif
+ 	case QT_BRIGHTNESS:
+ 		sb_u32(&b, s->brightness, 1);
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+index 4be0c49..1461e3a 100644
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -150,6 +150,7 @@ enum {
+ 	QT_TO_VFO,		// on a channel, in place of QT_MODE: copy the channel to the VFO
+ 	QT_SPLIT,		// in the VFO, in place of QT_MONITOR (FM) / QT_PRIVACY (DMR): the TX frequency or offset
+ 	QT_PKT_MODE,		// CONFIG_PKT, on a PACKET channel or VFO: its packet mode
++	QT_APRS,		// CONFIG_PKT: APRS mode (Off, Hold, Scan), tile 9 on every channel in place of brightness
+ 
+ };
+ // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index 09d556c..27abf29 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -37,7 +37,7 @@ void ui_svc_aprs_chat_seen(void);
+ #endif
+ 
+ #if CONFIG_PKT
+-// The radio's own AX.25 link (DM32-packet, Tools > Packet > Terminal): its state, connect ("CALL [DIGI [DIGI]]"; false:
++// The radio's own AX.25 link (DM32-packet, the main menu's Packet Terminal): its state, connect ("CALL [DIGI [DIGI]]"; false:
+ // not on a PACKET channel, no callsign, or a bad address), a typed line sent (a CR added; false: not connected or no
+ // room), disconnect. The link's log (what came in and what was sent, "*** " lines for events) or the monitor's (a line
+ // per frame heard) from *pos on, and the bytes ever written to each (a screen's "anything new?")
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 47812a2..abd1d4b 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -607,6 +607,11 @@ listening on the channel exactly as it was.
+ 
+ ## 10. UI
+ 
++With the packet modes (DM32-packet) the page is Settings > APRS, settings only: Send position now is Tools > Send APRS
++Beacon (`ui_aprs_send_position`), Chat is the main menu's APRS Chat, and APRS mode is also quick settings tile 9 on
++every channel (`QT_APRS`, in place of brightness: Off, Hold, Scan in turn, Scan skipped while KISS is on;
++`ui_aprs_mode_next`).
++
+ Tools > APRS (`ui_aprs.c`): the body shows the callsign and frequency, why nothing can be sent (no callsign, no
+ frequency, not amateur, no AFSK), the position and its source, the next beacon and the count sent. Rows: Chat
+ (`CONFIG_APRS_CHAT`, the first row: the group and the count of messages not seen yet, "CQ  2 new"; OK opens it, 14),
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index e65d133..46db297 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -849,6 +849,11 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
+ 	8 expect:screen=tools expect:shows=Send_APRS_Beacon expect:shows=Packet_Monitor 4 expect:screen=packet-monitor \
+ 	back back 9 expect:screen=settings expect:shows=Sound 1 expect:screen=aprs expect:hides=Send_position_now back \
+ 	2 expect:screen=packet expect:shows=Default_mode expect:hides=Monitor
++# Quick settings tile 9: APRS mode, Off -> Hold -> Scan -> Off, the tile working in APRS mode too (user, 2026-12-11).
++# KISS on (the stand-in's USB serial): no Scan, Hold -> Off; with USB serial on Terminal, Scan comes between
++QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bright 9 expect:shows=Hold \
++	9 expect:shows=Off back ok 9 2 2 expect:shows=Terminal back back back \
++	quick 9 expect:shows=Hold 9 expect:shows=Scan 9 expect:shows=Off
+ # Settings > Packet > Default mode steps through every mode in order, and back (a step by value went 9600CI -> 9600GI
+ # -> 9600CI, the two 9600 modes only)
+ PKT_MODE_STEPS := chpkt:2,3 down ok 9 2 expect:shows=9600CI \
+@@ -873,6 +878,7 @@ WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=Fr
+ run: run-packet-ui
+ run-packet-ui: uiSimPkt
+ 	./uiSimPkt --geom 240x320 --script "$(MENU_STEPS)"
++	./uiSimPkt --geom 240x320 --script "$(QUICK_APRS_STEPS)"
+ 	./uiSimPkt --geom 240x320 --script "$(PKT_MODE_STEPS)"
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"

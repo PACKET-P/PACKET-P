@@ -15,7 +15,7 @@ RadioFoundry like DM32-dstar and DM32-pocsag: a patch series plus our own source
   16+N selects it until restart; 15, 31 and above, and modes the radio can't carry, are refused; any other length is
   not ours (RadioFoundry's own SETHW frames). So 1 saves 19.2K C4FSK IL2Pc and 2 saves 9600 GFSK IL2Pc, as on a
   NinoTNC and the MMDVM_HS hat (firmware 0.2.4). 0 and 16 (9600 GFSK AX.25, G3RUH) since
-  patch 0061; the radio holds that mode as 15 (PKT_MODE_G3RUH), since its records use 0 for "none" and a DMR channel's
+  patch 0062; the radio holds that mode as 15 (PKT_MODE_G3RUH), since its records use 0 for "none" and a DMR channel's
   color code 0 must not read as a packet mode. The debug link takes 0 or 15.
 - Paths: the DMR baseband (HR_C7000 4FSK) for C4FSK; the FM audio path (8 kHz PCM both ways) for everything else.
 - Scope: "everything M0LTE's pdn-soundmodem has that the DM-32 can carry" (table below).
@@ -36,7 +36,7 @@ RadioFoundry like DM32-dstar and DM32-pocsag: a patch series plus our own source
 | - | AFSK 1200 FX.25 (pdn afsk1200-fx25) | FM audio | later |
 | 8-14 | BPSK 300/1200, QPSK 600/2400, AFSK 300 (HF modes) | FM audio | later, low value on FM |
 | 2 / 18 | 9600 GFSK IL2Pc (pdn fsk9600-il2p) | the receive copy at 24 kHz, the FM-keyed modulator (patch 0052) | done |
-| 0 / 16 | 9600 GFSK AX.25 (G3RUH; pdn fsk9600), "9600G" | as mode 2 (the 24 kHz copy into pkt_gfsk, the FM-keyed modulator at 9600 Bd, BT 0.5, 3 kHz), with HDLC, NRZI and the x¹⁷+x¹²+1 scrambler (patch 0061, src/pkt/pkt_g3ruh.c) | done in simulation: pdn-soundmodem decodes ours and we decode its fsk9600, both 10/10; not yet on air (TODO 10) |
+| 0 / 16 | 9600 GFSK AX.25 (G3RUH; pdn fsk9600), "9600G" | as mode 2 (the 24 kHz copy into pkt_gfsk, the FM-keyed modulator at 9600 Bd, BT 0.5, 3 kHz), with HDLC, NRZI and the x¹⁷+x¹²+1 scrambler (patch 0062, src/pkt/pkt_g3ruh.c) | done: in simulation pdn-soundmodem decodes ours and we decode its fsk9600, both 10/10; on air against the hat's mode 0, 10/10 replies (2026-12-09); Dire Wolf and a stock NinoTNC still to check (TODO 10) |
 | 1 / 17 | 19.2K C4FSK IL2Pc | to do on the DM-32 (TODO 12): receive on the 32 kHz copy, transmit by the FM-keyed modulator at about +-3.3 kHz outer (its ceiling; NinoTNC uses 5 kHz). The MMDVM_HS hat carries it (firmware 0.2.3) | refused |
 | - | FreeDV DATAC, MS110D, ARDOP, OFDM-FM | none: too heavy for a CK803 without FPU, or > 4 kHz audio | not planned |
 
