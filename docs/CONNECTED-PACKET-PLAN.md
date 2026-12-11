@@ -237,6 +237,23 @@ APRS settings' "KISS on USB" row is gone from packet builds).
   Terminal for its terminal part (Ctrl-C now opens it on Terminal only). Host tests `test_serial_terminal_mode`,
   `test_usb_serial_kiss_strict` (aprsRadioTestPkt).
 
+**PACKET/P's settings in the codeplug (2026-12-11, patch 0118, user):** the Codeplug Editor (packetp-site) shows and
+sets them. They are keys of the codeplug's settings area (`docs/spec/codeplug-settings.md` 3, RadioFoundry's way
+for settings the open-firmware layout has no field for), in a block of PACKET/P's own, 0x7000-0x70FF:
+- Settings > Packet: Default mode, SSID, USB serial, KISS beacon pause, Mail BBS and the Link settings (TXDELAY,
+  persistence, slot time, FRACK, RETRY, MAXFRAME, PACLEN, busy detect).
+- APRS: mode, automatic beacons, modem, power, TXDELAY, interval, SmartBeaconing, symbol, digipeater, mute, chat
+  group (the path, SSID and frequency were already in the codeplug's APRS record).
+- Frames: station, node command, application, name, keep-alive, sound. Clock: time zone, daylight saving, GPS sync.
+- `core/ui/ui_pkt_keys.[ch]` on the UI task: the keys go into the settings at start and when the codeplug or a key is
+  written; when the settings change any other way (menu, debug link, terminal) a storage job writes every key from
+  them (`codeplug_keys_sync`, new; unchanged keys write nothing), and once at start, so reading a radio shows its
+  settings. A present key that couldn't be updated is put back, as RadioFoundry's rule says.
+- The shared key tables take string rows (printable ASCII, a length range). `tools/check_keys.py`: 53 keys agree.
+- Tests: `pktKeysTest` (28 checks, a real settings area), in CI's rf-tests with `radioKeysTest` and
+  `codeplugKvTest`; packetp-site's `kv.test.mjs` (string keys) and `qdmr.test.mjs`.
+- Not tried on a radio yet: a codeplug read showing the keys, and an edit written back.
+
 **Commands on the radio's Terminal (2026-12-10, patch 0098):** disconnected, a digit key opens the editor for a command
 line (OK still opens the station list). The line runs the serial terminal's commands through a second pkt_term on the
 UI task (`aprs_host_radio_command`, `pkt_term_command`: no echo, no prompt): `C CALL V DIGI DIGI` (digipeaters, which
