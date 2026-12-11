@@ -11,6 +11,7 @@
 #define CONNECT_MS	90000u	// the link layer gives up sooner (its retries): a backstop
 #define NODE_QUIET_MS	1500u	// connected to the node: its text over for this long, then the application command
 #define NODE_MAX_MS	20000u	// ... or this long after connecting, whatever it says
+#define HOP_MS		60000u	// a command that connects onward ("C SIPBPQ"): its "Connected to" within this long
 #define APP_MS		3000u	// the command sent, nothing that says WPS is there: send the connect object anyway
 #define APP_SETTLE_MS	1000u	// connected to WPS's own callsign: the node passes our callsign to WPS first
 #define REPLY_MS	90000u	// the connect object's answer, at 1200 baud through nodes
@@ -194,7 +195,8 @@ bool pkt_wps_open(pkt_wps_t *w, const char *target, const char *app, const char 
 	else
 		memset(&w->base, 0, sizeof w->base);
 	w->len = 0;
-	w->discard = w->ue_sent = false;
+	w->app_at = 0;
+	w->discard = w->ue_sent = w->hop_wait = false;
 	if (n == 0 || !w->ops->connect(target, w->ctx)) {
 		set_state(w, PKT_WPS_FAILED, "Can't connect");
 		return false;
@@ -580,7 +582,33 @@ static void line_in(pkt_wps_t *w, uint32_t now_ms)
 	bool framed = w->line[0] == '{' || delim(w->line, n) != 0;
 	if (!framed) {
 		// Text: the node's (its CTEXT, prompt, "*** Connected to WPS"), or WPS's answer to a non-JSON login
-		if (w->state == PKT_WPS_APP) {
+		if (w->state == PKT_WPS_NODE && w->hop_wait) {
+			// A command that connects onward: the node says why it couldn't (first: "DISCONNECTED" holds
+			// "CONNECTED"), or that it connected. BPQ's and the pico-node's words
+			static const char *const fail[] = { "Failure", "failure", "Busy", "busy", "refused", "Sorry", "Invalid",
+							    "Unknown", "Error", "Not found", "No answer", "aborted",
+							    "Disconnected", "DISCONNECTED", "this node" };
+			for (size_t k = 0; k < sizeof fail / sizeof fail[0]; k++) {
+				size_t m = strlen(fail[k]);
+				for (size_t i = 0; i + m <= n; i++)
+					if (memcmp(w->line + i, fail[k], m) == 0) {
+						char why[sizeof w->status];
+						size_t c = n < sizeof why - 1 ? n : sizeof why - 1;
+						memcpy(why, w->line, c);
+						why[c] = 0;
+						w->ops->disconnect(w->ctx);
+						set_state(w, PKT_WPS_FAILED, why);
+						return;
+					}
+			}
+			for (size_t i = 0; i + 9 <= n; i++)
+				if (memcmp(w->line + i, "Connected", 9) == 0 || memcmp(w->line + i, "CONNECTED", 9) == 0) {
+					w->hop_wait = false;
+					w->deadline = now_ms + NODE_MAX_MS;	// the next node's text, then the next command
+					set_state(w, PKT_WPS_NODE, "At the node");
+					return;
+				}
+		} else if (w->state == PKT_WPS_APP) {
 			for (size_t i = 0; i + 9 <= n; i++)
 				if (memcmp(w->line + i, "Connected", 9) == 0 || memcmp(w->line + i, "CONNECTED", 9) == 0) {
 					w->deadline = now_ms + 300u;	// WPS has our callsign now: the connect object shortly
@@ -664,14 +692,30 @@ void pkt_wps_poll(pkt_wps_t *w, bool connected, uint32_t now_ms)
 	}
 	switch (w->state) {
 	case PKT_WPS_NODE:
+		if (w->hop_wait) {
+			if ((int32_t)(now_ms - w->deadline) >= 0) {
+				w->ops->disconnect(w->ctx);
+				set_state(w, PKT_WPS_FAILED, "No answer from the next node");
+			}
+			break;
+		}
 		if ((int32_t)(now_ms - w->last_rx) >= (int32_t)NODE_QUIET_MS || (int32_t)(now_ms - w->deadline) >= 0) {
-			uint8_t cmd[16];
-			size_t k = strlen(w->app);
-			memcpy(cmd, w->app, k);
-			cmd[k++] = '\r';
-			if (w->ops->send(cmd, k, w->ctx)) {
-				w->deadline = now_ms + APP_MS;
-				set_state(w, PKT_WPS_APP, "Starting WPS");
+			// The next of app's commands ("C SIPBPQ;WPS": one at each node's prompt)
+			uint8_t cmd[sizeof w->app + 1];
+			const char *c = w->app + w->app_at, *e = strchr(c, ';');
+			size_t k = e != NULL ? (size_t)(e - c) : strlen(c);
+			memcpy(cmd, c, k);
+			cmd[k] = '\r';
+			if (w->ops->send(cmd, k + 1u, w->ctx)) {
+				if (e != NULL && e[1]) {
+					w->app_at = (uint8_t)(e + 1 - w->app);
+					w->hop_wait = true;
+					w->deadline = now_ms + HOP_MS;
+					set_state(w, PKT_WPS_NODE, "Via the node");
+				} else {
+					w->deadline = now_ms + APP_MS;
+					set_state(w, PKT_WPS_APP, "Starting WPS");
+				}
 			}
 		}
 		break;

@@ -373,12 +373,80 @@ static void test_session(void)
 	CHECK(!pkt_wps_open(&w, "M0BPQ", "WPS", "T3EST", "", NULL, now) && w.state == PKT_WPS_FAILED);
 }
 
+// Through two nodes: the first's text, quiet, "C SIPBPQ"; nothing until it says connected (its next node's text then
+// counts); quiet again, "WPS". A node that can't connect onward ends the session with its words
+static void test_hop(void)
+{
+	uint32_t now = 1000;
+	f.link_ok = true;
+	pkt_wps_init(&w, &ops, NULL);
+	CHECK(pkt_wps_open(&w, "M9RLD-10", "C SIPBPQ;WPS", "T3EST", "Tester", NULL, now));
+	pkt_wps_poll(&w, true, now += 100);
+	CHECK(w.state == PKT_WPS_NODE);
+	clear_events();
+	pkt_wps_rx(&w, (const uint8_t *)"M9RLD-10} Welcome\r", 18, now += 100);
+	pkt_wps_poll(&w, true, now += 1600);
+	CHECK(w.state == PKT_WPS_NODE && w.hop_wait && f.nsent == 9 && memcmp(f.sent, "C SIPBPQ\r", 9) == 0);
+	pkt_wps_poll(&w, true, now += 30000);		// a slow connect: no quiet counts while waiting
+	CHECK(w.state == PKT_WPS_NODE && f.nsent == 9);
+	pkt_wps_rx(&w, (const uint8_t *)"M9RLD-10} Connected to SIPBPQ:2E0SIP-7\r", 39, now += 100);
+	CHECK(w.state == PKT_WPS_NODE && !w.hop_wait);
+	pkt_wps_rx(&w, (const uint8_t *)"Welcome to SIPBPQ\r", 18, now += 300);
+	pkt_wps_poll(&w, true, now += 1000);
+	CHECK(f.nsent == 9);
+	pkt_wps_poll(&w, true, now += 600);
+	CHECK(w.state == PKT_WPS_APP && f.nsent == 13 && memcmp(f.sent + 9, "WPS\r", 4) == 0);
+	pkt_wps_close(&w, now);
+	pkt_wps_poll(&w, false, now += 100);
+	CHECK(w.state == PKT_WPS_IDLE);
+
+	// The onward connect fails: the node's words as the status
+	clear_events();
+	CHECK(pkt_wps_open(&w, "M9RLD-10", "C SIPBPQ;WPS", "T3EST", "Tester", NULL, now));
+	pkt_wps_poll(&w, true, now += 100);
+	pkt_wps_poll(&w, true, now += 1600);
+	CHECK(w.hop_wait);
+	pkt_wps_rx(&w, (const uint8_t *)"M9RLD-10} Failure with SIPBPQ\r", 30, now += 5000);
+	CHECK(w.state == PKT_WPS_FAILED && strstr(w.status, "Failure with SIPBPQ") != NULL);
+
+	// The pico-node: its own words each way, and a command it doesn't know
+	static const struct { const char *said; bool ok; } said[] = {
+		{ "*** Connected to SIPBPQ\r", true },
+		{ "*** Failure with SIPBPQ: no answer or busy\r", false },
+		{ "*** Busy or refused\r", false },
+		{ "*** No answer\r", false },
+		{ "*** Link failure\r", false },
+		{ "M9RLD-10> Unknown command: SIPBPQ  (type H for help)\r", false },
+		{ "*** DISCONNECTED from SIPBPQ\r", false },
+	};
+	for (size_t k = 0; k < sizeof said / sizeof said[0]; k++) {
+		CHECK(pkt_wps_open(&w, "M9RLD-10", "C SIPBPQ;WPS", "T3EST", "Tester", NULL, now));
+		pkt_wps_poll(&w, true, now += 100);
+		pkt_wps_poll(&w, true, now += 1600);
+		pkt_wps_rx(&w, (const uint8_t *)said[k].said, strlen(said[k].said), now += 2000);
+		CHECK(said[k].ok ? w.state == PKT_WPS_NODE && !w.hop_wait : w.state == PKT_WPS_FAILED);
+		if (said[k].ok) {
+			pkt_wps_close(&w, now);
+			pkt_wps_poll(&w, false, now += 100);
+		}
+	}
+
+	// ... or says nothing at all
+	clear_events();
+	CHECK(pkt_wps_open(&w, "M9RLD-10", "C SIPBPQ;WPS", "T3EST", "Tester", NULL, now));
+	pkt_wps_poll(&w, true, now += 100);
+	pkt_wps_poll(&w, true, now += 1600);
+	pkt_wps_poll(&w, true, now += 60000);
+	CHECK(w.state == PKT_WPS_FAILED && f.nsent == 9);
+}
+
 int main(void)
 {
 	test_json();
 	test_deflate();
 	test_framing();
 	test_session();
+	test_hop();
 	printf("test_wps: %d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

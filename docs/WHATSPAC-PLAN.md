@@ -231,6 +231,10 @@ Long Left and long Right are left alone: they're the assignable side functions U
 - **Later.** Long OK highlights one message, Up/Down moves the highlight, and OK acts on it: reply, react, edit.
 - **Settings (Packet > WhatsPac settings):**
   - the WPS station (node call + via path, picked from the station list like Mail BBS);
+  - Then connect (patch 0108): a command sent at that node to reach WPS's node, such as `C SIPBPQ`. A bare node
+    name, `SIPBPQ`, sends `C SIPBPQ`. The client waits for the node's "Connected to", then sends the application
+    command at the next node's prompt. A "Failure", "Busy", "Unknown command" or similar line (BPQ's and the
+    pico-node's words), or no answer within 60 s, ends the session and shows the node's words;
   - the application command (default `WPS`, blank for a direct connect);
   - the display name sent as `n`;
   - keep-alive;

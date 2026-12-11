@@ -117,7 +117,10 @@ typedef struct {
 	bool ue_sent, discard;
 	char mycall[PKT_WPS_CALL];	// without the SSID: WPS's user
 	char name[PKT_WPS_NAME];
-	char app[12];			// the node's command for WPS ("WPS"), "" for none
+	char app[32];			// the node's command for WPS ("WPS"), "" for none; several, one at each node's
+					// prompt, split by ';' ("C SIPBPQ;WPS": each but the last connects onward)
+	uint8_t app_at;			// app's next command
+	bool hop_wait;			// a command that connects onward sent: waiting for "Connected"
 	pkt_wps_base_t base;
 	uint32_t deadline, last_rx;
 	uint32_t c_ms;			// when our connect object went
@@ -135,7 +138,7 @@ typedef struct {
 } pkt_wps_t;
 
 void pkt_wps_init(pkt_wps_t *w, const pkt_wps_ops_t *ops, void *ctx);
-// Connect to target ("CALL [DIGI ...]"), run app at its prompt ("" none), log in as mycall (an SSID is dropped) with
+// Connect to target ("CALL [DIGI ...]"), run app at its prompt ("" none; "C NODE;WPS" a command at each node's), log in as mycall (an SSID is dropped) with
 // name, sending base. False: a session is open, or the link refused
 bool pkt_wps_open(pkt_wps_t *w, const char *target, const char *app, const char *mycall, const char *name,
 		  const pkt_wps_base_t *base, uint32_t now_ms);
