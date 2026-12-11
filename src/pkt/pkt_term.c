@@ -170,6 +170,11 @@ static void command(pkt_term_t *t, char *s)
 		} else {
 			put(t, "?KISS ON\r\n");
 		}
+	} else if (is(s, "CHAT", 4) || is(s, "WPS", 3) || is(s, "WHATSPAC", 5)) {
+		if (t->ops->chat == NULL || !t->ops->chat(t->ctx))
+			put(t, "?No chat in this build\r\n");
+		else
+			t->handed = true;	// the chat client has the port: no prompt here
 	} else if (is(s, "QUIT", 4) || is(s, "EXIT", 4)) {
 		put(t, "Bye\r\n");
 		t->open = false;
@@ -177,6 +182,7 @@ static void command(pkt_term_t *t, char *s)
 	} else if (is(s, "HELP", 1) || strcmp(s, "?") == 0) {
 		put(t, "Connect CALL [Via DIGI [DIGI]]  Disconnect  Converse (K)  MONitor ON|OFF\r\n"
 		       "MYcall [CALL[-n]|n|OFF] (this session)  DISPlay  KISS ON  QUIT   Ctrl-C: back here from converse\r\n"
+		       "CHAT: WhatsPac and APRS Chat, a line at a time (/quit back here)\r\n"
 		       "Read only (set on the radio): MODE  PACLEN  MAXframe  FRACK  RETRY  TXDELAY\r\n");
 	} else {
 		put(t, "?EH\r\n");
@@ -228,8 +234,9 @@ void pkt_term_input(pkt_term_t *t, const uint8_t *buf, size_t n)
 			} else {
 				t->line[t->len] = '\0';
 				t->len = 0;
+				t->handed = false;
 				command(t, t->line);
-				if (t->open && !t->converse)
+				if (t->open && !t->converse && !t->handed)
 					prompt(t);
 			}
 			continue;

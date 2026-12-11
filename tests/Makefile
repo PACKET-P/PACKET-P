@@ -18,12 +18,16 @@ T = $(B)/tree
 
 .PHONY: test clean
 test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail \
-		$(B)/test_g3ruh $(B)/test_qpsk_channel
+		$(B)/test_g3ruh $(B)/test_qpsk_channel $(B)/test_wps $(B)/test_wpschat $(B)/test_emoji $(B)/test_cterm
 	$(RUN) $(B)/test_qpsk_channel
 	$(RUN) $(B)/test_g3ruh
 	$(RUN) $(B)/test_link
 	$(RUN) $(B)/test_term
 	$(RUN) $(B)/test_mail
+	$(RUN) $(B)/test_wps
+	$(RUN) $(B)/test_wpschat
+	$(RUN) $(B)/test_cterm
+	$(RUN) $(B)/test_emoji
 	$(RUN) $(B)/test_mode
 	$(RUN) $(B)/test_il2p
 	$(RUN) $(B)/test_air
@@ -119,6 +123,30 @@ $(B)/test_mail: test_mail.c ../src/pkt/pkt_mail.c ../src/pkt/pkt_mail.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_mail.c ../src/pkt/pkt_mail.c
 
+# The WhatsPac client (src/pkt/pkt_wps.c, pkt_json.c, pkt_deflate.c, tinf): portable; fed WPS's own frames
+# (tests/wps/fixtures, from tests/wps_capture.py)
+WPS_SRC = ../src/pkt/pkt_wps.c ../src/pkt/pkt_json.c ../src/pkt/pkt_deflate.c ../src/pkt/pkt_inflate.c \
+	../src/pkt/tinfzlib.c ../src/pkt/tinf_adler32.c
+$(B)/test_wps: test_wps.c $(WPS_SRC) $(PKT_H) $(wildcard wps/fixtures/*.bin)
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_wps.c $(WPS_SRC)
+
+# The serial chat client (src/pkt/pkt_cterm.c) on a fake source
+$(B)/test_cterm: test_cterm.c ../src/pkt/pkt_cterm.c ../src/pkt/pkt_cterm.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_cterm.c ../src/pkt/pkt_cterm.c
+
+# The chats on top of a session (src/pkt/pkt_wpschat.c), on the same fixtures
+$(B)/test_wpschat: test_wpschat.c ../src/pkt/pkt_wpschat.c ../src/pkt/pkt_wpschat.h ../src/pkt/pkt_emoji.c $(WPS_SRC) \
+		$(PKT_H) $(wildcard wps/fixtures/*.bin)
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_wpschat.c ../src/pkt/pkt_wpschat.c ../src/pkt/pkt_emoji.c $(WPS_SRC)
+
+# Emoji and emoticons (src/pkt/pkt_emoji.c)
+$(B)/test_emoji: test_emoji.c ../src/pkt/pkt_emoji.c ../src/pkt/pkt_emoji.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_emoji.c ../src/pkt/pkt_emoji.c
+
 # The link layer behind a KISS TCP server, for the LinBPQ interop (tests/link_bpq.py)
 $(B)/link_kiss_peer: link_kiss_peer.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
 	mkdir -p $(B)
@@ -166,7 +194,7 @@ $(B)/sdl_driver: sdl_driver.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
 sdl-traces: $(B)/sdl_driver
 	python3 sdl_traces.py $(B)/sdl_driver $(AX25SDL)/traces
 
-.PHONY: interop-bpq interop-mail sdl-traces
+.PHONY: interop-bpq interop-mail interop-wps sdl-traces
 interop-bpq: $(B)/link_kiss_peer
 	python3 link_bpq.py $(B)/link_kiss_peer
 
@@ -177,6 +205,14 @@ $(B)/mail_bpq: mail_bpq.c ../src/pkt/ax25_link.c ../src/pkt/pkt_mail.c ../src/pk
 
 interop-mail: $(B)/mail_bpq
 	python3 mail_bpq.py $(B)/mail_bpq
+
+# The WhatsPac client against a real WPS behind LinBPQ (tests/wps_bpq.py; WPS from tools/fetch-refs.sh wps, or WPS_DIR=)
+$(B)/wps_bpq: wps_bpq.c ../src/pkt/ax25_link.c $(WPS_SRC) ../src/pkt/ax25_link.h ../src/pkt/pkt_wps.h
+	mkdir -p $(B)
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I../src/pkt -o $@ wps_bpq.c ../src/pkt/ax25_link.c $(WPS_SRC)
+
+interop-wps: $(B)/wps_bpq
+	python3 wps_bpq.py $(B)/wps_bpq
 
 $(B)/test_mode: test_mode.c ../src/pkt/pkt_mode.c ../src/pkt/pkt_mode.h
 	mkdir -p $(B)

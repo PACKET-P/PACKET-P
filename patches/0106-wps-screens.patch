@@ -1,0 +1,2221 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index b6cbc8c..39cac35 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
+ msgid "not set"
+ msgstr "sin definir"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "No"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "NMEA por USB"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "Sí"
+@@ -1192,7 +1192,7 @@ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+ msgstr "Oídas"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "Atrás"
+@@ -1372,7 +1372,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
+ msgid "Set by"
+ msgstr "Fijada por"
+ 
+-#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "Sin definir"
+@@ -1412,7 +1412,7 @@ msgctxt "CLOCK_TITLE"
+ msgid "Clock"
+ msgstr "Reloj"
+ 
+-#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c core/ui/ui_whatspac.c
+ msgctxt "HINT_OK_CHANGE_BACK"
+ msgid "OK change  Back"
+ msgstr "OK cambiar  Atrás"
+@@ -1672,7 +1672,7 @@ msgctxt "TITLE_TOOLS"
+ msgid "Tools"
+ msgstr "Herramientas"
+ 
+-#: core/ui/ui_find.c core/ui/ui_menus.c
++#: core/ui/ui_find.c core/ui/ui_menus.c core/ui/ui_whatspac.c
+ msgctxt "TITLE_SETTINGS"
+ msgid "Settings"
+ msgstr "Ajustes"
+@@ -5042,6 +5042,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "Sin definir"
+ 
++#: core/ui/ui_packet.c
++msgctxt "WPS_VALUE_NEW"
++msgid " new"
++msgstr " nuevos"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_BAD_CALL"
+ msgid "A callsign: letters, digits and -"
+@@ -6407,6 +6412,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "La oferta ya no existe"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_NO_UNREAD"
++msgid "No new messages"
++msgstr "No hay mensajes nuevos"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_STATUS_NOT_CONNECTED"
++msgid "Not connected"
++msgstr "Sin conexión"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_ROW_CONNECT"
++msgid "Connect"
++msgstr "Conectar"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HEAD_CHANNELS"
++msgid "Channels"
++msgstr "Canales"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HEAD_MESSAGES"
++msgid "Messages"
++msgstr "Mensajes"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_ONLINE"
++msgid " online"
++msgstr " en línea"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_LIST"
++msgid "{OK open  # more  Back|OK open  # more}"
++msgstr "{OK abrir  # más  Atrás|OK abrir  # más}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_CHAT"
++msgid "No messages yet"
++msgstr "Aún no hay mensajes"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_CHAT"
++msgid "{OK write  # more  Back|OK write  # more}"
++msgstr "{OK escribir  # más  Atrás|OK escribir  # más}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_CONNECT_FIRST"
++msgid "Connect first"
++msgstr "Conecta primero"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_SET_CLOCK"
++msgid "Set the clock first"
++msgstr "Ajusta primero el reloj"
++
++#: core/ui/ui_whatspac.c core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NOT_SENT"
++msgid "Not sent"
++msgstr "No enviado"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_NEW"
++msgid "New message"
++msgstr "Mensaje nuevo"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_ONLINE"
++msgid "Who's online"
++msgstr "Quién está en línea"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_NEXT"
++msgid "Next unread"
++msgstr "Siguiente sin leer"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_LEAVE"
++msgid "Leave"
++msgstr "Salir"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TITLE_MORE"
++msgid "More"
++msgstr "Más"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_DIR"
++msgid "Connect to get the channel list"
++msgstr "Conecta para ver los canales"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_CHANNELS"
++msgid "{OK on / off  Back|OK on/off}"
++msgstr "{OK sí / no  Atrás|OK sí/no}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_ONLINE"
++msgid "Nobody online"
++msgstr "Nadie en línea"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_ONLINE"
++msgid "{OK message  Back|OK message}"
++msgstr "{OK mensaje  Atrás|OK mensaje}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_STATION"
++msgid "Station"
++msgstr "Estación"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_COMMAND"
++msgid "Node command"
++msgstr "Orden del nodo"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_NAME"
++msgid "Name"
++msgstr "Nombre"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_KEEPALIVE"
++msgid "Keep-alive"
++msgstr "Mantener vivo"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_NONE"
++msgid "None"
++msgstr "Ninguna"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_CALLSIGN"
++msgid "My callsign"
++msgstr "Mi indicativo"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TITLE_SETTINGS"
++msgid "WhatsPac settings"
++msgstr "Ajustes de WhatsPac"
++
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_SET_STATION"
+ msgid "Set the WhatsPac station"
+@@ -6416,8 +6561,3 @@ msgstr "Configura la estación WhatsPac"
+ msgctxt "WPS_TOAST_NO_CALL"
+ msgid "Set your callsign first"
+ msgstr "Configura primero tu indicativo"
+-
+-#: core/ui/ui_wps.c
+-msgctxt "WPS_TOAST_NOT_SENT"
+-msgid "Not sent"
+-msgstr "No enviado"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 22e0c0f..98f55c2 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
+ msgid "not set"
+ msgstr "non défini"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "Désactivé"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "NMEA sur USB"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "Activé"
+@@ -1192,7 +1192,7 @@ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+ msgstr "Entendu"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "Retour"
+@@ -1372,7 +1372,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
+ msgid "Set by"
+ msgstr "Réglée par"
+ 
+-#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "Non défini"
+@@ -1412,7 +1412,7 @@ msgctxt "CLOCK_TITLE"
+ msgid "Clock"
+ msgstr "Horloge"
+ 
+-#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c core/ui/ui_whatspac.c
+ msgctxt "HINT_OK_CHANGE_BACK"
+ msgid "OK change  Back"
+ msgstr "OK modif  Retour"
+@@ -1672,7 +1672,7 @@ msgctxt "TITLE_TOOLS"
+ msgid "Tools"
+ msgstr "Outils"
+ 
+-#: core/ui/ui_find.c core/ui/ui_menus.c
++#: core/ui/ui_find.c core/ui/ui_menus.c core/ui/ui_whatspac.c
+ msgctxt "TITLE_SETTINGS"
+ msgid "Settings"
+ msgstr "Paramètres"
+@@ -5042,6 +5042,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "Non défini"
+ 
++#: core/ui/ui_packet.c
++msgctxt "WPS_VALUE_NEW"
++msgid " new"
++msgstr " nouveaux"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_BAD_CALL"
+ msgid "A callsign: letters, digits and -"
+@@ -6407,6 +6412,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offre a expiré"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_NO_UNREAD"
++msgid "No new messages"
++msgstr "Aucun nouveau message"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_STATUS_NOT_CONNECTED"
++msgid "Not connected"
++msgstr "Non connecté"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_ROW_CONNECT"
++msgid "Connect"
++msgstr "Connecter"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HEAD_CHANNELS"
++msgid "Channels"
++msgstr "Canaux"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HEAD_MESSAGES"
++msgid "Messages"
++msgstr "Messages"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_ONLINE"
++msgid " online"
++msgstr " en ligne"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_LIST"
++msgid "{OK open  # more  Back|OK open  # more}"
++msgstr "{OK ouvrir  # plus  Retour|OK ouvrir  # plus}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_CHAT"
++msgid "No messages yet"
++msgstr "Pas encore de messages"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_CHAT"
++msgid "{OK write  # more  Back|OK write  # more}"
++msgstr "{OK écrire  # plus  Retour|OK écrire  # plus}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_CONNECT_FIRST"
++msgid "Connect first"
++msgstr "Connectez-vous d'abord"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_SET_CLOCK"
++msgid "Set the clock first"
++msgstr "Réglez d'abord l'horloge"
++
++#: core/ui/ui_whatspac.c core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NOT_SENT"
++msgid "Not sent"
++msgstr "Non envoyé"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_NEW"
++msgid "New message"
++msgstr "Nouveau message"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_ONLINE"
++msgid "Who's online"
++msgstr "Qui est en ligne"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_NEXT"
++msgid "Next unread"
++msgstr "Non lu suivant"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_LEAVE"
++msgid "Leave"
++msgstr "Quitter"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TITLE_MORE"
++msgid "More"
++msgstr "Plus"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_DIR"
++msgid "Connect to get the channel list"
++msgstr "Connectez-vous pour la liste des canaux"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_CHANNELS"
++msgid "{OK on / off  Back|OK on/off}"
++msgstr "{OK oui / non  Retour|OK oui/non}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_ONLINE"
++msgid "Nobody online"
++msgstr "Personne en ligne"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_ONLINE"
++msgid "{OK message  Back|OK message}"
++msgstr "{OK message  Retour|OK message}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_STATION"
++msgid "Station"
++msgstr "Station"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_COMMAND"
++msgid "Node command"
++msgstr "Commande du noeud"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_NAME"
++msgid "Name"
++msgstr "Nom"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_KEEPALIVE"
++msgid "Keep-alive"
++msgstr "Maintien"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_NONE"
++msgid "None"
++msgstr "Aucune"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_CALLSIGN"
++msgid "My callsign"
++msgstr "Mon indicatif"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TITLE_SETTINGS"
++msgid "WhatsPac settings"
++msgstr "Réglages WhatsPac"
++
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_SET_STATION"
+ msgid "Set the WhatsPac station"
+@@ -6416,8 +6561,3 @@ msgstr "Réglez la station WhatsPac"
+ msgctxt "WPS_TOAST_NO_CALL"
+ msgid "Set your callsign first"
+ msgstr "Réglez d'abord votre indicatif"
+-
+-#: core/ui/ui_wps.c
+-msgctxt "WPS_TOAST_NOT_SENT"
+-msgid "Not sent"
+-msgstr "Non envoyé"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index fd7bca5..8dba92e 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
+ msgid "not set"
+ msgstr "non impostato"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "No"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "NMEA su USB"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "Sì"
+@@ -1192,7 +1192,7 @@ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+ msgstr "Sentite"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "Indietro"
+@@ -1372,7 +1372,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
+ msgid "Set by"
+ msgstr "Impostata da"
+ 
+-#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "Non impostato"
+@@ -1412,7 +1412,7 @@ msgctxt "CLOCK_TITLE"
+ msgid "Clock"
+ msgstr "Orologio"
+ 
+-#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c core/ui/ui_whatspac.c
+ msgctxt "HINT_OK_CHANGE_BACK"
+ msgid "OK change  Back"
+ msgstr "OK cambia  Indietro"
+@@ -1672,7 +1672,7 @@ msgctxt "TITLE_TOOLS"
+ msgid "Tools"
+ msgstr "Strumenti"
+ 
+-#: core/ui/ui_find.c core/ui/ui_menus.c
++#: core/ui/ui_find.c core/ui/ui_menus.c core/ui/ui_whatspac.c
+ msgctxt "TITLE_SETTINGS"
+ msgid "Settings"
+ msgstr "Impostazioni"
+@@ -5042,6 +5042,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "Non impostato"
+ 
++#: core/ui/ui_packet.c
++msgctxt "WPS_VALUE_NEW"
++msgid " new"
++msgstr " nuovi"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_BAD_CALL"
+ msgid "A callsign: letters, digits and -"
+@@ -6407,6 +6412,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offerta non c'è più"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_NO_UNREAD"
++msgid "No new messages"
++msgstr "Nessun messaggio nuovo"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_STATUS_NOT_CONNECTED"
++msgid "Not connected"
++msgstr "Non connesso"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_ROW_CONNECT"
++msgid "Connect"
++msgstr "Connetti"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HEAD_CHANNELS"
++msgid "Channels"
++msgstr "Canali"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HEAD_MESSAGES"
++msgid "Messages"
++msgstr "Messaggi"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_ONLINE"
++msgid " online"
++msgstr " in linea"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_LIST"
++msgid "{OK open  # more  Back|OK open  # more}"
++msgstr "{OK apri  # altro  Indietro|OK apri  # altro}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_CHAT"
++msgid "No messages yet"
++msgstr "Ancora nessun messaggio"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_CHAT"
++msgid "{OK write  # more  Back|OK write  # more}"
++msgstr "{OK scrivi  # altro  Indietro|OK scrivi  # altro}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_CONNECT_FIRST"
++msgid "Connect first"
++msgstr "Connettiti prima"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_SET_CLOCK"
++msgid "Set the clock first"
++msgstr "Imposta prima l'orologio"
++
++#: core/ui/ui_whatspac.c core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NOT_SENT"
++msgid "Not sent"
++msgstr "Non inviato"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_NEW"
++msgid "New message"
++msgstr "Nuovo messaggio"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_ONLINE"
++msgid "Who's online"
++msgstr "Chi è in linea"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_NEXT"
++msgid "Next unread"
++msgstr "Prossimo non letto"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_LEAVE"
++msgid "Leave"
++msgstr "Esci"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TITLE_MORE"
++msgid "More"
++msgstr "Altro"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_DIR"
++msgid "Connect to get the channel list"
++msgstr "Connettiti per l'elenco dei canali"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_CHANNELS"
++msgid "{OK on / off  Back|OK on/off}"
++msgstr "{OK sì / no  Indietro|OK sì/no}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_ONLINE"
++msgid "Nobody online"
++msgstr "Nessuno in linea"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_ONLINE"
++msgid "{OK message  Back|OK message}"
++msgstr "{OK messaggio  Indietro|OK messaggio}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_STATION"
++msgid "Station"
++msgstr "Stazione"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_COMMAND"
++msgid "Node command"
++msgstr "Comando del nodo"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_NAME"
++msgid "Name"
++msgstr "Nome"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_KEEPALIVE"
++msgid "Keep-alive"
++msgstr "Keep-alive"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_NONE"
++msgid "None"
++msgstr "Nessuno"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_CALLSIGN"
++msgid "My callsign"
++msgstr "Il mio nominativo"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TITLE_SETTINGS"
++msgid "WhatsPac settings"
++msgstr "Impostazioni WhatsPac"
++
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_SET_STATION"
+ msgid "Set the WhatsPac station"
+@@ -6416,8 +6561,3 @@ msgstr "Imposta la stazione WhatsPac"
+ msgctxt "WPS_TOAST_NO_CALL"
+ msgid "Set your callsign first"
+ msgstr "Imposta prima il tuo nominativo"
+-
+-#: core/ui/ui_wps.c
+-msgctxt "WPS_TOAST_NOT_SENT"
+-msgid "Not sent"
+-msgstr "Non inviato"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index b8db1c7..27380d3 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -94,7 +94,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
+ msgid "not set"
+ msgstr "未设置"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_satellite.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "关"
+@@ -1089,7 +1089,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+ msgstr "USB NMEA"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_ON"
+ msgid "On"
+ msgstr "开"
+@@ -1194,7 +1194,7 @@ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+ msgstr "收到"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "返回"
+@@ -1374,7 +1374,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
+ msgid "Set by"
+ msgstr "来源"
+ 
+-#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c core/ui/ui_whatspac.c
+ msgctxt "VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "未设置"
+@@ -1414,7 +1414,7 @@ msgctxt "CLOCK_TITLE"
+ msgid "Clock"
+ msgstr "时钟"
+ 
+-#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c
++#: core/ui/ui_clock.c core/ui/ui_menus.c core/ui/ui_position.c core/ui/ui_whatspac.c
+ msgctxt "HINT_OK_CHANGE_BACK"
+ msgid "OK change  Back"
+ msgstr "OK 改  返回"
+@@ -1674,7 +1674,7 @@ msgctxt "TITLE_TOOLS"
+ msgid "Tools"
+ msgstr "工具"
+ 
+-#: core/ui/ui_find.c core/ui/ui_menus.c
++#: core/ui/ui_find.c core/ui/ui_menus.c core/ui/ui_whatspac.c
+ msgctxt "TITLE_SETTINGS"
+ msgid "Settings"
+ msgstr "设置"
+@@ -5044,6 +5044,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
+ msgid "Not set"
+ msgstr "未设置"
+ 
++#: core/ui/ui_packet.c
++msgctxt "WPS_VALUE_NEW"
++msgid " new"
++msgstr " 新"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_BAD_CALL"
+ msgid "A callsign: letters, digits and -"
+@@ -6409,6 +6414,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "该邀请已失效"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_NO_UNREAD"
++msgid "No new messages"
++msgstr "无新消息"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_STATUS_NOT_CONNECTED"
++msgid "Not connected"
++msgstr "未连接"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_ROW_CONNECT"
++msgid "Connect"
++msgstr "连接"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HEAD_CHANNELS"
++msgid "Channels"
++msgstr "频道"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HEAD_MESSAGES"
++msgid "Messages"
++msgstr "消息"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_ONLINE"
++msgid " online"
++msgstr " 在线"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_LIST"
++msgid "{OK open  # more  Back|OK open  # more}"
++msgstr "{OK 打开  # 更多  返回|OK 打开  # 更多}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_CHAT"
++msgid "No messages yet"
++msgstr "无消息"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_CHAT"
++msgid "{OK write  # more  Back|OK write  # more}"
++msgstr "{OK 写  # 更多  返回|OK 写  # 更多}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_CONNECT_FIRST"
++msgid "Connect first"
++msgstr "请先连接"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_SET_CLOCK"
++msgid "Set the clock first"
++msgstr "请先设置时钟"
++
++#: core/ui/ui_whatspac.c core/ui/ui_wps.c
++msgctxt "WPS_TOAST_NOT_SENT"
++msgid "Not sent"
++msgstr "未发送"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_NEW"
++msgid "New message"
++msgstr "新消息"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_ONLINE"
++msgid "Who's online"
++msgstr "在线用户"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_NEXT"
++msgid "Next unread"
++msgstr "下一未读"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_MORE_LEAVE"
++msgid "Leave"
++msgstr "离开"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TITLE_MORE"
++msgid "More"
++msgstr "更多"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_DIR"
++msgid "Connect to get the channel list"
++msgstr "连接后显示频道"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_CHANNELS"
++msgid "{OK on / off  Back|OK on/off}"
++msgstr "{OK 开 / 关  返回|OK 开/关}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_EMPTY_ONLINE"
++msgid "Nobody online"
++msgstr "无人在线"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_HINT_ONLINE"
++msgid "{OK message  Back|OK message}"
++msgstr "{OK 消息  返回|OK 消息}"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_STATION"
++msgid "Station"
++msgstr "站点"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_COMMAND"
++msgid "Node command"
++msgstr "节点命令"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_NAME"
++msgid "Name"
++msgstr "名称"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_KEEPALIVE"
++msgid "Keep-alive"
++msgstr "保持连接"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_NONE"
++msgid "None"
++msgstr "无"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_CALLSIGN"
++msgid "My callsign"
++msgstr "我的呼号"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TITLE_SETTINGS"
++msgid "WhatsPac settings"
++msgstr "WhatsPac 设置"
++
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_SET_STATION"
+ msgid "Set the WhatsPac station"
+@@ -6418,8 +6563,3 @@ msgstr "请设置 WhatsPac 站"
+ msgctxt "WPS_TOAST_NO_CALL"
+ msgid "Set your callsign first"
+ msgstr "请先设置呼号"
+-
+-#: core/ui/ui_wps.c
+-msgctxt "WPS_TOAST_NOT_SENT"
+-msgid "Not sent"
+-msgstr "未发送"
+diff --git a/core/ui/ui.c b/core/ui/ui.c
+index 8daaf26..d7025c0 100644
+--- a/core/ui/ui.c
++++ b/core/ui/ui.c
+@@ -9,6 +9,7 @@
+ // radio sends or takes on its own); dims to a fifth after the time-out (Settings > Display, default 30 s), off after
+ // four times that. When it is off, the first key only wakes the screen (PTT and MONITOR still work: the input layer
+ // sends them to the radio directly).
++#include "config.h"
+ #include "board.h"
+ #include "hal_time.h"
+ #include "FreeRTOS.h"
+@@ -32,7 +33,13 @@
+ // the dual Home's layout table (dual_choose) live in frames of their own to stay below it, as a 4 bpp panel's palette
+ // lookup adds 48 bytes under every fill. 516 words (2064 bytes) leave the 208 byte port overhead, the 128 byte margin and 8 bytes.
+ // Every word here is RAM on all radios: raise it only by what the check shows
++#if CONFIG_PKT
++// DM32-packet: the packet screens' and the WhatsPac session's (ui_wps.c) paths, 2228 bytes deepest (stack check,
++// 2026-12-11): 100 words more leave the margin and 40 bytes
++#define UI_TASK_STACK_WORDS	616
++#else
+ #define UI_TASK_STACK_WORDS	516
++#endif
+ 
+ #define SPLASH_MS		1000
+ #define FRAME_MIN_MS		50	// at most 20 redraws a second
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 8734e55..16f84b8 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -69,6 +69,10 @@ extern const ui_scr_def_t ui_aprs_chat_screen;		// ui_aprs_chat.c
+ #if CONFIG_PKT
+ extern const ui_scr_def_t ui_packet_screen, ui_pkt_term_screen, ui_pkt_mon_screen;	// ui_packet.c (DM32-packet)
+ extern const ui_scr_def_t ui_pkt_mail_screen, ui_pkt_mail_read_screen, ui_pkt_link_screen, ui_pkt_pick_screen;
++#if CONFIG_PKT_WPS
++extern const ui_scr_def_t ui_wps_screen, ui_wps_chat_screen, ui_wps_more_screen, ui_wps_channels_screen,
++	ui_wps_online_screen, ui_wps_set_screen;	// ui_whatspac.c
++#endif
+ #endif
+ #if CONFIG_POSITION
+ extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
+@@ -8730,6 +8734,11 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ 	[SCR_PKT_MAIL_READ] = &ui_pkt_mail_read_screen,
+ 	[SCR_PKT_LINK] = &ui_pkt_link_screen,
+ 	[SCR_PKT_PICK] = &ui_pkt_pick_screen,
++#endif
++#if CONFIG_PKT_WPS
++	[SCR_WPS] = &ui_wps_screen, [SCR_WPS_CHAT] = &ui_wps_chat_screen, [SCR_WPS_MORE] = &ui_wps_more_screen,
++	[SCR_WPS_CHANNELS] = &ui_wps_channels_screen, [SCR_WPS_ONLINE] = &ui_wps_online_screen,
++	[SCR_WPS_SET] = &ui_wps_set_screen,
+ #endif
+ 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
+ #if CONFIG_APRS_RX
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 508915d..06cd045 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -57,6 +57,10 @@ typedef enum {
+ 	SCR_PKT_LINK,			// its Link settings: FRACK, RETRY, MAXFRAME, PACLEN
+ 	SCR_PKT_PICK,			// a station to connect to (arg 0) or for the Mail BBS (arg 1): typed, recent, heard
+ #endif
++#if CONFIG_PKT_WPS
++	// WhatsPac (ui_whatspac.c): the chats, a chat (arg: its index), More, the channel directory, who's online, settings
++	SCR_WPS, SCR_WPS_CHAT, SCR_WPS_MORE, SCR_WPS_CHANNELS, SCR_WPS_ONLINE, SCR_WPS_SET,
++#endif
+ #if CONFIG_CLOCK
+ 	SCR_CLOCK,			// Settings > Clock > Time: the local time and date, set by hand (ui_clock.c)
+ #endif
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 1e0b5fd..cfc868d 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -30,7 +30,11 @@ void item_num_set(ui_item_t *it, uint16_t n);	// ui_menus.c: 1-9, 0 for the 10th
+ 
+ // Every row on the two screens: Packet (PK_TERM..PK_LINK) and its Link settings (PK_TXDELAY..PK_BUSY): the channel
+ // access timing there with the connected-mode link's
+-enum { PK_TERM, PK_MON, PK_MAIL, PK_MODE, PK_KISS, PK_HOLD, PK_SSID, PK_BBS, PK_LINK,
++enum { PK_TERM, PK_MON, PK_MAIL,
++#if CONFIG_PKT_WPS
++       PK_WPS,		// WhatsPac (ui_whatspac.c): after Mail, the other way to talk through a node
++#endif
++       PK_MODE, PK_KISS, PK_HOLD, PK_SSID, PK_BBS, PK_LINK,
+        PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_FRACK, PK_RETRY, PK_MAXFRAME, PK_PACLEN, PK_BUSY, PK_ALL };
+ #define PK_COUNT	PK_TXDELAY		// Packet's rows
+ #define PK_LINK_COUNT	(PK_ALL - PK_TXDELAY)	// Link settings' rows
+@@ -88,6 +92,9 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ {
+ 	static const tr_id_t names[PK_ALL] = { [PK_TERM] = TRN(PACKET_LABEL_TERMINAL, "Terminal"),
+ 		[PK_MON] = TRN(PACKET_LABEL_MONITOR, "Monitor"), [PK_MAIL] = TRN(PACKET_LABEL_MAIL, "Mail"),
++#if CONFIG_PKT_WPS
++		[PK_WPS] = TRX(WPS_TITLE, "WhatsPac"),
++#endif
+ 		[PK_MODE] = TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"),
+ 		[PK_KISS] = TRN(PACKET_LABEL_USB_SERIAL, "USB serial"),
+ 		[PK_HOLD] = TRN(PACKET_LABEL_BEACON_PAUSE, "KISS beacon pause"), [PK_SSID] = TRX(APRS_LABEL_SSID, "SSID"),
+@@ -137,6 +144,20 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 		break;
+ 	case PK_MAIL:
+ 	case PK_BBS: sb_str(&b, c.pkt_bbs[0] ? c.pkt_bbs : TR(PACKET_VALUE_NOT_SET, "Not set")); break;
++#if CONFIG_PKT_WPS
++	case PK_WPS: {	// unread messages while the session is open, else the station
++		const pkt_wchat_t *w = ui_wps();
++		ui_wps_cfg_t wc;
++		ui_wps_get_cfg(&wc);
++		if (pkt_wchat_open_now(w) && pkt_wchat_unread(w)) {
++			sb_u32(&b, pkt_wchat_unread(w), 1);
++			sb_str(&b, TR(WPS_VALUE_NEW, " new"));
++		} else {
++			sb_str(&b, wc.target[0] ? wc.target : TR(PACKET_VALUE_NOT_SET, "Not set"));
++		}
++		break;
++	}
++#endif
+ 	default: break;
+ 	}
+ }
+@@ -170,6 +191,14 @@ static void row_select(uint16_t i, bool hold)
+ 		ui_push(SCR_PKT_LINK, 0);
+ 		return;
+ 	}
++#if CONFIG_PKT_WPS
++	if (i == PK_WPS) {
++		ui_wps_cfg_t wc;
++		ui_wps_get_cfg(&wc);
++		ui_push(wc.target[0] ? SCR_WPS : SCR_WPS_SET, 0);	// no station yet: its settings first
++		return;
++	}
++#endif
+ 	if (i == PK_TERM || i == PK_MON || i == PK_MAIL) {
+ 		ui_push(i == PK_TERM ? SCR_PKT_TERM : i == PK_MON ? SCR_PKT_MON : SCR_PKT_MAIL, 0);
+ 		return;
+diff --git a/core/ui/ui_whatspac.c b/core/ui/ui_whatspac.c
+new file mode 100644
+index 0000000..d19ca7a
+--- /dev/null
++++ b/core/ui/ui_whatspac.c
+@@ -0,0 +1,779 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// WhatsPac's screens (CONFIG_PKT_WPS, DM32-packet docs/WHATSPAC-PLAN.md "UI", docs/screens/wps_mock_*.png): Packet >
++// WhatsPac. The chats list (the station line, Channels, Messages: unread counts and times, callsigns in their station
++// colors); a chat (its messages, ours marked when WPS has them, Left / Right to the chat beside it); More (#): a new
++// message, the channels to subscribe to, who's online, the next unread, settings, leave. Long OK on the list: the next
++// chat with something unread (long Back stays Home and long # the talk target picker, as everywhere: ui_app.c). The
++// session (ui_wps.c) stays open when these screens are left.
++#include "config.h"
++#if CONFIG_PKT_WPS
++#include <string.h>
++#include "ui_nav.h"
++#include "ui_svc.h"
++#include "ui_wps.h"
++#include "fmt.h"
++#include "gfx.h"
++#include "i18n.h"
++
++void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)(void));	// ui_menus.c
++void ui_menus_packet_text_key(const input_event_t *ev);
++void item_num_set(ui_item_t *it, uint16_t n);							// ui_menus.c
++
++static char typed[PKT_WCHAT_TEXT];	// a message being written, or a setting being typed
++static uint8_t typed_chat;		// the chat it goes to
++static uint8_t more_chat;		// the chat More was opened from (PKT_WCHAT_NONE: the list)
++
++// --- shared ---
++
++static void open_chat(uint8_t chat)
++{
++	if (chat == PKT_WCHAT_NONE)
++		return;
++	ui_push(SCR_WPS_CHAT, chat);
++}
++
++// The next chat with something unread after the one shown (none shown: from the top): long OK on the list, More
++static bool next_unread(uint8_t after)
++{
++	uint8_t c = ui_wps_next_unread(after);
++	if (c == PKT_WCHAT_NONE) {
++		ui_toast(TR(WPS_TOAST_NO_UNREAD, "No new messages"));
++		return true;
++	}
++	if (ui_frame()->scr == SCR_WPS_CHAT) {
++		ui_frame()->arg = c;	// in place: Back still goes to the list
++		ui_frame()->top = 0xFFFFu;
++		ui_dirty();
++	} else {
++		open_chat(c);
++	}
++	return true;
++}
++
++static const char *chat_name(const pkt_wchat_chat_t *c, char *buf, size_t cap)
++{
++	sbuf_t b;
++	sb_init(&b, buf, cap);
++	if (c->kind == PKT_WCHAT_CHANNEL) {
++		sb_chr(&b, '#');
++		if (c->name[0]) {
++			sb_str(&b, c->name);
++		} else {
++			sb_u32(&b, (uint32_t)c->cid, 1);
++		}
++	} else {
++		sb_str(&b, c->call);
++	}
++	return buf;
++}
++
++// A check mark (WPS has our message), drawn from lines: the font has none
++static void check_mark(int x, int y, int h, color_t c)
++{
++	int s = h / 3 > 2 ? h / 3 : 2;
++	for (int i = 0; i < s; i++)
++		gfx_fill(x + i, y + h - s + i, 1, 2, c);
++	for (int i = 0; i < 2 * s; i++)
++		gfx_fill(x + s + i, y + h - 1 - i, 1, 2, c);
++}
++
++// --- the chats list ---
++
++enum { R_STATUS, R_CONNECT, R_SETTINGS, R_HEAD_CH, R_HEAD_DM, R_CHAT };
++#define ROWS_MAX	(PKT_WCHAT_CHATS + 5u)
++static uint8_t rows[ROWS_MAX], row_chat[ROWS_MAX], nrows;
++
++static void build_rows(void)
++{
++	const pkt_wchat_t *w = ui_wps();
++	nrows = 0;
++	rows[nrows++] = R_STATUS;
++	if (!pkt_wchat_open_now(w)) {
++		rows[nrows++] = R_CONNECT;
++		rows[nrows++] = R_SETTINGS;
++	}
++	uint8_t order[PKT_WCHAT_CHATS];
++	uint8_t n = pkt_wchat_order(w, order);
++	uint8_t last_kind = 0;
++	for (uint8_t i = 0; i < n && nrows + 2u <= ROWS_MAX; i++) {
++		uint8_t k = w->chat[order[i]].kind;
++		if (k != last_kind) {
++			rows[nrows++] = k == PKT_WCHAT_CHANNEL ? R_HEAD_CH : R_HEAD_DM;
++			last_kind = k;
++		}
++		row_chat[nrows] = order[i];
++		rows[nrows++] = R_CHAT;
++	}
++}
++
++static uint16_t list_count(void)
++{
++	build_rows();
++	return nrows;
++}
++
++static void status_text(sbuf_t *b)
++{
++	const pkt_wchat_t *w = ui_wps();
++	ui_wps_cfg_t c;
++	ui_wps_get_cfg(&c);
++	if (pkt_wchat_ready(w)) {
++		sb_str(b, c.target);
++	} else if (pkt_wchat_open_now(w)) {
++		sb_str(b, w->wps.status);	// "Connecting GB7PKT", "Syncing" ...
++	} else if (w->wps.state == PKT_WPS_FAILED && w->wps.status[0]) {
++		sb_str(b, w->wps.status);
++	} else {
++		sb_str(b, TR(WPS_STATUS_NOT_CONNECTED, "Not connected"));
++	}
++}
++
++static void list_item(uint16_t i, ui_item_t *it)
++{
++	build_rows();
++	if (i >= nrows)
++		return;
++	const pkt_wchat_t *w = ui_wps();
++	sbuf_t b;
++	switch (rows[i]) {
++	case R_STATUS:
++		sb_init(&b, it->label, sizeof it->label);
++		status_text(&b);
++		it->flags |= UI_ITEM_INFO;
++		break;
++	case R_CONNECT: {
++		ui_wps_cfg_t c;
++		ui_wps_get_cfg(&c);
++		str_copy(it->label, sizeof it->label, TR(WPS_ROW_CONNECT, "Connect"));
++		str_copy(it->value, sizeof it->value, c.target[0] ? c.target : TR(VALUE_NOT_SET, "Not set"));
++		break;
++	}
++	case R_SETTINGS: str_copy(it->label, sizeof it->label, TR(TITLE_SETTINGS, "Settings")); break;
++	case R_HEAD_CH:
++		str_copy(it->label, sizeof it->label, TR(WPS_HEAD_CHANNELS, "Channels"));
++		it->flags |= UI_ITEM_INFO;
++		break;
++	case R_HEAD_DM:
++		str_copy(it->label, sizeof it->label, TR(WPS_HEAD_MESSAGES, "Messages"));
++		it->flags |= UI_ITEM_INFO;
++		break;
++	default: {
++		const pkt_wchat_chat_t *c = &w->chat[row_chat[i]];
++		chat_name(c, it->label, sizeof it->label);
++		sb_init(&b, it->value, sizeof it->value);
++		if (c->unread) {
++			sb_u32(&b, c->unread, 1);
++			sb_str(&b, "  ");
++		}
++		char when[12];
++		ui_wps_when(c->last_ms, when, sizeof when);
++		sb_str(&b, when);
++		break;
++	}
++	}
++}
++
++// The list as the mock-ups have it: unread counts as badges, callsigns in their station colors
++static void list_draw(void)
++{
++	const ui_layout_t *L = &ui_layout;
++	const pkt_wchat_t *w = ui_wps();
++	build_rows();
++	gfx_clear(ui_col.bg);
++	int wdt = gfx_width();
++	int y = ui_draw_top(ui_view(), &ui_st, "WhatsPac", NULL);
++	int y_end = ui_st.hints || ui_st.toast ? L->hint_y : gfx_height();
++	int rh = L->row_h > 0 ? L->row_h : L->small->h + 4;
++	int fit = (y_end - y) / rh;
++	if (fit < 1)
++		fit = 1;
++	ui_frame_t *fr = ui_frame();
++	uint16_t focus = fr->focus;
++	if (fr->top > focus)
++		fr->top = focus;
++	if (focus >= fr->top + (uint16_t)fit)
++		fr->top = (uint16_t)(focus - fit + 1);
++	if (fr->top + fit > nrows)
++		fr->top = (uint16_t)(nrows > fit ? nrows - fit : 0);
++	bool colors = ui_station_colors();
++	for (uint16_t r = fr->top; r < nrows && r < fr->top + (uint16_t)fit; r++) {
++		int ry = y + (r - fr->top) * rh;
++		const font_t *f = L->small, *t = L->tiny;
++		int ty = ry + (rh - f->h) / 2, tty = ry + (rh - t->h) / 2;
++		char buf[48];
++		sbuf_t b;
++		switch (rows[r]) {
++		case R_STATUS: {
++			sb_init(&b, buf, sizeof buf);
++			status_text(&b);
++			gfx_text(t, 2, tty, buf, ui_col.dim);
++			if (pkt_wchat_ready(w)) {
++				sb_init(&b, buf, sizeof buf);
++				sb_u32(&b, w->nonline, 1);
++				sb_str(&b, TR(WPS_LABEL_ONLINE, " online"));
++				gfx_text(t, wdt - 2 - gfx_text_width(t, buf), tty, buf, ui_col.idle);
++			}
++			continue;
++		}
++		case R_HEAD_CH:
++		case R_HEAD_DM:
++			gfx_text(t, 2, tty, rows[r] == R_HEAD_CH ? TR(WPS_HEAD_CHANNELS, "Channels") :
++					    TR(WPS_HEAD_MESSAGES, "Messages"), ui_col.dim);
++			continue;
++		default:
++			break;
++		}
++		bool sel = r == focus;
++		if (sel)
++			gfx_fill(0, ry, wdt, rh, ui_col.focus);
++		color_t fg = sel ? ui_col.focus_fg : ui_col.fg;
++		if (rows[r] != R_CHAT) {
++			ui_item_t it;
++			memset(&it, 0, sizeof it);
++			list_item(r, &it);
++			gfx_text(f, 4, ty, it.label, fg);
++			if (it.value[0])
++				gfx_text(t, wdt - 3 - gfx_text_width(t, it.value), tty, it.value, sel ? fg : ui_col.dim);
++			continue;
++		}
++		const pkt_wchat_chat_t *c = &w->chat[row_chat[r]];
++		// Right: the time, and before it the unread count as a badge
++		char when[12];
++		ui_wps_when(c->last_ms, when, sizeof when);
++		int x_right = wdt - 3 - gfx_text_width(t, when);
++		gfx_text(t, x_right, tty, when, sel ? fg : ui_col.dim);
++		if (c->unread) {
++			sb_init(&b, buf, sizeof buf);
++			sb_u32(&b, c->unread, 1);
++			int bw = gfx_text_width(t, buf) + 6;
++			int bx = x_right - 8 - bw;
++			gfx_fill(bx, tty - 1, bw, t->h + 2, sel ? ui_col.focus_fg : ui_col.warn);
++			gfx_text(t, bx + 3, tty, buf, sel ? ui_col.focus : ui_col.bg);
++			x_right = bx;
++		}
++		// Left: the channel, or the callsign in its color and the name after it
++		chat_name(c, buf, sizeof buf);
++		color_t cc = c->kind == PKT_WCHAT_DM && colors && !sel ? ui_station_color(c->call) : fg;
++		char fit_buf[48];
++		gfx_text_fit(f, buf, x_right - 10, fit_buf, sizeof fit_buf);
++		int x = 4 + gfx_text(f, 4, ty, fit_buf, cc) - 4;
++		if (c->kind == PKT_WCHAT_DM && c->name[0] && x + 8 < x_right - 8) {
++			gfx_text_fit(t, c->name, x_right - 8 - (x + 6), fit_buf, sizeof fit_buf);
++			gfx_text(t, x + 6, tty, fit_buf, sel ? fg : ui_col.dim);
++		}
++	}
++	ui_draw_banner(&ui_st);
++	ui_draw_bottom(&ui_st, TR(WPS_HINT_LIST, TEXT_ALT_OPEN "OK open  # more  Back" TEXT_ALT_NEXT "OK open  # more"
++				  TEXT_ALT_CLOSE));
++}
++
++static void list_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	build_rows();
++	if (i >= nrows)
++		return;
++	switch (rows[i]) {
++	case R_CONNECT: (void)ui_wps_open(); ui_dirty(); break;
++	case R_SETTINGS: ui_push(SCR_WPS_SET, 0); break;
++	case R_CHAT: open_chat(row_chat[i]); break;
++	default: break;
++	}
++}
++
++// Left / Right: the first chat of the other heading
++static void jump_section(int dir)
++{
++	build_rows();
++	ui_frame_t *fr = ui_frame();
++	int i = fr->focus;
++	for (int k = 1; k < (int)nrows; k++) {
++		int r = ((i + dir * k) % (int)nrows + (int)nrows) % (int)nrows;
++		if ((rows[r] == R_HEAD_CH || rows[r] == R_HEAD_DM) && r + 1 < (int)nrows && rows[r + 1] == R_CHAT) {
++			fr->focus = (uint16_t)(r + 1);
++			ui_dirty();
++			return;
++		}
++	}
++}
++
++static bool list_key(const input_event_t *ev)
++{
++	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_LONG)
++		return next_unread(PKT_WCHAT_NONE);
++	if (ev->gesture != GESTURE_PRESS)
++		return false;
++	if (ev->action == ACT_CONTEXT) {
++		more_chat = PKT_WCHAT_NONE;
++		ui_push(SCR_WPS_MORE, 0);
++		return true;
++	}
++	if (ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT) {
++		jump_section(ev->action == ACT_NAV_RIGHT ? 1 : -1);
++		return true;
++	}
++	return false;
++}
++
++const ui_scr_def_t ui_wps_screen = {
++	.name = "wps", .flags = SF_LIST, .prefix = TRX(WPS_TITLE, "WhatsPac"),
++	.count = list_count, .item = list_item, .select = list_select, .key = list_key, .draw = list_draw,
++};
++
++// --- a chat ---
++
++#define LINES_MAX	160u
++static struct {
++	uint8_t msg;		// the history entry (index into the list below)
++	uint8_t kind;		// 0 the sender's line, 1 text
++	uint8_t from, len;	// text: the bytes of the entry's text
++} lines[LINES_MAX];
++static uint16_t nlines;
++static const pkt_wchat_msg_t *msgs[PKT_WCHAT_HIST];
++static uint8_t nmsgs;
++
++static uint8_t chat_shown(void) { return (uint8_t)ui_frame()->arg; }
++
++static void chat_wrap(const font_t *f, int w)
++{
++	nlines = 0;
++	for (uint8_t m = 0; m < nmsgs && nlines < LINES_MAX; m++) {
++		lines[nlines].msg = m;
++		lines[nlines++].kind = 0;
++		const char *s = msgs[m]->text;
++		size_t n = strlen(s), at = 0;
++		while (at < n && nlines < LINES_MAX) {
++			// As many words as fit; a word longer than the line is cut where it must be
++			size_t end = at, last_space = 0;
++			char part[PKT_WCHAT_TEXT];
++			while (end < n) {
++				size_t next = end + 1;
++				while (next < n && ((unsigned char)s[next] & 0xC0u) == 0x80u)
++					next++;	// whole UTF-8 characters
++				memcpy(part, s + at, next - at);
++				part[next - at] = 0;
++				if (gfx_text_width(f, part) > w && end > at)
++					break;
++				if (s[end] == ' ')
++					last_space = end;
++				end = next;
++			}
++			if (end < n && last_space > at)
++				end = last_space + 1;
++			lines[nlines].msg = m;
++			lines[nlines].kind = 1;
++			lines[nlines].from = (uint8_t)at;
++			lines[nlines++].len = (uint8_t)(end - at);
++			at = end;
++		}
++	}
++}
++
++static void chat_draw(void)
++{
++	const ui_layout_t *L = &ui_layout;
++	const pkt_wchat_t *w = ui_wps();
++	uint8_t chat = chat_shown();
++	gfx_clear(ui_col.bg);
++	int wdt = gfx_width();
++	char name[40], pos[12];
++	if (chat >= PKT_WCHAT_CHATS || w->chat[chat].kind == 0) {
++		ui_draw_top(ui_view(), &ui_st, "WhatsPac", NULL);
++		ui_draw_bottom(&ui_st, TR(HINT_BACK, "Back"));
++		return;
++	}
++	ui_wps_read(chat);	// shown: read
++	const pkt_wchat_chat_t *c = &w->chat[chat];
++	uint8_t order[PKT_WCHAT_CHATS];
++	uint8_t n = pkt_wchat_order(w, order), at = 0;
++	while (at < n && order[at] != chat)
++		at++;
++	sbuf_t b;
++	sb_init(&b, pos, sizeof pos);
++	sb_u32(&b, at + 1u, 1);
++	sb_chr(&b, '/');
++	sb_u32(&b, n, 1);
++	int y = ui_draw_top(ui_view(), &ui_st, chat_name(c, name, sizeof name), pos);
++	int y_end = ui_st.hints || ui_st.toast ? L->hint_y : gfx_height();
++	const font_t *f = L->tiny;
++	int rows_fit = (y_end - y) / f->h;
++	nmsgs = pkt_wchat_history(w, chat, msgs, PKT_WCHAT_HIST);
++	chat_wrap(f, wdt - 10);
++	if (nlines == 0) {
++		const char *e = TR(WPS_EMPTY_CHAT, "No messages yet");
++		gfx_text(L->small, (wdt - gfx_text_width(L->small, e)) / 2, y + (y_end - y - L->small->h) / 2, e, ui_col.dim);
++	}
++	ui_frame_t *fr = ui_frame();
++	uint16_t max_top = (uint16_t)(nlines > rows_fit ? nlines - rows_fit : 0);
++	if (fr->top > max_top)
++		fr->top = max_top;	// 0xFFFF on entry: the newest
++	bool colors = ui_station_colors();
++	for (uint16_t r = fr->top; r < nlines && r < fr->top + (uint16_t)rows_fit; r++) {
++		int ly = y + (r - fr->top) * f->h;
++		const pkt_wchat_msg_t *m = msgs[lines[r].msg];
++		bool ours = (m->flags & PKT_WCHAT_OURS) != 0;
++		if (lines[r].kind == 0) {
++			color_t cc = !colors ? ui_col.dim : ours ? ui_own_color() : ui_station_color(m->from);
++			gfx_text(f, 2, ly, m->from, cc);
++			char when[12];
++			ui_wps_when(m->ts_ms, when, sizeof when);
++			int xr = wdt - 2;
++			if (ours) {
++				xr -= f->h;
++				if (m->flags & PKT_WCHAT_ACKED)
++					check_mark(xr + 1, ly + 1, f->h - 3, ui_col.idle);
++				else
++					gfx_fill(xr + f->h / 2 - 1, ly + f->h / 2, 2, 2, ui_col.dim);	// not yet with WPS
++				xr -= 3;
++			}
++			gfx_text(f, xr - gfx_text_width(f, when), ly, when, ui_col.dim);
++			continue;
++		}
++		char part[PKT_WCHAT_TEXT];
++		memcpy(part, m->text + lines[r].from, lines[r].len);
++		part[lines[r].len] = 0;
++		gfx_text(f, 8, ly, part, ui_col.fg);
++	}
++	if (fr->top > 0)
++		gfx_fill(wdt - 3, y, 3, 2, ui_col.dim);
++	if (fr->top < max_top)
++		gfx_fill(wdt - 3, y + rows_fit * f->h - 2, 3, 2, ui_col.dim);
++	ui_draw_banner(&ui_st);
++	ui_draw_bottom(&ui_st, TR(WPS_HINT_CHAT, TEXT_ALT_OPEN "OK write  # more  Back" TEXT_ALT_NEXT "OK write  # more"
++				  TEXT_ALT_CLOSE));
++}
++
++static void write_done(void)
++{
++	if (typed[0] == 0)
++		return;
++	if (!ui_wps_send(typed_chat, typed)) {
++		ui_clock_t c;
++		const pkt_wchat_t *w = ui_wps();
++		ui_toast(!pkt_wchat_ready(w) ? TR(WPS_TOAST_CONNECT_FIRST, "Connect first") :
++			 !ui_svc_clock(&c) ? TR(WPS_TOAST_SET_CLOCK, "Set the clock first") :
++			 TR(WPS_TOAST_NOT_SENT, "Not sent"));
++		return;
++	}
++	typed[0] = 0;
++	ui_frame()->top = 0xFFFFu;	// to the newest
++	ui_dirty();
++}
++
++static void write_open(const input_event_t *ev)
++{
++	typed[0] = 0;
++	typed_chat = chat_shown();
++	ui_menus_packet_text(typed, PKT_WCHAT_TEXT - 1u, false, write_done);
++	if (ev != NULL)
++		ui_menus_packet_text_key(ev);	// a digit opened it: its letter typed
++}
++
++static void chat_step(int dir)
++{
++	const pkt_wchat_t *w = ui_wps();
++	uint8_t order[PKT_WCHAT_CHATS];
++	uint8_t n = pkt_wchat_order(w, order), at = 0;
++	if (n == 0)
++		return;
++	while (at < n && order[at] != chat_shown())
++		at++;
++	at = (uint8_t)(((int)at + dir + n) % n);
++	ui_frame()->arg = order[at];
++	ui_frame()->top = 0xFFFFu;
++	ui_dirty();
++}
++
++static bool chat_key(const input_event_t *ev)
++{
++	int dir = ev->action == ACT_NAV_UP ? -1 : ev->action == ACT_NAV_DOWN ? 1 :
++		  ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
++	if (dir != 0 && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT || ev->action == ACT_ENC_STEP)) {
++		ui_frame_t *fr = ui_frame();
++		int t = (fr->top == 0xFFFFu ? 0x7FFF : fr->top) + dir;
++		fr->top = (uint16_t)(t < 0 ? 0 : t);	// chat_draw clamps it to the last page
++		ui_dirty();
++		return true;
++	}
++	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 &&
++	    (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
++		write_open(ev);
++		return true;
++	}
++	if (ev->gesture != GESTURE_PRESS)
++		return false;
++	switch (ev->action) {
++	case ACT_SELECT: write_open(NULL); return true;
++	case ACT_NAV_LEFT: chat_step(-1); return true;
++	case ACT_NAV_RIGHT: chat_step(1); return true;
++	case ACT_CONTEXT: more_chat = chat_shown(); ui_push(SCR_WPS_MORE, 0); return true;
++	default: return false;
++	}
++}
++
++static void chat_enter(void) { ui_frame()->top = 0xFFFFu; }
++
++const ui_scr_def_t ui_wps_chat_screen = {
++	.name = "wps-chat", .flags = 0, .key = chat_key, .draw = chat_draw, .enter = chat_enter,
++};
++
++// --- More (#) ---
++
++enum { M_NEW, M_CHANNELS, M_ONLINE, M_NEXT, M_SETTINGS, M_LEAVE, M_CONNECT };
++static uint8_t more_rows[6], nmore;
++
++static uint16_t more_count(void)
++{
++	nmore = 0;
++	if (pkt_wchat_open_now(ui_wps())) {
++		static const uint8_t open_rows[] = { M_NEW, M_CHANNELS, M_ONLINE, M_NEXT, M_SETTINGS, M_LEAVE };
++		memcpy(more_rows, open_rows, sizeof open_rows);
++		nmore = sizeof open_rows;
++	} else {
++		more_rows[nmore++] = M_CONNECT;
++		more_rows[nmore++] = M_CHANNELS;
++		more_rows[nmore++] = M_SETTINGS;
++	}
++	return nmore;
++}
++
++static void more_item(uint16_t i, ui_item_t *it)
++{
++	static const tr_id_t names[] = {
++		[M_NEW] = TRN(WPS_MORE_NEW, "New message"), [M_CHANNELS] = TRN(WPS_HEAD_CHANNELS, "Channels"),
++		[M_ONLINE] = TRN(WPS_MORE_ONLINE, "Who's online"), [M_NEXT] = TRN(WPS_MORE_NEXT, "Next unread"),
++		[M_SETTINGS] = TRN(TITLE_SETTINGS, "Settings"), [M_LEAVE] = TRN(WPS_MORE_LEAVE, "Leave"),
++		[M_CONNECT] = TRN(WPS_ROW_CONNECT, "Connect"),
++	};
++	more_count();
++	if (i >= nmore)
++		return;
++	str_copy(it->label, sizeof it->label, tr(names[more_rows[i]]));
++	item_num_set(it, (uint16_t)(i + 1u));
++}
++
++static void new_done(void)
++{
++	if (typed[0] == 0)
++		return;
++	uint8_t c = ui_wps_dm(typed);
++	typed[0] = 0;
++	if (c == PKT_WCHAT_NONE)
++		return;
++	ui_pop();	// More
++	open_chat(c);
++}
++
++static void more_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	more_count();
++	if (i >= nmore)
++		return;
++	uint8_t chat = more_chat;
++	switch (more_rows[i]) {
++	case M_NEW:
++		typed[0] = 0;
++		ui_menus_packet_text(typed, PKT_WPS_CALL - 1u, true, new_done);
++		break;
++	case M_CHANNELS: ui_pop(); ui_push(SCR_WPS_CHANNELS, 0); break;
++	case M_ONLINE: ui_pop(); ui_push(SCR_WPS_ONLINE, 0); break;
++	case M_NEXT: ui_pop(); (void)next_unread(chat); break;	// in the chat More came from, or opened from the list
++	case M_SETTINGS: ui_pop(); ui_push(SCR_WPS_SET, 0); break;
++	case M_LEAVE: ui_wps_close(); ui_pop(); ui_dirty(); break;
++	case M_CONNECT: (void)ui_wps_open(); ui_pop(); ui_dirty(); break;
++	default: break;
++	}
++}
++
++const ui_scr_def_t ui_wps_more_screen = {
++	.name = "wps-more", .flags = SF_LIST | SF_NUMBERED, .prefix = TRN(WPS_TITLE_MORE, "More"),
++	.count = more_count, .item = more_item, .select = more_select,
++};
++
++// --- Channels: the directory, subscribed ones On ---
++
++static uint16_t chan_count(void)
++{
++	uint8_t n = ui_wps()->ndir;
++	return n ? n : 1u;
++}
++
++static void chan_item(uint16_t i, ui_item_t *it)
++{
++	const pkt_wchat_t *w = ui_wps();
++	if (w->ndir == 0) {
++		str_copy(it->label, sizeof it->label, TR(WPS_EMPTY_DIR, "Connect to get the channel list"));
++		it->flags |= UI_ITEM_INFO;
++		return;
++	}
++	if (i >= w->ndir)
++		return;
++	sbuf_t b;
++	sb_init(&b, it->label, sizeof it->label);
++	sb_chr(&b, '#');
++	sb_str(&b, w->dir[i].name);
++	bool on = pkt_wchat_find_channel(w, w->dir[i].cid) != PKT_WCHAT_NONE;
++	str_copy(it->value, sizeof it->value, on ? TR(VALUE_ON, "On") : "");
++}
++
++static void chan_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	const pkt_wchat_t *w = ui_wps();
++	if (i >= w->ndir)
++		return;
++	if (!pkt_wchat_ready(w)) {
++		ui_toast(TR(WPS_TOAST_CONNECT_FIRST, "Connect first"));
++		return;
++	}
++	bool on = pkt_wchat_find_channel(w, w->dir[i].cid) != PKT_WCHAT_NONE;
++	(void)ui_wps_subscribe(w->dir[i].cid, !on, 10);	// a new one: its last 10 posts
++	ui_dirty();
++}
++
++const ui_scr_def_t ui_wps_channels_screen = {
++	.name = "wps-channels", .flags = SF_LIST, .prefix = TRN(WPS_HEAD_CHANNELS, "Channels"),
++	.hint = TRN(WPS_HINT_CHANNELS, TEXT_ALT_OPEN "OK on / off  Back" TEXT_ALT_NEXT "OK on/off" TEXT_ALT_CLOSE),
++	.count = chan_count, .item = chan_item, .select = chan_select,
++};
++
++// --- Who's online (but us) ---
++
++static uint8_t others[PKT_WCHAT_ONLINE], nothers;
++
++static uint16_t online_count(void)
++{
++	const pkt_wchat_t *w = ui_wps();
++	nothers = 0;
++	for (uint8_t i = 0; i < w->nonline; i++)
++		if (strcmp(w->online[i], w->wps.mycall) != 0)
++			others[nothers++] = i;
++	return nothers ? nothers : 1u;
++}
++
++static void online_item(uint16_t i, ui_item_t *it)
++{
++	const pkt_wchat_t *w = ui_wps();
++	online_count();
++	if (nothers == 0) {
++		str_copy(it->label, sizeof it->label, TR(WPS_EMPTY_ONLINE, "Nobody online"));
++		it->flags |= UI_ITEM_INFO;
++		return;
++	}
++	if (i < nothers)
++		str_copy(it->label, sizeof it->label, w->online[others[i]]);
++}
++
++static void online_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	const pkt_wchat_t *w = ui_wps();
++	online_count();
++	if (i >= nothers)
++		return;
++	uint8_t c = ui_wps_dm(w->online[others[i]]);
++	ui_pop();
++	open_chat(c);
++}
++
++const ui_scr_def_t ui_wps_online_screen = {
++	.name = "wps-online", .flags = SF_LIST, .prefix = TRN(WPS_MORE_ONLINE, "Who's online"),
++	.hint = TRN(WPS_HINT_ONLINE, TEXT_ALT_OPEN "OK message  Back" TEXT_ALT_NEXT "OK message" TEXT_ALT_CLOSE),
++	.count = online_count, .item = online_item, .select = online_select,
++};
++
++// --- Settings ---
++
++enum { S_STATION, S_COMMAND, S_NAME, S_KEEPALIVE, S_COUNT };
++static const uint8_t keepalives[] = { 0, 5, 10, 15, 30 };
++static uint8_t set_editing;
++
++static uint16_t set_count(void) { return S_COUNT; }
++
++static void set_item(uint16_t i, ui_item_t *it)
++{
++	static const tr_id_t names[S_COUNT] = { TRN(WPS_LABEL_STATION, "Station"), TRN(WPS_LABEL_COMMAND, "Node command"),
++						TRN(WPS_LABEL_NAME, "Name"), TRN(WPS_LABEL_KEEPALIVE, "Keep-alive") };
++	ui_wps_cfg_t c;
++	ui_wps_get_cfg(&c);
++	str_copy(it->label, sizeof it->label, tr(names[i]));
++	item_num_set(it, (uint16_t)(i + 1u));
++	sbuf_t b;
++	sb_init(&b, it->value, sizeof it->value);
++	switch (i) {
++	case S_STATION: sb_str(&b, c.target[0] ? c.target : TR(VALUE_NOT_SET, "Not set")); break;
++	case S_COMMAND: sb_str(&b, strcmp(c.app, "-") == 0 ? TR(WPS_VALUE_NONE, "None") : c.app[0] ? c.app : "WPS"); break;
++	case S_NAME: sb_str(&b, c.name[0] ? c.name : TR(WPS_VALUE_CALLSIGN, "My callsign")); break;
++	case S_KEEPALIVE:
++		if (c.keepalive_min == 0) {
++			sb_str(&b, TR(VALUE_OFF, "Off"));
++		} else {
++			sb_u32(&b, c.keepalive_min, 1);
++			sb_str(&b, " min");
++		}
++		break;
++	default: break;
++	}
++}
++
++static void set_typed_done(void)
++{
++	ui_wps_cfg_t c;
++	ui_wps_get_cfg(&c);
++	if (set_editing == S_STATION) {
++		for (char *p = typed; *p; p++)
++			if (*p >= 'a' && *p <= 'z')
++				*p = (char)(*p - 32);
++		str_copy(c.target, sizeof c.target, typed);
++	} else {
++		str_copy(c.name, sizeof c.name, typed);
++	}
++	ui_wps_set_cfg(&c);
++	ui_dirty();
++}
++
++static void set_select(uint16_t i, bool hold)
++{
++	ui_wps_cfg_t c;
++	ui_wps_get_cfg(&c);
++	switch (i) {
++	case S_STATION:
++	case S_NAME:
++		set_editing = (uint8_t)i;
++		str_copy(typed, sizeof typed, i == S_STATION ? c.target : c.name);
++		ui_menus_packet_text(typed, (uint8_t)((i == S_STATION ? sizeof c.target : sizeof c.name) - 1u),
++				     i == S_STATION, set_typed_done);
++		return;
++	case S_COMMAND:	// WPS through the node, or none (WPS answers on its own callsign)
++		str_copy(c.app, sizeof c.app, strcmp(c.app, "-") == 0 ? "" : "-");
++		break;
++	case S_KEEPALIVE: {
++		uint8_t at = 0;
++		while (at < sizeof keepalives && keepalives[at] != c.keepalive_min)
++			at++;
++		at = (uint8_t)((at + (hold ? sizeof keepalives - 1u : 1u)) % sizeof keepalives);
++		c.keepalive_min = keepalives[at];
++		break;
++	}
++	default: return;
++	}
++	ui_wps_set_cfg(&c);
++	ui_dirty();
++}
++
++const ui_scr_def_t ui_wps_set_screen = {
++	.name = "wps-settings", .flags = SF_LIST | SF_NUMBERED, .prefix = TRN(WPS_TITLE_SETTINGS, "WhatsPac settings"),
++	.hint = TRN(HINT_OK_CHANGE_BACK, "OK change  Back"),
++	.count = set_count, .item = set_item, .select = set_select,
++};
++
++// --- the tick's question ---
++
++bool ui_whatspac_screen(uint8_t scr)
++{
++	return scr == SCR_WPS || scr == SCR_WPS_CHAT || scr == SCR_WPS_MORE || scr == SCR_WPS_CHANNELS ||
++	       scr == SCR_WPS_ONLINE;
++}
++#endif
+diff --git a/core/ui/ui_wps.c b/core/ui/ui_wps.c
+index b18430c..a937f0a 100644
+--- a/core/ui/ui_wps.c
++++ b/core/ui/ui_wps.c
+@@ -194,6 +194,75 @@ bool ui_wps_subscribe(int32_t cid, bool on, int32_t fetch)
+ 	return pkt_wchat_subscribe(&wc, cid, on, fetch, ui_st.now_ms);
+ }
+ 
++// --- the settings, times, unread ---
++
++void ui_wps_get_cfg(ui_wps_cfg_t *c)
++{
++	const settings_t *st = settings_begin();
++	str_copy(c->target, sizeof c->target, st->wps_target);
++	str_copy(c->app, sizeof c->app, st->wps_app);
++	str_copy(c->name, sizeof c->name, st->wps_name);
++	c->keepalive_min = st->wps_keepalive_min;
++	settings_end(hal_millis());
++}
++
++void ui_wps_set_cfg(const ui_wps_cfg_t *c)
++{
++	settings_t *st = settings_begin();
++	str_copy(st->wps_target, sizeof st->wps_target, c->target);
++	str_copy(st->wps_app, sizeof st->wps_app, c->app);
++	str_copy(st->wps_name, sizeof st->wps_name, c->name);
++	st->wps_keepalive_min = c->keepalive_min;
++	settings_end(hal_millis());
++	init();
++	wc.keepalive_ms = c->keepalive_min * 60000u;
++}
++
++void ui_wps_when(int64_t ms, char *out, size_t cap)
++{
++	static const char *const days[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
++	static const char *const months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
++					      "Nov", "Dec" };
++	out[0] = 0;
++	uint32_t now = clock_unix();
++	if (now == 0 || ms <= 0 || cap < 8)
++		return;
++	uint32_t t = (uint32_t)(ms / 1000);
++	civil_t c, n;
++	civil_split(t + (uint32_t)clock_offset_s(t), &c);
++	civil_split(now + (uint32_t)clock_offset_s(now), &n);
++	int32_t days_ago = civil_days(n.y, n.mo, n.d) - civil_days(c.y, c.mo, c.d);
++	sbuf_t b;
++	sb_init(&b, out, cap);
++	if (days_ago == 0) {
++		char hm[8];
++		civil_fmt_hm(hm, &c);
++		sb_str(&b, hm);
++	} else if (days_ago > 0 && days_ago < 7) {
++		sb_str(&b, days[c.wday]);	// day names and months as the radio's dates elsewhere: not translated
++	} else {
++		sb_u32(&b, c.d, 1);
++		sb_chr(&b, ' ');
++		sb_str(&b, months[c.mo - 1u]);
++	}
++}
++
++uint8_t ui_wps_next_unread(uint8_t after)
++{
++	init();
++	uint8_t order[PKT_WCHAT_CHATS];
++	uint8_t n = pkt_wchat_order(&wc, order), from = 0;
++	for (uint8_t k = 0; k < n; k++)
++		if (order[k] == after)
++			from = (uint8_t)(k + 1u);	// the one after it; not found (or none): from the start
++	for (uint8_t k = 0; k < n; k++) {
++		uint8_t c = order[(from + k) % n];
++		if (wc.chat[c].unread)
++			return c;
++	}
++	return PKT_WCHAT_NONE;
++}
++
+ // --- the debug link's requests ---
+ 
+ static struct {
+@@ -280,22 +349,30 @@ static void do_request(void)
+ 
+ // --- the tick ---
+ 
++static uint32_t seen;		// the chats' changes at the last redraw
++
+ bool ui_wps_tick(uint8_t scr)
+ {
+-	(void)scr;
+ 	if (!inited && rq.op == 0)
+ 		return false;
+ 	init();
+ 	do_request();
+-	if (!pkt_wchat_open_now(&wc))
+-		return false;
+-	uint8_t buf[128];
++	if (!pkt_wchat_open_now(&wc)) {
++		if (wc.changes == seen)
++			return false;
++		seen = wc.changes;	// the session just ended: its screens show it
++		return ui_whatspac_screen(scr);
++	}
++	static uint8_t buf[128];	// off the UI task's stack (stack-check.md)
+ 	uint16_t n;
+ 	while ((n = ui_svc_pkt_log(false, &log_pos, buf, sizeof buf)) != 0)
+ 		pkt_wchat_rx(&wc, buf, n, ui_st.now_ms);
+ 	aprs_l2_view_t l;
+ 	(void)ui_svc_pkt_view(&l);
+ 	pkt_wchat_poll(&wc, l.state == AX25_CONNECTED || l.state == AX25_TIMER_RECOVERY, ui_st.now_ms);
+-	return false;	// no WhatsPac screens yet (plan phase 5)
++	if (wc.changes == seen)
++		return false;
++	seen = wc.changes;
++	return ui_whatspac_screen(scr);
+ }
+ #endif
+diff --git a/core/ui/ui_wps.h b/core/ui/ui_wps.h
+index 2436f57..87e61c1 100644
+--- a/core/ui/ui_wps.h
++++ b/core/ui/ui_wps.h
+@@ -8,6 +8,7 @@
+ #define UI_WPS_H
+ 
+ #include <stdbool.h>
++#include <stddef.h>
+ #include <stdint.h>
+ #include "config.h"
+ 
+@@ -24,9 +25,24 @@ bool ui_wps_send(uint8_t chat, const char *text);
+ uint8_t ui_wps_dm(const char *call);			// a correspondent's chat, made if new
+ void ui_wps_read(uint8_t chat);
+ bool ui_wps_subscribe(int32_t cid, bool on, int32_t fetch);
++// The station and the session's settings (settings_t.wps_*)
++typedef struct {
++	char target[24];		// "GB7PKT", "GB7PKT V G4XYZ"; "" not set
++	char app[8];			// "" the default (WPS), "-" none
++	char name[16];			// "" our callsign
++	uint8_t keepalive_min;		// 0 never
++} ui_wps_cfg_t;
++void ui_wps_get_cfg(ui_wps_cfg_t *c);
++void ui_wps_set_cfg(const ui_wps_cfg_t *c);
++// A message's time as shown: "14:05" today, "Mon" this week, "3 Dec" before; "" without a clock
++void ui_wps_when(int64_t ms, char *out, size_t cap);
++// The next chat (in the order shown) with something unread after the chat after (PKT_WCHAT_NONE: from the start),
++// wrapping; PKT_WCHAT_NONE when none
++uint8_t ui_wps_next_unread(uint8_t after);
+ // The UI's tick (ui_packet_changed): what the link said, the time outs, a queued request. True when a WhatsPac screen
+-// should redraw
++// (scr) should redraw
+ bool ui_wps_tick(uint8_t scr);
++bool ui_whatspac_screen(uint8_t scr);	// ui_whatspac.c: scr is one of WhatsPac's
+ 
+ // The debug link's requests (any task; done at the next UI tick). False: one still waiting
+ enum {
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 43b3d06..e7f164f 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -808,9 +808,13 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
+ 
+ # DM32-packet: the simulator with the packet modes (PACKET channels and VFO, their quick tiles and editor rows) for the
+ # screenshots in DM32-packet docs/screens
+-uiSimPkt: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c
+-	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_PKT=1 -DCONFIG_APRS_CHAT=1 -DCONFIG_CLOCK=1 -o $@ uiSim.c $(UIAPP) $(CJK) \
+-		$(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c -lz
++# ... with WhatsPac (CONFIG_PKT_WPS: ui_whatspac.c's screens on a real chat session, sim/ui_sim.c's WPS stand-in)
++WPS_UI_SRC := $(CORE)/ui/ui_whatspac.c $(CORE)/pkt/pkt_wpschat.c $(CORE)/pkt/pkt_wps.c $(CORE)/pkt/pkt_json.c \
++	$(CORE)/pkt/pkt_emoji.c $(CORE)/pkt/pkt_deflate.c $(CORE)/pkt/pkt_inflate.c $(CORE)/pkt/tinfzlib.c $(CORE)/pkt/tinf_adler32.c
++uiSimPkt: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c $(WPS_UI_SRC)
++	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_PKT=1 -DCONFIG_APRS_CHAT=1 -DCONFIG_CLOCK=1 \
++		-DCONFIG_PKT_WPS=1 -o $@ uiSim.c $(UIAPP) $(CJK) \
++		$(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c $(WPS_UI_SRC) -lz
+ 
+ # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
+ # commit's beeps for a before and after comparison. We copy that beep.h into out/beep/radio/ and put out/beep first on
+@@ -839,13 +843,25 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
+ 
+ # The packet build's screens (DM32-packet): uiSimPkt scripts with expect: checks. Packet > Default mode steps through
+ # every mode in order, and back (a step by value went 9600CI -> 9600GI -> 9600CI, the two 9600 modes only)
+-PKT_MODE_STEPS := chpkt:2,3 down ok 6 down down down expect:shows=9600CI \
++PKT_MODE_STEPS := chpkt:2,3 down ok 6 down down down down expect:shows=9600CI \
+ 	ok expect:shows=9600GI ok expect:shows=9600G ok expect:shows=4800GI ok expect:shows=3600QI \
+ 	ok expect:shows=1200AI ok expect:shows=1200A ok expect:shows=19200CI ok expect:shows=9600CI \
+ 	long:ok expect:shows=19200CI long:ok expect:shows=1200A
++# WhatsPac's screens (DM32-packet, ui_whatspac.c) on the stand-in: Packet > WhatsPac, the chats, a chat and its
++# neighbors, long OK to the next unread, writing a message, More, Channels, Settings, leaving
++WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 6 down down down ok expect:screen=wps \
++	expect:shows=GB7PKT expect:shows=packet-general expect:shows=M0ABC expect:shows=Alfred \
++	ok expect:screen=wps-chat expect:shows=Morning_all expect:shows=G4XYZ expect:shows=(y) \
++	right expect:shows=packet-tech left expect:shows=packet-general \
++	back long:ok expect:screen=wps-chat \
++	ok 4 4 wait:1200 4 4 4 wait:1200 ok expect:screen=wps-chat expect:shows=HI \
++	ctx expect:screen=wps-more 2 expect:screen=wps-channels expect:shows=satellites back \
++	ctx 5 expect:screen=wps-settings expect:shows=GB7PKT back \
++	ctx 6 expect:screen=wps-chat back expect:screen=wps expect:shows=Not_connected expect:shows=Connect
+ run: run-packet-ui
+ run-packet-ui: uiSimPkt
+ 	./uiSimPkt --geom 240x320 --script "$(PKT_MODE_STEPS)"
++	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
+ .PHONY: run-packet-ui
+ 
+ ui-gallery: uiSim
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 05a0577..a3d1b1a 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -2827,6 +2827,181 @@ bool ui_svc_clock_set(const ui_clock_t *l)
+ }
+ #endif
+ 
++#if CONFIG_PKT_WPS
++#include "ui/ui_wps.h"
++// WhatsPac (DM32-packet, ui_whatspac.c's screens): ui_wps.h on a real chat session (src/pkt/pkt_wpschat.c) that a WPS
++// stand-in feeds. "pkt:wps" sets the station (GB7PKT) and connects: the session goes through the node to live, then
++// takes three channels, who's online, names, posts and messages. "pkt:wpsset" sets the station only. What we send is
++// acknowledged at the next tick, as WPS would
++static pkt_wchat_t sim_wc;
++static bool sim_wc_inited;
++static ui_wps_cfg_t sim_wcfg;
++static uint32_t sim_wt = 1000;		// the session's own clock (its quiet periods), apart from the sim's
++static char sim_wack[96];		// a receipt to give at the next tick
++
++static bool sw_connect(const char *target, void *ctx) { (void)target; (void)ctx; return true; }
++static void sw_disconnect(void *ctx) { (void)ctx; }
++static bool sw_send(const uint8_t *d, size_t n, void *ctx)
++{
++	(void)ctx;
++	char s[1024];
++	snprintf(s, sizeof s, "%.*s", (int)n, (const char *)d);
++	const char *ts = strstr(s, "\"ts\":");
++	if (ts == NULL)
++		return true;
++	long long v = atoll(ts + 5);
++	if (strstr(s, "\"t\":\"m\"") != NULL)
++		snprintf(sim_wack, sizeof sim_wack, "{\"t\":\"mr\",\"_id\":\"%lld-%s\"}\r", v, sim_wc.wps.mycall);
++	else if (strstr(s, "\"t\":\"cp\"") != NULL)
++		snprintf(sim_wack, sizeof sim_wack, "{\"t\":\"cpr\",\"ts\":%lld,\"dts\":%lld}\r", v, v + 900);
++	return true;
++}
++static uint64_t sw_now(void *ctx)
++{
++	(void)ctx;
++	return sim_clock.valid ? ((uint64_t)sim_clock.unix_s + (now_ms - sim_clock.at_ms) / 1000u) * 1000u : 0;
++}
++static const pkt_wchat_ops_t sim_wops = { sw_connect, sw_disconnect, sw_send, sw_now, NULL, NULL, NULL };
++
++static void sw_init(void)
++{
++	if (!sim_wc_inited) {
++		pkt_wchat_init(&sim_wc, &sim_wops, NULL);
++		sim_wc_inited = true;
++	}
++}
++
++static void sw_feed(const char *line)
++{
++	pkt_wchat_rx(&sim_wc, (const uint8_t *)line, strlen(line), sim_wt);
++}
++
++const pkt_wchat_t *ui_wps(void) { sw_init(); return &sim_wc; }
++
++bool ui_wps_open(void)
++{
++	sw_init();
++	if (pkt_wchat_open_now(&sim_wc))
++		return true;
++	if (sim_wcfg.target[0] == 0) {
++		ui_toast("Set the WhatsPac station");
++		return false;
++	}
++	pkt_wps_base_t base = { 0 };
++	base.ch[0].cid = 1;
++	base.ch[1].cid = 2;
++	base.ch[2].cid = 3;
++	base.nch = 3;
++	if (!pkt_wchat_open(&sim_wc, sim_wcfg.target, "WPS", "2E0SIP", "Matt", &base, sim_wt))
++		return false;
++	pkt_wchat_poll(&sim_wc, true, sim_wt += 100);
++	sw_feed("Welcome to GB7PKT\r");
++	pkt_wchat_poll(&sim_wc, true, sim_wt += 1700);
++	pkt_wchat_poll(&sim_wc, true, sim_wt += 3100);
++	// The catch-up: the reply, the channel list, who's online, names, then posts and messages (2026-12-10, UTC)
++	sw_feed("{\"t\":\"c\",\"mc\":3,\"pc\":6}\r");
++	sw_feed("{\"t\":\"chl\",\"ts\":1765400000000,\"cg\":[{\"cgid\":1,\"gn\":\"Packet\"}],\"c\":["
++		"{\"cgid\":1,\"cid\":1,\"cn\":\"packet-general\",\"cd\":\"Anything packet\"},"
++		"{\"cgid\":1,\"cid\":2,\"cn\":\"packet-tech\",\"cd\":\"Modems and nodes\"},"
++		"{\"cgid\":1,\"cid\":3,\"cn\":\"dm32-users\",\"cd\":\"The DM-32\"},"
++		"{\"cgid\":1,\"cid\":4,\"cn\":\"satellites\",\"cd\":\"Birds\"}]}\r");
++	sw_feed("{\"t\":\"o\",\"o\":[\"2E0SIP\",\"M0ABC\",\"G4XYZ\",\"M7DEF\",\"GB7PKT\"]}\r");
++	sw_feed("{\"t\":\"he\",\"h\":[{\"c\":\"M0ABC\",\"n\":\"Alfred\",\"ts\":1765000000,\"ls\":1796911000},"
++		"{\"c\":\"G4XYZ\",\"n\":\"Sue\",\"ts\":1765000000,\"ls\":1796911000}]}\r");
++	sw_feed("{\"t\":\"cp\",\"cid\":2,\"fc\":\"M7DEF\",\"ts\":1796909460000,\"p\":\"Has anyone tried IL2P+CRC at 4800 over a long path?\"}\r");
++	sw_feed("{\"t\":\"cp\",\"cid\":2,\"fc\":\"G4XYZ\",\"ts\":1796910000000,\"p\":\"Yes, works well to GB7PKT, about 40 km\"}\r");
++	sw_feed("{\"t\":\"cp\",\"cid\":1,\"fc\":\"M0ABC\",\"ts\":1796911080000,\"p\":\"Morning all, anyone on 438.800 this morning?\"}\r");
++	sw_feed("{\"t\":\"cp\",\"cid\":1,\"fc\":\"G4XYZ\",\"ts\":1796911260000,\"p\":\"Yes, 9600CI here. Loud and clear from Bristol \\ud83d\\udc4d\"}\r");
++	sw_feed("{\"t\":\"cp\",\"cid\":1,\"fc\":\"2E0SIP\",\"ts\":1796911380000,\"p\":\"Same, from the DM-32 handheld :)\"}\r");
++	sw_feed("{\"t\":\"cp\",\"cid\":1,\"fc\":\"M7DEF\",\"ts\":1796911500000,\"p\":\"Nice. Is that the native client? \\ud83d\\ude00\"}\r");
++	sw_feed("{\"t\":\"m\",\"fc\":\"M0ABC\",\"tc\":\"2E0SIP\",\"m\":\"Are you going to the rally on Sunday?\",\"ts\":1796670000}\r");
++	sw_feed("{\"t\":\"m\",\"fc\":\"2E0SIP\",\"tc\":\"M0ABC\",\"m\":\"Hope so, bringing the radio for a demo\",\"ts\":1796670660}\r");
++	sw_feed("{\"t\":\"m\",\"fc\":\"M0ABC\",\"tc\":\"2E0SIP\",\"m\":\"Great. Can you bring a spare 9600 TNC for Dave?\",\"ts\":1796911320}\r");
++	sw_feed("{\"t\":\"m\",\"fc\":\"G4XYZ\",\"tc\":\"2E0SIP\",\"m\":\"73 and thanks for the QSO\",\"ts\":1796830000}\r");
++	pkt_wchat_poll(&sim_wc, true, sim_wt += 3500);
++	return true;
++}
++
++void ui_wps_close(void)
++{
++	sw_init();
++	pkt_wchat_close(&sim_wc, sim_wt);
++	pkt_wchat_poll(&sim_wc, false, sim_wt += 100);
++}
++
++bool ui_wps_send(uint8_t chat, const char *text) { sw_init(); return pkt_wchat_send(&sim_wc, chat, text, sim_wt); }
++uint8_t ui_wps_dm(const char *call) { sw_init(); return pkt_wchat_dm(&sim_wc, call); }
++void ui_wps_read(uint8_t chat) { sw_init(); pkt_wchat_read(&sim_wc, chat); }
++
++bool ui_wps_subscribe(int32_t cid, bool on, int32_t fetch)
++{
++	(void)fetch;
++	sw_init();
++	if (!pkt_wchat_subscribe(&sim_wc, cid, on, 0, sim_wt))
++		return false;
++	char line[64];
++	snprintf(line, sizeof line, "{\"t\":\"cs\",\"cid\":%d,\"s\":%d,\"pc\":0}\r", (int)cid, on ? 1 : 0);
++	sw_feed(line);
++	return true;
++}
++
++void ui_wps_get_cfg(ui_wps_cfg_t *c) { *c = sim_wcfg; }
++void ui_wps_set_cfg(const ui_wps_cfg_t *c) { sim_wcfg = *c; }
++
++void ui_wps_when(int64_t ms, char *out, size_t cap)
++{
++	static const char *const days[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
++	static const char *const months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
++					      "Nov", "Dec" };
++	out[0] = 0;
++	uint64_t now_unix = sw_now(NULL) / 1000u;
++	if (now_unix == 0 || ms <= 0)
++		return;
++	int16_t tz = (int16_t)ui_svc_setting_get(UI_SET_CLOCK_TZ);
++	uint8_t dst = (uint8_t)ui_svc_setting_get(UI_SET_CLOCK_DST);
++	uint32_t t = (uint32_t)(ms / 1000), n0 = (uint32_t)now_unix;
++	civil_t c, n;
++	civil_split(t + (uint32_t)civil_offset_s(t, tz, dst), &c);
++	civil_split(n0 + (uint32_t)civil_offset_s(n0, tz, dst), &n);
++	int32_t ago = civil_days(n.y, n.mo, n.d) - civil_days(c.y, c.mo, c.d);
++	if (ago == 0)
++		civil_fmt_hm(out, &c);
++	else if (ago > 0 && ago < 7)
++		snprintf(out, cap, "%s", days[c.wday]);
++	else
++		snprintf(out, cap, "%u %s", c.d, months[c.mo - 1u]);
++}
++
++uint8_t ui_wps_next_unread(uint8_t after)
++{
++	sw_init();
++	uint8_t order[PKT_WCHAT_CHATS];
++	uint8_t n = pkt_wchat_order(&sim_wc, order), from = 0;
++	for (uint8_t k = 0; k < n; k++)
++		if (order[k] == after)
++			from = (uint8_t)(k + 1u);
++	for (uint8_t k = 0; k < n; k++)
++		if (sim_wc.chat[order[(from + k) % n]].unread)
++			return order[(from + k) % n];
++	return PKT_WCHAT_NONE;
++}
++
++static uint32_t sim_wseen;
++bool ui_wps_tick(uint8_t scr)
++{
++	if (!sim_wc_inited)
++		return false;
++	if (sim_wack[0]) {
++		sw_feed(sim_wack);
++		sim_wack[0] = 0;
++	}
++	if (sim_wc.changes == sim_wseen)
++		return false;
++	sim_wseen = sim_wc.changes;
++	return ui_whatspac_screen(scr);
++}
++#endif
++
+ bool ui_svc_position(ui_position_t *out)
+ {
+ 	memset(out, 0, sizeof(*out));
+@@ -4279,6 +4454,12 @@ static bool run_token(char *t, char *err, size_t len)
+ 			pkt_sim_monitor();
+ 		if (strcmp(arg, "stations") == 0)
+ 			pkt_sim_stations = true;
++#if CONFIG_PKT_WPS
++		if (strcmp(arg, "wps") == 0 || strcmp(arg, "wpsset") == 0)
++			str_copy(sim_wcfg.target, sizeof sim_wcfg.target, "GB7PKT");
++		if (strcmp(arg, "wps") == 0)
++			(void)ui_wps_open();
++#endif
+ 		advance(200);
+ 		return true;
+ 	}

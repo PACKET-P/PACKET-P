@@ -1,0 +1,445 @@
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index 7c19d82..f990805 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -300,7 +300,7 @@ typedef struct {
+ 	char wps_app[8];		// the node's command for WPS: "" the default, "WPS"; "-" none (WPS has its own call)
+ 	char wps_name[16];		// the name WPS shows for us: "" our callsign
+ 	uint8_t wps_keepalive_min;	// a keep-alive after this many minutes with nothing sent: 0 never
+-	uint8_t wps_flags;		// 0
++	uint8_t wps_flags;		// SETTINGS_WPS_*: 0 the defaults
+ 	uint8_t reserved14[2];		// 0
+ 	// What the client last held, sent at the next connect so WPS sends only what's newer (ui_wps.c packs it, little
+ 	// endian: lm, lhts, lcts (s64 each), the channel count, then per channel (up to 6) cid (s32) and lp (s64). The
+@@ -322,6 +322,11 @@ typedef struct {
+ // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
+ // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
+ #define SETTINGS_CLOCK_NO_GPS		0x01u	// clock_flags: GPS doesn't set the clock (Settings > Clock > Sync from GPS off)
++// wps_flags: the WhatsPac sound (WhatsPac settings > Sound): a live message's tone, whatever the radio's message tone
++#define SETTINGS_WPS_SOUND_MASK		0x03u
++#define SETTINGS_WPS_SOUND_ALL		0x00u	// direct messages and channel posts (the default)
++#define SETTINGS_WPS_SOUND_DIRECT	0x01u	// direct messages only
++#define SETTINGS_WPS_SOUND_OFF		0x02u
+ #define SETTINGS_PKT_BUSY_CARRIER	0x01u	// pkt_flags: a baseband mode's CSMA also waits for a carrier
+ #define SETTINGS_PKT_TERM		0x02u	// pkt_flags: the serial port is the TNC2-like terminal (USB serial: Terminal)
+ #define SETTINGS_CP_ACCEPTED		0x01u
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index ea06832..d284cb0 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -6542,6 +6542,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
+ msgid "Keep-alive"
+ msgstr "Mantener vivo"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_SOUND"
++msgid "Sound"
++msgstr "Sonido"
++
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_VALUE_NONE"
+ msgid "None"
+@@ -6552,17 +6557,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
+ msgid "My callsign"
+ msgstr "Mi indicativo"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_SOUND_DIRECT"
++msgid "Direct only"
++msgstr "Solo directos"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_SOUND_ALL"
++msgid "All"
++msgstr "Todos"
++
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TITLE_SETTINGS"
+ msgid "WhatsPac settings"
+ msgstr "Ajustes de WhatsPac"
+ 
+-#: core/ui/ui_wps.c
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_LATE"
++msgid "Earlier message from "
++msgstr "Mensaje anterior de "
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_LATE_PLACED"
++msgid ": put in order"
++msgstr ": puesto en orden"
++
++#: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_IN"
+ msgid " in #"
+ msgstr " en #"
+ 
+-#: core/ui/ui_wps.c
++#: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_FROM"
+ msgid "WhatsPac from "
+ msgstr "WhatsPac de "
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index ff324a8..d61ad71 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -6542,6 +6542,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
+ msgid "Keep-alive"
+ msgstr "Maintien"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_SOUND"
++msgid "Sound"
++msgstr "Son"
++
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_VALUE_NONE"
+ msgid "None"
+@@ -6552,17 +6557,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
+ msgid "My callsign"
+ msgstr "Mon indicatif"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_SOUND_DIRECT"
++msgid "Direct only"
++msgstr "Directs seuls"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_SOUND_ALL"
++msgid "All"
++msgstr "Tous"
++
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TITLE_SETTINGS"
+ msgid "WhatsPac settings"
+ msgstr "Réglages WhatsPac"
+ 
+-#: core/ui/ui_wps.c
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_LATE"
++msgid "Earlier message from "
++msgstr "Message antérieur de "
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_LATE_PLACED"
++msgid ": put in order"
++msgstr " : remis en ordre"
++
++#: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_IN"
+ msgid " in #"
+ msgstr " dans #"
+ 
+-#: core/ui/ui_wps.c
++#: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_FROM"
+ msgid "WhatsPac from "
+ msgstr "WhatsPac de "
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index d2fca75..7bbdc88 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -6542,6 +6542,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
+ msgid "Keep-alive"
+ msgstr "Keep-alive"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_SOUND"
++msgid "Sound"
++msgstr "Suono"
++
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_VALUE_NONE"
+ msgid "None"
+@@ -6552,17 +6557,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
+ msgid "My callsign"
+ msgstr "Il mio nominativo"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_SOUND_DIRECT"
++msgid "Direct only"
++msgstr "Solo diretti"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_SOUND_ALL"
++msgid "All"
++msgstr "Tutti"
++
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TITLE_SETTINGS"
+ msgid "WhatsPac settings"
+ msgstr "Impostazioni WhatsPac"
+ 
+-#: core/ui/ui_wps.c
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_LATE"
++msgid "Earlier message from "
++msgstr "Messaggio precedente da "
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_LATE_PLACED"
++msgid ": put in order"
++msgstr ": messo in ordine"
++
++#: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_IN"
+ msgid " in #"
+ msgstr " in #"
+ 
+-#: core/ui/ui_wps.c
++#: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_FROM"
+ msgid "WhatsPac from "
+ msgstr "WhatsPac da "
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 6cd043b..20a43e6 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -6544,6 +6544,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
+ msgid "Keep-alive"
+ msgstr "保持连接"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_LABEL_SOUND"
++msgid "Sound"
++msgstr "提示音"
++
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_VALUE_NONE"
+ msgid "None"
+@@ -6554,17 +6559,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
+ msgid "My callsign"
+ msgstr "我的呼号"
+ 
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_SOUND_DIRECT"
++msgid "Direct only"
++msgstr "仅私信"
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_VALUE_SOUND_ALL"
++msgid "All"
++msgstr "全部"
++
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TITLE_SETTINGS"
+ msgid "WhatsPac settings"
+ msgstr "WhatsPac 设置"
+ 
+-#: core/ui/ui_wps.c
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_LATE"
++msgid "Earlier message from "
++msgstr "较早的消息，来自 "
++
++#: core/ui/ui_whatspac.c
++msgctxt "WPS_TOAST_LATE_PLACED"
++msgid ": put in order"
++msgstr "：已按时间排序"
++
++#: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_IN"
+ msgid " in #"
+ msgstr " 于 #"
+ 
+-#: core/ui/ui_wps.c
++#: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_FROM"
+ msgid "WhatsPac from "
+ msgstr "WhatsPac 来自 "
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index edeb34e..b44d494 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -679,11 +679,11 @@ static void vibrate(uint8_t vibe)
+ }
+ 
+ #if CONFIG_PKT_WPS
+-void ui_app_wps_banner(const char *title, const char *text, uint8_t chat)
++void ui_app_wps_banner(const char *title, const char *text, uint8_t chat, bool sound)
+ {
+ 	banner(UI_BANNER_WPS, false, 0, title, text);
+ 	ui_st.banner.msg = chat;
+-	if (ui_st.message_tone)
++	if (sound)	// WhatsPac's own setting, not the message tone's
+ 		ui_svc_beep(UI_BEEP_MESSAGE);
+ 	vibrate(UI_VIBE_MESSAGE);
+ }
+diff --git a/core/ui/ui_app.h b/core/ui/ui_app.h
+index 73590d6..829a380 100644
+--- a/core/ui/ui_app.h
++++ b/core/ui/ui_app.h
+@@ -37,8 +37,9 @@ bool ui_app_take_backlight_reapply(void);
+ // A banner or the emergency screen came up since the last call (then cleared): the backlight comes on for it
+ bool ui_app_take_wake(void);
+ #if CONFIG_PKT_WPS
+-// A WhatsPac message in (ui_wps.c): the banner, as an APRS message's, with the message tone; # opens chat
+-void ui_app_wps_banner(const char *title, const char *text, uint8_t chat);
++// A WhatsPac message in (ui_whatspac.c): the banner, as an APRS message's, with the message tone when sound; # opens
++// chat
++void ui_app_wps_banner(const char *title, const char *text, uint8_t chat, bool sound);
+ #endif
+ // Auto power off is due (Settings > Power saving > Auto power off): the housekeeping task switches the radio off. If
+ // the supply stays on, it queues UI_EV_POWER_OFF_FAILED (ui_notify) and the UI waits a whole period again. Any task
+diff --git a/core/ui/ui_whatspac.c b/core/ui/ui_whatspac.c
+index 42aa70c..a43567b 100644
+--- a/core/ui/ui_whatspac.c
++++ b/core/ui/ui_whatspac.c
+@@ -688,7 +688,7 @@ const ui_scr_def_t ui_wps_online_screen = {
+ 
+ // --- Settings ---
+ 
+-enum { S_STATION, S_VIA, S_COMMAND, S_NAME, S_KEEPALIVE, S_COUNT };
++enum { S_STATION, S_VIA, S_COMMAND, S_NAME, S_KEEPALIVE, S_SOUND, S_COUNT };
+ static const uint8_t keepalives[] = { 0, 5, 10, 15, 30 };
+ static uint8_t set_editing;
+ 
+@@ -698,7 +698,8 @@ static void set_item(uint16_t i, ui_item_t *it)
+ {
+ 	static const tr_id_t names[S_COUNT] = { TRN(WPS_LABEL_STATION, "Station"), TRN(WPS_LABEL_VIA, "Then connect"),
+ 						TRN(WPS_LABEL_COMMAND, "Node command"),
+-						TRN(WPS_LABEL_NAME, "Name"), TRN(WPS_LABEL_KEEPALIVE, "Keep-alive") };
++						TRN(WPS_LABEL_NAME, "Name"), TRN(WPS_LABEL_KEEPALIVE, "Keep-alive"),
++						TRN(WPS_LABEL_SOUND, "Sound") };
+ 	ui_wps_cfg_t c;
+ 	ui_wps_get_cfg(&c);
+ 	str_copy(it->label, sizeof it->label, tr(names[i]));
+@@ -718,6 +719,11 @@ static void set_item(uint16_t i, ui_item_t *it)
+ 			sb_str(&b, " min");
+ 		}
+ 		break;
++	case S_SOUND:
++		sb_str(&b, c.sound == SETTINGS_WPS_SOUND_OFF ? TR(VALUE_OFF, "Off") :
++			   c.sound == SETTINGS_WPS_SOUND_DIRECT ? TR(WPS_VALUE_SOUND_DIRECT, "Direct only") :
++			   TR(WPS_VALUE_SOUND_ALL, "All"));
++		break;
+ 	default: break;
+ 	}
+ }
+@@ -767,6 +773,9 @@ static void set_select(uint16_t i, bool hold)
+ 		c.keepalive_min = keepalives[at];
+ 		break;
+ 	}
++	case S_SOUND:	// All, Direct only, Off
++		c.sound = (uint8_t)((c.sound + (hold ? 2u : 1u)) % 3u);
++		break;
+ 	default: return;
+ 	}
+ 	ui_wps_set_cfg(&c);
+@@ -783,8 +792,25 @@ const ui_scr_def_t ui_wps_set_screen = {
+ 
+ void ui_whatspac_notify(uint8_t chat, const pkt_wchat_chat_t *c, const pkt_wchat_msg_t *m)
+ {
+-	if (ui_frame()->scr == SCR_WPS_CHAT && ui_frame()->arg == chat)
+-		return;	// on screen already
++	ui_wps_cfg_t cfg;
++	ui_wps_get_cfg(&cfg);
++	bool sound = cfg.sound == SETTINGS_WPS_SOUND_ALL || (cfg.sound == SETTINGS_WPS_SOUND_DIRECT && c->kind == PKT_WCHAT_DM);
++	if (ui_frame()->scr == SCR_WPS_CHAT && ui_frame()->arg == chat) {
++		// On screen already: no banner. The tone still (the radio may be on the desk); one that came late is put in
++		// time order above the newest, where it could be missed: a toast says so
++		if (sound)
++			ui_svc_beep(UI_BEEP_MESSAGE);
++		if (m->flags & PKT_WCHAT_LATE) {
++			static char late[UI_BANNER_TEXT];
++			sbuf_t lb;
++			sb_init(&lb, late, sizeof late);
++			sb_str(&lb, TR(WPS_TOAST_LATE, "Earlier message from "));
++			sb_str(&lb, m->from);
++			sb_str(&lb, TR(WPS_TOAST_LATE_PLACED, ": put in order"));
++			ui_toast(late);
++		}
++		return;
++	}
+ 	// A banner as an APRS message's: "WhatsPac from G4XYZ", "G4XYZ in #packet-general"; the message under it
+ 	static char title[UI_BANNER_TEXT];	// off the UI task's stack
+ 	sbuf_t b;
+@@ -797,7 +823,7 @@ void ui_whatspac_notify(uint8_t chat, const pkt_wchat_chat_t *c, const pkt_wchat
+ 		sb_str(&b, TR(WPS_BANNER_FROM, "WhatsPac from "));
+ 		sb_str(&b, m->from);
+ 	}
+-	ui_app_wps_banner(title, m->text, chat);
++	ui_app_wps_banner(title, m->text, chat, sound);
+ }
+ 
+ void ui_whatspac_open_chat(uint8_t chat)
+diff --git a/core/ui/ui_wps.c b/core/ui/ui_wps.c
+index afa6fbd..950995c 100644
+--- a/core/ui/ui_wps.c
++++ b/core/ui/ui_wps.c
+@@ -206,6 +206,7 @@ void ui_wps_get_cfg(ui_wps_cfg_t *c)
+ 	str_copy(c->via, sizeof c->via, st->wps_via);
+ 	str_copy(c->name, sizeof c->name, st->wps_name);
+ 	c->keepalive_min = st->wps_keepalive_min;
++	c->sound = st->wps_flags & SETTINGS_WPS_SOUND_MASK;
+ 	settings_end(hal_millis());
+ }
+ 
+@@ -217,6 +218,7 @@ void ui_wps_set_cfg(const ui_wps_cfg_t *c)
+ 	str_copy(st->wps_via, sizeof st->wps_via, c->via);
+ 	str_copy(st->wps_name, sizeof st->wps_name, c->name);
+ 	st->wps_keepalive_min = c->keepalive_min;
++	st->wps_flags = (uint8_t)((st->wps_flags & ~SETTINGS_WPS_SOUND_MASK) | (c->sound & SETTINGS_WPS_SOUND_MASK));
+ 	settings_end(hal_millis());
+ 	init();
+ 	wc.keepalive_ms = c->keepalive_min * 60000u;
+diff --git a/core/ui/ui_wps.h b/core/ui/ui_wps.h
+index c1f73f0..4e88375 100644
+--- a/core/ui/ui_wps.h
++++ b/core/ui/ui_wps.h
+@@ -14,6 +14,7 @@
+ 
+ #if CONFIG_PKT_WPS
+ #include "pkt/pkt_wpschat.h"
++#include "settings/settings.h"	// SETTINGS_WPS_*
+ 
+ // The session and its chats, to read (the UI task)
+ const pkt_wchat_t *ui_wps(void);
+@@ -33,6 +34,7 @@ typedef struct {
+ 	char app[8];			// "" the default (WPS), "-" none
+ 	char name[16];			// "" our callsign
+ 	uint8_t keepalive_min;		// 0 never
++	uint8_t sound;			// SETTINGS_WPS_SOUND_*
+ } ui_wps_cfg_t;
+ void ui_wps_get_cfg(ui_wps_cfg_t *c);
+ void ui_wps_set_cfg(const ui_wps_cfg_t *c);
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index 9b104a5..81e4b8e 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -178,7 +178,7 @@ callsign. The own DMR ID is always the codeplug's.
+ | APRS Chat group | Page 2, offset 472: `aprs_chat_group[10]`, the group APRS Chat sends to and shows (upper case letters and digits, NUL-terminated; [aprs.md](aprs.md) 14), then `reserved13[2]` (0). An older record has no page 2 and reads "": the default, `CQ` |
+ | APRS message recipients | Page 2, offset 484: `aprs_msg_recent[8][7]`, the stations APRS messages went to last, newest first (the APRS message screen offers them), each the callsign as 6 characters NUL padded then the SSID; an empty callsign ends the list. An older record reads none |
+ | Clock | Page 2, offsets 540-543 (DM32-packet): `clock_tz_min` (s16, the time zone in minutes east of UTC in standard time, -720..840 in 15-minute steps), `clock_dst` (the daylight saving rule: 0 off, 1 EU, 2 US), `clock_flags` (bit 0 `SETTINGS_CLOCK_NO_GPS`: GPS doesn't set the clock). An older record reads UTC, no daylight saving, GPS sync on. The time itself is in the RTC, never here |
+-| WhatsPac | Page 2, offsets 544-707 (DM32-packet): `wps_target[24]` (the node or WPS station with its path), `wps_app[8]` (the node's command: "" means `WPS`, "-" none), `wps_name[16]` ("" our callsign), `wps_keepalive_min`, `wps_flags`, `reserved14[2]`, then `wps_base[100]`: the client's baseline, packed little endian (lm, lhts, lcts as s64; the channel count; up to 6 channels of cid s32 and lp s64; the emoji and edit stamps go as the message's and post's), then `wps_via[12]` (a command at the first node that connects onward to WPS's node, "C SIPBPQ"; "" none). An older record reads none set |
++| WhatsPac | Page 2, offsets 544-707 (DM32-packet): `wps_target[24]` (the node or WPS station with its path), `wps_app[8]` (the node's command: "" means `WPS`, "-" none), `wps_name[16]` ("" our callsign), `wps_keepalive_min`, `wps_flags` (bits 0-1 the sound: 0 direct messages and posts, 1 direct messages only, 2 off), `reserved14[2]`, then `wps_base[100]`: the client's baseline, packed little endian (lm, lhts, lcts as s64; the channel count; up to 6 channels of cid s32 and lp s64; the emoji and edit stamps go as the message's and post's), then `wps_via[12]` (a command at the first node that connects onward to WPS's node, "C SIPBPQ"; "" none). An older record reads none set |
+ | DMR AES MI reservation | Page 1, offsets 408-411, appended after `aprs_flags3` (a record from before reads 0): `aes_mi_res`, u32, the end of the MI positions reserved for our AES overs ([dmr-voice.md](dmr-voice.md) 5.1.1). 0 = no position yet: the first AES channel with a key seeds one. Written between overs at first use after power-up and renewed as the reservation runs low. A restore while the radio runs can overwrite it; the radio writes back the in-memory end between overs. A restart before that save or a factory reset can still cause keystream reuse |
+ | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
+ 
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 4e7bc05..22343e0 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -860,7 +860,8 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 6 down down down ok expect
+ 	ctx 6 expect:screen=wps-chat back expect:screen=wps expect:shows=Not_connected expect:shows=Connect
+ # A WhatsPac message over Home: its banner, # opens its chat over the list
+ WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=WhatsPac_from_M7DEF \
+-	expect:shows=on_air_tonight ctx expect:screen=wps-chat expect:shows=on_air_tonight back expect:screen=wps
++	expect:shows=on_air_tonight ctx expect:screen=wps-chat expect:shows=on_air_tonight \
++	pkt:wpslate expect:shows=Earlier_message_from_M7DEF expect:shows=Hi_Matt back expect:screen=wps
+ run: run-packet-ui
+ run-packet-ui: uiSimPkt
+ 	./uiSimPkt --geom 240x320 --script "$(PKT_MODE_STEPS)"
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 3bc047a..9f47b4b 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -4470,6 +4470,8 @@ static bool run_token(char *t, char *err, size_t len)
+ 			(void)ui_wps_open();
+ 		if (strcmp(arg, "wpsdm") == 0)		// a live direct message, with its banner
+ 			sw_feed("{\"t\":\"m\",\"fc\":\"M7DEF\",\"tc\":\"2E0SIP\",\"m\":\"Are you on air tonight?\",\"ts\":1796912000}\r");
++		if (strcmp(arg, "wpslate") == 0)	// one M7DEF sent before that, come late
++			sw_feed("{\"t\":\"m\",\"fc\":\"M7DEF\",\"tc\":\"2E0SIP\",\"m\":\"Hi Matt\",\"ts\":1796911900}\r");
+ #endif
+ 		advance(200);
+ 		return true;

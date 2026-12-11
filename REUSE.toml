@@ -12,3 +12,22 @@ path = ["**/*.png", "tests/caps/**", "tests/qpsk/**", "tests/bpq/**", "splash/**
         "docs/SITE-PLAN.md", "docs/site-mock/**"]
 SPDX-FileCopyrightText = "2026 The PACKET/P Authors"
 SPDX-License-Identifier = "MIT"
+
+# WPS test data: its configuration, the frames it sent (tests/wps_capture.py), and its sample channel list (copied from
+# github.com/k-ahn2/wps channels_sample.json, MIT)
+[[annotations]]
+path = ["tests/wps/env.json", "tests/wps/fixtures/**"]
+SPDX-FileCopyrightText = "2026 The PACKET/P Authors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["tests/wps/channels.json"]
+SPDX-FileCopyrightText = "2025 k-ahn2"
+SPDX-License-Identifier = "MIT"
+
+# tinf's licence text, beside its files (docs/BORROWED.md)
+[[annotations]]
+path = ["src/pkt/tinf_LICENSE"]
+SPDX-FileCopyrightText = "2003-2019 Joergen Ibsen"
+SPDX-License-Identifier = "Zlib"
+
