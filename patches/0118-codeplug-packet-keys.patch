@@ -1,0 +1,1052 @@
+diff --git a/core/codeplug/codeplug_keys.c b/core/codeplug/codeplug_keys.c
+index 39065f9..86f78a2 100644
+--- a/core/codeplug/codeplug_keys.c
++++ b/core/codeplug/codeplug_keys.c
+@@ -23,6 +23,9 @@ static const uint8_t *field(const codeplug_key_row_t *row, const void *settings)
+ uint32_t codeplug_keys_field(const codeplug_key_row_t *row, const void *settings)
+ {
+ 	const uint8_t *f = field(row, settings);
++	if (row->type == CODEPLUG_T_STRING) {
++		return 0;	// not a number: compared and written as bytes
++	}
+ 	if (row->size == 1) {
+ 		return row->type == CODEPLUG_T_INT ? (uint32_t)(int32_t)(int8_t)f[0] : f[0];
+ 	}
+@@ -36,6 +39,30 @@ uint32_t codeplug_keys_field(const codeplug_key_row_t *row, const void *settings
+ 	return v;
+ }
+ 
++// A string field's length (its array may be full: no NUL)
++static uint16_t str_len(const codeplug_key_row_t *row, const void *settings)
++{
++	const uint8_t *f = field(row, settings);
++	uint16_t n = 0;
++	while (n < row->size && f[n] != 0) {
++		n++;
++	}
++	return n;
++}
++
++bool codeplug_keys_string_ok(const codeplug_key_row_t *row, const uint8_t *v, int len)
++{
++	if (len < (int)row->min || len > (int)row->max || len >= (int)row->size) {
++		return false;
++	}
++	for (int i = 0; i < len; i++) {
++		if (v[i] < 0x20u || v[i] > 0x7Eu) {
++			return false;
++		}
++	}
++	return true;
++}
++
+ void codeplug_keys_set_field(const codeplug_key_row_t *row, void *settings, uint32_t value)
+ {
+ 	uint8_t *f = (uint8_t *)settings + row->off;
+@@ -99,11 +126,21 @@ bool codeplug_keys_apply(const codeplug_key_row_t *rows, uint8_t n, void *settin
+ 	bool changed = false;
+ 	codeplug_kv_cursor_t c;
+ 	uint16_t key;
+-	uint8_t v[CODEPLUG_KV_SCALAR];
++	uint8_t v[CODEPLUG_KEYS_STRING_MAX];
+ 	int len;
+ 	codeplug_kv_begin(&c, lo, hi);
+ 	while ((len = codeplug_kv_next(&c, &key, v, sizeof(v))) >= 0) {
+ 		const codeplug_key_row_t *row = codeplug_keys_find(rows, n, key);
++		if (row != NULL && row->type == CODEPLUG_T_STRING) {
++			uint8_t *f = (uint8_t *)settings + row->off;
++			if (codeplug_keys_string_ok(row, v, len) &&
++			    (str_len(row, settings) != (uint16_t)len || memcmp(f, v, (size_t)len) != 0)) {
++				memcpy(f, v, (size_t)len);
++				memset(f + len, 0, row->size - (size_t)len);
++				changed = true;
++			}
++			continue;
++		}
+ 		uint32_t value;
+ 		if (row != NULL && decode(row, v, len, &value) && codeplug_keys_field(row, settings) != value) {
+ 			codeplug_keys_set_field(row, settings, value);
+@@ -113,6 +150,22 @@ bool codeplug_keys_apply(const codeplug_key_row_t *rows, uint8_t n, void *settin
+ 	return changed;
+ }
+ 
++// The batch, then the rule (docs/spec/codeplug-settings.md 5.2): written, or not written while none of its keys is
++// present, lets the caller keep the setting as the radio's own
++static bool write_rule(const codeplug_kv_op_t *ops, uint8_t count)
++{
++	if (count == 0 || codeplug_kv_write(ops, count)) {
++		return true;
++	}
++	for (uint8_t i = 0; i < count; i++) {
++		uint8_t v[1];
++		if (codeplug_kv_get(ops[i].key, v, sizeof(v)) >= 0) {
++			return false;
++		}
++	}
++	return true;
++}
++
+ bool codeplug_keys_store(const codeplug_key_row_t *rows, uint8_t n, const void *was, const void *now)
+ {
+ 	// A value is the field's own bytes: every target is little endian, as the area is, and a C bool is 0 or 1
+@@ -120,24 +173,43 @@ bool codeplug_keys_store(const codeplug_key_row_t *rows, uint8_t n, const void *
+ 	codeplug_kv_op_t ops[CODEPLUG_KEYS_MAX];
+ 	uint8_t count = 0;
+ 	for (uint8_t i = 0; i < n; i++) {
+-		if (!rows[i].built || codeplug_keys_field(&rows[i], now) == codeplug_keys_field(&rows[i], was)) {
++		if (!rows[i].built) {
++			continue;
++		}
++		if (rows[i].type == CODEPLUG_T_STRING) {
++			uint16_t l = str_len(&rows[i], now);
++			if (l == str_len(&rows[i], was) && memcmp(field(&rows[i], now), field(&rows[i], was), l) == 0) {
++				continue;
++			}
++		} else if (codeplug_keys_field(&rows[i], now) == codeplug_keys_field(&rows[i], was)) {
+ 			continue;
+ 		}
+ 		if (count == CODEPLUG_KEYS_MAX) {
+ 			return false;
+ 		}
+-		ops[count++] = (codeplug_kv_op_t){ rows[i].key, rows[i].size, field(&rows[i], now) };
+-	}
+-	if (count == 0 || codeplug_kv_write(ops, count)) {
+-		return true;
++		ops[count++] = (codeplug_kv_op_t){ rows[i].key,
++						   rows[i].type == CODEPLUG_T_STRING ? str_len(&rows[i], now) : rows[i].size,
++						   field(&rows[i], now) };
+ 	}
+-	for (uint8_t i = 0; i < count; i++) {
+-		uint8_t v[1];
+-		if (codeplug_kv_get(ops[i].key, v, sizeof(v)) >= 0) {
++	return write_rule(ops, count);
++}
++
++bool codeplug_keys_sync(const codeplug_key_row_t *rows, uint8_t n, const void *now)
++{
++	codeplug_kv_op_t ops[CODEPLUG_KEYS_MAX];
++	uint8_t count = 0;
++	for (uint8_t i = 0; i < n; i++) {
++		if (!rows[i].built) {
++			continue;
++		}
++		if (count == CODEPLUG_KEYS_MAX) {
+ 			return false;
+ 		}
++		ops[count++] = (codeplug_kv_op_t){ rows[i].key,
++						   rows[i].type == CODEPLUG_T_STRING ? str_len(&rows[i], now) : rows[i].size,
++						   field(&rows[i], now) };
+ 	}
+-	return true;
++	return write_rule(ops, count);
+ }
+ 
+ bool codeplug_keys_store_record(uint16_t key, const void *was, const void *now, uint16_t len)
+diff --git a/core/codeplug/codeplug_keys.h b/core/codeplug/codeplug_keys.h
+index 70f585e..249e75c 100644
+--- a/core/codeplug/codeplug_keys.h
++++ b/core/codeplug/codeplug_keys.h
+@@ -14,13 +14,18 @@
+ 
+ typedef struct {
+ 	uint16_t key;
+-	uint8_t type;		// CODEPLUG_T_UINT, _INT, _BOOL, _ENUM or _ID: how the value is encoded
+-	uint8_t size;		// the field's bytes: 1, 2 or 4 (a bool field is a C bool)
++	uint8_t type;		// CODEPLUG_T_UINT, _INT, _BOOL, _ENUM, _ID or _STRING: how the value is encoded
++	uint8_t size;		// the field's bytes: 1, 2 or 4 (a bool field is a C bool); a string's char array, NUL
++				// included (at most CODEPLUG_KEYS_STRING_MAX)
+ 	uint16_t off;		// where the field sits in the owner's settings struct
+ 	bool built;		// the build has the setting (its CONFIG switch); else the row is skipped
+-	uint32_t min, max;	// the setting's range (an int's as int32_t): a value outside it reads as if absent
++	uint32_t min, max;	// the setting's range (an int's as int32_t): a value outside it reads as if absent; a
++				// string's length range (its bytes printable ASCII, 0x20-0x7E)
+ } codeplug_key_row_t;
+ 
++// The longest string field a row may name, NUL included: apply reads a value into a buffer this long
++#define CODEPLUG_KEYS_STRING_MAX	24
++
+ // A row for field f of struct s. The size and the offset come from the field, so they can't disagree with it
+ #define CODEPLUG_KEY_ROW(k, t, built, s, f, lo, hi) \
+ 	{ (k), (t), (uint8_t)sizeof(((s *)0)->f), (uint16_t)offsetof(s, f), (built), (uint32_t)(lo), (uint32_t)(hi) }
+@@ -37,6 +42,9 @@ bool codeplug_keys_valid(const codeplug_key_row_t *row, uint32_t value);
+ // Set a row's field in settings to value (as codeplug_keys_field gives it)
+ void codeplug_keys_set_field(const codeplug_key_row_t *row, void *settings, uint32_t value);
+ 
++// A string row's value as the setting takes it: length in the row's range, printable ASCII (no NUL)
++bool codeplug_keys_string_ok(const codeplug_key_row_t *row, const uint8_t *v, int len);
++
+ // Put every key the codeplug has into settings: true if a field changed. An absent key, and one whose value the
+ // setting can't take, leaves its field as it is. One walk, so the area is checked once however many rows there are
+ bool codeplug_keys_apply(const codeplug_key_row_t *rows, uint8_t n, void *settings);
+@@ -48,6 +56,12 @@ bool codeplug_keys_apply(const codeplug_key_row_t *rows, uint8_t n, void *settin
+ // old value back. False when a key that is present couldn't be updated: the change must be refused
+ bool codeplug_keys_store(const codeplug_key_row_t *rows, uint8_t n, const void *was, const void *now);
+ 
++// Write the key of every built row from now, present or not, in one batch: the area then holds the radio's settings,
++// so a CPS read shows them (docs/spec/codeplug-settings.md 5.2, rule 1). Keys that already hold the value write nothing
++// (codeplug_kv_write), so this is cheap to repeat. True when the caller may keep now as the radio's own (written, or
++// couldn't be while the codeplug holds none of the keys); false when a present key couldn't be updated: the caller
++// puts the keys back (codeplug_keys_apply)
++bool codeplug_keys_sync(const codeplug_key_row_t *rows, uint8_t n, const void *now);
+ 
+ // A record key (docs/spec/codeplug-settings.md 3.2, 4) as codeplug_keys_store does a scalar: the first len bytes of the
+ // key are set to now when they differ from was. True when the caller may go on and set now as the radio's own: the
+diff --git a/core/codeplug/codeplug_kv.h b/core/codeplug/codeplug_kv.h
+index ac22f04..9195cda 100644
+--- a/core/codeplug/codeplug_kv.h
++++ b/core/codeplug/codeplug_kv.h
+@@ -27,6 +27,44 @@
+ #define CODEPLUG_KEY_SIG_BEGIN	0x0007u		// record: the signaling tone of a transmission's start (radio/sigtone.h SIG_REC_LEN)
+ #define CODEPLUG_KEY_SIG_END	0x0008u		// record: ... of its end
+ #define CODEPLUG_KEY_SIG_IDLE	0x0009u		// record: ... of a reception's end
++// PACKET/P's settings (DM32-packet patch 0118; core/ui/ui_pkt_keys.h): a block of its own, 0x7000-0x70FF, so the fork's
++// keys never meet the ones RadioFoundry numbers up from 0x0001. Settings > Packet
++#define CODEPLUG_KEY_PKT_MODE		0x7000u	// enum: the default packet mode (a NinoTNC mode number)
++#define CODEPLUG_KEY_PKT_SSID		0x7001u	// uint 0-15
++#define CODEPLUG_KEY_PKT_USB_SERIAL	0x7002u	// enum: 0 Off, 1 KISS, 2 Terminal
++#define CODEPLUG_KEY_PKT_KISS_PAUSE	0x7003u	// uint s: KISS beacon pause
++#define CODEPLUG_KEY_PKT_TXDELAY	0x7004u	// uint 10 ms
++#define CODEPLUG_KEY_PKT_PERSIST	0x7005u	// uint 0-255
++#define CODEPLUG_KEY_PKT_SLOT		0x7006u	// uint 10 ms
++#define CODEPLUG_KEY_PKT_FRACK		0x7007u	// uint s
++#define CODEPLUG_KEY_PKT_RETRY		0x7008u	// uint
++#define CODEPLUG_KEY_PKT_MAXFRAME	0x7009u	// uint
++#define CODEPLUG_KEY_PKT_PACLEN		0x700Au	// uint bytes
++#define CODEPLUG_KEY_PKT_BUSY		0x700Bu	// enum: 0 decoder, 1 decoder and carrier
++#define CODEPLUG_KEY_PKT_MAIL_BBS	0x700Cu	// string: "CALL-n", "" none
++// Settings > APRS (those the codeplug's APRS record doesn't hold)
++#define CODEPLUG_KEY_APRS_MODE		0x7010u	// enum: 0 Off, 1 Hold, 2 Scan
++#define CODEPLUG_KEY_APRS_AUTO		0x7011u	// bool: automatic beacons
++#define CODEPLUG_KEY_APRS_MODEM		0x7012u	// enum: a NinoTNC mode number
++#define CODEPLUG_KEY_APRS_POWER		0x7013u	// uint: 0 as the channel, n the radio's level n - 1
++#define CODEPLUG_KEY_APRS_TXDELAY	0x7014u	// uint 10 ms
++#define CODEPLUG_KEY_APRS_INTERVAL	0x7015u	// uint s, 0 off
++#define CODEPLUG_KEY_APRS_SMART		0x7016u	// bool: SmartBeaconing
++#define CODEPLUG_KEY_APRS_SYMBOL	0x7017u	// string: table then code ("/[")
++#define CODEPLUG_KEY_APRS_DIGI		0x7018u	// enum: 0 Off, 1 Fill-in, 2 Wide
++#define CODEPLUG_KEY_APRS_MUTE		0x7019u	// bool: mute APRS audio
++#define CODEPLUG_KEY_APRS_CHAT_GROUP	0x701Au	// string: APRS Chat's group
++// Frames (WhatsPac) settings
++#define CODEPLUG_KEY_WPS_STATION	0x7020u	// string: the node ("GB7PKT", "GB7PKT V G4XYZ")
++#define CODEPLUG_KEY_WPS_VIA		0x7021u	// string: the node's command to WPS's node, "" none
++#define CODEPLUG_KEY_WPS_APP		0x7022u	// string: "" WPS, "-" none
++#define CODEPLUG_KEY_WPS_NAME		0x7023u	// string: "" our callsign
++#define CODEPLUG_KEY_WPS_KEEPALIVE	0x7024u	// uint min, 0 never
++#define CODEPLUG_KEY_WPS_SOUND		0x7025u	// enum: 0 all, 1 direct messages, 2 off
++// Settings > Clock
++#define CODEPLUG_KEY_CLOCK_TZ		0x7030u	// int min east of UTC, -720..840 in 15s
++#define CODEPLUG_KEY_CLOCK_DST		0x7031u	// enum: 0 off, 1 EU, 2 US
++#define CODEPLUG_KEY_CLOCK_GPS		0x7032u	// bool: sync from GPS
+ 
+ // Key families (record lists): record n is base + n (docs/spec/channel-modes.md 3). Every range is reserved whole,
+ // so a later mode never renumbers
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 431624a..f1c4445 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -9,6 +9,7 @@
+ // and sent, disconnect), and Monitor, the frames heard, a line each. Mail (phase 6): a BPQ-style BBS's messages for
+ // us (src/pkt/pkt_mail.c on the same link): list, read, reply, write, delete; the BBS is the Mail BBS setting.
+ #include "ui_chatterm.h"
++#include "ui_pkt_keys.h"
+ #include <string.h>
+ #include "ui_nav.h"
+ #include "ui_svc_aprs.h"
+@@ -940,6 +941,7 @@ static bool mail_tick(uint8_t scr)
+ // The UI's tick: a log screen redraws when its log grew or the link changed; Mail when its client moved on
+ bool ui_packet_changed(uint8_t scr)
+ {
++	ui_pkt_keys_tick(ui_st.now_ms);	// PACKET/P's settings and the codeplug's keys (ui_pkt_keys.h)
+ #if CONFIG_PKT_CHAT_TERM
+ 	ui_chatterm_tick();	// the serial chat client, whatever the screen
+ #endif
+diff --git a/core/ui/ui_pkt_keys.c b/core/ui/ui_pkt_keys.c
+new file mode 100644
+index 0000000..50821f1
+--- /dev/null
++++ b/core/ui/ui_pkt_keys.c
+@@ -0,0 +1,195 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// PACKET/P's settings and the codeplug's settings area (ui_pkt_keys.h, docs/spec/codeplug-settings.md 5.2). On the UI
++// task, which owns Frames' settings and sets the others as the menu does:
++// - The keys hold: at start, and whenever codeplug_kv_serial() moves (a codeplug or a key written), every key that is
++//   present and holds a value the setting takes goes into the settings, through their owners' setters.
++// - The radio's settings follow into the area: when they change another way (the menu, the debug link, a terminal),
++//   a storage job writes every key from them (codeplug_keys_sync: unchanged keys write nothing), so a CPS read shows
++//   them. Once at start too, for keys not written yet. A present key that couldn't be updated (a CPS session) is put
++//   back into the settings at the next tick, as the rule says.
++#include "config.h"
++#if CONFIG_PKT
++#include <string.h>
++#include "ui_pkt_keys.h"
++#include "ui_svc.h"
++#include "ui_svc_aprs.h"
++#include "aprs/aprs.h"
++#if CONFIG_PKT_WPS
++#include "ui_wps.h"
++#endif
++
++#define CHECK_MS	1000u		// how often the settings are compared with the keys last seen
++
++#define WEAK __attribute__((weak))
++
++// The codeplug's side (ui_svc_pkt_keys.c in the firmware): none in a simulator without a settings area
++WEAK uint8_t ui_svc_pkt_keys_serial(void) { return 0; }
++WEAK bool ui_svc_pkt_keys_apply(ui_pkt_keys_t *k) { (void)k; return false; }
++WEAK bool ui_svc_pkt_keys_sync(void (*get)(ui_pkt_keys_t *k)) { (void)get; return true; }
++WEAK bool ui_svc_pkt_keys_put_back(void) { return false; }
++
++static ui_pkt_keys_t seen;		// the settings as last compared (UI task)
++static bool loaded;			// the keys applied once (start)
++static uint8_t kv_seen;			// ui_svc_pkt_keys_serial() at the last apply
++static bool dirty;			// the settings changed: a sync to post
++static uint32_t checked_ms;
++
++static void copy_str(char *dst, size_t cap, const char *src)
++{
++	size_t n = 0;
++	while (n + 1u < cap && src[n] != 0) {
++		dst[n] = src[n];
++		n++;
++	}
++	memset(dst + n, 0, cap - n);
++}
++
++// The settings in force, from their owners. Any task: each owner's getter is. Not inlined: its copies stay off the
++// UI task's deepest path (set's, into aprs_set_cfg)
++__attribute__((noinline)) static void get(ui_pkt_keys_t *k)
++{
++	memset(k, 0, sizeof *k);	// compared whole (padding too)
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	k->pkt_mode = c.pkt_mode;
++	k->pkt_ssid = c.pkt_ssid;
++	k->usb_serial = c.kiss ? 1u : c.pkt_term ? 2u : 0u;
++	k->pkt_hold_s = c.pkt_hold_s;
++	k->pkt_txdelay = c.pkt_txdelay;
++	k->pkt_persist = c.pkt_persist;
++	k->pkt_slot = c.pkt_slot;
++	k->pkt_frack_s = c.pkt_frack_s;
++	k->pkt_retry = c.pkt_retry;
++	k->pkt_maxframe = c.pkt_maxframe;
++	k->pkt_paclen = c.pkt_paclen;
++	k->pkt_busy = c.pkt_busy_carrier ? 1u : 0u;
++	copy_str(k->pkt_bbs, sizeof k->pkt_bbs, c.pkt_bbs);
++	k->aprs_mode = c.mode;
++	k->aprs_auto = c.tx_on;
++	k->aprs_modem = c.modem;
++	k->aprs_power = c.power;
++	k->aprs_txdelay = c.txdelay;
++	k->aprs_interval_s = c.interval_s;
++	k->aprs_smart = c.smart;
++	k->aprs_symbol[0] = c.sym_table;
++	k->aprs_symbol[1] = c.sym_code;
++	k->aprs_digi = c.digi;
++	k->aprs_mute = c.mute;
++#if CONFIG_APRS_CHAT
++	copy_str(k->chat_group, sizeof k->chat_group, c.chat_group);
++#endif
++#if CONFIG_PKT_WPS
++	ui_wps_cfg_t w;
++	ui_wps_get_cfg(&w);
++	copy_str(k->wps_station, sizeof k->wps_station, w.target);
++	copy_str(k->wps_via, sizeof k->wps_via, w.via);
++	copy_str(k->wps_app, sizeof k->wps_app, w.app);
++	copy_str(k->wps_name, sizeof k->wps_name, w.name);
++	k->wps_keepalive_min = w.keepalive_min;
++	k->wps_sound = w.sound;
++#endif
++#if CONFIG_CLOCK
++	k->clock_tz_min = (int16_t)ui_svc_setting_get(UI_SET_CLOCK_TZ);
++	k->clock_dst = (uint8_t)ui_svc_setting_get(UI_SET_CLOCK_DST);
++	k->clock_gps = ui_svc_setting_get(UI_SET_CLOCK_GPS) != 0;
++#endif
++}
++
++// k's settings to their owners, those that differ from was (UI task: the setters are the menu's). Its copies are
++// static, off the UI task's stack: aprs_set_cfg goes deep
++__attribute__((noinline)) static void set(const ui_pkt_keys_t *k, const ui_pkt_keys_t *was)
++{
++	static aprs_cfg_t c, before;
++	ui_svc_aprs_cfg(&c);
++	before = c;
++	c.pkt_mode = k->pkt_mode;
++	c.pkt_ssid = k->pkt_ssid;
++	c.kiss = k->usb_serial == 1u;
++	c.pkt_term = k->usb_serial == 2u;
++	c.pkt_hold_s = k->pkt_hold_s;
++	c.pkt_txdelay = k->pkt_txdelay;
++	c.pkt_persist = k->pkt_persist;
++	c.pkt_slot = k->pkt_slot;
++	c.pkt_frack_s = k->pkt_frack_s;
++	c.pkt_retry = k->pkt_retry;
++	c.pkt_maxframe = k->pkt_maxframe;
++	c.pkt_paclen = k->pkt_paclen;
++	c.pkt_busy_carrier = k->pkt_busy != 0;
++	copy_str(c.pkt_bbs, sizeof c.pkt_bbs, k->pkt_bbs);
++	c.mode = k->aprs_mode;
++	c.tx_on = k->aprs_auto;
++	c.modem = k->aprs_modem;
++	c.power = k->aprs_power;
++	c.txdelay = k->aprs_txdelay;
++	c.interval_s = k->aprs_interval_s;
++	c.smart = k->aprs_smart;
++	if (k->aprs_symbol[1] >= '!' && k->aprs_symbol[1] <= '~') {
++		c.sym_table = k->aprs_symbol[0];
++		c.sym_code = k->aprs_symbol[1];
++	}
++	c.digi = k->aprs_digi;
++	c.mute = k->aprs_mute;
++#if CONFIG_APRS_CHAT
++	copy_str(c.chat_group, sizeof c.chat_group, k->chat_group);
++#endif
++	if (memcmp(&c, &before, sizeof c) != 0) {
++		ui_svc_aprs_set_cfg(&c);	// as the menu sets them: aprs_set_cfg checks each
++	}
++#if CONFIG_PKT_WPS
++	if (strcmp(k->wps_station, was->wps_station) != 0 || strcmp(k->wps_via, was->wps_via) != 0 ||
++	    strcmp(k->wps_app, was->wps_app) != 0 || strcmp(k->wps_name, was->wps_name) != 0 ||
++	    k->wps_keepalive_min != was->wps_keepalive_min || k->wps_sound != was->wps_sound) {
++		static ui_wps_cfg_t w;
++		ui_wps_get_cfg(&w);
++		copy_str(w.target, sizeof w.target, k->wps_station);
++		copy_str(w.via, sizeof w.via, k->wps_via);
++		copy_str(w.app, sizeof w.app, k->wps_app);
++		copy_str(w.name, sizeof w.name, k->wps_name);
++		w.keepalive_min = k->wps_keepalive_min;
++		w.sound = k->wps_sound;
++		ui_wps_set_cfg(&w);
++	}
++#endif
++#if CONFIG_CLOCK
++	if (k->clock_tz_min != was->clock_tz_min)
++		(void)ui_svc_setting_set(UI_SET_CLOCK_TZ, k->clock_tz_min);	// not a 15 minute step: refused, as absent
++	if (k->clock_dst != was->clock_dst)
++		(void)ui_svc_setting_set(UI_SET_CLOCK_DST, k->clock_dst);
++	if (k->clock_gps != was->clock_gps)
++		(void)ui_svc_setting_set(UI_SET_CLOCK_GPS, k->clock_gps);
++#endif
++#if !CONFIG_PKT_WPS && !CONFIG_CLOCK
++	(void)was;
++#endif
++}
++
++void ui_pkt_keys_tick(uint32_t now_ms)
++{
++	static ui_pkt_keys_t k, was;	// off the UI task's stack
++	if (!loaded || ui_svc_pkt_keys_serial() != kv_seen || ui_svc_pkt_keys_put_back()) {
++		kv_seen = ui_svc_pkt_keys_serial();
++		get(&k);
++		was = k;
++		if (ui_svc_pkt_keys_apply(&k)) {
++			set(&k, &was);	// the keys hold over the radio's own copies
++		}
++		get(&seen);
++		if (!loaded) {
++			dirty = true;	// the keys not yet in the area go in
++		}
++		loaded = true;
++		checked_ms = now_ms;
++	} else if (now_ms - checked_ms >= CHECK_MS) {
++		checked_ms = now_ms;
++		get(&k);
++		if (memcmp(&k, &seen, sizeof k) != 0) {
++			seen = k;
++			dirty = true;
++		}
++	}
++	if (dirty && ui_svc_pkt_keys_sync(get)) {
++		dirty = false;	// busy: again at the next tick
++	}
++}
++#endif
+diff --git a/core/ui/ui_pkt_keys.h b/core/ui/ui_pkt_keys.h
+new file mode 100644
+index 0000000..15ce5c5
+--- /dev/null
++++ b/core/ui/ui_pkt_keys.h
+@@ -0,0 +1,118 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// PACKET/P's settings kept as keys of the codeplug's settings area (docs/spec/codeplug-settings.md 3, 5; DM32-packet
++// patch 0118), so the Codeplug Editor shows and sets them: Settings > Packet and its Link settings, the APRS settings
++// the codeplug's APRS record doesn't hold, Frames' settings and Settings > Clock. Their owners keep them in several
++// structs (aprs_cfg_t, ui_wps_cfg_t, the clock's settings), so ui_pkt_keys.c unpacks them into this one plain struct
++// for the tables and packs them back. A table per owner, each within codeplug_keys_store's batch
++#ifndef RFOUNDRY_UI_PKT_KEYS_H
++#define RFOUNDRY_UI_PKT_KEYS_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include "config.h"
++#include "codeplug/codeplug_keys.h"
++
++typedef struct {
++	// Settings > Packet
++	uint8_t pkt_mode;
++	uint8_t pkt_ssid;
++	uint8_t usb_serial;		// 0 Off, 1 KISS, 2 Terminal
++	uint8_t pkt_hold_s;
++	uint8_t pkt_txdelay, pkt_persist, pkt_slot;
++	uint8_t pkt_frack_s, pkt_retry, pkt_maxframe, pkt_paclen;
++	uint8_t pkt_busy;		// 0 decoder, 1 decoder and carrier
++	char pkt_bbs[12];
++	// Settings > APRS
++	uint8_t aprs_mode;
++	bool aprs_auto;
++	uint8_t aprs_modem, aprs_power, aprs_txdelay;
++	uint16_t aprs_interval_s;
++	bool aprs_smart;
++	char aprs_symbol[3];
++	uint8_t aprs_digi;
++	bool aprs_mute;
++	char chat_group[10];
++	// Frames
++	char wps_station[24], wps_via[12], wps_app[8], wps_name[16];
++	uint8_t wps_keepalive_min, wps_sound;
++	// Settings > Clock
++	int16_t clock_tz_min;
++	uint8_t clock_dst;
++	bool clock_gps;
++} ui_pkt_keys_t;
++
++static const codeplug_key_row_t ui_pkt_rows[] = {
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_MODE, CODEPLUG_T_ENUM, CONFIG_PKT, ui_pkt_keys_t, pkt_mode, 0, 15),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_SSID, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, pkt_ssid, 0, 15),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_USB_SERIAL, CODEPLUG_T_ENUM, CONFIG_PKT, ui_pkt_keys_t, usb_serial, 0, 2),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_KISS_PAUSE, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, pkt_hold_s, 5, 255),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_TXDELAY, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, pkt_txdelay, 1, 100),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_PERSIST, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, pkt_persist, 1, 255),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_SLOT, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, pkt_slot, 1, 50),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_FRACK, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, pkt_frack_s, 1, 30),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_RETRY, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, pkt_retry, 1, 20),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_MAXFRAME, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, pkt_maxframe, 1, 7),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_PACLEN, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, pkt_paclen, 1, 128),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_BUSY, CODEPLUG_T_ENUM, CONFIG_PKT, ui_pkt_keys_t, pkt_busy, 0, 1),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_MAIL_BBS, CODEPLUG_T_STRING, CONFIG_PKT, ui_pkt_keys_t, pkt_bbs, 0, 11),
++};
++
++static const codeplug_key_row_t ui_pkt_aprs_rows[] = {
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_MODE, CODEPLUG_T_ENUM, CONFIG_PKT, ui_pkt_keys_t, aprs_mode, 0, 2),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_AUTO, CODEPLUG_T_BOOL, CONFIG_PKT, ui_pkt_keys_t, aprs_auto, 0, 1),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_MODEM, CODEPLUG_T_ENUM, CONFIG_PKT, ui_pkt_keys_t, aprs_modem, 0, 15),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_POWER, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, aprs_power, 0, 15),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_TXDELAY, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, aprs_txdelay, 1, 100),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_INTERVAL, CODEPLUG_T_UINT, CONFIG_PKT,
++			 ui_pkt_keys_t, aprs_interval_s, 0, 3600),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_SMART, CODEPLUG_T_BOOL, CONFIG_PKT, ui_pkt_keys_t, aprs_smart, 0, 1),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_SYMBOL, CODEPLUG_T_STRING, CONFIG_PKT, ui_pkt_keys_t, aprs_symbol, 2, 2),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_DIGI, CODEPLUG_T_ENUM, CONFIG_PKT && CONFIG_APRS_RX,
++			 ui_pkt_keys_t, aprs_digi, 0, 2),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_MUTE, CODEPLUG_T_BOOL, CONFIG_PKT && CONFIG_APRS_RX,
++			 ui_pkt_keys_t, aprs_mute, 0, 1),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_CHAT_GROUP, CODEPLUG_T_STRING, CONFIG_PKT && CONFIG_APRS_CHAT,
++			 ui_pkt_keys_t, chat_group, 1, 9),
++};
++
++static const codeplug_key_row_t ui_pkt_wps_rows[] = {
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_WPS_STATION, CODEPLUG_T_STRING, CONFIG_PKT_WPS,
++			 ui_pkt_keys_t, wps_station, 0, 23),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_WPS_VIA, CODEPLUG_T_STRING, CONFIG_PKT_WPS, ui_pkt_keys_t, wps_via, 0, 11),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_WPS_APP, CODEPLUG_T_STRING, CONFIG_PKT_WPS, ui_pkt_keys_t, wps_app, 0, 7),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_WPS_NAME, CODEPLUG_T_STRING, CONFIG_PKT_WPS, ui_pkt_keys_t, wps_name, 0, 15),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_WPS_KEEPALIVE, CODEPLUG_T_UINT, CONFIG_PKT_WPS,
++			 ui_pkt_keys_t, wps_keepalive_min, 0, 60),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_WPS_SOUND, CODEPLUG_T_ENUM, CONFIG_PKT_WPS, ui_pkt_keys_t, wps_sound, 0, 2),
++};
++
++static const codeplug_key_row_t ui_pkt_clock_rows[] = {
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_CLOCK_TZ, CODEPLUG_T_INT, CONFIG_PKT && CONFIG_CLOCK,
++			 ui_pkt_keys_t, clock_tz_min, -720, 840),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_CLOCK_DST, CODEPLUG_T_ENUM, CONFIG_PKT && CONFIG_CLOCK,
++			 ui_pkt_keys_t, clock_dst, 0, 2),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_CLOCK_GPS, CODEPLUG_T_BOOL, CONFIG_PKT && CONFIG_CLOCK,
++			 ui_pkt_keys_t, clock_gps, 0, 1),
++};
++
++#define UI_PKT_ROWS_N(t)	((uint8_t)(sizeof(t) / sizeof((t)[0])))
++_Static_assert(sizeof(ui_pkt_rows) / sizeof(ui_pkt_rows[0]) <= CODEPLUG_KEYS_MAX, "codeplug_keys_store's batch");
++_Static_assert(sizeof(ui_pkt_aprs_rows) / sizeof(ui_pkt_aprs_rows[0]) <= CODEPLUG_KEYS_MAX, "the batch");
++_Static_assert(sizeof(ui_pkt_wps_rows) / sizeof(ui_pkt_wps_rows[0]) <= CODEPLUG_KEYS_MAX, "the batch");
++_Static_assert(sizeof(((ui_pkt_keys_t *)0)->wps_station) <= CODEPLUG_KEYS_STRING_MAX, "the longest string");
++
++// The codeplug's side, on the firmware (ui_svc_pkt_keys.c; weak stand-ins in ui_pkt_keys.c for the simulator):
++// codeplug_kv_serial(); the keys into k (true if one changed it); a storage job that writes every key from get's
++// settings (false: busy, post again); and whether that job found a present key it couldn't update (read once)
++uint8_t ui_svc_pkt_keys_serial(void);
++bool ui_svc_pkt_keys_apply(ui_pkt_keys_t *k);
++bool ui_svc_pkt_keys_sync(void (*get)(ui_pkt_keys_t *k));
++bool ui_svc_pkt_keys_put_back(void);
++
++// The UI's tick (ui_packet_changed): the codeplug's keys into the settings when they change (start, a codeplug or a
++// key written), and a write of the keys (a storage job) when the settings changed another way (the menu, the debug
++// link, a terminal), at most once a second
++void ui_pkt_keys_tick(uint32_t now_ms);
++
++#endif
+diff --git a/core/ui/ui_svc_pkt_keys.c b/core/ui/ui_svc_pkt_keys.c
+new file mode 100644
+index 0000000..ee32fd9
+--- /dev/null
++++ b/core/ui/ui_svc_pkt_keys.c
+@@ -0,0 +1,57 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// The codeplug's side of PACKET/P's settings keys (ui_pkt_keys.h): the tables applied to the settings area, and the
++// storage job that writes the keys from the settings in force (docs/spec/codeplug-settings.md 5.2)
++#include "config.h"
++#if CONFIG_PKT
++#include "ui_pkt_keys.h"
++#include "codeplug/codeplug_kv.h"
++#include "storage/storage.h"
++
++static void (*job_get)(ui_pkt_keys_t *k);
++static volatile bool put_back;		// the job found a present key it couldn't update
++
++uint8_t ui_svc_pkt_keys_serial(void)
++{
++	return codeplug_kv_serial();
++}
++
++bool ui_svc_pkt_keys_apply(ui_pkt_keys_t *k)
++{
++	bool changed = codeplug_keys_apply(ui_pkt_rows, UI_PKT_ROWS_N(ui_pkt_rows), k);
++	changed |= codeplug_keys_apply(ui_pkt_aprs_rows, UI_PKT_ROWS_N(ui_pkt_aprs_rows), k);
++	changed |= codeplug_keys_apply(ui_pkt_wps_rows, UI_PKT_ROWS_N(ui_pkt_wps_rows), k);
++	changed |= codeplug_keys_apply(ui_pkt_clock_rows, UI_PKT_ROWS_N(ui_pkt_clock_rows), k);
++	return changed;
++}
++
++// The housekeeping task: every key from the settings in force (unchanged keys write nothing)
++static void sync_job(void *ctx)
++{
++	(void)ctx;
++	static ui_pkt_keys_t k;	// off the housekeeping task's stack
++	job_get(&k);
++	bool ok = codeplug_keys_sync(ui_pkt_rows, UI_PKT_ROWS_N(ui_pkt_rows), &k);
++	ok = codeplug_keys_sync(ui_pkt_aprs_rows, UI_PKT_ROWS_N(ui_pkt_aprs_rows), &k) && ok;
++	ok = codeplug_keys_sync(ui_pkt_wps_rows, UI_PKT_ROWS_N(ui_pkt_wps_rows), &k) && ok;
++	ok = codeplug_keys_sync(ui_pkt_clock_rows, UI_PKT_ROWS_N(ui_pkt_clock_rows), &k) && ok;
++	if (!ok) {
++		put_back = true;
++	}
++}
++
++bool ui_svc_pkt_keys_sync(void (*get)(ui_pkt_keys_t *k))
++{
++	job_get = get;
++	return storage_job_post(sync_job, NULL);
++}
++
++bool ui_svc_pkt_keys_put_back(void)
++{
++	if (!put_back) {
++		return false;
++	}
++	put_back = false;
++	return true;
++}
++#endif
+diff --git a/docs/spec/codeplug-settings.md b/docs/spec/codeplug-settings.md
+index 2872051..20e3327 100644
+--- a/docs/spec/codeplug-settings.md
++++ b/docs/spec/codeplug-settings.md
+@@ -103,6 +103,39 @@ continuation keeps the reserved bytes and the header length as it found them.
+ | 0x0007 | Start tone | record | The signaling tone of a transmission's start: outputs and chain (3.3) | `sig_dmr[0]`, `sig_fm[0]`, `sig_hz[0]`, `sig_ms[0]` | Signaling tones in the build (`CONFIG_SIG_TONES`) |
+ | 0x0008 | End tone | record | The same for a transmission's end | `sig_dmr[1]`, `sig_fm[1]`, `sig_hz[1]`, `sig_ms[1]` | `CONFIG_SIG_TONES` |
+ | 0x0009 | Idle tone | record | The same for a reception's end (no on-air output) | `sig_dmr[2]`, `sig_fm[2]`, `sig_hz[2]`, `sig_ms[2]` | `CONFIG_SIG_TONES` |
++| 0x7000 | Packet mode | enum | Settings > Packet > Default mode: a NinoTNC mode number ([pkt_mode.h](../../core/pkt/pkt_mode.h)); one the build lacks reads as the default | `pkt_mode` | PACKET/P (`CONFIG_PKT`) |
++| 0x7001 | Packet SSID | uint | 0-15: connected mode's own SSID | `pkt_ssid` | PACKET/P (`CONFIG_PKT`) |
++| 0x7002 | USB serial | enum | 0 Off, 1 KISS, 2 Terminal | `aprs_flags` KISS bit, `pkt_flags` `SETTINGS_PKT_TERM` | PACKET/P (`CONFIG_PKT`) |
++| 0x7003 | KISS beacon pause | uint | 5-255 s: automatic beacons wait this long after KISS traffic | `pkt_hold_s` | PACKET/P (`CONFIG_PKT`) |
++| 0x7004 | Packet TXDELAY | uint | 1-100, 10 ms units | `pkt_txdelay` | PACKET/P (`CONFIG_PKT`) |
++| 0x7005 | Persistence | uint | 1-255: p = (n + 1) / 256 | `pkt_persist` | PACKET/P (`CONFIG_PKT`) |
++| 0x7006 | Slot time | uint | 1-50, 10 ms units | `pkt_slot` | PACKET/P (`CONFIG_PKT`) |
++| 0x7007 | FRACK | uint | 1-30 s | `pkt_frack_s` | PACKET/P (`CONFIG_PKT`) |
++| 0x7008 | RETRY | uint | 1-20 | `pkt_retry` | PACKET/P (`CONFIG_PKT`) |
++| 0x7009 | MAXFRAME | uint | 1-7 | `pkt_maxframe` | PACKET/P (`CONFIG_PKT`) |
++| 0x700A | PACLEN | uint | 1-128 bytes | `pkt_paclen` | PACKET/P (`CONFIG_PKT`) |
++| 0x700B | Busy detect | enum | 0 decoder, 1 decoder and carrier | `pkt_flags` `SETTINGS_PKT_BUSY_CARRIER` | PACKET/P (`CONFIG_PKT`) |
++| 0x700C | Mail BBS | string | 0-11 characters: "CALL-n", empty for none | `pkt_bbs` | PACKET/P (`CONFIG_PKT`) |
++| 0x7010 | APRS mode | enum | 0 Off, 1 Hold, 2 Scan ([aprs.md](aprs.md) 9.2) | `aprs_flags2`, `aprs_flags3` | PACKET/P (`CONFIG_PKT`) |
++| 0x7011 | Automatic beacons | bool | On: beacons at the interval | `aprs_flags` `SETTINGS_APRS_TX` | PACKET/P (`CONFIG_PKT`) |
++| 0x7012 | APRS modem | enum | A NinoTNC mode number: how APRS packets go on air | `aprs_modem` | PACKET/P (`CONFIG_PKT`) |
++| 0x7013 | APRS power | uint | 0 as the channel, n the radio's power level n - 1 | `aprs_power` | PACKET/P (`CONFIG_PKT`) |
++| 0x7014 | APRS TXDELAY | uint | 1-100, 10 ms units | `aprs_txdelay` | PACKET/P (`CONFIG_PKT`) |
++| 0x7015 | Beacon interval | uint | 0-3600 s, 0 off | `aprs_interval_s` | PACKET/P (`CONFIG_PKT`) |
++| 0x7016 | SmartBeaconing | bool |  | `aprs_flags` `SETTINGS_APRS_SMART` | PACKET/P (`CONFIG_PKT`) |
++| 0x7017 | Symbol | string | 2 characters: the table, then the code ("/[") | `aprs_symbol` | PACKET/P (`CONFIG_PKT`) |
++| 0x7018 | Digipeater | enum | 0 Off, 1 Fill-in, 2 Wide | `aprs_misc` bits 2-3 | PACKET/P (`CONFIG_PKT`), APRS receive (`CONFIG_APRS_RX`) |
++| 0x7019 | Mute APRS audio | bool |  | `aprs_flags2` `SETTINGS_APRS2_MUTE` | PACKET/P (`CONFIG_PKT`), `CONFIG_APRS_RX` |
++| 0x701A | Chat group | string | 1-9 upper case letters and digits | `aprs_chat_group` | PACKET/P (`CONFIG_PKT`), APRS Chat (`CONFIG_APRS_CHAT`) |
++| 0x7020 | Frames station | string | 0-23 characters: the node ("GB7PKT", "GB7PKT V G4XYZ") | `wps_target` | Frames (`CONFIG_PKT_WPS`) |
++| 0x7021 | Frames node command | string | 0-11 characters: the first node's command to the server's node, empty for none | `wps_via` | `CONFIG_PKT_WPS` |
++| 0x7022 | Frames application | string | 0-7 characters: empty for WPS, "-" none | `wps_app` | `CONFIG_PKT_WPS` |
++| 0x7023 | Frames name | string | 0-15 characters: empty for the callsign | `wps_name` | `CONFIG_PKT_WPS` |
++| 0x7024 | Frames keep-alive | uint | 0-60 min, 0 never | `wps_keepalive_min` | `CONFIG_PKT_WPS` |
++| 0x7025 | Frames sound | enum | 0 all, 1 direct messages, 2 off | `wps_flags` `SETTINGS_WPS_SOUND_MASK` | `CONFIG_PKT_WPS` |
++| 0x7030 | Time zone | int | -720 to 840 min east of UTC, in 15 min steps (another step reads as absent) | `clock_tz_min` | PACKET/P (`CONFIG_PKT`), the clock (`CONFIG_CLOCK`) |
++| 0x7031 | Daylight saving | enum | 0 off, 1 EU, 2 US | `clock_dst` | PACKET/P (`CONFIG_PKT`), `CONFIG_CLOCK` |
++| 0x7032 | Sync from GPS | bool |  | `clock_flags` `SETTINGS_CLOCK_NO_GPS` (inverted) | PACKET/P (`CONFIG_PKT`), `CONFIG_CLOCK` |
+ | 0x0100 | Systems | record list | 0x0100-0x01FF: system n's record ([channel-modes.md](channel-modes.md) 7.1) | none (codeplug data) | the system's type built |
+ | 0x0200 | System entries | record list | 0x0200-0x02FF: a system's sites, channels and plan rows ([channel-modes.md](channel-modes.md) 7.2) | none | the system's type built |
+ | 0x0300 | System secrets | record list | 0x0300-0x03FF: system n's own secret ([channel-modes.md](channel-modes.md) 7.4) | none | the system's type built |
+@@ -115,6 +148,12 @@ continuation keeps the reserved bytes and the header length as it found them.
+ | 0x1900 | Traffic keys | record list | 0x1900-0x1CFF: keys that encrypt traffic, each a system's ([channel-modes.md](channel-modes.md) 5.4) | none | a type that uses them built |
+ | 0x1D00 | Zone tags | record list | 0x1D00-0x1DFF: reserved for per-zone mode records ([channel-modes.md](channel-modes.md) 5.6) | none | none yet |
+ 
++**0x7000-0x70FF** is PACKET/P's block (DM32-packet, a RadioFoundry derivative; patch 0118, `core/ui/ui_pkt_keys.h`): its
++own numbers, so they never meet the ones RadioFoundry gives from 0x0001 up. The radio writes all of them from its
++settings, present or not, whenever one of those settings changes and once at start (`codeplug_keys_sync`), so a CPS
++read shows them; a key that is present holds over a change, as for every key (5.2). A string row takes printable
++ASCII of the length given; anything else reads as absent.
++
+ **Radio's own copy** is the setting's field in the settings store ([settings-store.md](settings-store.md) 3). Every
+ scalar key has one (3.2).
+ 
+diff --git a/site/static/js/codeplug/kv.js b/site/static/js/codeplug/kv.js
+index 6e9b62a..da3e01d 100644
+--- a/site/static/js/codeplug/kv.js
++++ b/site/static/js/codeplug/kv.js
+@@ -26,6 +26,45 @@ export const KEYS = [
+ 	{ name: "totWarnTone", key: 0x0004, type: "bool", size: 1, min: 0, max: 1 },
+ 	{ name: "batteryTone", key: 0x0005, type: "bool", size: 1, min: 0, max: 1 },
+ 	{ name: "txDenyTone", key: 0x0006, type: "bool", size: 1, min: 0, max: 1 },
++	// PACKET/P's settings (DM32-packet patch 0118, core/ui/ui_pkt_keys.h): a block of their own, 0x7000-0x70FF. A
++	// string row's size is its longest value, min and max its length range
++	// Settings > Packet
++	{ name: "pktMode", key: 0x7000, type: "enum", size: 1, min: 0, max: 15 },
++	{ name: "pktSsid", key: 0x7001, type: "uint", size: 1, min: 0, max: 15 },
++	{ name: "pktUsbSerial", key: 0x7002, type: "enum", size: 1, min: 0, max: 2 },
++	{ name: "pktKissPause", key: 0x7003, type: "uint", size: 1, min: 5, max: 255 },
++	{ name: "pktTxdelay", key: 0x7004, type: "uint", size: 1, min: 1, max: 100 },
++	{ name: "pktPersist", key: 0x7005, type: "uint", size: 1, min: 1, max: 255 },
++	{ name: "pktSlot", key: 0x7006, type: "uint", size: 1, min: 1, max: 50 },
++	{ name: "pktFrack", key: 0x7007, type: "uint", size: 1, min: 1, max: 30 },
++	{ name: "pktRetry", key: 0x7008, type: "uint", size: 1, min: 1, max: 20 },
++	{ name: "pktMaxframe", key: 0x7009, type: "uint", size: 1, min: 1, max: 7 },
++	{ name: "pktPaclen", key: 0x700A, type: "uint", size: 1, min: 1, max: 128 },
++	{ name: "pktBusy", key: 0x700B, type: "enum", size: 1, min: 0, max: 1 },
++	{ name: "pktMailBbs", key: 0x700C, type: "string", size: 11, min: 0, max: 11 },
++	// Settings > APRS (those the codeplug's APRS record doesn't hold)
++	{ name: "aprsMode", key: 0x7010, type: "enum", size: 1, min: 0, max: 2 },
++	{ name: "aprsAuto", key: 0x7011, type: "bool", size: 1, min: 0, max: 1 },
++	{ name: "aprsModem", key: 0x7012, type: "enum", size: 1, min: 0, max: 15 },
++	{ name: "aprsPower", key: 0x7013, type: "uint", size: 1, min: 0, max: 15 },
++	{ name: "aprsTxdelay", key: 0x7014, type: "uint", size: 1, min: 1, max: 100 },
++	{ name: "aprsInterval", key: 0x7015, type: "uint", size: 2, min: 0, max: 3600 },
++	{ name: "aprsSmart", key: 0x7016, type: "bool", size: 1, min: 0, max: 1 },
++	{ name: "aprsSymbol", key: 0x7017, type: "string", size: 2, min: 2, max: 2 },
++	{ name: "aprsDigi", key: 0x7018, type: "enum", size: 1, min: 0, max: 2 },
++	{ name: "aprsMute", key: 0x7019, type: "bool", size: 1, min: 0, max: 1 },
++	{ name: "aprsChatGroup", key: 0x701A, type: "string", size: 9, min: 1, max: 9 },
++	// Frames
++	{ name: "wpsStation", key: 0x7020, type: "string", size: 23, min: 0, max: 23 },
++	{ name: "wpsVia", key: 0x7021, type: "string", size: 11, min: 0, max: 11 },
++	{ name: "wpsApp", key: 0x7022, type: "string", size: 7, min: 0, max: 7 },
++	{ name: "wpsName", key: 0x7023, type: "string", size: 15, min: 0, max: 15 },
++	{ name: "wpsKeepalive", key: 0x7024, type: "uint", size: 1, min: 0, max: 60 },
++	{ name: "wpsSound", key: 0x7025, type: "enum", size: 1, min: 0, max: 2 },
++	// Settings > Clock
++	{ name: "clockTz", key: 0x7030, type: "int", size: 2, min: -720, max: 840 },
++	{ name: "clockDst", key: 0x7031, type: "enum", size: 1, min: 0, max: 2 },
++	{ name: "clockGps", key: 0x7032, type: "bool", size: 1, min: 0, max: 1 },
+ ];
+ export const KEY = Object.fromEntries(KEYS.map((k) => [k.name, k.key]));
+ 
+@@ -109,7 +148,9 @@ export function dedupe(entries) {
+ 
+ // Whether v is a value row's setting takes: a bool is true or false, the others an integer in the row's range
+ export function keyValid(row, v) {
+-	return row.type === "bool" ? typeof v === "boolean" : Number.isInteger(v) && v >= row.min && v <= row.max;
++	if (row.type === "string") return typeof v === "string" && v.length >= row.min && v.length <= row.max && /^[\x20-\x7E]*$/.test(v);
++	if (row.type === "bool") return typeof v === "boolean";
++	return Number.isInteger(v) && v >= row.min && v <= row.max && (row.name !== "clockTz" || v % 15 === 0);
+ }
+ 
+ // A scalar key's setting as row describes it: a number, or true or false for a bool; null when the key is absent or
+@@ -117,6 +158,11 @@ export function keyValid(row, v) {
+ // absent (3.1). A shorter value zero-extends, an int sign-extends from its stored length
+ export function getKey(entries, row) {
+ 	const v = getValue(entries, row.key);
++	if (row.type === "string") {
++		if (!v) return null;
++		const s = String.fromCharCode(...v);
++		return keyValid(row, s) ? s : null;	// printable ASCII of the row's length, else absent
++	}
+ 	if (!v || v.length === 0 || v.length > SCALAR_MAX) return null;
+ 	if (row.type === "bool") return v.some((x) => x !== 0);
+ 	const fill = row.type === "int" && (v[v.length - 1] & 0x80) ? 0xFF : 0;
+@@ -132,6 +178,7 @@ export function getKey(entries, row) {
+ 
+ // The value a writer stores for a scalar: row.size bytes, little endian. A scalar is written whole (4)
+ export function keyValue(row, v) {
++	if (row.type === "string") return Uint8Array.from(v, (c) => c.charCodeAt(0));	// its own length, no terminator
+ 	const n = row.type === "bool" ? (v ? 1 : 0) : v;
+ 	return Uint8Array.from({ length: row.size }, (_, i) => Math.floor(n / 2 ** (8 * i)) & 0xFF);
+ }
+diff --git a/site/tests/kv.test.mjs b/site/tests/kv.test.mjs
+index 86f117c..5e9ed95 100644
+--- a/site/tests/kv.test.mjs
++++ b/site/tests/kv.test.mjs
+@@ -183,7 +183,30 @@ test("settings area: every scalar type follows its row (3.1)", () => {
+ 	// the rows the editor ships: unique names and keys in the assigned range, a size and a range each
+ 	assert.equal(new Set(KEYS.map((k) => k.key)).size, KEYS.length);
+ 	assert.equal(new Set(KEYS.map((k) => k.name)).size, KEYS.length);
+-	for (const k of KEYS) assert.ok(k.key >= 1 && k.key <= 0x7FFF && k.size >= 1 && k.size <= 8 && (k.type === "bool" || k.min <= k.max), k.name);
++	for (const k of KEYS) {
++		assert.ok(k.key >= 1 && k.key <= 0x7FFF && k.size >= 1 && (k.type === "bool" || k.min <= k.max), k.name);
++		assert.ok(k.type === "string" ? k.max <= k.size : k.size <= 8, k.name);	// a string's size is its longest
++	}
++});
++
++test("settings area: a string key is printable ASCII of its row's length (PACKET/P)", () => {
++	const s = { name: "bbs", key: 0x700C, type: "string", size: 11, min: 0, max: 11 };
++	const sym = { name: "sym", key: 0x7017, type: "string", size: 2, min: 2, max: 2 };
++	const at = (row, text) => getKey([{ key: row.key, value: Uint8Array.from(text, (c) => c.charCodeAt(0)) }], row);
++	assert.equal(at(s, "GB7PKT-1"), "GB7PKT-1");
++	assert.equal(at(s, ""), "", "empty is a value, not absent");
++	assert.equal(getKey([], s), null, "absent");
++	assert.equal(at(s, "GB7PKT-1234"), "GB7PKT-1234");
++	assert.equal(at(s, "GB7PKT-12345"), null, "longer than the row");
++	assert.equal(at(s, "GB7\u0001"), null, "not printable");
++	assert.equal(at(sym, "/["), "/[");
++	assert.equal(at(sym, "/"), null, "a symbol is two characters");
++	assert.deepEqual(keyValue(s, "AB-1"), Uint8Array.of(0x41, 0x42, 0x2D, 0x31));
++	assert.ok(keyValid(s, "") && !keyValid(s, 5) && !keyValid(sym, "/"));
++	// the time zone in steps of 15 minutes
++	const tz = KEYS.find((k) => k.name === "clockTz");
++	assert.ok(keyValid(tz, -300) && !keyValid(tz, -301) && !keyValid(tz, 855));
++	assert.deepEqual(keyValue(tz, -300), Uint8Array.of(0xD4, 0xFE));
+ });
+ 
+ test("settings area: writing over an invalid area starts a new one", () => {
+diff --git a/site/tests/qdmr.test.mjs b/site/tests/qdmr.test.mjs
+index 0eda44a..8d76305 100644
+--- a/site/tests/qdmr.test.mjs
++++ b/site/tests/qdmr.test.mjs
+@@ -14,6 +14,7 @@ import { execFileSync, spawnSync } from "node:child_process";
+ import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
+ import { decode, encode, empty, validate } from "../static/js/codeplug/model.js";
+ import { parse, stringify, flow, Tag, YamlError } from "../static/js/codeplug/yaml.js";
++import { KEYS } from "../static/js/codeplug/kv.js";
+ import { importQdmr, exportQdmr, QdmrError, parseFrequency, parseDuration, fromLocator, toLocator } from "../static/js/codeplug/qdmr.js";
+ import { convertersFor } from "../static/js/flasher/codeplug.js";
+ 
+@@ -226,7 +227,8 @@ test("import: every table and setting qdmr's file holds", () => {
+ 	// qdmr has no ARS server or IP gateway: the settings area's keys stay absent
+ 	assert.deepEqual(m.general, { radioName: "Q0TST", dmrId: 9990567, groupHang: 6, privateHang: 10, bootLine1: "Test Radio", bootLine2: "Q0TST",
+ 		arsServer: null, ipGateway: null, callEndTone: null, totWarnTone: null, batteryTone: null, txDenyTone: null,
+-		sigBegin: null, sigEnd: null, sigIdle: null });
++		sigBegin: null, sigEnd: null, sigIdle: null,
++		...Object.fromEntries(KEYS.filter((k) => k.key >= 0x7000).map((k) => [k.name, null])) });	// PACKET/P's: absent too
+ 	assert.deepEqual(m.contacts.map((c) => [c.number, c.name, c.id, c.type, c.timeslot]),
+ 		[[1, "TG 9", 9, "group", 0], [2, "Echo Test", 9990, "private", 2], [3, "201", 201, "group", 0], [4, "All Call", 0xFFFFFF, "all", 0]]);
+ 	assert.deepEqual(m.dtmfContacts.map((d) => [d.name, d.code]), [["Gate", "123*#A"]]);
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 134c9b6..b116371 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -811,10 +811,10 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
+ # ... with WhatsPac (CONFIG_PKT_WPS: ui_whatspac.c's screens on a real chat session, sim/ui_sim.c's WPS stand-in)
+ WPS_UI_SRC := $(CORE)/ui/ui_whatspac.c $(CORE)/pkt/pkt_wpschat.c $(CORE)/pkt/pkt_wps.c $(CORE)/pkt/pkt_json.c \
+ 	$(CORE)/pkt/pkt_emoji.c $(CORE)/pkt/pkt_deflate.c $(CORE)/pkt/pkt_inflate.c $(CORE)/pkt/tinfzlib.c $(CORE)/pkt/tinf_adler32.c
+-uiSimPkt: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c $(WPS_UI_SRC)
++uiSimPkt: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c $(CORE)/ui/ui_pkt_keys.c $(WPS_UI_SRC)
+ 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_PKT=1 -DCONFIG_APRS_CHAT=1 -DCONFIG_CLOCK=1 \
+ 		-DCONFIG_PKT_WPS=1 -o $@ uiSim.c $(UIAPP) $(CJK) \
+-		$(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c $(WPS_UI_SRC) -lz
++		$(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c $(CORE)/ui/ui_pkt_keys.c $(WPS_UI_SRC) -lz
+ 
+ # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
+ # commit's beeps for a before and after comparison. We copy that beep.h into out/beep/radio/ and put out/beep first on
+@@ -1684,6 +1684,19 @@ run-cpkv: codeplugKvTest
+ 	./codeplugKvTest
+ .PHONY: run-cpkv
+ 
++# PACKET/P's settings as keys of the settings area (core/ui/ui_pkt_keys.h, DM32-packet patch 0118): sync, read back,
++# values the settings can't take, strings
++TESTS   += pktKeysTest
++pktKeysTest: pktKeysTest.c $(CPEDIT) $(CORE)/codeplug/codeplug_keys.c $(CORE)/ui/ui_pkt_keys.h \
++		$(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
++	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_PKT=1 -DCONFIG_PKT_WPS=1 -DCONFIG_CLOCK=1 -DCONFIG_APRS_CHAT=1 \
++		-DCONFIG_APRS_RX=1 -o $@ pktKeysTest.c $(CPEDIT) $(CORE)/codeplug/codeplug_keys.c
++
++run: run-pktkeys
++run-pktkeys: pktKeysTest
++	./pktKeysTest
++.PHONY: run-pktkeys
++
+ # The generic channel-mode layer (core/codeplug/codeplug_tag.c, codeplug_records.c) with a synthetic kind: tags, the
+ # live rule, writes that rename, make plain or meet a stale tag, unknown kinds, a full area, the mode record families
+ TESTS   += codeplugTagTest
+diff --git a/tests/host/pktKeysTest.c b/tests/host/pktKeysTest.c
+new file mode 100644
+index 0000000..a3a0871
+--- /dev/null
++++ b/tests/host/pktKeysTest.c
+@@ -0,0 +1,163 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// PACKET/P's settings as keys of the codeplug's settings area (core/ui/ui_pkt_keys.h, DM32-packet patch 0118) on a
++// simulated NOR flash: a sync writes every key from the settings and again writes nothing; the keys read back into
++// the settings; values a setting can't take (out of range, a string too long or not printable, a symbol not two
++// characters) read as absent; an empty string is a value; a sync that changes one setting writes one key
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "codeplug/codeplug.h"
++#include "codeplug/codeplug_kv.h"
++#include "codeplug/codeplug_keys.h"
++#include "storage/storage.h"
++#include "sim/sim_flash.h"
++#include "ui/ui_pkt_keys.h"
++
++static int failures, checks;
++#define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
++
++void storage_lock(void) {}
++void storage_unlock(void) {}
++
++#define FLASH_SIZE	0x200000u
++
++static const hal_flash_map_t map = {
++	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
++	.openfw_eeprom = 0, .openfw_flash = 0x020000u, .openfw_end = FLASH_SIZE,
++	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
++};
++
++static band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000, true } };
++
++const board_t board = { .name = "test", .bands = bands, .band_count = 2, .power_count = 9, .flash = &sim_flash };
++
++#define TABLES(X) X(ui_pkt_rows) X(ui_pkt_aprs_rows) X(ui_pkt_wps_rows) X(ui_pkt_clock_rows)
++
++static bool sync_all(const ui_pkt_keys_t *k)
++{
++	bool ok = true;
++#define S(t) ok = codeplug_keys_sync(t, UI_PKT_ROWS_N(t), k) && ok;
++	TABLES(S)
++#undef S
++	return ok;
++}
++
++static bool apply_all(ui_pkt_keys_t *k)
++{
++	bool changed = false;
++#define A(t) changed |= codeplug_keys_apply(t, UI_PKT_ROWS_N(t), k);
++	TABLES(A)
++#undef A
++	return changed;
++}
++
++static void sample(ui_pkt_keys_t *k)
++{
++	memset(k, 0, sizeof *k);
++	k->pkt_mode = 3;
++	k->pkt_ssid = 10;
++	k->usb_serial = 2;
++	k->pkt_hold_s = 60;
++	k->pkt_txdelay = 30;
++	k->pkt_persist = 63;
++	k->pkt_slot = 10;
++	k->pkt_frack_s = 4;
++	k->pkt_retry = 10;
++	k->pkt_maxframe = 4;
++	k->pkt_paclen = 128;
++	k->pkt_busy = 1;
++	strcpy(k->pkt_bbs, "GB7PKT-1");
++	k->aprs_mode = 1;
++	k->aprs_auto = true;
++	k->aprs_modem = 6;
++	k->aprs_power = 4;
++	k->aprs_txdelay = 30;
++	k->aprs_interval_s = 600;
++	k->aprs_smart = true;
++	strcpy(k->aprs_symbol, "/[");
++	k->aprs_digi = 2;
++	k->aprs_mute = true;
++	strcpy(k->chat_group, "CQ");
++	strcpy(k->wps_station, "GB7PKT V G4XYZ");
++	strcpy(k->wps_via, "C SIPBPQ");
++	strcpy(k->wps_app, "");
++	strcpy(k->wps_name, "Dave");
++	k->wps_keepalive_min = 10;
++	k->wps_sound = 1;
++	k->clock_tz_min = -300;
++	k->clock_dst = 2;
++	k->clock_gps = true;
++}
++
++static int str_key(uint16_t key, char *out, int cap)
++{
++	int n = codeplug_kv_get(key, out, (uint16_t)(cap - 1));
++	if (n >= 0 && n < cap)
++		out[n] = 0;
++	return n;
++}
++
++int main(void)
++{
++	sim_flash_create(FLASH_SIZE, &map);
++	CHECK(storage_init());
++	codeplug_init();
++
++	// A sync writes every key; a second writes nothing
++	ui_pkt_keys_t k, r;
++	sample(&k);
++	uint8_t s0 = codeplug_kv_serial();
++	CHECK(sync_all(&k));
++	CHECK(codeplug_kv_serial() != s0);
++	uint8_t s1 = codeplug_kv_serial();
++	CHECK(sync_all(&k));
++	CHECK(codeplug_kv_serial() == s1);
++	char buf[32];
++	CHECK(str_key(CODEPLUG_KEY_PKT_MAIL_BBS, buf, sizeof buf) == 8 && strcmp(buf, "GB7PKT-1") == 0);
++	CHECK(str_key(CODEPLUG_KEY_WPS_APP, buf, sizeof buf) == 0);	// "" is a value, not absent
++	CHECK(str_key(CODEPLUG_KEY_APRS_SYMBOL, buf, sizeof buf) == 2 && strcmp(buf, "/[") == 0);
++	uint8_t v[4];
++	CHECK(codeplug_kv_get(CODEPLUG_KEY_PKT_USB_SERIAL, v, sizeof v) == 1 && v[0] == 2);
++	CHECK(codeplug_kv_get(CODEPLUG_KEY_APRS_INTERVAL, v, sizeof v) == 2 && v[0] == (600 & 0xFF) && v[1] == 600 >> 8);
++	CHECK(codeplug_kv_get(CODEPLUG_KEY_CLOCK_TZ, v, sizeof v) == 2 && (int16_t)(v[0] | v[1] << 8) == -300);
++
++	// The keys read back into settings that differ
++	memset(&r, 0, sizeof r);
++	CHECK(apply_all(&r));
++	CHECK(memcmp(&r, &k, sizeof r) == 0);
++	CHECK(!apply_all(&r));		// nothing to change now
++
++	// One setting changed: one key written, the others kept
++	ui_pkt_keys_t k2 = k;
++	k2.pkt_paclen = 64;
++	strcpy(k2.wps_name, "Sue");
++	CHECK(sync_all(&k2));
++	r = k;
++	CHECK(apply_all(&r) && r.pkt_paclen == 64 && strcmp(r.wps_name, "Sue") == 0 && r.pkt_retry == 10);
++
++	// Values the settings can't take read as absent: the setting stays
++	uint8_t big = 200;
++	CHECK(codeplug_kv_set(CODEPLUG_KEY_PKT_PACLEN, &big, 1));	// above 128
++	uint8_t usb = 3;
++	CHECK(codeplug_kv_set(CODEPLUG_KEY_PKT_USB_SERIAL, &usb, 1));	// no such value
++	CHECK(codeplug_kv_set(CODEPLUG_KEY_PKT_MAIL_BBS, "GB7PKT-1234X", 12));	// 12 long: no room for the NUL
++	CHECK(codeplug_kv_set(CODEPLUG_KEY_WPS_NAME, "Su\x01", 3));	// not printable
++	CHECK(codeplug_kv_set(CODEPLUG_KEY_APRS_SYMBOL, "/", 1));	// a symbol is two characters
++	CHECK(codeplug_kv_set(CODEPLUG_KEY_APRS_CHAT_GROUP, "", 0));	// a group has at least one
++	uint8_t tz[2] = { 0x00, 0x04 };					// 1024 min: past +14 h
++	CHECK(codeplug_kv_set(CODEPLUG_KEY_CLOCK_TZ, tz, 2));
++	r = k2;
++	CHECK(!apply_all(&r));
++	CHECK(memcmp(&r, &k2, sizeof r) == 0);
++
++	// A shorter value of a wider field reads (a uint zero-extends), an empty string clears one
++	uint8_t one = 5;
++	CHECK(codeplug_kv_set(CODEPLUG_KEY_APRS_INTERVAL, &one, 1));
++	CHECK(codeplug_kv_set(CODEPLUG_KEY_PKT_MAIL_BBS, "", 0));
++	r = k2;
++	CHECK(apply_all(&r) && r.aprs_interval_s == 5 && r.pkt_bbs[0] == 0);
++
++	printf("pktKeysTest: %d checks, %d failed\n", checks, failures);
++	return failures != 0;
++}
