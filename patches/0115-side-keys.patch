@@ -1,0 +1,306 @@
+diff --git a/core/input/keyassign.c b/core/input/keyassign.c
+index 7fba96d..8b48161 100644
+--- a/core/input/keyassign.c
++++ b/core/input/keyassign.c
+@@ -20,6 +20,9 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
+ 	[KEYFN_VFO_TOGGLE] = ACT_VFO_TOGGLE,
+ 	[KEYFN_TALK_LABEL] = ACT_TALK_LABEL, [KEYFN_SCAN_SKIP] = ACT_SCAN_SKIP,
+ 	[KEYFN_MONITOR_TOGGLE] = ACT_MONITOR_TOGGLE, [KEYFN_SPLIT] = ACT_SPLIT,
++	[KEYFN_APRS_MODE] = ACT_APRS_MODE, [KEYFN_FRAMES] = ACT_FRAMES, [KEYFN_APRS_BEACON] = ACT_APRS_BEACON,
++	[KEYFN_PKT_TERM] = ACT_PKT_TERM, [KEYFN_PKT_MON] = ACT_PKT_MON, [KEYFN_APRS_MSGS] = ACT_APRS_MSGS,
++	[KEYFN_APRS_CHAT] = ACT_APRS_CHAT, [KEYFN_PKT_MAIL] = ACT_PKT_MAIL,
+ };
+ 
+ bool keyassign_allowed(uint8_t fn, bool hold)
+@@ -30,6 +33,12 @@ bool keyassign_allowed(uint8_t fn, bool hold)
+ 	if (fn == KEYFN_MONITOR_LATCH || fn == KEYFN_HEAR_ALL) {
+ 		return false;	// retired
+ 	}
++	if (fn > KEYFN_SPLIT && fn < KEYFN_PKT_FIRST) {
++		return false;	// unused numbers
++	}
++	if (fn >= KEYFN_PKT_FIRST) {	// the packet build's: on a press and a long press
++		return CONFIG_PKT && (fn != KEYFN_FRAMES || CONFIG_PKT_WPS) && (fn != KEYFN_APRS_CHAT || CONFIG_APRS_CHAT);
++	}
+ #if !CONFIG_FM_TX_TONES
+ 	if (fn == KEYFN_TONE_BURST) {
+ 		return false;
+diff --git a/core/input/keyassign.h b/core/input/keyassign.h
+index 32b5208..b4fdb54 100644
+--- a/core/input/keyassign.h
++++ b/core/input/keyassign.h
+@@ -44,6 +44,17 @@ typedef enum {
+ 	KEYFN_SCAN_SKIP,	// skip the channel that stopped the scan, until the scan stops
+ 	KEYFN_MONITOR_TOGGLE,	// latch the monitor on / off, as quick tile 5 does (FM: the squelch held open; DMR: digital monitor)
+ 	KEYFN_SPLIT,		// a duplex channel's repeat, talkaround, reverse in turn, for now (radio-features.md 6.3)
++	// DM32-packet's (CONFIG_PKT; user, 2026-12-11), from 200 so RadioFoundry's own appends never meet them; 23-199
++	// unused (not allowed). Each does the same on a press and a long press, on any screen
++	KEYFN_PKT_FIRST = 200,
++	KEYFN_APRS_MODE = KEYFN_PKT_FIRST,	// APRS mode Off <-> Hold (from Scan: Off)
++	KEYFN_FRAMES,		// open Frames (CONFIG_PKT_WPS)
++	KEYFN_APRS_BEACON,	// send the position now (Tools > Send APRS Beacon)
++	KEYFN_PKT_TERM,		// open Packet Terminal
++	KEYFN_PKT_MON,		// open Packet Monitor
++	KEYFN_APRS_MSGS,	// open APRS Messages
++	KEYFN_APRS_CHAT,	// open APRS Chat (CONFIG_APRS_CHAT; it turns APRS mode to Hold)
++	KEYFN_PKT_MAIL,		// open Packet Mail
+ 	KEYFN_COUNT
+ } keyfn_t;
+ 
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 6db4501..8c97e57 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2525,6 +2525,34 @@ void ui_app_key(const input_event_t *ev)
+ 		case ACT_SPLIT:
+ 			ui_split_key();
+ 			return;
++#if CONFIG_PKT
++		// DM32-packet's (keyassign.h KEYFN_APRS_MODE ...): what the main menu, Tools and quick tile 9 do
++		case ACT_APRS_MODE:
++			if (!ui_aprs_mode_toggle())
++				ui_toast(TR(WHY_APRS_NOT_IN_BUILD, "APRS: not in this build"));
++			return;
++		case ACT_APRS_BEACON:
++			ui_aprs_send_position();
++			return;
++#if CONFIG_PKT_WPS
++		case ACT_FRAMES:
++			if (stack[sp].scr != SCR_WPS && stack[sp].scr != SCR_WPS_SET)
++				ui_packet_frames_open();
++			return;
++#endif
++		case ACT_PKT_TERM:
++		case ACT_PKT_MON:
++		case ACT_APRS_MSGS:
++		case ACT_APRS_CHAT:
++		case ACT_PKT_MAIL: {
++			uint8_t scr = ev->action == ACT_PKT_TERM ? SCR_PKT_TERM : ev->action == ACT_PKT_MON ? SCR_PKT_MON :
++				      ev->action == ACT_APRS_MSGS ? SCR_MESSAGES :
++				      ev->action == ACT_PKT_MAIL ? SCR_PKT_MAIL : SCR_APRS_CHAT;
++			if (stack[sp].scr != scr)	// already on it: not a second copy
++				ui_push(scr, 0);
++			return;
++		}
++#endif
+ #if CONFIG_DUAL_WATCH
+ 		case ACT_DUAL_WATCH:
+ 			ui_dual_key();
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 25547c3..ccf3246 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -515,6 +515,18 @@ bool ui_aprs_mode_next(void)
+ 	return true;
+ }
+ 
++bool ui_aprs_mode_toggle(void)
++{
++	aprs_view_t v;
++	aprs_cfg_t c;
++	if (!ui_svc_aprs_view(&v) || !rf_send())
++		return false;
++	ui_svc_aprs_cfg(&c);
++	mode_apply(&c, &v, c.mode == APRS_MODE_OFF ? APRS_MODE_HOLD : APRS_MODE_OFF, false);
++	ui_svc_aprs_set_cfg(&c);
++	return true;
++}
++
+ void ui_aprs_send_position(void)
+ {
+ 	aprs_view_t v;
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 68a08a1..be7373e 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -7066,6 +7066,18 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
+ #if CONFIG_DUAL_WATCH
+ 					 KEYFN_AB, KEYFN_DUAL_WATCH,
+ #endif
++#if CONFIG_PKT
++	// DM32-packet's (keyassign.h, user 2026-12-11): APRS mode, then what the main menu and Tools open
++	KEYFN_APRS_MODE,
++#if CONFIG_PKT_WPS
++	KEYFN_FRAMES,
++#endif
++	KEYFN_PKT_MAIL, KEYFN_PKT_TERM, KEYFN_APRS_MSGS,
++#if CONFIG_APRS_CHAT
++	KEYFN_APRS_CHAT,
++#endif
++	KEYFN_APRS_BEACON, KEYFN_PKT_MON,
++#endif
+ };
+ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
+ 	TRN(KEYFN_VALUE_MONITOR, "Monitor"),
+@@ -7092,6 +7104,18 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
+ #if CONFIG_DUAL_WATCH
+ 					     TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),
+ #endif
++#if CONFIG_PKT
++	TRN(APRS_LABEL_APRS_MODE, "APRS mode"),
++#if CONFIG_PKT_WPS
++	TRX(WPS_TITLE, "Frames"),
++#endif
++	TRN(HUB_ROW_PACKET_MAIL, "Packet Mail"), TRN(HUB_ROW_PACKET_TERMINAL, "Packet Terminal"),
++	TRN(HUB_ROW_APRS_MESSAGES, "APRS Messages"),
++#if CONFIG_APRS_CHAT
++	TRN(HUB_ROW_APRS_CHAT, "APRS Chat"),
++#endif
++	TRN(TOOLS_ROW_SEND_APRS_BEACON, "Send APRS Beacon"), TRN(TOOLS_ROW_PACKET_MONITOR, "Packet Monitor"),
++#endif
+ };
+ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE,
+ #if DMR_KEYS
+@@ -7113,6 +7137,18 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE,
+ #if CONFIG_DUAL_WATCH
+ 					KEYFN_AB, KEYFN_DUAL_WATCH,
+ #endif
++#if CONFIG_PKT
++	// DM32-packet's (keyassign.h, user 2026-12-11): APRS mode, then what the main menu and Tools open
++	KEYFN_APRS_MODE,
++#if CONFIG_PKT_WPS
++	KEYFN_FRAMES,
++#endif
++	KEYFN_PKT_MAIL, KEYFN_PKT_TERM, KEYFN_APRS_MSGS,
++#if CONFIG_APRS_CHAT
++	KEYFN_APRS_CHAT,
++#endif
++	KEYFN_APRS_BEACON, KEYFN_PKT_MON,
++#endif
+ };
+ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
+ #if DMR_KEYS
+@@ -7138,6 +7174,18 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
+ #if CONFIG_DUAL_WATCH
+ 					    TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),
+ #endif
++#if CONFIG_PKT
++	TRN(APRS_LABEL_APRS_MODE, "APRS mode"),
++#if CONFIG_PKT_WPS
++	TRX(WPS_TITLE, "Frames"),
++#endif
++	TRN(HUB_ROW_PACKET_MAIL, "Packet Mail"), TRN(HUB_ROW_PACKET_TERMINAL, "Packet Terminal"),
++	TRN(HUB_ROW_APRS_MESSAGES, "APRS Messages"),
++#if CONFIG_APRS_CHAT
++	TRN(HUB_ROW_APRS_CHAT, "APRS Chat"),
++#endif
++	TRN(TOOLS_ROW_SEND_APRS_BEACON, "Send APRS Beacon"), TRN(TOOLS_ROW_PACKET_MONITOR, "Packet Monitor"),
++#endif
+ };
+ #endif
+ #if CONFIG_PKT
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 4b46699..59352bf 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -174,6 +174,8 @@ void ui_aprs_send_position(void);
+ // APRS mode's next state, Off -> Hold -> Scan -> Off (Scan skipped while KISS is on), with the toast the APRS page's
+ // row gives (quick tile 9 in the packet build). False: no APRS transmit path here
+ bool ui_aprs_mode_next(void);
++// APRS mode Off <-> Hold (from Scan: Off), the side key's (KEYFN_APRS_MODE); the same toasts. False: no APRS here
++bool ui_aprs_mode_toggle(void);
+ #if CONFIG_PKT_WPS
+ // The main menu's Frames (DM32-packet, ui_packet.c): its chats, or its settings while no station is set; the unread
+ // count
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index d61a553..046f664 100644
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -505,9 +505,14 @@ position in the list is its role. Each role has a press and a long press, and ea
+ | Scan skip (20) | SCAN_SKIP: what the scan action's "Skip channel for now" does, without the menu: the nuisance delete of the channel that stopped the scan, until the scan stops. Toast "Skipped until the scan stops", "Nothing to skip yet" when the radio has no channel to skip, "Not scanning" (and nothing else) when no scan is running. Allowed on a home key like Scan: it is a plain press or long press function | yes | yes |
+ | Monitor toggle (21) | MONITOR_TOGGLE: what quick tile 5 does, on one key: on an FM channel it latches the squelch open (status line MON) or closes it again; on a DMR channel it turns digital monitor on or off (toast "Digital monitor on" / "Digital monitor off"). It is not the Monitor key: that one still opens the squelch only while held, and the retired values 9 and 10 stay retired. Allowed on a home key like Scan: it is a plain press or long press function, and works in the VFO too | yes | yes |
+ | Talkaround/Rev (22) | SPLIT: on a duplex channel, repeat, talkaround, reverse (FM only) and round again, for now ([radio-features.md](radio-features.md) 6.3). Toast DIR, RVS, RPT, the status strip's word (DIR or RVS). "Not used here" on a simplex channel and in the VFO; nothing while transmitting. Never saved: when it is the only temporary change Home's hint is the normal one and Hold OK says "Nothing to save". Allowed on a home key | yes | yes |
++| APRS mode (200) | APRS_MODE, packet build only (`CONFIG_PKT`): APRS mode Off <-> Hold (from Scan: Off), with the APRS page's toasts ("APRS mode on: Home shows it", "Set your callsign first" ...). Quick tile 9 steps Off, Hold, Scan | yes | yes |
++| Frames (201) | FRAMES (`CONFIG_PKT_WPS`): opens Frames as the main menu's row does (its settings while no station is set); nothing on Frames' own screen | yes | yes |
++| Send APRS Beacon (202) | APRS_BEACON (`CONFIG_PKT`): sends the position now, as Tools > Send APRS Beacon, with its toasts | yes | yes |
++| Packet Terminal (203), Packet Monitor (204), APRS Messages (205), APRS Chat (206, `CONFIG_APRS_CHAT`), Packet Mail (207) | PKT_TERM, PKT_MON, APRS_MSGS, APRS_CHAT, PKT_MAIL (`CONFIG_PKT`): open that screen from any screen; nothing when it is already open (no second copy). APRS Chat turns APRS mode to Hold on opening, as from the main menu | yes | yes |
+ 
+ POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, SPLIT, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE and TALK_LABEL do the same on a press and a long
+-press and work on any screen. LOCK also gets through while the keys are locked, to unlock them. TALK_TARGET opens the picker on
++press and work on any screen, as do the packet build's (200-207). Values 23-199 are unused and never allowed: the packet build's start at 200 so
++RadioFoundry's own appends never meet them. LOCK also gets through while the keys are locked, to unlock them. TALK_TARGET opens the picker on
+ a long press too. A monitor key given a press of its own loses its hold: its long press is nothing until set. A Monitor press with a hold
+ function: the input engine sends DOWN, the LONG (value 1) at the threshold and UP (value 1 when the LONG ran); the
+ radio core then doesn't toggle digital monitor (RREQ_MONITOR 2), and the UI drops the LONG on FM.
+diff --git a/hal/hal_input.h b/hal/hal_input.h
+index b31e62f..b4a58fe 100644
+--- a/hal/hal_input.h
++++ b/hal/hal_input.h
+@@ -29,6 +29,9 @@ typedef enum {
+ 	ACT_SCAN_SKIP,		// skip the channel that stopped the scan, until the scan stops (a side key function)
+ 	ACT_MONITOR_TOGGLE,	// latch the monitor on / off, as quick tile 5 does (a side key function)
+ 	ACT_SPLIT,		// repeat, talkaround, reverse in turn on a duplex channel (a side key function)
++	// DM32-packet's side key functions (KEYFN_APRS_MODE ...): APRS mode Off / Hold, then screens and actions the main
++	// menu and Tools have
++	ACT_APRS_MODE, ACT_FRAMES, ACT_APRS_BEACON, ACT_PKT_TERM, ACT_PKT_MON, ACT_APRS_MSGS, ACT_APRS_CHAT, ACT_PKT_MAIL,
+ 	// A home key with a function set (board.home_keys, keyassign.h): the UI turns it into that function on Home and
+ 	// back into the key's own action elsewhere. The gesture says press or long press
+ 	ACT_HOME_KEY_1, ACT_HOME_KEY_2, ACT_HOME_KEY_3, ACT_HOME_KEY_4,
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 46db297..134c9b6 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -854,6 +854,13 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
+ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bright 9 expect:shows=Hold \
+ 	9 expect:shows=Off back ok 9 2 2 expect:shows=Terminal back back back \
+ 	quick 9 expect:shows=Hold 9 expect:shows=Scan 9 expect:shows=Off
++# The packet build's side key functions (TODO 17): each opens its screen from Home, once (pressed again on it: no
++# second copy); APRS mode Off <-> Hold; Frames with no station: its settings
++SIDEKEY_STEPS := termkey expect:screen=packet-terminal termkey back expect:screen=home \
++	mailkey expect:screen=packet-mail back msgskey expect:screen=messages back \
++	pmonkey expect:screen=packet-monitor back frameskey expect:screen=wps-settings back \
++	beaconkey expect:screen=home aprskey quick expect:shows=Hold back aprskey quick expect:shows=Off back \
++	chatkey expect:screen=chat back
+ # Settings > Packet > Default mode steps through every mode in order, and back (a step by value went 9600CI -> 9600GI
+ # -> 9600CI, the two 9600 modes only)
+ PKT_MODE_STEPS := chpkt:2,3 down ok 9 2 expect:shows=9600CI \
+@@ -879,6 +886,7 @@ run: run-packet-ui
+ run-packet-ui: uiSimPkt
+ 	./uiSimPkt --geom 240x320 --script "$(MENU_STEPS)"
+ 	./uiSimPkt --geom 240x320 --script "$(QUICK_APRS_STEPS)"
++	./uiSimPkt --geom 240x320 --script "$(SIDEKEY_STEPS)"
+ 	./uiSimPkt --geom 240x320 --script "$(PKT_MODE_STEPS)"
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"
+diff --git a/tests/host/keyassignTest.c b/tests/host/keyassignTest.c
+index 4755a1a..4b37139 100644
+--- a/tests/host/keyassignTest.c
++++ b/tests/host/keyassignTest.c
+@@ -159,7 +159,11 @@ static void test_toggles(void)
+ 	// Stored in the codeplug's slots: append only, so every value that shipped keeps its number
+ 	CHECK(KEYFN_DEFAULT == 0 && KEYFN_NONE == 1 && KEYFN_MONITOR == 2 && KEYFN_TALK_TARGET == 3 &&
+ 	      KEYFN_POWER == 4 && KEYFN_ZONE_UP == 5 && KEYFN_ZONE_DOWN == 6 && KEYFN_SCAN == 7 && KEYFN_EMERGENCY == 8);
+-	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_COUNT == 23);
++	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_SPLIT == 22);
++	// DM32-packet's from 200 (a byte in layout 2), 23-199 unused and never allowed
++	CHECK(KEYFN_PKT_FIRST == 200 && KEYFN_APRS_MODE == 200 && KEYFN_PKT_MAIL == 207 && KEYFN_COUNT == 208);
++	CHECK(!keyassign_allowed(23, false) && !keyassign_allowed(199, true));
++	CHECK(keyassign_allowed(KEYFN_PKT_TERM, false) == (bool)CONFIG_PKT && keyassign_allowed(KEYFN_PKT_TERM, true) == (bool)CONFIG_PKT);
+ 	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+ 		uint16_t s[KEYASSIGN_SLOTS] = { 0 };
+ 		CHECK(t[i].fn == t[i].value);
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 31b1f37..3404aee 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -3588,6 +3588,10 @@ static const struct { const char *name; uint8_t action; } keys[] = {
+ 	{ "skipkey", ACT_SCAN_SKIP },
+ 	{ "monkey", ACT_MONITOR_TOGGLE },
+ 	{ "splitkey", ACT_SPLIT },
++	// DM32-packet's (keyassign.h KEYFN_APRS_MODE ...)
++	{ "aprskey", ACT_APRS_MODE }, { "frameskey", ACT_FRAMES }, { "beaconkey", ACT_APRS_BEACON },
++	{ "termkey", ACT_PKT_TERM }, { "pmonkey", ACT_PKT_MON }, { "msgskey", ACT_APRS_MSGS },
++	{ "chatkey", ACT_APRS_CHAT }, { "mailkey", ACT_PKT_MAIL },
+ 	{ "volkey", ACT_VOLUME },
+ 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
+ 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
+@@ -3597,7 +3601,8 @@ static bool on_map(uint8_t action, bool lng)
+ {
+ 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
+ 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
+-	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_SPLIT)
++	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_SPLIT ||
++	    (action >= ACT_APRS_MODE && action <= ACT_PKT_MAIL))	// DM32-packet's
+ 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
+ 		// is the case the key lock needs on it
+ 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;

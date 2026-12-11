@@ -1,0 +1,199 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 118b9e6..3549f1d 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -17,6 +17,7 @@
+ #include "pkt/pkt_gfsk.h"
+ #include "pkt/pkt_g3ruh.h"
+ #include "pkt/pkt_mode.h"
++#include "pkt/ax25_link.h"
+ #include "hal_baseband.h"
+ #endif
+ #include "hal_dtmf.h"
+@@ -3548,6 +3549,8 @@ static void data_init(radio_sm_t *sm)
+ #endif
+ }
+ 
++static bool power_off_pending(const radio_sm_t *sm);	// below, with power_off_request
++
+ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
+ {
+ 	const channel_t *ch = &sm->view.ch;
+@@ -3605,8 +3608,9 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
+ 	zone_share_tick(now_ms);
+ #endif
+ 	data_save_settings(now_ms);
+-	if (sm->power_off_req && sm->power_off_busy) {
+-		sm->power_off_busy = dmrDataServicePowerOff();	// ARS deregistration, until it has gone out
++	if (sm->power_off_req && sm->power_off_dereg) {
++		sm->power_off_dereg = dmrDataServicePowerOff();	// ARS deregistration, until it has gone out
++		sm->power_off_busy = power_off_pending(sm);
+ 	}
+ #if CONFIG_DMR_IP_GATEWAY
+ 	// the setting in force (data_save_settings above follows it); on a system with an IP gateway, that gateway
+@@ -10237,12 +10241,25 @@ static void hs_power_request(radio_sm_t *sm, const radio_req_t *req)
+ }
+ #endif
+ 
++static bool power_off_pending(const radio_sm_t *sm)
++{
++#if CONFIG_PKT
++	if (sm->power_off_l2)
++		return true;
++#endif
++	return sm->power_off_dereg;
++}
++
+ static void power_off_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ {
+ 	if (req->arg != 0) {
+ 		// Still running after all (auto power off with the knob on): back to normal, registration kept
+ 		sm->power_off_req = false;
+ 		sm->power_off_busy = false;
++		sm->power_off_dereg = false;
++#if CONFIG_PKT
++		sm->power_off_l2 = false;	// the link it ended stays ended
++#endif
+ #if CONFIG_DMR_DATA_CORE
+ 		dmrDataServicePowerOffCanceled();
+ #endif
+@@ -10260,7 +10277,18 @@ static void power_off_request(radio_sm_t *sm, const radio_req_t *req, uint32_t n
+ 	(void)now_ms;
+ #endif
+ 	sm->power_off_req = true;
+-	sm->power_off_busy = CONFIG_DMR_DATA_CORE;	// data_tick clears it once the deregistration is out
++	sm->power_off_dereg = CONFIG_DMR_DATA_CORE;	// data_tick clears it once the deregistration is out
++#if CONFIG_PKT
++	// A connected link (Frames, Mail, Terminal; DM32-packet, user 2026-12-10): DISC now, so the node ends it at once
++	// instead of timing it out (minutes of retries, and WPS showing us online). Done when the link is down: the UA
++	// came, or its own retries gave up; app.c's POWER_OFF_DEREG_MS caps the wait either way
++	static aprs_l2_view_t lv;	// big for this frame; the radio task only
++	aprs_l2_view(&lv);
++	sm->power_off_l2 = lv.state != AX25_DISCONNECTED;
++	if (sm->power_off_l2)
++		aprs_l2_disconnect(now_ms);
++#endif
++	sm->power_off_busy = power_off_pending(sm);
+ }
+ 
+ static void reload_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
+@@ -10978,6 +11006,16 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+ #endif
+ #if CONFIG_APRS
+ 	aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
++#endif
++#if CONFIG_PKT
++	if (sm->power_off_req && sm->power_off_l2) {	// switching off: the link's DISC answered (or given up on)?
++		static aprs_l2_view_t lv;
++		aprs_l2_view(&lv);
++		if (lv.state == AX25_DISCONNECTED) {
++			sm->power_off_l2 = false;
++			sm->power_off_busy = power_off_pending(sm);
++		}
++	}
+ #endif
+ 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
+ 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+index 516b4a9..604a50d 100644
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -473,7 +473,11 @@ typedef struct {
+ 	uint8_t detour_why;		// the return asked: RADIO_DETOUR_WHY_*
+ #endif
+ 	bool power_off_req;		// RREQ_POWER_OFF seen
+-	bool power_off_busy;		// still sending what has to go out before the supply drops
++	bool power_off_busy;		// still sending what has to go out before the supply drops: either below
++	bool power_off_dereg;		// the ARS deregistration still to go out
++#if CONFIG_PKT
++	bool power_off_l2;		// the connected link's DISC sent, not yet answered (DM32-packet)
++#endif
+ #if CONFIG_DMR
+ 	uint8_t dmr_wake_admits;	// the stack's wake_admits at the last tick (the permit tone for a short press)
+ 	uint8_t dmr_permit_seq;		// the stack's permit_seq at the last tick (the permit tone before keying)
+diff --git a/docs/spec/gotchas.md b/docs/spec/gotchas.md
+index 5b677d1..cf6d8d4 100644
+--- a/docs/spec/gotchas.md
++++ b/docs/spec/gotchas.md
+@@ -520,6 +520,10 @@ refresh time in 30-minute units; 0 means no refresh expected; no octet means the
+ **7.4 Power-off deregistration needs time on air.** Hold the power-off screen up to 3 s until the deregistration is on
+ air (listen before talk can hold it); a supply cut can't do it. Tests: `testArsPowerOff`
+ (dmrDataServiceTest), `test_power_off_ars` (radioCoreTest).
++The packet build (DM32-packet) uses the same wait for a connected AX.25 link (Frames, Mail, Terminal): RREQ_POWER_OFF
++sends DISC, and the radio core stays busy (`power_off_l2`) until the link is down, the UA in or its retries given up,
++3 s at most. Without it the node times the link out (minutes of T1 retries; WPS shows the station online until then).
++Test: `test_power_off_disc` (aprsRadioTestPkt).
+ 
+ **7.5 Settings without a reset.** Old builds reused spare settings bits and struct tail padding (with a static size
+ assertion) to add fields without wiping user settings; where the layout couldn't absorb them the settings magic was
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index c109481..539e803 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2013,6 +2013,56 @@ static void test_packet_stations(void)
+ 	CHECK(aprs_pkt_stations(s, 13, now) == 1);
+ }
+ 
++#if CONFIG_PKT
++// Switching off with a connected link (DM32-packet, TODO 18): RREQ_POWER_OFF sends DISC and the radio core stays busy
++// (app.c's power_off waits, POWER_OFF_DEREG_MS at most) until the link is down: the peer's UA ends it. With no link
++// nothing waits for one
++static void l2_peer_frame(const char *from, uint8_t control)
++{
++	aprs_l2_view_t lv;
++	aprs_l2_view(&lv);
++	char hdr[40];
++	snprintf(hdr, sizeof hdr, "%s>%s:", from, lv.me);
++	ax25_frame_t f;
++	uint8_t buf[AX25_FRAME_MAX];
++	CHECK(ax25_from_tnc2(hdr, strlen(hdr), &f));
++	f.dst.h = true;
++	f.control = control;
++	size_t fl = ax25_encode(&f, buf, sizeof(buf)) - 1u;	// no PID on a U frame
++	aprs_rx_frame(buf, fl, now);
++}
++
++static void test_power_off_disc(void)
++{
++	reset();
++	aprs_set_test_call("Q1TST");
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = 3;
++	radio_sm_init(&sm, now);
++	run(1000);
++	req(RREQ_POWER_OFF, 0);		// no link: none to wait for
++	CHECK(!sm.power_off_l2);
++	req(RREQ_POWER_OFF, 1);
++	aprs_l2_accept(true);
++	l2_peer_frame("Q1ABC-2", 0x3F);	// SABM, P: Q1ABC-2 connects
++	run(1000);
++	aprs_l2_view_t lv;
++	aprs_l2_view(&lv);
++	CHECK(lv.state == AX25_CONNECTED);
++	req(RREQ_POWER_OFF, 0);
++	aprs_l2_view(&lv);
++	CHECK(sm.power_off_l2 && sm.power_off_busy && lv.state == AX25_AWAITING_RELEASE);	// our DISC out
++	run(500);
++	CHECK(sm.power_off_busy);	// no answer yet
++	l2_peer_frame("Q1ABC-2", 0x73);	// UA, F
++	run(200);
++	aprs_l2_view(&lv);
++	CHECK(lv.state == AX25_DISCONNECTED && !sm.power_off_l2 && sm.power_off_busy == sm.power_off_dereg);
++	req(RREQ_POWER_OFF, 1);		// the knob on after all: back to normal
++	CHECK(!sm.power_off_req && !sm.power_off_busy);
++}
++#endif
++
+ // The stations APRS messages went to (aprs_msg_recent, DM32-packet): newest first, each once, the oldest dropped past
+ // APRS_MSG_RECENT, saved with the settings and back after a restart
+ // USB serial on Terminal (the Packet menu): the serial port's own TNC2-like terminal. What is typed opens it with no
+@@ -4384,6 +4434,9 @@ int main(void)
+ 	test_packet_qpsk_diag();
+ #endif
+ 	test_packet_stations();
++#if CONFIG_PKT
++	test_power_off_disc();
++#endif
+ 	test_msg_recent();
+ 	test_serial_terminal_mode();
+ 	test_radio_terminal_commands();
