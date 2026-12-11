@@ -2,8 +2,9 @@
 <!-- Copyright (c) 2026 The PACKET/P Authors -->
 # DM32-packet: next work
 
-Items 1-5 done 2026-12-07 (patches 0031-0035; docs/CONNECTED-PACKET-PLAN.md "The user's list"): simulator and
-host tests only, not yet checked on the radio. Add items below.
+Open, in the user's order of preference (2026-12-11): 20, 17, 18, 19, 16, 21. Also still to test: 10 (Dire Wolf and a
+stock NinoTNC). Done and removed items keep their numbers. Items 1-5 done 2026-12-07 (patches 0031-0035;
+docs/CONNECTED-PACKET-PLAN.md "The user's list"). Add items below.
 
 1. *(done, patch 0031)* **Packet menu: link settings in a submenu.** Tools > Packet gets a "Link settings" row (the last one) holding
    FRACK, RETRY, MAXFRAME and PACLEN. Packet drops from 15 rows to 12, numbered by RadioFoundry's rule: 1-9, then 0
@@ -26,7 +27,9 @@ host tests only, not yet checked on the radio. Add items below.
    list values), show the user's style, baud + modulation + I for IL2P: `9600CI` (C4FSK 9600 IL2P), `4800GI` (GFSK 4800 IL2P),
    `3600QI` (QPSK 3600 IL2P), `1200AI` (AFSK 1200 IL2P), `1200A` (AFSK 1200 AX.25). The NinoTNC material in ref/ names modes in full
    ("9600 GFSK IL2Pc", "300 AFSK AX.25"), no compact form, so these are new. The serial terminal's MODE command takes the new names as well as today's.
-6. *(done, patch 0039, checked on the radio 2026-12-07)* **APRS and Packet in the main menu.** Move APRS and Packet out of Tools into the main menu (the hub), above Tools
+6. *(done, patch 0039, checked on the radio 2026-12-07; replaced by patch 0113's layout, 2026-12-11: APRS and Packet
+   are Settings' first rows, the main menu Frames, Packet Mail, Packet Terminal, APRS Messages, APRS Chat ...)*
+   **APRS and Packet in the main menu.** Move APRS and Packet out of Tools into the main menu (the hub), above Tools
    (user, 2026-12-07). Do it with the next rebuild and flash.
 7. *(done, patch 0039, checked on the radio in all five modes 2026-12-07)* **LED: green on receive in the baseband modes (9600CI, 4800GI).** Patch 0033 lights it from the FM squelch, but the
    baseband modes let go of the FM receiver (pkt_air_rx_service), so the radio never enters RS_RX there: no green on
@@ -48,7 +51,8 @@ host tests only, not yet checked on the radio. Add items below.
    detector on the provider's samples now counts the preamble every 10 ms (air_rx_counts_t.idle_tone, 0045). Against
    the hat with a 2.5 s preamble, the radio held its frame until the hat finished in 16 of 16 tries.
 
-10. *(done in simulation, patch 0061 on branch g3ruh, 2026-12-08; on air to do)* **9600 GFSK AX.25 (G3RUH, NinoTNC
+10. *(done, patch 0062 (made as 0061 on branch g3ruh); on air against the hat 10/10, 2026-12-09; still to check
+    against Dire Wolf and a stock NinoTNC)* **9600 GFSK AX.25 (G3RUH, NinoTNC
     mode 0, pdn-soundmodem's fsk9600, "9600G")** (user, 2026-12-08). The modulation is mode 2's (9600 baud, BT 0.5,
     +-3 kHz: the 24 kHz receive copy and the FM-keyed modulator, patch 0052); what it adds is the framing: AX.25 HDLC,
     NRZI and the x¹⁷+x¹²+1 scrambler (src/pkt/pkt_g3ruh.c, on RadioFoundry's hdlc.c). Transmit: a TXDELAY of flags
@@ -70,12 +74,7 @@ host tests only, not yet checked on the radio. Add items below.
     channel (hat 0.2.5) and noise as busy 43 % of the time, holding its frames 20-25 s (hat 0.2.6). Now 10/10
     replies, median 1.9 s, no link retries. Still to check: Dire Wolf and a stock NinoTNC; the hat once went deaf for
     about 13 s until its next transmission (ADF7021 AFC suspected, PACKET-HS-7021 docs/PLAN.md).
-11. **Plan only: framing chosen separately from the modulation** (user, 2026-12-08: "toggle IL2P and CRC separately to
-    the mode"). NinoTNC bundles the framing into each mode number (0 = 9600 GFSK AX.25, 2 = 9600 GFSK IL2Pc, 6 / 7 =
-    1200 AFSK AX.25 / IL2Pc ...) and has no separate switch. Idea: a modulation (9600 GFSK, 4800 GFSK, 9600 C4FSK,
-    3600 QPSK, 1200 AFSK) plus a framing (AX.25 HDLC, IL2P, IL2P+CRC) per channel, with the NinoTNC numbers and SETHW
-    mapping onto the pairs they define. To plan: which pairs make sense (C4FSK's sync word assumes IL2P; G3RUH's
-    scrambler goes with HDLC), the names, the settings layout and SETHW.
+11. *(removed by the user, 2026-12-11)* Framing chosen separately from the modulation.
 12. *(done, patch 0055, 2026-12-08)* **19.2K C4FSK IL2Pc (NinoTNC mode 1) on the DM-32 ("19200CI").** Transmit: the
     FM-keyed soft modulator at 9600 symbols/s, BT 0.6, 3.3 kHz outer (the bias DAC's ceiling). Receive: the soft modem
     cost too much CPU at 9600 symbols/s, so pkt_gfsk got a 4-level mode on the 24 kHz copy: each level tracked from
@@ -102,18 +101,30 @@ host tests only, not yet checked on the radio. Add items below.
     contiguous taps (the CPU manages about one instruction in 4-5 cycles here). Cheap FSK receive needs fewer
     operations a sample: timing recovery at the symbol instants only (interpolate there, a Gardner-style detector) instead of 4 filtered points a sample.
 
-15. **Packet detector: record, then try every decoder** (user, 2026-12-09). A mode that records a burst heard on the
-    channel (the receive copy: the 24 kHz baseband tap and the FM audio) and runs it through every receiver the radio
-    has (9600G, 9600GI, 19200CI, 9600CI, 4800GI, 3600QI, 1200AI, 1200A), then shows which ones decoded it and the
-    frame: for finding out what an unknown station is sending, like pdn-soundmodem's MultiDecode does on a recording.
-    To plan: where the recording lives (RAM is short: a second of 24 kHz 16-bit samples is 48 KB, so a short capture,
-    8-bit samples, or replay from the modem SRAM / the codec window), whether the receivers can run faster than real
-    time on the CK803S (the FSK ones cost 15-43 % of the CPU live), the screen, and a debug-link command to fetch the
-    capture.
+15. *(removed by the user, 2026-12-11)* Packet detector: record a burst, then try every decoder.
 16. **NET/ROM and INP3 node** (user, 2026-12-09; not immediately). Notes, M0LTE's code, RAM estimates and options in
     docs/NETROM-PLAN.md.
+17. **APRS mode on a side key** (user, 2026-12-11; second in the order of preference). Settings > Keys gets an
+    "APRS mode" function, so a side key turns it Off <-> Hold in one press. Needs a key function in `core/input/keyassign` (its settings field and
+    the codeplug's), the key menu's rows and translations. For now APRS mode is quick settings tile 9 (`*` 9: Off,
+    Hold, Scan; patch 0114), and APRS Chat turns it to Hold when opened.
+18. **A clean disconnect at power-off** (user, 2026-12-10). A connected link (Frames, Mail, Terminal) sends DISC
+    before the power latch drops, instead of leaving the node to time it out (minutes of T1 retries; WPS shows us
+    online until then). The DM-32's knob is read on a GPIO and `power_off()` (core/app/app.c) already waits up to 3 s
+    (`POWER_OFF_DEREG_MS`) for DMR's ARS deregistration: a step of its own beside that, let go at the UA or after about
+    2 s. Details in docs/WHATSPAC-PLAN.md, "Later".
+19. **Rename WhatsPac to Frames in the code** (user, 2026-12-11). Users see "Frames" since patch 0112; files, config,
+    settings fields, translation keys, screen names, the debug command and the uiSim words still say WhatsPac / WPS.
+    The list is in docs/WHATSPAC-PLAN.md, "The name: Frames". The protocol layer (`pkt_wps*`) may keep its name.
+20. **Screenshots out of date** (2026-12-11). `docs/screens/p7_*` show the menus before patch 0113 (APRS 6, Packet 7)
+    and the name WhatsPac; the serial chat client's renders (build/cterm-renders) predate Home, the numbered status bar
+    and FRAMES. Render them again from uiSimPkt.
+21. **Translation check** (`tools/i18n.py --check`, 2026-12-11). It fails on: Chinese glyphs missing from the radio's
+    font (邮 "Mail", 终 "Terminal", and others: 链, 私, 早, 序; `tools/cjkfont.py` needs an outline font whose license
+    allows embedding); "{Request acknowledgment|Request ack}" translated without its alternates (es, fr, it, zh); and
+    spacing: fr ": put in order" (patch 0110) and zh "Chat: ". CI doesn't run the check, so none of it fails a build.
 
-Patch 0039 notes. Main menu: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
+Patch 0039 notes (the main menu has changed since: patch 0113, docs/WHATSPAC-PLAN.md). Main menu then: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
 (gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the
 baseband modes from the decoders' DCD, held 250 ms (0039 also used the signal strength, -114 dBm or more; with an
 antenna two radios read -103 to -107 dBm of broadband noise on 438.800 and the LED stayed on, so 0049 made it DCD

@@ -35,8 +35,8 @@ IMAGE=ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b
 # debug link or Settings > Clock; 24 hours, a time zone and daylight saving; not shown in the status bar (user)
 # WhatsPac (CONFIG_PKT_WPS, patch 0105, docs/WHATSPAC-PLAN.md): a WPS session on the connected-mode link, driven over
 # the debug link until its screens come (plan phase 5)
-# The serial chat client (CONFIG_PKT_CHAT_TERM, patch 0111): WhatsPac and APRS Chat on the USB serial port, CHAT at the
-# TNC prompt; plain ASCII or ANSI with a status bar
+# The serial chat client (CONFIG_PKT_CHAT_TERM, patch 0111): Frames (WhatsPac) or APRS Chat on the USB serial port,
+# FRAMES or ACHAT at the TNC prompt; plain ASCII or ANSI with a status bar
 # No codec host (patch 0073): DMR voice off, the stock codec's 83 KB RAM window given back to the image (75 KB of it
 # usable: the top 8 KB is the flashing stub's load span); DMR data, APRS over DMR and the packet modes unchanged
 CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_ES=n CONFIG_DUAL_WATCH=n CONFIG_STUB_ENTRY=y \

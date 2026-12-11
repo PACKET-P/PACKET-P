@@ -198,6 +198,19 @@ int main(void)
 	pkt_wchat_poll(&w, false, now += 100);
 	CHECK(!pkt_wchat_open_now(&w) && f.saves == s0 + 1 && f.saved.lm == 1796941000);
 
+	// After a power-on the directory is empty (RAM only) while the kept lcts says the list is current: the login asks
+	// for the whole list (lcts 0), or WPS would send no names
+	static pkt_wchat_t w2;
+	pkt_wchat_init(&w2, &ops, NULL);
+	pkt_wps_base_t b2 = { 0 };
+	b2.lcts = 1796930000000;
+	b2.ch[0].cid = 1;
+	b2.nch = 1;
+	CHECK(pkt_wchat_open(&w2, "M0BPQ", "WPS", "T3EST-7", "Tester", &b2, now) && w2.wps.base.lcts == 0);
+	// With the directory (this session's): the kept stamp goes as it was
+	CHECK(w.ndir == 15 && pkt_wchat_open(&w, "M0BPQ", "WPS", "T3EST-7", "Tester", &b2, now) &&
+	      w.wps.base.lcts == 1796930000000);
+
 	printf("test_wpschat: %d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

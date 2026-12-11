@@ -1,0 +1,380 @@
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index ac59186..a8a64cd 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -310,8 +310,8 @@ void aprs_host_radio_command(const char *line)
+ 	// The serial port's own commands, the monitor (Packet > Monitor on the radio), and the settings the link runs on
+ 	// (the PACKET channel's mode, Packet settings: user, 2026-12-10)
+ 	const char *param = pkt_term_param(w);
+-	if (word_is(w, n, "QUIT", 4) || word_is(w, n, "EXIT", 4) || word_is(w, n, "KISS", 4) ||
+-	    word_is(w, n, "WPS", 3) || word_is(w, n, "WHATSPAC", 5) || word_is(w, n, "ACHAT", 5) || word_is(w, n, "APRSCHAT", 5)) {
++	if (word_is(w, n, "QUIT", 4) || word_is(w, n, "EXIT", 4) || word_is(w, n, "KISS", 4) || word_is(w, n, "WPS", 3) ||
++	    word_is(w, n, "FRAMES", 5) || word_is(w, n, "ACHAT", 5) || word_is(w, n, "APRSCHAT", 5)) {
+ 		aprs_l2_note("?Serial port only\r", 18);
+ 	} else if (word_is(w, n, "MONITOR", 3)) {
+ 		aprs_l2_note("?Use Packet > Monitor\r", 22);
+diff --git a/core/aprs/aprs_host.h b/core/aprs/aprs_host.h
+index 0003fdc..b21a409 100644
+--- a/core/aprs/aprs_host.h
++++ b/core/aprs/aprs_host.h
+@@ -25,9 +25,9 @@ void aprs_host_radio_command(const char *line);
+ // What goes out on the port: the serial terminal's text first (CONFIG_PKT), then aprs_host_output's KISS frames
+ size_t aprs_host_port_output(uint8_t *out, size_t max);
+ #if CONFIG_PKT_CHAT_TERM
+-// The serial chat client's side of the port (WPS or ACHAT at the terminal's prompt; core/ui/ui_chatterm.c runs it on the UI
+-// task). The host link task puts what is typed in and takes the client's text out; one writer each side
+-uint32_t aprs_host_chat_opens(void);			// counts WPS/ACHATs; the client is on while it differs from closes
++// The serial chat client's side of the port (FRAMES or ACHAT at the terminal's prompt; core/ui/ui_chatterm.c runs it
++// on the UI task). The host link task puts what is typed in and takes the client's text out; one writer each side
++uint32_t aprs_host_chat_opens(void);			// counts FRAMES/ACHATs; the client is on while it differs from closes
+ uint8_t aprs_host_chat_source(void);			// the last one's: PKT_TERM_CHAT_WPS or _APRS
+ void aprs_host_chat_closed(uint32_t opens);		// the client quit (UI task): the TNC prompt comes back
+ size_t aprs_host_chat_input(uint8_t *out, size_t max);	// what was typed (UI task)
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index d284cb0..f76451c 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -6569,8 +6569,8 @@ msgstr "Todos"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TITLE_SETTINGS"
+-msgid "WhatsPac settings"
+-msgstr "Ajustes de WhatsPac"
++msgid "Frames settings"
++msgstr "Ajustes de Frames"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TOAST_LATE"
+@@ -6589,13 +6589,13 @@ msgstr " en #"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_FROM"
+-msgid "WhatsPac from "
+-msgstr "WhatsPac de "
++msgid "Frames from "
++msgstr "Frames de "
+ 
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_SET_STATION"
+-msgid "Set the WhatsPac station"
+-msgstr "Configura la estación WhatsPac"
++msgid "Set the Frames station"
++msgstr "Configura la estación Frames"
+ 
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_NO_CALL"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index d61ad71..4a09654 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -6569,8 +6569,8 @@ msgstr "Tous"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TITLE_SETTINGS"
+-msgid "WhatsPac settings"
+-msgstr "Réglages WhatsPac"
++msgid "Frames settings"
++msgstr "Réglages Frames"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TOAST_LATE"
+@@ -6589,13 +6589,13 @@ msgstr " dans #"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_FROM"
+-msgid "WhatsPac from "
+-msgstr "WhatsPac de "
++msgid "Frames from "
++msgstr "Frames de "
+ 
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_SET_STATION"
+-msgid "Set the WhatsPac station"
+-msgstr "Réglez la station WhatsPac"
++msgid "Set the Frames station"
++msgstr "Réglez la station Frames"
+ 
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_NO_CALL"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 7bbdc88..816d107 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -6569,8 +6569,8 @@ msgstr "Tutti"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TITLE_SETTINGS"
+-msgid "WhatsPac settings"
+-msgstr "Impostazioni WhatsPac"
++msgid "Frames settings"
++msgstr "Impostazioni Frames"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TOAST_LATE"
+@@ -6589,13 +6589,13 @@ msgstr " in #"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_FROM"
+-msgid "WhatsPac from "
+-msgstr "WhatsPac da "
++msgid "Frames from "
++msgstr "Frames da "
+ 
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_SET_STATION"
+-msgid "Set the WhatsPac station"
+-msgstr "Imposta la stazione WhatsPac"
++msgid "Set the Frames station"
++msgstr "Imposta la stazione Frames"
+ 
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_NO_CALL"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 20a43e6..d63049e 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -6571,8 +6571,8 @@ msgstr "全部"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TITLE_SETTINGS"
+-msgid "WhatsPac settings"
+-msgstr "WhatsPac 设置"
++msgid "Frames settings"
++msgstr "Frames 设置"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_TOAST_LATE"
+@@ -6591,13 +6591,13 @@ msgstr " 于 #"
+ 
+ #: core/ui/ui_whatspac.c
+ msgctxt "WPS_BANNER_FROM"
+-msgid "WhatsPac from "
+-msgstr "WhatsPac 来自 "
++msgid "Frames from "
++msgstr "Frames 来自 "
+ 
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_SET_STATION"
+-msgid "Set the WhatsPac station"
+-msgstr "请设置 WhatsPac 站"
++msgid "Set the Frames station"
++msgstr "请设置 Frames 站"
+ 
+ #: core/ui/ui_wps.c
+ msgctxt "WPS_TOAST_NO_CALL"
+diff --git a/core/ui/ui_chatterm.c b/core/ui/ui_chatterm.c
+index 60e7214..63cb384 100644
+--- a/core/ui/ui_chatterm.c
++++ b/core/ui/ui_chatterm.c
+@@ -1,11 +1,11 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The PACKET/P Authors
+ // The serial chat client (CONFIG_PKT_CHAT_TERM, DM32-packet docs/WHATSPAC-PLAN.md): src/pkt/pkt_cterm.c on the USB
+-// serial port, WPS or ACHAT at the TNC prompt. It runs here, on the UI task, beside the WhatsPac session (ui_wps.c)
+-// and APRS Chat's screen, so it reads their chats without locks; the port's bytes come and go through aprs_host.c's
+-// rings. One source a session, never both: WhatsPac runs on the packet channel and APRS Chat on the APRS frequency
+-// (user, 2026-12-11). WPS: WhatsPac's chats in the radio's order (ids its chat slots); ACHAT: APRS Chat's group
+-// (CHAT_APRS).
++// serial port, FRAMES or ACHAT at the TNC prompt (Frames: the name users see for WhatsPac). It runs here, on the UI
++// task, beside the WhatsPac session (ui_wps.c) and APRS Chat's screen, so it reads their chats without locks; the
++// port's bytes come and go through aprs_host.c's rings. One source a session, never both: WhatsPac runs on the packet
++// channel and APRS Chat on the APRS frequency (user, 2026-12-11). FRAMES: WhatsPac's chats in the radio's order (ids
++// its chat slots); ACHAT: APRS Chat's group (CHAT_APRS).
+ #include "config.h"
+ 
+ #if CONFIG_PKT_CHAT_TERM
+@@ -204,7 +204,7 @@ static bool c_send(uint8_t id, const char *text, void *ctx)
+ #endif
+ #if CONFIG_PKT_WPS
+ 	if (!pkt_wchat_ready(ui_wps())) {
+-		pkt_cterm_say(&term, "Not connected to WhatsPac: /connect");
++		pkt_cterm_say(&term, "Not connected to Frames: /connect");
+ 		return false;
+ 	}
+ 	if (!ui_wps_send(id, text)) {
+@@ -301,7 +301,7 @@ static void say_status(pkt_cterm_t *t)
+ 	static char s[96];
+ 	sbuf_t b;
+ 	sb_init(&b, s, sizeof s);
+-	sb_str(&b, "WhatsPac: ");
++	sb_str(&b, "Frames: ");
+ 	sb_str(&b, w->wps.status[0] ? w->wps.status : states[w->wps.state < 9 ? w->wps.state : 0]);
+ 	pkt_cterm_say(t, s);
+ }
+@@ -321,7 +321,7 @@ static bool c_command(pkt_cterm_t *t, const char *name, const char *args, void *
+ 			static ui_wps_cfg_t c;
+ 			ui_wps_get_cfg(&c);
+ 			if (c.target[0] == 0) {
+-				pkt_cterm_say(t, "Set the WhatsPac station first (on the radio: Packet > WhatsPac > Settings)");
++				pkt_cterm_say(t, "Set the Frames station first (on the radio: Packet > Frames > Settings)");
+ 			} else if (!ui_wps_open()) {
+ 				pkt_cterm_say(t, "Can't connect: the link is in use, or no callsign set");
+ 			} else {
+@@ -341,7 +341,7 @@ static bool c_command(pkt_cterm_t *t, const char *name, const char *args, void *
+ 	}
+ 	if (strcmp(name, "DISCONNECT") == 0) {
+ 		ui_wps_close();
+-		pkt_cterm_say(t, "Leaving WhatsPac");
++		pkt_cterm_say(t, "Leaving Frames");
+ 		return true;
+ 	}
+ 	if (strcmp(name, "STATUS") == 0) {
+@@ -399,7 +399,7 @@ static void c_help(pkt_cterm_t *t, void *ctx)
+ 	(void)ctx;
+ #if CONFIG_PKT_WPS
+ 	static const char *const lines[] = {
+-		"WhatsPac:",
++		"Frames:",
+ 		"  /connect  /disconnect  /status      the session, to the station set on the radio",
+ 		"  /channels  /join #NAME  /part #NAME  /online",
+ 		"  /open CALL                          a direct message (a new chat if need be)",
+@@ -432,7 +432,7 @@ static void c_quit(void *ctx)
+ 	aprs_host_chat_closed(started);
+ }
+ 
+-// The status bar's end: WhatsPac's session ("WhatsPac: Online", "WhatsPac: Not connected"); APRS Chat's none (its
++// The status bar's end: Frames' session ("Frames: Online", "Frames: Not connected"); APRS Chat's none (its
+ // group is in the chat's own name)
+ static void c_status(char *out, size_t cap, void *ctx)
+ {
+@@ -445,7 +445,7 @@ static void c_status(char *out, size_t cap, void *ctx)
+ 	const pkt_wchat_t *w = ui_wps();
+ 	sbuf_t b;
+ 	sb_init(&b, out, cap);
+-	sb_str(&b, "WhatsPac: ");
++	sb_str(&b, "Frames: ");
+ 	sb_str(&b, w->wps.state == PKT_WPS_LIVE ? "Online" : states[w->wps.state < 9 ? w->wps.state : 0]);
+ #endif
+ }
+@@ -526,7 +526,7 @@ void ui_chatterm_tick(void)
+ 		if (s != src)
+ 			term.cur = PKT_CTERM_NONE;	// the other source's chat was open last time
+ 		src = s;
+-		term.title = src == PKT_TERM_CHAT_APRS ? "APRS Chat" : "WhatsPac";
++		term.title = src == PKT_TERM_CHAT_APRS ? "APRS Chat" : "Frames";
+ 		term.home = src == PKT_TERM_CHAT_WPS;	// Home: who is online, the channels (APRS Chat has neither)
+ #if CONFIG_APRS_CHAT
+ 		static aprs_view_t v0;
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 1ba1370..a00509f 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -94,7 +94,7 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 	static const tr_id_t names[PK_ALL] = { [PK_TERM] = TRN(PACKET_LABEL_TERMINAL, "Terminal"),
+ 		[PK_MON] = TRN(PACKET_LABEL_MONITOR, "Monitor"), [PK_MAIL] = TRN(PACKET_LABEL_MAIL, "Mail"),
+ #if CONFIG_PKT_WPS
+-		[PK_WPS] = TRX(WPS_TITLE, "WhatsPac"),
++		[PK_WPS] = TRX(WPS_TITLE, "Frames"),
+ #endif
+ 		[PK_MODE] = TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"),
+ 		[PK_KISS] = TRN(PACKET_LABEL_USB_SERIAL, "USB serial"),
+diff --git a/core/ui/ui_whatspac.c b/core/ui/ui_whatspac.c
+index a43567b..aeba448 100644
+--- a/core/ui/ui_whatspac.c
++++ b/core/ui/ui_whatspac.c
+@@ -184,7 +184,7 @@ static void list_draw(void)
+ 	build_rows();
+ 	gfx_clear(ui_col.bg);
+ 	int wdt = gfx_width();
+-	int y = ui_draw_top(ui_view(), &ui_st, "WhatsPac", NULL);
++	int y = ui_draw_top(ui_view(), &ui_st, "Frames", NULL);
+ 	int y_end = ui_st.hints || ui_st.toast ? L->hint_y : gfx_height();
+ 	int rh = L->row_h > 0 ? L->row_h : L->small->h + 4;
+ 	int fit = (y_end - y) / rh;
+@@ -319,7 +319,7 @@ static bool list_key(const input_event_t *ev)
+ }
+ 
+ const ui_scr_def_t ui_wps_screen = {
+-	.name = "wps", .flags = SF_LIST, .prefix = TRX(WPS_TITLE, "WhatsPac"),
++	.name = "wps", .flags = SF_LIST, .prefix = TRX(WPS_TITLE, "Frames"),
+ 	.count = list_count, .item = list_item, .select = list_select, .key = list_key, .draw = list_draw,
+ };
+ 
+@@ -381,7 +381,7 @@ static void chat_draw(void)
+ 	int wdt = gfx_width();
+ 	char name[40], pos[12];
+ 	if (chat >= PKT_WCHAT_CHATS || w->chat[chat].kind == 0) {
+-		ui_draw_top(ui_view(), &ui_st, "WhatsPac", NULL);
++		ui_draw_top(ui_view(), &ui_st, "Frames", NULL);
+ 		ui_draw_bottom(&ui_st, TR(HINT_BACK, "Back"));
+ 		return;
+ 	}
+@@ -783,7 +783,7 @@ static void set_select(uint16_t i, bool hold)
+ }
+ 
+ const ui_scr_def_t ui_wps_set_screen = {
+-	.name = "wps-settings", .flags = SF_LIST | SF_NUMBERED, .prefix = TRN(WPS_TITLE_SETTINGS, "WhatsPac settings"),
++	.name = "wps-settings", .flags = SF_LIST | SF_NUMBERED, .prefix = TRN(WPS_TITLE_SETTINGS, "Frames settings"),
+ 	.hint = TRN(HINT_OK_CHANGE_BACK, "OK change  Back"),
+ 	.count = set_count, .item = set_item, .select = set_select,
+ };
+@@ -811,7 +811,7 @@ void ui_whatspac_notify(uint8_t chat, const pkt_wchat_chat_t *c, const pkt_wchat
+ 		}
+ 		return;
+ 	}
+-	// A banner as an APRS message's: "WhatsPac from G4XYZ", "G4XYZ in #packet-general"; the message under it
++	// A banner as an APRS message's: "Frames from G4XYZ", "G4XYZ in #packet-general"; the message under it
+ 	static char title[UI_BANNER_TEXT];	// off the UI task's stack
+ 	sbuf_t b;
+ 	sb_init(&b, title, sizeof title);
+@@ -820,7 +820,7 @@ void ui_whatspac_notify(uint8_t chat, const pkt_wchat_chat_t *c, const pkt_wchat
+ 		sb_str(&b, TR(WPS_BANNER_IN, " in #"));
+ 		sb_str(&b, c->name);
+ 	} else {
+-		sb_str(&b, TR(WPS_BANNER_FROM, "WhatsPac from "));
++		sb_str(&b, TR(WPS_BANNER_FROM, "Frames from "));
+ 		sb_str(&b, m->from);
+ 	}
+ 	ui_app_wps_banner(title, m->text, chat, sound);
+diff --git a/core/ui/ui_wps.c b/core/ui/ui_wps.c
+index 76ee425..771e058 100644
+--- a/core/ui/ui_wps.c
++++ b/core/ui/ui_wps.c
+@@ -138,7 +138,7 @@ bool ui_wps_open(void)
+ 	wc.keepalive_ms = st->wps_keepalive_min * 60000u;
+ 	settings_end(hal_millis());
+ 	if (target[0] == 0) {
+-		ui_toast(TR(WPS_TOAST_SET_STATION, "Set the WhatsPac station"));
++		ui_toast(TR(WPS_TOAST_SET_STATION, "Set the Frames station"));
+ 		return false;
+ 	}
+ 	static aprs_l2_view_t l;
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 22343e0..59050ad 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -859,7 +859,7 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 6 down down down ok expect
+ 	ctx 5 expect:screen=wps-settings expect:shows=GB7PKT back \
+ 	ctx 6 expect:screen=wps-chat back expect:screen=wps expect:shows=Not_connected expect:shows=Connect
+ # A WhatsPac message over Home: its banner, # opens its chat over the list
+-WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=WhatsPac_from_M7DEF \
++WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=Frames_from_M7DEF \
+ 	expect:shows=on_air_tonight ctx expect:screen=wps-chat expect:shows=on_air_tonight \
+ 	pkt:wpslate expect:shows=Earlier_message_from_M7DEF expect:shows=Hi_Matt back expect:screen=wps
+ run: run-packet-ui
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 9f47b4b..9224119 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -2891,7 +2891,7 @@ bool ui_wps_open(void)
+ 	if (pkt_wchat_open_now(&sim_wc))
+ 		return true;
+ 	if (sim_wcfg.target[0] == 0) {
+-		ui_toast("Set the WhatsPac station");
++		ui_toast("Set the Frames station");
+ 		return false;
+ 	}
+ 	pkt_wps_base_t base = { 0 };
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index c19534d..eedaf9c 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -3537,7 +3537,7 @@ def main(argv=None):
+     p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
+     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
+     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
+-    p = sub.add_parser("wps", help="WhatsPac: get, open [TARGET|APP|NAME|VIA], close, send DEST TEXT, sub CID on|off, hist CHAT")
++    p = sub.add_parser("wps", help="Frames (WhatsPac protocol, WPS): get, open [TARGET|APP|NAME|VIA], close, send DEST TEXT, sub CID on|off, hist CHAT")
+     p.add_argument("op", nargs="?", default="get", choices=["get", "open", "close", "send", "sub", "hist"])
+     p.add_argument("args", nargs="*")
+     p = sub.add_parser("clock", help="the wall clock: get, set [now|UNIX], clear, raw REG [VALUE], dump (CONFIG_CLOCK)")

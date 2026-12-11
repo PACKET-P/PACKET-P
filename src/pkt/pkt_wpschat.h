@@ -95,7 +95,9 @@ typedef struct {
 } pkt_wchat_t;
 
 void pkt_wchat_init(pkt_wchat_t *w, const pkt_wchat_ops_t *ops, void *ctx);
-// A session (pkt_wps_open). The chats start from base's channels; the history stays from earlier sessions
+// A session (pkt_wps_open). The chats start from base's channels; the history stays from earlier sessions. With no
+// channel directory (it is RAM only: none after a power-on) the login asks for the whole list (lcts 0), as WPS
+// sends the list only when the login's lcts is older than its own
 bool pkt_wchat_open(pkt_wchat_t *w, const char *target, const char *app, const char *mycall, const char *name,
 		    const pkt_wps_base_t *base, uint32_t now_ms);
 void pkt_wchat_close(pkt_wchat_t *w, uint32_t now_ms);	// leave; the baseline is kept

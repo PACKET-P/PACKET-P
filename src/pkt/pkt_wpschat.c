@@ -434,6 +434,8 @@ bool pkt_wchat_open(pkt_wchat_t *w, const char *target, const char *app, const c
 {
 	if (!pkt_wps_open(&w->wps, target, app, mycall, name, base, now_ms))
 		return false;
+	if (w->ndir == 0)
+		w->wps.base.lcts = 0;	// no names to go with the kept stamp: WPS sends the list (the login goes once connected)
 	for (uint8_t k = 0; k < w->wps.base.nch; k++)
 		(void)channel_chat(w, w->wps.base.ch[k].cid);
 	w->nonline = 0;

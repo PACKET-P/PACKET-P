@@ -6,9 +6,10 @@
 //
 // Commands (upper or lower case, the first letters as shown in capitals are enough where a TNC2 takes them):
 //   Connect CALL [Via DIGI [DIGI]]   Disconnect      Converse (K)      MONitor ON|OFF
-//   MYcall [CALL[-n]|n|OFF] (this session)      DISPlay      KISS ON      CHAT      QUIT      Help (?)
+//   MYcall [CALL[-n]|n|OFF] (this session)      DISPlay      KISS ON      QUIT      Help (?)
+//   FRAMES (WPS)   ACHAT (APRSCHAT): a chat client, each its own (Frames: the WhatsPac protocol, to a WPS)
 //   Read only (the PACKET channel's mode and the Packet settings, set on the radio): MODE  PACLEN  MAXframe  FRACK
-//   RETRY  TXDELAY; with a value they answer "?Set in Packet settings"
+//   RETRY  TXDELAY; with a value they answer "?Set in Settings > Packet"
 #ifndef PKT_TERM_H
 #define PKT_TERM_H
 
@@ -22,6 +23,10 @@ extern "C" {
 
 #define PKT_TERM_LINE	128u
 
+// The chat clients' sources: separate services (WhatsPac on the packet channel, APRS Chat on the APRS frequency),
+// so never one client for both
+enum { PKT_TERM_CHAT_WPS = 1, PKT_TERM_CHAT_APRS = 2 };
+
 typedef struct {
 	void (*write)(const char *s, size_t n, void *ctx);	// text to the user (CR LF line ends)
 	// The link: connect ("CALL [DIGI ...]"), disconnect, send (false: no room), and its state
@@ -34,9 +39,9 @@ typedef struct {
 	bool (*get)(const char *name, char *out, size_t max, void *ctx);
 	bool (*set)(const char *name, const char *value, void *ctx);
 	void (*leave)(bool kiss, void *ctx);	// QUIT (false) or KISS ON (true): the terminal closes
-	// CHAT: the port to the chat client (src/pkt/pkt_cterm.c) until it quits; false (or NULL): not in this build.
-	// The terminal stays open behind it, its prompt back with pkt_term_open
-	bool (*chat)(void *ctx);
+	// FRAMES / ACHAT: the port to the chat client (src/pkt/pkt_cterm.c) for that source (PKT_TERM_CHAT_*) until it
+	// quits; false (or NULL): not in this build. The terminal stays open behind it, its prompt back with pkt_term_open
+	bool (*chat)(uint8_t source, void *ctx);
 } pkt_term_ops_t;
 
 typedef struct {
