@@ -902,6 +902,32 @@ index b8db1c7..27380d3 100644
 -msgctxt "WPS_TOAST_NOT_SENT"
 -msgid "Not sent"
 -msgstr "未发送"
+diff --git a/core/ui/ui.c b/core/ui/ui.c
+index 8daaf26..d7025c0 100644
+--- a/core/ui/ui.c
++++ b/core/ui/ui.c
+@@ -9,6 +9,7 @@
+ // radio sends or takes on its own); dims to a fifth after the time-out (Settings > Display, default 30 s), off after
+ // four times that. When it is off, the first key only wakes the screen (PTT and MONITOR still work: the input layer
+ // sends them to the radio directly).
++#include "config.h"
+ #include "board.h"
+ #include "hal_time.h"
+ #include "FreeRTOS.h"
+@@ -32,7 +33,13 @@
+ // the dual Home's layout table (dual_choose) live in frames of their own to stay below it, as a 4 bpp panel's palette
+ // lookup adds 48 bytes under every fill. 516 words (2064 bytes) leave the 208 byte port overhead, the 128 byte margin and 8 bytes.
+ // Every word here is RAM on all radios: raise it only by what the check shows
++#if CONFIG_PKT
++// DM32-packet: the packet screens' and the WhatsPac session's (ui_wps.c) paths, 2228 bytes deepest (stack check,
++// 2026-12-11): 100 words more leave the margin and 40 bytes
++#define UI_TASK_STACK_WORDS	616
++#else
+ #define UI_TASK_STACK_WORDS	516
++#endif
+ 
+ #define SPLASH_MS		1000
+ #define FRAME_MIN_MS		50	// at most 20 redraws a second
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 index 8734e55..16f84b8 100644
 --- a/core/ui/ui_menus.c
