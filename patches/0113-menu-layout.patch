@@ -1,0 +1,918 @@
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index a8a64cd..fa13e60 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -314,9 +314,9 @@ void aprs_host_radio_command(const char *line)
+ 	    word_is(w, n, "FRAMES", 5) || word_is(w, n, "ACHAT", 5) || word_is(w, n, "APRSCHAT", 5)) {
+ 		aprs_l2_note("?Serial port only\r", 18);
+ 	} else if (word_is(w, n, "MONITOR", 3)) {
+-		aprs_l2_note("?Use Packet > Monitor\r", 22);
++		aprs_l2_note("?Use Tools > Packet Monitor\r", 28);
+ 	} else if (word_is(w, n, "DISPLAY", 4) || (param != NULL && strcmp(param, "MYCALL") != 0)) {
+-		aprs_l2_note("?In Packet settings\r", 20);
++		aprs_l2_note("?In Settings > Packet\r", 22);
+ 	} else if (word_is(w, n, "HELP", 1) || strcmp(w, "?") == 0) {
+ 		static const char help[] = "Connect CALL [Via DIGI [DIGI]]\rDisconnect\rMYcall [CALL[-n]|n|OFF]\r(MYCALL lasts this session)\r";
+ 		aprs_l2_note(help, sizeof help - 1u);
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index f76451c..de146e1 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1062,7 +1062,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+ msgid "Digipeater"
+ msgstr "Digirrepetidor"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TITLE_CHAT"
+ msgid "Chat"
+ msgstr "Chat"
+@@ -1887,6 +1887,26 @@ msgctxt "HUB_ROW_LAST_CALLER"
+ msgid "Last caller"
+ msgstr "Último en llamar"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_PACKET_MAIL"
++msgid "Packet Mail"
++msgstr "Correo Packet"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_PACKET_TERMINAL"
++msgid "Packet Terminal"
++msgstr "Terminal Packet"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_APRS_MESSAGES"
++msgid "APRS Messages"
++msgstr "Mensajes APRS"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_APRS_CHAT"
++msgid "APRS Chat"
++msgstr "Chat APRS"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TITLE_ZONES"
+ msgid "Zones"
+@@ -1908,9 +1928,9 @@ msgid "Channels: not in this build"
+ msgstr "Canales: no disponible"
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "HINT_1_8_OPEN_BACK"
+-msgid "1-8 open  Back"
+-msgstr "1-8 abrir  Atrás"
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 abrir  Atrás"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_7_OPEN_BACK"
+@@ -2022,11 +2042,6 @@ msgctxt "TRUNK_TOAST_POLLING"
+ msgid "Polling "
+ msgstr "Consultando a "
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_1_9_OPEN_BACK"
+-msgid "1-9 open  Back"
+-msgstr "1-9 abrir  Atrás"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_HINT"
+ msgid "1-9 pick  PTT talk  Back"
+@@ -3927,6 +3942,16 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "Diagnóstico"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
++msgid "Send APRS Beacon"
++msgstr "Enviar baliza APRS"
++
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_PACKET_MONITOR"
++msgid "Packet Monitor"
++msgstr "Monitor Packet"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
+ msgid "Zones/Chs Received"
+@@ -5114,8 +5139,8 @@ msgstr "Arr/Ab más  Atrás"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Packet"
+-msgstr "Defina la BBS de correo en Packet"
++msgid "Set the Mail BBS in Settings > Packet"
++msgstr "Defina la BBS de correo en Ajustes > Paquete"
+ 
+ #: core/ui/ui_packet.c core/ui/ui_wps.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+@@ -5614,8 +5639,8 @@ msgstr "Añade el códec con rfoundry"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_PACKET_TERMINAL"
+-msgid "Send from Packet > Terminal"
+-msgstr "Envía desde Paquete > Terminal"
++msgid "Send from Packet Terminal"
++msgstr "Envía desde Terminal Packet"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_WAIT_FOR_CALL_END"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 4a09654..b7dbee8 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1062,7 +1062,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+ msgid "Digipeater"
+ msgstr "Digipéteur"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TITLE_CHAT"
+ msgid "Chat"
+ msgstr "Chat"
+@@ -1887,6 +1887,26 @@ msgctxt "HUB_ROW_LAST_CALLER"
+ msgid "Last caller"
+ msgstr "Dernier appelant"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_PACKET_MAIL"
++msgid "Packet Mail"
++msgstr "Courrier Packet"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_PACKET_TERMINAL"
++msgid "Packet Terminal"
++msgstr "Terminal Packet"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_APRS_MESSAGES"
++msgid "APRS Messages"
++msgstr "Messages APRS"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_APRS_CHAT"
++msgid "APRS Chat"
++msgstr "Chat APRS"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TITLE_ZONES"
+ msgid "Zones"
+@@ -1908,9 +1928,9 @@ msgid "Channels: not in this build"
+ msgstr "Canaux non supportés"
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "HINT_1_8_OPEN_BACK"
+-msgid "1-8 open  Back"
+-msgstr "1-8 ouvrir  Retour"
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 ouvrir  Retour"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_7_OPEN_BACK"
+@@ -2022,11 +2042,6 @@ msgctxt "TRUNK_TOAST_POLLING"
+ msgid "Polling "
+ msgstr "Interrogation "
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_1_9_OPEN_BACK"
+-msgid "1-9 open  Back"
+-msgstr "1-9 ouvrir  Retour"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_HINT"
+ msgid "1-9 pick  PTT talk  Back"
+@@ -3927,6 +3942,16 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "Diagnostics"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
++msgid "Send APRS Beacon"
++msgstr "Envoyer balise APRS"
++
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_PACKET_MONITOR"
++msgid "Packet Monitor"
++msgstr "Moniteur Packet"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
+ msgid "Zones/Chs Received"
+@@ -5114,8 +5139,8 @@ msgstr "Ht/Bas plus Ret."
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Packet"
+-msgstr "Définir la BBS courrier dans Packet"
++msgid "Set the Mail BBS in Settings > Packet"
++msgstr "Définir la BBS courrier dans Paramètres > Paquet"
+ 
+ #: core/ui/ui_packet.c core/ui/ui_wps.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+@@ -5614,8 +5639,8 @@ msgstr "Ajouter codec rfoundry"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_PACKET_TERMINAL"
+-msgid "Send from Packet > Terminal"
+-msgstr "Envoyez depuis Paquet > Terminal"
++msgid "Send from Packet Terminal"
++msgstr "Envoyez depuis Terminal Packet"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_WAIT_FOR_CALL_END"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 816d107..f08c433 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1062,7 +1062,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+ msgid "Digipeater"
+ msgstr "Digipeater"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TITLE_CHAT"
+ msgid "Chat"
+ msgstr "Chat"
+@@ -1887,6 +1887,26 @@ msgctxt "HUB_ROW_LAST_CALLER"
+ msgid "Last caller"
+ msgstr "Ultimo chiamante"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_PACKET_MAIL"
++msgid "Packet Mail"
++msgstr "Posta Packet"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_PACKET_TERMINAL"
++msgid "Packet Terminal"
++msgstr "Terminale Packet"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_APRS_MESSAGES"
++msgid "APRS Messages"
++msgstr "Messaggi APRS"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_APRS_CHAT"
++msgid "APRS Chat"
++msgstr "Chat APRS"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TITLE_ZONES"
+ msgid "Zones"
+@@ -1908,9 +1928,9 @@ msgid "Channels: not in this build"
+ msgstr "Canali: non in questa build"
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "HINT_1_8_OPEN_BACK"
+-msgid "1-8 open  Back"
+-msgstr "1-8 apri  Indietro"
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 apri  Indietro"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_7_OPEN_BACK"
+@@ -2022,11 +2042,6 @@ msgctxt "TRUNK_TOAST_POLLING"
+ msgid "Polling "
+ msgstr "Interrogo "
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_1_9_OPEN_BACK"
+-msgid "1-9 open  Back"
+-msgstr "1-9 apri  Indietro"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_HINT"
+ msgid "1-9 pick  PTT talk  Back"
+@@ -3927,6 +3942,16 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "Diagnostica"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
++msgid "Send APRS Beacon"
++msgstr "Invia beacon APRS"
++
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_PACKET_MONITOR"
++msgid "Packet Monitor"
++msgstr "Monitor Packet"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
+ msgid "Zones/Chs Received"
+@@ -5114,8 +5139,8 @@ msgstr "Su/Giù altro  Indietro"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Packet"
+-msgstr "Imposta la BBS posta in Packet"
++msgid "Set the Mail BBS in Settings > Packet"
++msgstr "Imposta la BBS posta in Impostazioni > Pacchetto"
+ 
+ #: core/ui/ui_packet.c core/ui/ui_wps.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+@@ -5614,8 +5639,8 @@ msgstr "Aggiungi codec con rfoundry"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_PACKET_TERMINAL"
+-msgid "Send from Packet > Terminal"
+-msgstr "Invia da Pacchetto > Terminale"
++msgid "Send from Packet Terminal"
++msgstr "Invia da Terminale Packet"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_WAIT_FOR_CALL_END"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index d63049e..e3a5343 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1064,7 +1064,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+ msgid "Digipeater"
+ msgstr "数字中继"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TITLE_CHAT"
+ msgid "Chat"
+ msgstr "聊天"
+@@ -1889,6 +1889,26 @@ msgctxt "HUB_ROW_LAST_CALLER"
+ msgid "Last caller"
+ msgstr "最近来电"
+ 
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_PACKET_MAIL"
++msgid "Packet Mail"
++msgstr "Packet 邮件"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_PACKET_TERMINAL"
++msgid "Packet Terminal"
++msgstr "Packet 终端"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_APRS_MESSAGES"
++msgid "APRS Messages"
++msgstr "APRS 消息"
++
++#: core/ui/ui_menus.c
++msgctxt "HUB_ROW_APRS_CHAT"
++msgid "APRS Chat"
++msgstr "APRS 聊天"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TITLE_ZONES"
+ msgid "Zones"
+@@ -1910,9 +1930,9 @@ msgid "Channels: not in this build"
+ msgstr "信道：本版本无"
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "HINT_1_8_OPEN_BACK"
+-msgid "1-8 open  Back"
+-msgstr "1-8 打开  返回"
++msgctxt "HINT_1_9_OPEN_BACK"
++msgid "1-9 open  Back"
++msgstr "1-9 打开  返回"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "HINT_1_7_OPEN_BACK"
+@@ -2024,11 +2044,6 @@ msgctxt "TRUNK_TOAST_POLLING"
+ msgid "Polling "
+ msgstr "正在请求 "
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_1_9_OPEN_BACK"
+-msgid "1-9 open  Back"
+-msgstr "1-9 打开  返回"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "ACT_HINT"
+ msgid "1-9 pick  PTT talk  Back"
+@@ -3929,6 +3944,16 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "诊断"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
++msgid "Send APRS Beacon"
++msgstr "发送 APRS 信标"
++
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_PACKET_MONITOR"
++msgid "Packet Monitor"
++msgstr "Packet 监听"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
+ msgid "Zones/Chs Received"
+@@ -5116,8 +5141,8 @@ msgstr "上下 更多  返回"
+ 
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_TOAST_SET_BBS"
+-msgid "Set the Mail BBS in Packet"
+-msgstr "请在 Packet 中设置邮件 BBS"
++msgid "Set the Mail BBS in Settings > Packet"
++msgstr "请在 设置 > 分组 中设置邮件 BBS"
+ 
+ #: core/ui/ui_packet.c core/ui/ui_wps.c
+ msgctxt "PACKET_TOAST_LINK_BUSY"
+@@ -5616,8 +5641,8 @@ msgstr "用 rfoundry 添加编解码器"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_PACKET_TERMINAL"
+-msgid "Send from Packet > Terminal"
+-msgstr "请从 分组 > 终端 发送"
++msgid "Send from Packet Terminal"
++msgstr "请从 Packet 终端 发送"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_WAIT_FOR_CALL_END"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 996bbff..20121f2 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -73,7 +73,10 @@ static const uint8_t rows[] = {
+ #if CONFIG_APRS_AFSK && CONFIG_APRS_RX
+ 	AP_MODE,	// near the top: whether the radio hears APRS at all (aprs.md 9.2)
+ #endif
+-	AP_SEND, AP_AUTO,
++#if !CONFIG_PKT
++	AP_SEND,	// with the packet modes: Tools > Send APRS Beacon, this page being a setting (user, 2026-12-11)
++#endif
++	AP_AUTO,
+ #if CONFIG_APRS_AFSK
+ 	AP_FREQ,
+ #if CONFIG_PKT
+@@ -475,6 +478,21 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 	}
+ }
+ 
++void ui_aprs_send_position(void)
++{
++	aprs_view_t v;
++	if (!ui_svc_aprs_view(&v)) {
++		ui_toast(TR(WHY_APRS_NOT_IN_BUILD, "APRS: not in this build"));
++		return;
++	}
++	if (ui_svc_aprs_send_now()) {
++		ui_toast(TR(APRS_TOAST_SENDING_POSITION, "Sending position"));
++	} else {
++		ui_toast(v.block == APRS_NO_CALL ? TR(APRS_TOAST_SET_CALLSIGN_FIRST, "Set your callsign first") :
++						   TR(APRS_TOAST_CANT_SEND_NOW, "Can't send now"));
++	}
++}
++
+ static void aprs_select(uint16_t i, bool hold)
+ {
+ 	aprs_view_t v;
+@@ -486,13 +504,7 @@ static void aprs_select(uint16_t i, bool hold)
+ 	ui_svc_aprs_cfg(&c);
+ 	switch (i < N_ROWS ? rows[i] : AP_COUNT) {
+ 	case AP_SEND:
+-		if (ui_svc_aprs_send_now()) {
+-			ui_toast(TR(APRS_TOAST_SENDING_POSITION, "Sending position"));
+-		} else {
+-			ui_toast(v.block == APRS_NO_CALL ?
+-				TR(APRS_TOAST_SET_CALLSIGN_FIRST, "Set your callsign first") :
+-				TR(APRS_TOAST_CANT_SEND_NOW, "Can't send now"));
+-		}
++		ui_aprs_send_position();
+ 		return;
+ 	case AP_AUTO:
+ 		c.tx_on = !c.tx_on;
+diff --git a/core/ui/ui_chatterm.c b/core/ui/ui_chatterm.c
+index 63cb384..3479649 100644
+--- a/core/ui/ui_chatterm.c
++++ b/core/ui/ui_chatterm.c
+@@ -321,7 +321,7 @@ static bool c_command(pkt_cterm_t *t, const char *name, const char *args, void *
+ 			static ui_wps_cfg_t c;
+ 			ui_wps_get_cfg(&c);
+ 			if (c.target[0] == 0) {
+-				pkt_cterm_say(t, "Set the Frames station first (on the radio: Packet > Frames > Settings)");
++				pkt_cterm_say(t, "Set the Frames station first (on the radio: Frames > Settings)");
+ 			} else if (!ui_wps_open()) {
+ 				pkt_cterm_say(t, "Can't connect: the link is in use, or no callsign set");
+ 			} else {
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 16f84b8..68a08a1 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -24,6 +24,7 @@
+ #include "config.h"
+ #if CONFIG_PKT
+ #include "pkt/pkt_mode.h"
++#include "pkt/ax25_link.h"
+ #include "aprs/aprs.h"
+ #endif
+ #include "hal_time.h"
+@@ -99,17 +100,20 @@ void item_num_set(ui_item_t *it, uint16_t n)
+ 
+ // ======================= Hub =======================
+ 
+-// With the packet modes (DM32-packet) APRS and Packet sit here, above Tools, rather than in Tools; APRS Chat follows
+-// Messages, and Contacts and Recent (DMR calls heard) are gone (user, 2026-12-09): Messages 1, Chat 2, Zones 3,
+-// Channels 4, APRS 5, Packet 6, Tools 7, Settings 8
++// With the packet modes (DM32-packet) the main menu opens what people use (user, 2026-12-11): Frames 1, Packet Mail 2,
++// Packet Terminal 3, APRS Messages 4, APRS Chat 5, Zones 6, Channels 7, Tools 8, Settings 9. APRS and Packet, now
++// only settings, are Settings' first two rows; Contacts and Recent (DMR calls heard) are gone (user, 2026-12-09)
+ #if CONFIG_PKT
+ #define HUB_HAS_CHAT	CONFIG_APRS_CHAT
++enum { HUB_LAST_CALLER,
++#if CONFIG_PKT_WPS
++       HUB_FRAMES,
++#endif
++       HUB_MAIL, HUB_TERM, HUB_MESSAGES,
+ #if HUB_HAS_CHAT
+-enum { HUB_LAST_CALLER, HUB_MESSAGES, HUB_CHAT, HUB_ZONES, HUB_CHANNELS, HUB_APRS, HUB_PACKET, HUB_TOOLS, HUB_SETTINGS,
+-       HUB_N };
+-#else
+-enum { HUB_LAST_CALLER, HUB_MESSAGES, HUB_ZONES, HUB_CHANNELS, HUB_APRS, HUB_PACKET, HUB_TOOLS, HUB_SETTINGS, HUB_N };
++       HUB_CHAT,
+ #endif
++       HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS, HUB_N };
+ #else
+ enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS, HUB_N };
+ #endif
+@@ -129,21 +133,20 @@ static uint8_t hub_entry(uint16_t i)
+ static void hub_item(uint16_t i, ui_item_t *it)
+ {
+ 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"),
+-#if !CONFIG_PKT
+-		TRN(TITLE_CONTACTS, "Contacts"),
++#if CONFIG_PKT
++#if CONFIG_PKT_WPS
++		TRX(WPS_TITLE, "Frames"),
+ #endif
+-		TRN(TITLE_MESSAGES, "Messages"),
+-#if CONFIG_PKT && HUB_HAS_CHAT
+-		TRN(APRS_TITLE_CHAT, "Chat"),
++		TRN(HUB_ROW_PACKET_MAIL, "Packet Mail"), TRN(HUB_ROW_PACKET_TERMINAL, "Packet Terminal"),
++		TRN(HUB_ROW_APRS_MESSAGES, "APRS Messages"),
++#if HUB_HAS_CHAT
++		TRN(HUB_ROW_APRS_CHAT, "APRS Chat"),
+ #endif
+-#if !CONFIG_PKT
+-		TRN(TITLE_RECENT, "Recent"),
++#else
++		TRN(TITLE_CONTACTS, "Contacts"), TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"),
+ #endif
+ 		TRN(TITLE_ZONES, "Zones"),
+ 		TRN(TITLE_CHANNELS, "Channels"),
+-#if CONFIG_PKT
+-		TRX(WORD_APRS, "APRS"), TRN(TITLE_PACKET, "Packet"),
+-#endif
+ 		TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings") };
+ 	uint8_t e = hub_entry(i);
+ 	str_copy(it->label, sizeof it->label, tr(names[e]));
+@@ -162,6 +165,20 @@ static void hub_item(uint16_t i, ui_item_t *it)
+ 	} else if (e == HUB_TOOLS && ui_st.scanning) {
+ 		sb_str(&b, TR(HUB_VALUE_SCANNING, "Scanning"));
+ 	}
++#if CONFIG_PKT_WPS
++	else if (e == HUB_FRAMES && ui_packet_frames_unread()) {
++		sb_u32(&b, ui_packet_frames_unread(), 1);
++		sb_str(&b, TR(HUB_VALUE_NEW, " new"));
++		it->flags |= UI_ITEM_WARN;
++	}
++#endif
++#if CONFIG_PKT
++	else if (e == HUB_TERM) {	// who the link is with, as Packet's Terminal row showed
++		aprs_l2_view_t l;
++		if (ui_svc_pkt_view(&l) && l.state != AX25_DISCONNECTED)
++			sb_str(&b, l.peer);
++	}
++#endif
+ #if CONFIG_PKT && HUB_HAS_CHAT
+ 	else if (e == HUB_CHAT) {
+ 		// The group, and the lines not read yet in the warning color (as Messages' new ones)
+@@ -182,23 +199,26 @@ static void hub_item(uint16_t i, ui_item_t *it)
+ static void hub_select(uint16_t i, bool hold)
+ {
+ 	static const uint8_t scr[] = { SCR_RECENT,
+-#if !CONFIG_PKT
+-				       SCR_CONTACTS,
++#if CONFIG_PKT
++#if CONFIG_PKT_WPS
++				       SCR_WPS,		// hub_select: or its settings, no station set yet
+ #endif
+-				       SCR_MESSAGES,
+-#if CONFIG_PKT && HUB_HAS_CHAT
++				       SCR_PKT_MAIL, SCR_PKT_TERM, SCR_MESSAGES,
++#if HUB_HAS_CHAT
+ 				       SCR_APRS_CHAT,
+ #endif
+-#if !CONFIG_PKT
+-				       SCR_RECENT,
+-#endif
+-				       SCR_ZONES, SCR_CHANNELS,
+-#if CONFIG_PKT
+-				       SCR_APRS, SCR_PACKET,
++#else
++				       SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT,
+ #endif
+-				       SCR_TOOLS, SCR_SETTINGS };
++				       SCR_ZONES, SCR_CHANNELS, SCR_TOOLS, SCR_SETTINGS };
+ 	(void)hold;
+ 	uint8_t e = hub_entry(i);
++#if CONFIG_PKT_WPS
++	if (e == HUB_FRAMES) {
++		ui_packet_frames_open();
++		return;
++	}
++#endif
+ 	if (e == HUB_LAST_CALLER) {
+ 		if (ui_recent_count() == 0) {
+ 			ui_toast(TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
+@@ -219,7 +239,7 @@ static void hub_select(uint16_t i, bool hold)
+ 
+ static const ui_scr_def_t hub_screen = {
+ #if CONFIG_PKT
+-	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_8_OPEN_BACK, "1-8 open  Back"),
++	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_9_OPEN_BACK, "1-9 open  Back"),
+ #else
+ 	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
+ #endif
+@@ -6765,11 +6785,14 @@ void ui_crash_tick(uint32_t now_ms)
+ // the main menu instead (the hub): Satellite takes 8, 9 is free, Zones received stays on 0; without them the list is as
+ // it was
+ #if CONFIG_PKT
+-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_SATELLITE, T_APRS, T_ZONE_OFFER, T_COUNT,
+-       T_PACKET = T_COUNT };
++// DM32-packet (user, 2026-12-11): Send APRS Beacon 3 and Packet Monitor 4 (the APRS page's Send position now and
++// Packet's Monitor, those pages being settings now), then what this build has: USB network 5, Diagnostics 6,
++// Satellite 7, Hotspot 8, Single-freq repeater 9, Zones received 0. Roaming and APRS (the hub's) never show
++enum { T_SCAN, T_POSITION, T_BEACON, T_PKT_MON, T_USB_NET, T_DIAG, T_SATELLITE, T_HOTSPOT, T_SFR, T_ZONE_OFFER, T_ROAM,
++       T_APRS, T_COUNT, T_PACKET = T_COUNT };
+ #else
+-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_COUNT,
+-       T_PACKET = T_COUNT };
++enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_BEACON,
++       T_PKT_MON, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON: the packet build's only
+ #endif
+ 
+ // A tool this build doesn't have is left out of the list
+@@ -6779,6 +6802,8 @@ static bool tool_shown(uint16_t i)
+ 	if (i == T_ZONE_OFFER)
+ 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
+ #endif
++	if (i == T_BEACON || i == T_PKT_MON)
++		return CONFIG_PKT;
+ 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
+ 	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR) && i != T_APRS &&
+ 				i != T_ROAM));	// DMR roaming: no DMR calls in DM32-packet
+@@ -6829,6 +6854,8 @@ static void tools_item(uint16_t row, ui_item_t *it)
+ 		[T_USB_NET] = TRN(TOOLS_ROW_USB_NETWORK, "USB network"), [T_SFR] = TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
+ 		[T_ROAM] = TRN(TITLE_ROAMING, "Roaming"), [T_DIAG] = TRN(TITLE_DIAGNOSTICS, "Diagnostics"),
+ 		[T_APRS] = TRX(WORD_APRS, "APRS"), [T_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
++		[T_BEACON] = TRN(TOOLS_ROW_SEND_APRS_BEACON, "Send APRS Beacon"),
++		[T_PKT_MON] = TRN(TOOLS_ROW_PACKET_MONITOR, "Packet Monitor"),
+ 		[T_ZONE_OFFER] = TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
+ 	};
+ 	uint16_t i = tools_row(row);
+@@ -6920,6 +6947,10 @@ static void tools_select(uint16_t row, bool hold)
+ 	case T_ROAM: ui_push(SCR_ROAM, 0); break;
+ 	case T_APRS: ui_push(SCR_APRS, 0); break;
+ 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
++#if CONFIG_PKT
++	case T_BEACON: ui_aprs_send_position(); break;
++	case T_PKT_MON: ui_push(SCR_PKT_MON, 0); break;
++#endif
+ 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
+ 	default: break;
+ 	}
+@@ -7586,29 +7617,48 @@ const char *ui_set_item_name(uint8_t g, uint8_t i, bool english, const char **sy
+ 	return s != NULL ? set_name(s, english) : "";
+ }
+ 
++// With the packet modes APRS and Packet (pages of settings now; their actions moved to the main menu and Tools) are
++// Settings' first two rows, the groups after them (user, 2026-12-11)
++#define SET_PAGES	(CONFIG_PKT ? 2u : 0u)
++
+ void ui_open_setting(uint8_t g, uint8_t i)
+ {
+ 	ui_push(SCR_SETTINGS, 0);
+-	ui_frame()->focus = g;
++	ui_frame()->focus = (uint16_t)(g + SET_PAGES);
+ 	ui_push(SCR_GROUP, g);
+ 	ui_frame()->focus = i;
+ }
+ 
+-static uint16_t settings_count(void) { return GROUPS; }
++static uint16_t settings_count(void) { return (uint16_t)(GROUPS + SET_PAGES); }
+ 
+-static void settings_item(uint16_t i, ui_item_t *it)
++static void settings_item(uint16_t row, ui_item_t *it)
+ {
++	item_num(it, (uint16_t)(row + 1u));
++#if CONFIG_PKT
++	static const tr_id_t pages[] = { TRX(WORD_APRS, "APRS"), TRN(TITLE_PACKET, "Packet") };
++	if (row < SET_PAGES) {
++		str_copy(it->label, sizeof it->label, tr(pages[row]));
++		return;
++	}
++#endif
++	uint16_t i = (uint16_t)(row - SET_PAGES);
+ 	str_copy(it->label, sizeof it->label, tr(groups[i].name));
+-	item_num(it, (uint16_t)(i + 1u));
+ #if !(CONFIG_DMR && CONFIG_DMR_PRIVACY)
+ 	if (groups[i].items == NULL)
+ 		it->flags |= UI_ITEM_DIM;	// the Privacy placeholder
+ #endif
+ }
+ 
+-static void settings_select(uint16_t i, bool hold)
++static void settings_select(uint16_t row, bool hold)
+ {
+ 	(void)hold;
++#if CONFIG_PKT
++	if (row < SET_PAGES) {
++		ui_push(row == 0 ? SCR_APRS : SCR_PACKET, 0);
++		return;
++	}
++#endif
++	uint16_t i = (uint16_t)(row - SET_PAGES);
+ #if !(CONFIG_DMR && CONFIG_DMR_PRIVACY)
+ 	if (groups[i].items == NULL) {	// the Privacy placeholder: dimmed, and OK says why instead of opening it
+ 		ui_toast(TR(WHY_PRIVACY_NOT_IN_BUILD, "Privacy: not in this build"));
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 06cd045..2f65dbb 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -168,6 +168,15 @@ void ui_aprs_mode_draw(void);
+ const char *ui_aprs_hold_why(void);
+ // "Not listening: APRS mode off" where an APRS reply would go unheard (Compose, Messages, the APRS page), else NULL
+ const char *ui_aprs_listen_warning(void);
++// Send the position now, with the toast that says it went or why not (the APRS page's former row; with the packet
++// modes, Tools > Send APRS Beacon)
++void ui_aprs_send_position(void);
++#if CONFIG_PKT_WPS
++// The main menu's Frames (DM32-packet, ui_packet.c): its chats, or its settings while no station is set; the unread
++// count
++void ui_packet_frames_open(void);
++uint16_t ui_packet_frames_unread(void);
++#endif
+ #if CONFIG_APRS_CHAT
+ void ui_aprs_chat_group_edit(void);	// APRS page > Chat group: the text entry (ui_aprs_chat.c)
+ #endif
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index a00509f..ec3e28b 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -80,7 +80,10 @@ static uint8_t step(const uint8_t *list, uint8_t n, uint8_t v, bool back)
+ 	return list[exact ? (at + 1u) % n : at % n];
+ }
+ 
+-static uint16_t packet_count(void) { return PK_COUNT; }
++// Settings > Packet: the settings rows only. Terminal, Mail and Frames are the main menu's, Monitor is Tools > Packet
++// Monitor (user, 2026-12-11); their rows stay in the enum for row_select
++#define PK_FIRST	PK_MODE
++static uint16_t packet_count(void) { return PK_COUNT - PK_FIRST; }
+ 
+ static void sb_ms(sbuf_t *b, uint32_t ms)
+ {
+@@ -163,7 +166,7 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 	}
+ }
+ 
+-static void packet_item(uint16_t i, ui_item_t *it) { row_item(i, (uint16_t)(i + 1u), it); }
++static void packet_item(uint16_t i, ui_item_t *it) { row_item((uint16_t)(PK_FIRST + i), (uint16_t)(i + 1u), it); }
+ 
+ static void bbs_done(void)
+ {
+@@ -236,10 +239,16 @@ static void row_select(uint16_t i, bool hold)
+ 
+ static void packet_select(uint16_t i, bool hold)
+ {
+-	if (i < PK_COUNT)
+-		row_select(i, hold);
++	if (i < PK_COUNT - PK_FIRST)
++		row_select((uint16_t)(PK_FIRST + i), hold);
+ }
+ 
++#if CONFIG_PKT_WPS
++void ui_packet_frames_open(void) { row_select(PK_WPS, false); }
++
++uint16_t ui_packet_frames_unread(void) { return pkt_wchat_unread(ui_wps()); }
++#endif
++
+ const ui_scr_def_t ui_packet_screen = {
+ 	.name = "packet", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(TITLE_PACKET, "Packet"),
+ 	.count = packet_count, .item = packet_item, .select = packet_select,
+@@ -712,7 +721,7 @@ static void mail_open(void)
+ 	aprs_cfg_t c;
+ 	ui_svc_aprs_cfg(&c);
+ 	if (c.pkt_bbs[0] == 0) {
+-		ui_toast(TR(PACKET_TOAST_SET_BBS, "Set the Mail BBS in Packet"));
++		ui_toast(TR(PACKET_TOAST_SET_BBS, "Set the Mail BBS in Settings > Packet"));
+ 		return;
+ 	}
+ 	aprs_l2_view_t l;
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 2d10b13..2f3ddb1 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -1524,7 +1524,7 @@ static const char *deny_action(const radio_view_t *v)
+ 	case TXDENY_NO_CODEC: return TR(DENY_FIX_ADD_CODEC, "Add codec with rfoundry");
+ 	case TXDENY_MODE:
+ 		if (CONFIG_PKT && v->ch.mode == RADIO_MODE_PACKET)
+-			return TR(DENY_FIX_PACKET_TERMINAL, "Send from Packet > Terminal");
++			return TR(DENY_FIX_PACKET_TERMINAL, "Send from Packet Terminal");
+ 		return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");
+ 	case TXDENY_BUSY: return TR(DENY_FIX_WAIT_FOR_CALL_END, "Wait for the call to end");
+ 	case TXDENY_NO_REPEATER: return TR(DENY_FIX_CHECK_CC_AND_RANGE, "Check CC and range");
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 59050ad..e65d133 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -841,15 +841,23 @@ beepReel: beepReel.c beep_names.awk $(UIDEPS) $(BEEP_DIR)/beep.c $(BEEP_DIR)/bee
+ # committed gallery and a pull request's before / after pictures show the same colors
+ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p' $(ROOT)/.github/workflows/ui-gallery.yml)
+ 
+-# The packet build's screens (DM32-packet): uiSimPkt scripts with expect: checks. Packet > Default mode steps through
+-# every mode in order, and back (a step by value went 9600CI -> 9600GI -> 9600CI, the two 9600 modes only)
+-PKT_MODE_STEPS := chpkt:2,3 down ok 6 down down down down expect:shows=9600CI \
++# The packet build's screens (DM32-packet): uiSimPkt scripts with expect: checks. The menus (user, 2026-12-11): the
++# main menu's rows, Tools' Send APRS Beacon and Packet Monitor, Settings' APRS and Packet first
++MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail expect:shows=Packet_Terminal \
++	expect:shows=APRS_Messages expect:shows=APRS_Chat 2 expect:screen=packet-mail back 3 expect:screen=packet-terminal \
++	back 4 expect:screen=messages back 5 expect:screen=chat back \
++	8 expect:screen=tools expect:shows=Send_APRS_Beacon expect:shows=Packet_Monitor 4 expect:screen=packet-monitor \
++	back back 9 expect:screen=settings expect:shows=Sound 1 expect:screen=aprs expect:hides=Send_position_now back \
++	2 expect:screen=packet expect:shows=Default_mode expect:hides=Monitor
++# Settings > Packet > Default mode steps through every mode in order, and back (a step by value went 9600CI -> 9600GI
++# -> 9600CI, the two 9600 modes only)
++PKT_MODE_STEPS := chpkt:2,3 down ok 9 2 expect:shows=9600CI \
+ 	ok expect:shows=9600GI ok expect:shows=9600G ok expect:shows=4800GI ok expect:shows=3600QI \
+ 	ok expect:shows=1200AI ok expect:shows=1200A ok expect:shows=19200CI ok expect:shows=9600CI \
+ 	long:ok expect:shows=19200CI long:ok expect:shows=1200A
+-# WhatsPac's screens (DM32-packet, ui_whatspac.c) on the stand-in: Packet > WhatsPac, the chats, a chat and its
++# Frames' screens (DM32-packet, ui_whatspac.c) on the stand-in: the main menu's Frames, the chats, a chat and its
+ # neighbors, long OK to the next unread, writing a message, More, Channels, Settings, leaving
+-WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 6 down down down ok expect:screen=wps \
++WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \
+ 	expect:shows=GB7PKT expect:shows=packet-general expect:shows=M0ABC expect:shows=Alfred \
+ 	ok expect:screen=wps-chat expect:shows=Morning_all expect:shows=G4XYZ expect:shows=(y) \
+ 	right expect:shows=packet-tech left expect:shows=packet-general \
+@@ -864,6 +872,7 @@ WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=Fr
+ 	pkt:wpslate expect:shows=Earlier_message_from_M7DEF expect:shows=Hi_Matt back expect:screen=wps
+ run: run-packet-ui
+ run-packet-ui: uiSimPkt
++	./uiSimPkt --geom 240x320 --script "$(MENU_STEPS)"
+ 	./uiSimPkt --geom 240x320 --script "$(PKT_MODE_STEPS)"
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 1afb33a..c109481 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2043,11 +2043,11 @@ static void test_serial_terminal_mode(void)
+ 	aprs_host_feed((const uint8_t *)"\r", 1, now);
+ 	CHECK(port_out_has("DM32-packet TNC"));	// opened by Enter: the banner and the prompt
+ 	aprs_host_feed((const uint8_t *)"DISP\r", 5, now);
+-	CHECK(port_out_has("From Packet settings"));
++	CHECK(port_out_has("From Settings > Packet"));
+ 	aprs_get_cfg(&c);
+ 	uint8_t paclen = c.pkt_paclen;
+ 	aprs_host_feed((const uint8_t *)"PACLEN 64\r", 10, now);	// read only: set on the radio
+-	CHECK(port_out_has("?Set in Packet settings"));
++	CHECK(port_out_has("?Set in Settings > Packet"));
+ 	aprs_get_cfg(&c);
+ 	CHECK(c.pkt_paclen == paclen);
+ 	now += 11u * 60000u;			// past the 10 minutes a Ctrl-C terminal is left open
+@@ -2137,9 +2137,9 @@ static void test_radio_terminal_commands(void)
+ 	CHECK(l2_log_has(&pos, "MYCALL Q1TST"));
+ 	// The settings the link runs on are the radio's (PACKET channel, Packet settings): not here
+ 	aprs_host_radio_command("disp");
+-	CHECK(l2_log_has(&pos, "?In Packet settings"));
++	CHECK(l2_log_has(&pos, "?In Settings > Packet"));
+ 	aprs_host_radio_command("paclen 64");
+-	CHECK(l2_log_has(&pos, "?In Packet settings"));
++	CHECK(l2_log_has(&pos, "?In Settings > Packet"));
+ 	aprs_host_radio_command("help");
+ 	CHECK(l2_log_has(&pos, "Connect CALL"));
+ 	aprs_host_radio_command("my g4abc-5");
+@@ -2160,7 +2160,7 @@ static void test_radio_terminal_commands(void)
+ 	aprs_host_radio_command("quit");
+ 	CHECK(l2_log_has(&pos, "?Serial port only"));
+ 	aprs_host_radio_command("mon on");
+-	CHECK(l2_log_has(&pos, "?Use Packet > Monitor") && !aprs_mon_on());
++	CHECK(l2_log_has(&pos, "?Use Tools > Packet Monitor") && !aprs_mon_on());
+ 	// The serial terminal, open and read to the end, skips the radio's lines
+ 	static const uint8_t ctrl_c = 0x03;
+ 	aprs_host_feed(&ctrl_c, 1, now);
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 9224119..31b1f37 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -657,7 +657,7 @@ void ui_svc_pkt_command(const char *line)
+ 	} else if (strncasecmp(line, "h", 1) == 0) {
+ 		pkt_sim_put(false, "Connect CALL [Via DIGI [DIGI]]\rDisconnect\rMYcall [CALL[-n]|n|OFF]\r(MYCALL lasts this session)\r");
+ 	} else if (strncasecmp(line, "disp", 4) == 0 || strncasecmp(line, "pac", 3) == 0) {
+-		pkt_sim_put(false, "?In Packet settings\r");
++		pkt_sim_put(false, "?In Settings > Packet\r");
+ 	} else {
+ 		pkt_sim_put(false, "?EH\r");
+ 	}
