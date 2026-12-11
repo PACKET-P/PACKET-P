@@ -805,6 +805,18 @@ static bool is(const char *w, const char *full, size_t min)
 	return n >= min && n <= strlen(full) && strncmp(w, full, n) == 0;
 }
 
+// is(), any case: an argument as typed ("home")
+static bool is_any_case(const char *w, const char *full, size_t min)
+{
+	size_t n = strlen(w);
+	if (n < min || n > strlen(full))
+		return false;
+	for (size_t i = 0; i < n; i++)
+		if (toupper((unsigned char)w[i]) != full[i])
+			return false;
+	return true;
+}
+
 static void command(pkt_cterm_t *t, char *s)
 {
 	char *args = s;
@@ -840,7 +852,7 @@ static void command(pkt_cterm_t *t, char *s)
 			else if (k == 0 && t->home)
 				id = PKT_CTERM_HOME;
 		} else if (*args) {
-			id = t->home && is(args, "HOME", 4) ? PKT_CTERM_HOME : t->ops->find(args, t->ctx);
+			id = t->home && is_any_case(args, "HOME", 4) ? PKT_CTERM_HOME : t->ops->find(args, t->ctx);
 		}
 		if (id == PKT_CTERM_NONE) {
 			put(t, *args ? "?No such chat (/chats)\r\n" : "?Open which (/chats)\r\n");

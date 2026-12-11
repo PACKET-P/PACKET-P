@@ -323,6 +323,8 @@ int main(void)
 	CHECK(t.cur == 0);
 	type("\x1b[Z");
 	CHECK(t.cur == PKT_CTERM_HOME);
+	type("/o 1\r/o home\r");	// by name, as /help spells it
+	CHECK(t.cur == PKT_CTERM_HOME);
 	clear();
 	type("/c\r");
 	CHECK(has(" 0* \x1b[1mHome\x1b[0m"));
