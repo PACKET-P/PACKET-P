@@ -1,0 +1,19 @@
+diff --git a/platform/hrc7000/dmr_glue.c b/platform/hrc7000/dmr_glue.c
+index dc10f59..5636a0d 100644
+--- a/platform/hrc7000/dmr_glue.c
++++ b/platform/hrc7000/dmr_glue.c
+@@ -33,7 +33,14 @@
+ #include "task.h"
+ 
+ #define DMR_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
++#if CONFIG_PKT
++// DM32-packet: the air interface's receive path takes a frame for the connected-mode link here, and the link's answer
++// (a REJ's resends, framed and queued: ax25_link out, queue_raw) runs under it: 1916 bytes deepest (stack check,
++// 2026-12-11). 32 words more leave the margin and 64 bytes
++#define DMR_TASK_STACK		544	// words: the stack's callback runs on it
++#else
+ #define DMR_TASK_STACK		512	// words: the stack's callback runs on it
++#endif
+ #define DMR_POLL_MS		10
+ 
+ static hrc7000_dmr_t eng;

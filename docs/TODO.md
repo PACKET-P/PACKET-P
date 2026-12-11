@@ -104,7 +104,9 @@ docs/CONNECTED-PACKET-PLAN.md "The user's list"). Add items below.
 15. *(removed by the user, 2026-12-11)* Packet detector: record a burst, then try every decoder.
 16. **NET/ROM and INP3 node** (user, 2026-12-09; not immediately). Notes, M0LTE's code, RAM estimates and options in
     docs/NETROM-PLAN.md.
-17. **APRS mode on a side key** (user, 2026-12-11; second in the order of preference). Settings > Keys gets an
+17. *(done, patch 0115, 2026-12-11; branch side-keys)* **APRS mode on a side key** (user, 2026-12-11). Settings >
+    Keys offers APRS mode (Off <-> Hold), Frames, Packet Mail, Packet Terminal, APRS Messages, APRS Chat, Send APRS
+    Beacon and Packet Monitor (functions 200-207, docs/spec/ui.md 3.1). The plan was: Settings > Keys gets an
     "APRS mode" function, so a side key turns it Off <-> Hold in one press. Needs a key function in `core/input/keyassign` (its settings field and
     the codeplug's), the key menu's rows and translations. For now APRS mode is quick settings tile 9 (`*` 9: Off,
     Hold, Scan; patch 0114), and APRS Chat turns it to Hold when opened.
