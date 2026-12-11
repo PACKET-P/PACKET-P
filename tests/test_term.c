@@ -53,7 +53,10 @@ static bool set(const char *name, const char *v, void *c)
 	return true;
 }
 static void lv(bool kiss, void *c) { (void)c; left = true; left_kiss = kiss; }
-static const pkt_term_ops_t ops = { w, con, dis, snd, isup, get, set, lv };
+static bool chatted;
+static bool cht(void *c) { (void)c; chatted = true; return true; }
+static const pkt_term_ops_t ops = { w, con, dis, snd, isup, get, set, lv, NULL };
+static const pkt_term_ops_t ops_chat = { w, con, dis, snd, isup, get, set, lv, cht };
 
 static void type(pkt_term_t *t, const char *s)
 {
@@ -114,6 +117,20 @@ int main(void)
 	outn = 0;
 	type(&t, "frobnicate\r");
 	CHECK(strstr(outbuf, "?EH") != NULL, "unknown command");
+	outn = 0;
+	type(&t, "chat\r");
+	CHECK(strstr(outbuf, "?No chat in this build") != NULL && t.open, "CHAT without a chat client");
+	{
+		pkt_term_t tc;
+		pkt_term_init(&tc, &ops_chat, NULL);
+		type(&tc, "\x03");
+		outn = 0;
+		type(&tc, "chat\r");
+		CHECK(chatted && strstr(outbuf, "cmd:") == NULL, "CHAT hands the port over, no prompt after it ('%s')", outbuf);
+		outn = 0;
+		type(&tc, "disp\r");
+		CHECK(strstr(outbuf, "cmd:") != NULL, "the prompt again after the next command");
+	}
 	outn = 0;
 	type(&t, "dsp\b\bisp\r");
 	CHECK(strstr(outbuf, "Link: disconnected") != NULL, "backspace edits the line (DISPLAY)");
