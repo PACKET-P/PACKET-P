@@ -299,8 +299,32 @@ Long Left and long Right are left alone: they're the assignable side functions U
    - Radio as 2E0SIP-n, 438.800, 1200A or 9600CI. Connect, sync, send a DM to a whatspyc user and back, post, receive
      a live post, leave.
    - Then, with the sysop's OK, a real WPS node.
+   - Done since, from the first on-air tries (2026-12-11):
+     - **Then connect** (patch 0108): WPS through a node that doesn't run it, as above.
+     - **Banners** (patch 0109): a WhatsPac message gets a banner like an APRS message's, in its own color (violet;
+       APRS messages orange, APRS Chat green, DMR the highlight); # opens its chat.
+     - **Sound** (patch 0110): WhatsPac settings > Sound, All (the default), Direct only or Off. WhatsPac's own, not
+       the radio's message tone; it also sounds for the chat on screen.
+     - **Time order**: a chat's messages are shown by their stamps. One that arrives after a newer one (a slower
+       path) goes in its place; if its chat is on screen, a toast says "Earlier message from X: put in order", as it
+       lands above the newest where it could be missed. The display can't invert, so no flash.
 7. **Later.** Reactions (send), edits, replies, message text kept in flash, and nearest-node suggestions from GPS
    (connected-packet plan, mail section).
+   - **A serial WhatsPac client.** WhatsPac on the radio's USB serial port, for a terminal program on a laptop or
+     phone: the same session and chats (`pkt_wpschat`), typed as lines, with a bigger screen and keyboard than the
+     radio's. Commands along the lines of `/chats`, `/open N`, `/dm CALL`, `/join CHANNEL`, `/leave`; the open chat's
+     messages as `14:05 G4XYZ: text`. Optional ANSI colors: each callsign in its station color, as on the radio
+     (`ui_station_color`'s palette as the nearest of the 256-color set), our own in our color, a channel's name
+     dim, late messages marked. Off by default, for terminals without ANSI. Shares the port with KISS and the serial
+     terminal (phase 5 of the connected-packet plan), so it is one more mode of that port, not a second port.
+   - **A clean disconnect at power-off.** Switching the radio off mid-session leaves the node to time the link out
+     (minutes of T1 retries, and WPS shows us online until then). The DM-32's knob doesn't cut the supply: the
+     firmware sees it on a GPIO and holds the power latch until `power_off()` (core/app/app.c) lets go, which already
+     waits up to 3 s (`POWER_OFF_DEREG_MS`) for DMR's ARS deregistration to go out. A connected link (WhatsPac, Mail,
+     Terminal) could do the same: send DISC, and let go at the UA or after about 2 s, before the latch drops. Its
+     own `RREQ_POWER_OFF` step beside the deregistration, so it works for any connected session, not just
+     WhatsPac's. Not possible on a radio whose switch cuts the supply directly; a flat battery's cut-off (5.5 V) goes
+     the same way as the knob.
 
 **A zero-code option now.** The radio's Terminal, from patch 0098, can already connect to a BPQ node offering
 whatspyc's `WHATSPAC` line UI and use it as text. Worth one on-air try, to see real traffic and timing before phase 1.
