@@ -2,7 +2,7 @@
 <!-- Copyright (c) 2026 The PACKET/P Authors -->
 # DM32-packet: next work
 
-Open, in the user's order of preference (2026-12-11): 20, 17, 19, 16, 21 (18 done on branch power-off-disc). Also still to test: 10 (Dire Wolf and a
+Open, in the user's order of preference (2026-12-11): 17, 18, 19, 16, 21. Also still to test: 10 (Dire Wolf and a
 stock NinoTNC). Done and removed items keep their numbers. Items 1-5 done 2026-12-07 (patches 0031-0035;
 docs/CONNECTED-PACKET-PLAN.md "The user's list"). Add items below.
 
@@ -119,7 +119,10 @@ docs/CONNECTED-PACKET-PLAN.md "The user's list"). Add items below.
 19. **Rename WhatsPac to Frames in the code** (user, 2026-12-11). Users see "Frames" since patch 0112; files, config,
     settings fields, translation keys, screen names, the debug command and the uiSim words still say WhatsPac / WPS.
     The list is in docs/WHATSPAC-PLAN.md, "The name: Frames". The protocol layer (`pkt_wps*`) may keep its name.
-20. **Screenshots out of date** (2026-12-11). `docs/screens/p7_*` show the menus before patch 0113 (APRS 6, Packet 7)
+20. *(done 2026-12-11: p7_*, the Packet settings and Tools shots, terminal_command_help, chat_aprs_page from
+    uiSimPkt; the serial client's renders again; p7_packet_link_settings now from the simulator; the other radio
+    captures show screens 0113 didn't change)* **Screenshots out of date** (2026-12-11). `docs/screens/p7_*` show
+    the menus before patch 0113 (APRS 6, Packet 7)
     and the name WhatsPac; the serial chat client's renders (build/cterm-renders) predate Home, the numbered status bar
     and FRAMES. Render them again from uiSimPkt.
 21. **Translation check** (`tools/i18n.py --check`, 2026-12-11). It fails on: Chinese glyphs missing from the radio's

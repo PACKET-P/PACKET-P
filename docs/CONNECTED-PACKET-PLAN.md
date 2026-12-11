@@ -331,7 +331,8 @@ one's default).
 - Tests: settingsTest layout (436), radioCoreTest's flash cut moved to 476 (the records 220 + 256 bytes), test_link
   (SABM once and n2 retries); on the radio: an older record reads the defaults, set/reboot/read back, out of range
   refused, the terminal and the keys change them; tools/l2_bpq_air_test.py 43/43.
-- Screen: docs/screens/p7_packet_link_settings.png (the radio).
+- Screen: docs/screens/p7_packet_link_settings.png (uiSimPkt since patch 0113: Settings > Packet > Link settings;
+  first taken on the radio).
 
 ### The user's list (docs/TODO.md, 2026-12-07, patches 0031-0035; on the radio since build p26)
 
