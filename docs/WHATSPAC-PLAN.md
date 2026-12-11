@@ -5,6 +5,19 @@
 Status (2026-12-10): phases 1 and 2 done (captures; the portable core with host and LinBPQ interop tests), not yet
 in the firmware. The rest is plan.
 
+## The name: Frames
+
+Users see the feature as **Frames** (user, 2026-12-11; patch 0112): the radio's menu, screens, toasts and banners,
+the translations, the serial client (`FRAMES` at the TNC prompt, "Frames: Online" on its status bar) and the debug
+tool's help. "WhatsPac" stays the name of the protocol and "WPS" of the server program, so texts like "No answer from
+WPS" keep it, as do these developer docs.
+
+**To do: rename the code.** Still named for WhatsPac: `ui_whatspac.c`, `ui_wps.[ch]`, `src/pkt/pkt_wps*` and
+`pkt_wpschat*` (the protocol layer may keep its name), `CONFIG_PKT_WPS`, `settings_t.wps_*`, the `WPS_*` translation
+keys (rename with `tools/i18n.py --rename`), the screen names `wps`/`wps-settings`, `DL_CMD_WPS` and
+`rfoundry_debug.py wps`, `PKT_TERM_CHAT_WPS`, the uiSim words `pkt:wps*`, and this file's name. The settings field
+names can change freely; their layout can't.
+
 ## Goal
 
 The DM-32 can chat on WhatsPac by itself, with no PC or app. It connects over its own AX.25 connected-mode link to a
@@ -251,6 +264,10 @@ Long Left and long Right are left alone: they're the assignable side functions U
    - Largest: JSON 1682 B (`chl`), on the wire 972 B (compressed).
    - Found on the way:
      - WPS sends the channel list on every connect with `lcts` 0, so the client keeps `lcts`.
+     - But the names live in RAM only, and WPS sends none while the kept `lcts` is current: after a power-on the radio
+       had no channel names (seen on air, 2026-12-11). With an empty directory the login now sends `lcts` 0, so the
+       list comes once per power-on. Keeping the names in flash was weighed and left out: in `settings_t` it takes
+       two more pages on every settings save; the codeplug's keyed sector is replaced by a CPS write.
      - Our own messages come back in `mb` batches.
      - A channel left out of `cc` gets no catch-up.
      - `pch` counts our own post.
@@ -324,28 +341,39 @@ whatspyc's `WHATSPAC` line UI and use it as text. Worth one on-air try, to see r
 
 ## The serial chat client (patch 0111)
 
-WhatsPac and APRS Chat from a terminal program on the USB serial port, for a bigger screen and keyboard than the
-radio's. `CHAT` (or `WPS`) at the TNC prompt hands the port to it; `/quit` or Ctrl-C hands it back. It sees the same
-session and chats as the radio's screens, at the same time.
+WhatsPac or APRS Chat from a terminal program on the USB serial port, for a bigger screen and keyboard than the
+radio's. `FRAMES` (or `WPS`) at the TNC prompt opens a Frames client, `ACHAT` (or `APRSCHAT`) an APRS Chat one.
+`/quit` or Ctrl-C hands the port back. A client sees the same session and chats as
+the radio's screens, at the same time.
+
+The two are never one client: WhatsPac runs on the packet channel and APRS Chat on the APRS frequency, so a mixed list
+would invite sending on a service the radio isn't tuned to, or the APRS scan on a packet channel (user, 2026-12-11).
 
 | Part | Where | What |
 |---|---|---|
 | Client | `src/pkt/pkt_cterm.[ch]` | Portable: line editing, commands, both looks, the status bar. `tests/test_cterm.c` |
-| Port bridge | `core/aprs/aprs_host.c` | Two rings between the host link task and the UI task; `CHAT` in `pkt_term` |
-| Glue | `core/ui/ui_chatterm.c` | On the UI task beside the session: WhatsPac's chats, then APRS Chat's group |
+| Port bridge | `core/aprs/aprs_host.c` | Two rings between the host link task and the UI task; `WPS`/`ACHAT` in `pkt_term` |
+| Glue | `core/ui/ui_chatterm.c` | On the UI task beside the session: WhatsPac's chats, or APRS Chat's group |
 | Switch | `CONFIG_PKT_CHAT_TERM` | On in `tools/build-image.sh` |
 
 - **Typing.** A line goes to the open chat. Backspace, Ctrl-U (the line), Ctrl-L (redraw), Ctrl-C (quit). Arrow keys
   and other escape sequences are ignored.
-- **Commands.** `/chats` (`/c`), `/open N|#channel|CALL|aprs` (`/o`), `/next` (`/n`), `/history [N]` (`/h`),
+- **Commands.** `/chats` (`/c`), `/open N|#channel|CALL` (`/o`), `/next` (`/n`), `/history [N]` (`/h`),
   `/ansi on|off`, `/redraw`, `/quit` (`/q`). WhatsPac's: `/connect`, `/disconnect`, `/status`, `/channels`,
   `/join #NAME`, `/part #NAME`, `/online`. `/open CALL` makes a direct-message chat if there isn't one.
 - **Plain** (the default): ASCII only, a character past it shown as `?`. A message from another chat is prefixed
   `[#channel]`, or `(direct)` after a correspondent's name. What you type stays on screen as typed.
-- **ANSI** (`/ansi on`, kept in `settings_t.pkt_flags` bit 2): UTF-8, callsigns in the radio's station colors (the
+- **ANSI** (`/ansi on`, kept in `settings_t.pkt_flags` bit 2): UTF-8, callsigns bold in the radio's station colors (the
   nearest of the 256-color set), times dim, a reverse-video header per chat. A message arriving mid-line is printed
-  above it and the line redrawn; a line sent is replaced by the message as stamped.
-- **Status bar** (ANSI): the bottom row shows the open chat, the others with something new, and WhatsPac's state. A
+  above it and the line redrawn; a line sent is replaced by the message as stamped, marked "(sending)" until WPS
+  has it. Then, if nothing was printed below it since and the terminal said its size, that line is rewritten in place
+  with a dim "✓" (cursor saved and restored); otherwise a dim "✓ sent: ..." line follows (plain: "(sent: ...)").
+  Tab and Shift-Tab (Right and Left on an empty line) open the next and the previous chat, keeping what was typed.
+- **Home** (WhatsPac's client): chat 0, first in the status bar and the Tab order, and where the client opens when
+  nothing is unread. Its page: the session if not online, who is online, the channel directory (joined ones marked,
+  with what's new). `/open 0` or `/open home`; a line typed there isn't sent.
+- **Status bar** (ANSI): the bottom row lists every chat, numbered as `/open N` takes them, the open one in brackets and
+  "+n" after any with n new (` [1:#Lounge]  2:2E0SIP +2`); WhatsPac's state is at the right end (a narrow window cuts the chats, not the state). A
   serial terminal never says its size or that it was resized, so the client asks with the cursor position report
   (`ESC 7 ESC[999;999H ESC[6n ESC 8 ESC[6n`: the far corner's position is the size, then where the cursor really is)
   at open, on Ctrl-L or `/redraw`, when a chat is opened, and every 15 s while nothing is typed. The replies are taken
