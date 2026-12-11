@@ -295,6 +295,7 @@ def main():
         check(bridge.client is not None, "LinBPQ reached the hat's KISS port through the tunnel")
         time.sleep(3)
         d.aprs_set("kiss", 0)
+        d.aprs_set("pkt_term", 1)	# USB serial: Terminal (Ctrl-C opens the terminal there only, patch 0117)
         d.dmr_fields(mode="packet", cc=a.mode)
         time.sleep(2)
         d.l2_read()	# anything old

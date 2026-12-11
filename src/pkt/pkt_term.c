@@ -164,7 +164,7 @@ static void command(pkt_term_t *t, char *s)
 		put(t, t->ops->connected(t->ctx) ? "Link: connected\r\n" : "Link: disconnected\r\n");
 	} else if (is(s, "KISS", 4)) {
 		if (strcmp(args, "ON") == 0) {
-			put(t, "KISS on\r\n");
+			put(t, "KISS on (Ctrl-C: back here)\r\n");
 			t->open = false;
 			t->ops->leave(true, t->ctx);
 		} else {

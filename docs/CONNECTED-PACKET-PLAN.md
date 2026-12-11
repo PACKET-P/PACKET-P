@@ -223,6 +223,20 @@ terminal holds the port, a CPS's letter requests reach the terminal, not the CPS
 serial (the debug link is unaffected). APRS settings' "KISS on USB" reads Terminal in that case; turning it on is
 KISS. Debug link field `pkt_term`; host test `test_serial_terminal_mode` (aprsRadioTestPkt).
 
+**USB serial means what it says (2026-12-11, patch 0117, user):** one setting, Settings > Packet > USB serial (the
+APRS settings' "KISS on USB" row is gone from packet builds).
+- **KISS:** KISS only. Ctrl-C and KISS's return frame (C0 FF C0) are ignored, so an app that sends C0 FF C0 as it
+  closes, or a TNC2 init string as it starts, leaves the next one KISS. Patch 0030's return to the prompt, and its
+  saving Terminal, are gone from this setting.
+- **Terminal:** the `cmd:` prompt on any key. `KISS ON` gives KISS **for the session** (`aprs_kiss_session`, RAM; the
+  setting stays Terminal); Ctrl-C (with the SLOTTIME guard of patch 0099) or C0 FF C0 ends it, back at `cmd:`. A
+  restart, or a change to USB serial, ends it too.
+- **Off:** the port is the debug link's alone: KISS, `$` NMEA lines and Ctrl-C are ignored.
+- Choosing KISS with APRS Scan on moves APRS mode to Hold and says so, as the APRS row did.
+- The engine's KISS checks read the setting or the session (`APRS_KISS_LIVE()`). tools/l2_bpq_air_test.py sets
+  Terminal for its terminal part (Ctrl-C now opens it on Terminal only). Host tests `test_serial_terminal_mode`,
+  `test_usb_serial_kiss_strict` (aprsRadioTestPkt).
+
 **Commands on the radio's Terminal (2026-12-10, patch 0098):** disconnected, a digit key opens the editor for a command
 line (OK still opens the station list). The line runs the serial terminal's commands through a second pkt_term on the
 UI task (`aprs_host_radio_command`, `pkt_term_command`: no echo, no prompt): `C CALL V DIGI DIGI` (digipeaters, which
