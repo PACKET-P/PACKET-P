@@ -40,8 +40,26 @@ static size_t cat_u(char *d, size_t cap, size_t n, unsigned v)
 
 static void out(pkt_cterm_t *t, const char *s, size_t n)
 {
-	if (n)
-		(void)t->ops->write(s, n, t->ctx);
+	if (n == 0)
+		return;
+	(void)t->ops->write(s, n, t->ctx);
+	for (size_t i = 0; i < n; i++) {	// where the terminal is: for rewriting a line in place
+		uint8_t c = (uint8_t)s[i];
+		if (t->oesc == 1)
+			t->oesc = c == '[' ? 2 : 0;
+		else if (t->oesc == 2)
+			t->oesc = c >= 0x40 && c <= 0x7E ? 0 : 2;
+		else if (c == 0x1B)
+			t->oesc = 1;
+		else if (c == '\n')
+			t->lines++;
+		else if (c == '\r')
+			t->col = 0;
+		else if (c == '\b')
+			t->col = t->col ? (uint16_t)(t->col - 1u) : 0;
+		else if (c >= 0x20 && (c & 0xC0) != 0x80)
+			t->col++;
+	}
 }
 
 static void put(pkt_cterm_t *t, const char *s)
@@ -90,6 +108,7 @@ static void sgr(pkt_cterm_t *t, const char *code)
 }
 
 static void history_more(pkt_cterm_t *t);
+static void open_chat(pkt_cterm_t *t, uint8_t id);
 
 uint8_t pkt_cterm_xterm256(uint32_t rgb)
 {
@@ -131,6 +150,10 @@ static void label(pkt_cterm_t *t, uint8_t id, char *outp, size_t cap)
 {
 	pkt_cterm_chat_t c;
 	outp[0] = 0;
+	if (id == PKT_CTERM_HOME) {
+		cat(outp, cap, 0, "Home");
+		return;
+	}
 	if (id == PKT_CTERM_NONE || !t->ops->chat(id, &c, t->ctx))
 		return;
 	cat(outp, cap, cat(outp, cap, 0, c.kind == PKT_CTERM_CHANNEL ? "#" : ""), c.name);
@@ -142,7 +165,7 @@ static void prompt_only(pkt_cterm_t *t)
 	label(t, t->cur, l, sizeof l);
 	if (t->ansi) {
 		sgr(t, "1");
-		if (t->cur != PKT_CTERM_NONE) {
+		if (t->cur != PKT_CTERM_NONE && t->cur != PKT_CTERM_HOME) {
 			pkt_cterm_chat_t c;
 			if (t->ops->chat(t->cur, &c, t->ctx) && c.kind == PKT_CTERM_DM)
 				color_on(t, c.name);
@@ -189,8 +212,23 @@ void pkt_cterm_say(pkt_cterm_t *t, const char *text)
 		pkt_cterm_prompt(t);	// else the command that asked puts it back
 }
 
+void pkt_cterm_print(pkt_cterm_t *t, const char *text, bool bold)
+{
+	if (!t->open)
+		return;
+	bool back = above(t);
+	if (bold)
+		sgr(t, "1");
+	put_text(t, text);
+	if (bold)
+		sgr(t, "0");
+	put(t, "\r\n");
+	if (back)
+		pkt_cterm_prompt(t);
+}
+
 // One message: "14:05 G4XYZ: text", with the chat's name first when it isn't the open one
-static void show_msg(pkt_cterm_t *t, uint8_t id, const pkt_cterm_msg_t *m)
+static void show_line(pkt_cterm_t *t, uint8_t id, const pkt_cterm_msg_t *m)
 {
 	// A correspondent's own message, their chat not open: "(direct)" after the name, not the name twice
 	pkt_cterm_chat_t c;
@@ -219,6 +257,7 @@ static void show_msg(pkt_cterm_t *t, uint8_t id, const pkt_cterm_msg_t *m)
 		sgr(t, "0");
 		put(t, " ");
 	}
+	sgr(t, "1");		// the callsign bold, in its station color
 	color_on(t, m->from);
 	put_text(t, m->from);
 	sgr(t, "0");
@@ -234,6 +273,12 @@ static void show_msg(pkt_cterm_t *t, uint8_t id, const pkt_cterm_msg_t *m)
 		put(t, m->flags & PKT_CTERM_LATE ? " (earlier)" : " (sending)");
 		sgr(t, "0");
 	}
+}
+
+static void show_msg(pkt_cterm_t *t, uint8_t id, const pkt_cterm_msg_t *m)
+{
+	show_line(t, id, m);
+	t->msg_w = t->col;
 	put(t, "\r\n");
 }
 
@@ -276,31 +321,35 @@ static void ask_size(pkt_cterm_t *t)
 }
 
 // " #packet-general | M0ABC 2  #packet-tech 1 | Online "
-static void bar_text(pkt_cterm_t *t, char *s, size_t cap)
+// The bar's two ends: every chat numbered as /chats and /open N number them, the open one in brackets, "+n" after one
+// with n new (" [1:#packet-general]  2:#wx +3  3:G4XYZ +1"); the source's state for the right end ("Frames: Online")
+static void bar_text(pkt_cterm_t *t, char *s, size_t cap, char *right, size_t rcap)
 {
 	size_t n = 0;
-	char l[PKT_CTERM_NAME + 2];
-	label(t, t->cur, l, sizeof l);
-	n = cat(s, cap, cat(s, cap, cat(s, cap, 0, " "), l[0] ? l : "chat"), " ");
 	uint8_t ids[PKT_CTERM_CHATS];
 	uint8_t k = t->ops->list(ids, sizeof ids, t->ctx);
-	bool any = false;
+	s[0] = 0;
+	if (t->home)
+		n = cat(s, cap, n, t->cur == PKT_CTERM_HOME ? " [0:Home]" : "  0:Home");
 	for (uint8_t i = 0; i < k && n + 1 < cap; i++) {
 		pkt_cterm_chat_t c;
-		if (ids[i] == t->cur || !t->ops->chat(ids[i], &c, t->ctx) || c.unread == 0)
+		if (!t->ops->chat(ids[i], &c, t->ctx))
 			continue;
-		n = cat(s, cap, n, any ? "  " : "| ");
+		bool open = ids[i] == t->cur;
+		n = cat(s, cap, cat_u(s, cap, cat(s, cap, n, open ? " [" : "  "), (unsigned)i + 1u), ":");
 		n = cat(s, cap, n, c.kind == PKT_CTERM_CHANNEL ? "#" : "");
 		n = cat(s, cap, n, c.name);
-		n = cat_u(s, cap, cat(s, cap, n, " "), c.unread);
-		any = true;
+		n = cat(s, cap, n, open ? "]" : "");
+		if (c.unread > 0 && !open)
+			n = cat_u(s, cap, cat(s, cap, n, " +"), c.unread);
 	}
-	if (t->ops->status != NULL && n + 4 < cap) {
+	right[0] = 0;
+	if (t->ops->status != NULL) {
 		char st[32];
 		st[0] = 0;
 		t->ops->status(st, sizeof st, t->ctx);
 		if (st[0])
-			n = cat(s, cap, cat(s, cap, cat(s, cap, n, any ? " " : ""), "| "), st);
+			cat(right, rcap, cat(right, rcap, cat(right, rcap, 0, "| "), st), " ");
 	}
 }
 
@@ -311,20 +360,39 @@ static uint32_t checksum(const char *s, uint32_t h)
 	return h;
 }
 
+// Display width of UTF-8 text (characters: no wide ones expected in chat names)
+static unsigned width(const char *s)
+{
+	unsigned w = 0;
+	for (; *s; s++)
+		w += ((uint8_t)*s & 0xC0) != 0x80;
+	return w;
+}
+
+static uint32_t bar_sum(pkt_cterm_t *t, const char *l, const char *r)
+{
+	return checksum(r, checksum(l, 2166136261u ^ t->rows ^ (uint32_t)t->cols << 16));
+}
+
 static void bar_draw(pkt_cterm_t *t)
 {
 	if (!t->ansi || t->rows < 3 || t->cols < 10)
 		return;
-	char s[200];
-	bar_text(t, s, sizeof s);
-	t->bar_sig = checksum(s, 2166136261u ^ t->rows ^ (uint32_t)t->cols << 16);
+	char s[200], r[40];
+	bar_text(t, s, sizeof s, r, sizeof r);
+	t->bar_sig = bar_sum(t, s, r);
+	unsigned rw = width(r);
+	if (rw + 10u > t->cols) {
+		r[0] = 0;	// too narrow for both: the chats
+		rw = 0;
+	}
 	put(t, "\x1b" "7");
 	goto_row(t, t->rows);
 	put(t, "\x1b[0;7m");
-	// Cut to the width (characters, not bytes: a name may be UTF-8), the rest of the row filled
-	unsigned w = 0;
+	// The chats cut to what the state leaves (characters, not bytes: a name may be UTF-8), padded, the state last
+	unsigned w = 0, room = t->cols - rw;
 	const char *p = s;
-	while (*p && w < t->cols) {
+	while (*p && w < room) {
 		const char *q = p + 1;
 		while (((uint8_t)*q & 0xC0) == 0x80)
 			q++;
@@ -332,8 +400,9 @@ static void bar_draw(pkt_cterm_t *t)
 		p = q;
 		w++;
 	}
-	for (; w < t->cols; w++)
+	for (; w < room; w++)
 		put(t, " ");
+	put(t, r);
 	put(t, "\x1b[0m\x1b" "8");
 }
 
@@ -376,10 +445,42 @@ static void size_known(pkt_cterm_t *t, unsigned rows, unsigned cols, unsigned ro
 	bar_draw(t);
 }
 
+// Tab / Shift-Tab (ANSI): the next or the previous chat in the list's order, round; what was typed stays
+static void step_chat(pkt_cterm_t *t, int dir)
+{
+	if (!t->ansi)
+		return;
+	uint8_t ids[PKT_CTERM_CHATS + 1];
+	uint8_t n = 0;
+	if (t->home)
+		ids[n++] = PKT_CTERM_HOME;	// Home first
+	n = (uint8_t)(n + t->ops->list(ids + n, PKT_CTERM_CHATS, t->ctx));
+	if (n == 0)
+		return;
+	uint8_t i = 0;
+	while (i < n && ids[i] != t->cur)
+		i++;
+	uint8_t next = i == n ? 0 : (uint8_t)((i + n + dir) % n);
+	if (n == 1 && i == 0) {
+		put(t, "\a");	// one chat: nowhere to go
+		return;
+	}
+	above(t);
+	open_chat(t, ids[next]);	// its history puts the prompt back, the line with it
+}
+
 static void csi_end(pkt_cterm_t *t, uint8_t final)
 {
 	t->csi[t->csi_len] = 0;
 	t->csi_len = 0;
+	if (final == 'Z') {		// Shift-Tab
+		step_chat(t, -1);
+		return;
+	}
+	if ((final == 'C' || final == 'D') && t->len == 0 && t->csi[0] == 0) {	// Right / Left on an empty line
+		step_chat(t, final == 'C' ? 1 : -1);
+		return;
+	}
 	if (final != 'R' || t->want == 0)
 		return;
 	char *end;
@@ -416,6 +517,23 @@ static void open_chat(pkt_cterm_t *t, uint8_t id)
 	char l[PKT_CTERM_NAME + 2];
 	label(t, id, l, sizeof l);
 	pkt_cterm_chat_t c;
+	memset(&c, 0, sizeof c);
+	if (id == PKT_CTERM_HOME) {
+		put(t, "\r\n");
+		if (t->ansi) {
+			sgr(t, "1;7");
+			put(t, " Home ");
+			sgr(t, "0");
+		} else {
+			put(t, "-- Home --");
+		}
+		put(t, "\r\n");
+		t->prompted = false;
+		if (t->ops->overview != NULL)
+			t->ops->overview(t, t->ctx);
+		pkt_cterm_prompt(t);
+		return;
+	}
 	(void)t->ops->chat(id, &c, t->ctx);
 	if (t->ansi) {
 		put(t, "\r\n");
@@ -468,21 +586,115 @@ static void history_more(pkt_cterm_t *t)
 	}
 }
 
+// ANSI: an acknowledged message's line again, "(sending)" now a dim check mark, when it is still just above the
+// prompt (nothing printed since) and the rows it took are known; the cursor back where it was. False: not here
+static bool rewrite(pkt_cterm_t *t, uint8_t i, uint8_t id, pkt_cterm_msg_t *m)
+{
+	uint8_t rows = t->pend[i].rows;
+	if (!t->ansi || rows == 0 || t->cols == 0 || id != t->cur || !t->prompted || t->lines != t->pend[i].line)
+		return false;
+	char l[PKT_CTERM_NAME + 2];
+	label(t, t->cur, l, sizeof l);
+	unsigned pw = width(l[0] ? l : "chat") + 2u;
+	for (uint8_t k = 0; k < t->len; k++)
+		pw += ((uint8_t)t->line[k] & 0xC0) != 0x80;
+	if (pw >= t->cols)
+		return false;	// the prompt's line wraps: where the message starts isn't sure
+	char up[16];
+	cat(up, sizeof up, cat_u(up, sizeof up, cat(up, sizeof up, 0, "\x1b" "7\x1b["), rows), "A\r");
+	put(t, up);
+	uint32_t lines = t->lines;
+	uint16_t col = t->col;
+	t->col = 0;
+	m->flags &= (uint8_t)~PKT_CTERM_WAITING;
+	show_line(t, id, m);
+	sgr(t, "2");
+	put(t, " \xe2\x9c\x93");	// U+2713 check mark
+	sgr(t, "0");
+	put(t, "\x1b[K");
+	unsigned now_rows = t->col == 0 ? 1u : (t->col + t->cols - 1u) / t->cols;
+	for (unsigned k = now_rows; k < rows; k++)
+		put(t, "\x1b[B\r\x1b[K");	// a row the longer line took: cleared (down, never a scroll)
+	put(t, "\x1b" "8");
+	t->lines = lines;
+	t->col = col;
+	return true;
+}
+
+// Ours the source now has: "sent" under them. One no longer kept (or not found) is let go quietly
+static void acks(pkt_cterm_t *t)
+{
+	for (uint8_t i = 0; i < t->npend;) {
+		uint8_t id = t->pend[i].id;
+		uint8_t n = t->ops->count(id, t->ctx);
+		pkt_cterm_msg_t m;
+		bool found = false, waiting = false;
+		for (uint8_t k = n; k > 0 && !found; k--) {
+			if (t->ops->message(id, (uint8_t)(k - 1u), &m, t->ctx) && (m.flags & PKT_CTERM_OURS) &&
+			    m.ts_ms == t->pend[i].ts_ms) {
+				found = true;
+				waiting = (m.flags & PKT_CTERM_WAITING) != 0;
+			}
+		}
+		if (found && waiting) {
+			i++;
+			continue;
+		}
+		if (found && rewrite(t, i, id, &m)) {
+			// done in place
+		} else if (found) {
+			bool back = above(t);
+			sgr(t, "2");
+			put(t, t->ansi ? "  \xe2\x9c\x93 sent" : "  (sent");	// U+2713 check mark
+			if (id != t->cur) {
+				char l[PKT_CTERM_NAME + 2];
+				label(t, id, l, sizeof l);
+				put(t, " to ");
+				put_text(t, l);
+			}
+			put(t, ": ");
+			// The text's start, cut at a character
+			char c[44];
+			size_t len = strlen(m.text);
+			if (len > 40) {
+				len = 40;
+				while (len > 0 && ((uint8_t)m.text[len] & 0xC0) == 0x80)
+					len--;
+			}
+			memcpy(c, m.text, len);
+			c[len] = 0;
+			put_text(t, c);
+			put(t, len < strlen(m.text) ? "..." : "");
+			put(t, t->ansi ? "" : ")");
+			sgr(t, "0");
+			put(t, "\r\n");
+			if (back)
+				pkt_cterm_prompt(t);
+		}
+		t->pend[i] = t->pend[--t->npend];
+	}
+}
+
 void pkt_cterm_poll(pkt_cterm_t *t, uint32_t now_ms)
 {
 	t->now_ms = now_ms;
 	if (!t->open)
 		return;
 	history_more(t);
+	if (t->npend > 0 && now_ms - t->pend_ms >= PKT_CTERM_ACK_MS && t->hist_id == PKT_CTERM_NONE &&
+	    t->ops->room(t->ctx) >= 200u) {
+		t->pend_ms = now_ms;
+		acks(t);
+	}
 	if (!t->ansi)
 		return;
 	bool idle = t->hist_id == PKT_CTERM_NONE && t->len == 0 && now_ms - t->typed_ms >= SIZE_IDLE_MS;
 	if (idle && now_ms - t->asked_ms >= SIZE_EVERY_MS)
 		ask_size(t);	// a resize goes unsaid on a serial line
 	if (t->rows != 0 && t->ops->room(t->ctx) >= 300u) {
-		char s[200];
-		bar_text(t, s, sizeof s);
-		if (checksum(s, 2166136261u ^ t->rows ^ (uint32_t)t->cols << 16) != t->bar_sig)
+		char s[200], r[40];
+		bar_text(t, s, sizeof s, r, sizeof r);
+		if (bar_sum(t, s, r) != t->bar_sig)
 			bar_draw(t);
 	}
 }
@@ -491,6 +703,13 @@ static void list_chats(pkt_cterm_t *t)
 {
 	uint8_t ids[PKT_CTERM_CHATS];
 	uint8_t n = t->ops->list(ids, sizeof ids, t->ctx);
+	if (t->home) {
+		put(t, t->cur == PKT_CTERM_HOME ? " 0* " : " 0  ");
+		sgr(t, "1");
+		put(t, "Home");
+		sgr(t, "0");
+		put(t, " (who is online, the channels)\r\n");
+	}
 	if (n == 0) {
 		put(t, "No chats yet\r\n");
 		return;
@@ -553,6 +772,10 @@ static void help(pkt_cterm_t *t)
 	       "  /ansi on|off         colors and UTF-8, or plain ASCII\r\n"
 	       "  /redraw (Ctrl-L)     the screen again (after resizing the window)\r\n"
 	       "  /quit (/q, Ctrl-C)   back to the TNC prompt\r\n");
+	if (t->home)
+		put(t, "  /open 0 (/o home)    Home: who is online, the channels\r\n");
+	if (t->ansi)
+		put(t, "  Tab, Shift-Tab       the next or the previous chat (or Right, Left on an empty line)\r\n");
 	if (t->ops->help != NULL)
 		t->ops->help(t, t->ctx);
 }
@@ -594,7 +817,7 @@ static void command(pkt_cterm_t *t, char *s)
 	for (char *p = s; *p; p++)
 		*p = (char)toupper((unsigned char)*p);
 	if (is(s, "HISTORY", 1)) {
-		if (t->cur == PKT_CTERM_NONE) {
+		if (t->cur == PKT_CTERM_NONE || t->cur == PKT_CTERM_HOME) {
 			put(t, "?No chat open (/chats, /open)\r\n");
 		} else {
 			unsigned long n = *args ? strtoul(args, NULL, 10) : 20u;
@@ -614,8 +837,10 @@ static void command(pkt_cterm_t *t, char *s)
 			uint8_t n = t->ops->list(ids, sizeof ids, t->ctx);
 			if (k >= 1 && k <= n)
 				id = ids[k - 1u];
+			else if (k == 0 && t->home)
+				id = PKT_CTERM_HOME;
 		} else if (*args) {
-			id = t->ops->find(args, t->ctx);
+			id = t->home && is(args, "HOME", 4) ? PKT_CTERM_HOME : t->ops->find(args, t->ctx);
 		}
 		if (id == PKT_CTERM_NONE) {
 			put(t, *args ? "?No such chat (/chats)\r\n" : "?Open which (/chats)\r\n");
@@ -679,15 +904,29 @@ static void submit(pkt_cterm_t *t)
 	}
 	if (t->cur == PKT_CTERM_NONE) {
 		put(t, "?No chat open (/chats, /open)\r\n");
+	} else if (t->cur == PKT_CTERM_HOME) {
+		put(t, "?Home takes no messages: open a chat (Tab, /open N)\r\n");
 	} else if (t->ops->send(t->cur, p, t->ctx)) {
 		// Ours as sent: the chat's newest of ours (the source stamped it)
 		uint8_t n = t->ops->count(t->cur, t->ctx);
 		for (uint8_t k = n; k > 0; k--) {
 			pkt_cterm_msg_t m;
 			if (t->ops->message(t->cur, (uint8_t)(k - 1u), &m, t->ctx) && (m.flags & PKT_CTERM_OURS)) {
+				uint8_t rows = 0;
 				if (t->ansi) {	// over the line as typed (plain: the typed line stays, as a teletype's)
 					put(t, "\x1b[A\r\x1b[K");
 					show_msg(t, t->cur, &m);
+					if (t->cols != 0)
+						rows = (uint8_t)(t->msg_w == 0 ? 1u : (t->msg_w + t->cols - 1u) / t->cols);
+				}
+				if (m.flags & PKT_CTERM_WAITING) {
+					if (t->npend == PKT_CTERM_PENDING)
+						t->pend[0] = t->pend[--t->npend];	// the oldest watched goes
+					t->pend[t->npend].id = t->cur;
+					t->pend[t->npend].rows = rows;
+					t->pend[t->npend].line = t->lines;
+					t->pend[t->npend++].ts_ms = m.ts_ms;
+					t->pend_ms = t->now_ms;
 				}
 				break;
 			}
@@ -716,17 +955,22 @@ void pkt_cterm_open(pkt_cterm_t *t)
 	t->rows = t->cols = 0;
 	t->want = 0;
 	t->bar_sig = 0;
+	t->npend = 0;
 	t->typed_ms = t->now_ms;
 	put(t, t->ansi ? "\x1b[2J\x1b[H" : "\r\n");	// ANSI: a clean screen, the bar at its foot once the size is known
 	sgr(t, "1");
-	put(t, "PACKET/P chat");
+	put(t, t->title != NULL ? t->title : "PACKET/P chat");
 	sgr(t, "0");
 	put(t, ". /help for the commands, /quit to leave.\r\n");
 	list_chats(t);
 	uint8_t id = t->cur;
-	if (id == PKT_CTERM_NONE || !t->ops->chat(id, &(pkt_cterm_chat_t){ 0 }, t->ctx)) {
+	bool kept = id == PKT_CTERM_HOME ? t->home
+					 : id != PKT_CTERM_NONE && t->ops->chat(id, &(pkt_cterm_chat_t){ 0 }, t->ctx);
+	if (!kept) {
 		id = next_unread(t);
-		if (id == PKT_CTERM_NONE) {
+		if (id == PKT_CTERM_NONE && t->home) {
+			id = PKT_CTERM_HOME;
+		} else if (id == PKT_CTERM_NONE) {
 			uint8_t ids[1];
 			if (t->ops->list(ids, 1, t->ctx) == 1)
 				id = ids[0];
@@ -746,7 +990,13 @@ void pkt_cterm_input(pkt_cterm_t *t, const uint8_t *buf, size_t n)
 	for (size_t i = 0; i < n && t->open; i++) {
 		uint8_t b = buf[i];
 		if (t->esc == 1) {
-			t->esc = b == '[' ? 2 : 0;
+			t->esc = b == '[' ? 2 : b == 'O' ? 3 : 0;
+			continue;
+		}
+		if (t->esc == 3) {	// "ESC O x": an arrow key in the terminal's application mode
+			t->esc = 0;
+			t->csi_len = 0;
+			csi_end(t, b);
 			continue;
 		}
 		if (t->esc == 2) {
@@ -767,6 +1017,8 @@ void pkt_cterm_input(pkt_cterm_t *t, const uint8_t *buf, size_t n)
 			t->csi_len = 0;
 		} else if (b == 0x0C) {	// Ctrl-L
 			redraw(t);
+		} else if (b == '\t') {
+			step_chat(t, 1);
 		} else if (b == 0x03) {
 			char q[] = "QUIT";
 			put(t, "\r\n");

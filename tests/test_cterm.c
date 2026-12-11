@@ -73,7 +73,7 @@ static void add(uint8_t id, const char *from, const char *text, int64_t ts, uint
 	m->ts = ts;
 	m->flags = flags;
 }
-static bool f_send(uint8_t id, const char *text, void *c) { (void)c; add(id, "2E0SIP", text, 1796911999000, PKT_CTERM_OURS); return true; }
+static bool f_send(uint8_t id, const char *text, void *c) { (void)c; add(id, "2E0SIP", text, 1796911999000 + f.nmsg[id], PKT_CTERM_OURS | PKT_CTERM_WAITING); return true; }
 static void f_read(uint8_t id, void *c) { (void)c; f.chats[id].unread = 0; f.reads++; }
 static uint8_t f_find(const char *name, void *c)
 {
@@ -100,8 +100,10 @@ static bool f_command(pkt_cterm_t *t, const char *name, const char *args, void *
 }
 static void f_ansi(bool on, void *c) { (void)c; f.ansi_saved = on ? 1 : 2; }
 static void f_quit(void *c) { (void)c; f.quits++; }
+static void f_status(char *o, size_t cap, void *c) { (void)c; snprintf(o, cap, "Frames: Online"); }
+static void f_overview(pkt_cterm_t *t, void *c) { (void)c; pkt_cterm_print(t, "Online:", true); pkt_cterm_print(t, "  G4XYZ M0ABC", false); }
 static const pkt_cterm_ops_t ops = { f_write, f_room, f_list, f_chat, f_count, f_message, f_send, f_read, f_find,
-				     f_when, f_color, f_command, NULL, f_ansi, f_quit, NULL };
+				     f_when, f_color, f_command, NULL, f_ansi, f_quit, f_status, f_overview };
 
 static pkt_cterm_t t;
 
@@ -195,18 +197,24 @@ int main(void)
 	CHECK(t.ansi && f.ansi_saved == 1 && has("ANSI on"));
 	CHECK(pkt_cterm_xterm256(0xFFA040u) == 215 && pkt_cterm_xterm256(0x808080u) == 244);
 	// The status bar: ANSI on asked the size (the far corner's position, then the cursor's); the replies set the
-	// region above the bottom row and draw the bar there: the open chat, the others with something new
+	// region above the bottom row and draw the bar there: every chat, the open one in brackets, counts on the others
+	// with something new, the source's state at the right end
 	CHECK(has("\x1b" "7\x1b[999;999H\x1b[6n\x1b" "8\x1b[6n") && t.want == 2);
 	clear();
 	f.chats[1].unread = 3;
 	type("\x1b[40;120R\x1b[12;1R");
 	CHECK(t.rows == 40 && t.cols == 120 && t.want == 0 && t.len == 0);	// the replies aren't typing
-	CHECK(has("\x1b[1;39r") && has("\x1b[40;1H\x1b[0;7m #packet-general | G4XYZ 3"));
+	CHECK(has("\x1b[1;39r") && has("\x1b[40;1H\x1b[0;7m [1:#packet-general]  2:G4XYZ +3  3:APRS Chat   "));
+	CHECK(has("   | Frames: Online \x1b[0m"));
+	{	// the state ends at the last column: 120 characters in all
+		const char *b = strstr(f.out, "\x1b[0;7m"), *e = b ? strstr(b, " \x1b[0m") : NULL;
+		CHECK(b != NULL && e != NULL && e + 1 - (b + 6) == 120);
+	}
 	// Something new elsewhere: the bar again at the next poll; nothing changed, nothing drawn
 	clear();
 	f.chats[2].unread = 1;
 	pkt_cterm_poll(&t, 1000);
-	CHECK(has("\x1b[40;1H\x1b[0;7m #packet-general | G4XYZ 3  APRS Chat 1 "));
+	CHECK(has("\x1b[40;1H\x1b[0;7m [1:#packet-general]  2:G4XYZ +3  3:APRS Chat +1 "));
 	clear();
 	pkt_cterm_poll(&t, 2000);
 	CHECK(f.n == 0);
@@ -220,18 +228,47 @@ int main(void)
 	f.chats[1].unread = 0;
 	clear();
 	type("/h 1\r");
-	CHECK(has("\x1b[38;5;215mG4XYZ\x1b[0m: Loud and clear \xf0\x9f\x91\x8d caf\xc3\xa9") || has("Hello all"));
+	CHECK(has("\x1b[1m\x1b[38;5;215mG4XYZ\x1b[0m: Loud and clear \xf0\x9f\x91\x8d caf\xc3\xa9") || has("Hello all"));
 	clear();
 	type("ok");
 	pkt_cterm_msg_t in2 = { "G4XYZ", "Still there?", 1796912100000, 0 };
 	pkt_cterm_incoming(&t, 1, &in2);
-	CHECK(has("\r\x1b[K") && has("\x1b[38;5;215mG4XYZ\x1b[0m\x1b[2m (direct)") && has("> \x1b[0mok"));
+	CHECK(has("\r\x1b[K") && has("\x1b[1m\x1b[38;5;215mG4XYZ\x1b[0m\x1b[2m (direct)") && has("> \x1b[0mok"));
 	// Sent in ANSI: the typed line replaced by the message as stamped
 	clear();
 	type("\x15");	// Ctrl-U
 	CHECK(t.len == 0);
 	type("Morning\r");
-	CHECK(has("\x1b[A\r\x1b[K") && has("2E0SIP\x1b[0m: Morning"));
+	CHECK(has("\x1b[A\r\x1b[K") && has("\x1b[1m2E0SIP\x1b[0m: Morning\x1b[2m (sending)") && t.npend == 2);	// and the one sent in plain
+	// Not yet acknowledged: nothing. Acknowledged, nothing printed since: its line rewritten in place, "(sending)" a
+	// check mark, the cursor saved and put back
+	clear();
+	pkt_cterm_poll(&t, 40000);
+	CHECK(!has("\xe2\x9c\x93") && t.npend == 2);
+	f.msgs[t.cur][f.nmsg[t.cur] - 1].flags &= (uint8_t)~PKT_CTERM_WAITING;
+	clear();
+	pkt_cterm_poll(&t, 40500);
+	CHECK(!has("\xe2\x9c\x93"));	// at most once a second
+	pkt_cterm_poll(&t, 41000);
+	CHECK(has("\x1b" "7\x1b[1A\r") && has(": Morning\x1b[2m \xe2\x9c\x93\x1b[0m\x1b[K\x1b" "8") && !has("sending") &&
+	      !has("\r\n") && t.npend == 1);
+	// The one sent in plain (its rows not known): a "sent" line above the prompt instead, once
+	for (uint8_t k = 0; k < f.nmsg[t.cur]; k++)
+		f.msgs[t.cur][k].flags &= (uint8_t)~PKT_CTERM_WAITING;
+	clear();
+	pkt_cterm_poll(&t, 42000);
+	CHECK(has("\r\x1b[K\x1b[2m  \xe2\x9c\x93 sent: Hello all\x1b[0m\r\n") && has("> ") && t.npend == 0);
+	clear();
+	pkt_cterm_poll(&t, 43000);
+	CHECK(!has("sent"));
+	// Sent, then a message in below it: no longer just above the prompt, so a "sent" line
+	type("Again\r");
+	pkt_cterm_msg_t in3 = { "G4XYZ", "Hi", 1796912200000, 0 };
+	pkt_cterm_incoming(&t, t.cur, &in3);
+	f.msgs[t.cur][f.nmsg[t.cur] - 1].flags &= (uint8_t)~PKT_CTERM_WAITING;
+	clear();
+	pkt_cterm_poll(&t, 45000);
+	CHECK(has("\xe2\x9c\x93 sent: Again") && !has("\x1b" "7\x1b[1A") && t.npend == 0);
 	// Escape sequences (arrow keys) aren't typed
 	clear();
 	type("\x1b[A\x1b[Dab");
@@ -241,6 +278,57 @@ int main(void)
 	CHECK(t.len == 4);
 	type("\x08");
 	CHECK(t.len == 2);
+
+	// Tab and Shift-Tab (ANSI): the next and the previous chat, round, what was typed kept; Right on an empty line too
+	uint8_t was = t.cur;
+	clear();
+	type("x");
+	type("\t");
+	pkt_cterm_poll(&t, 50000);
+	CHECK(t.cur == (uint8_t)((was + 1) % 3) && t.len == 3 && memcmp(t.line, "abx", 3) == 0 && has("> \x1b[0mabx"));
+	type("\x1b[Z");
+	pkt_cterm_poll(&t, 50100);
+	CHECK(t.cur == was);
+	type("\x1b[D");	// Left with a line typed: nothing
+	CHECK(t.cur == was);
+	type("\x15");	// Ctrl-U
+	type("\x1b[D");
+	pkt_cterm_poll(&t, 50200);
+	CHECK(t.cur == (uint8_t)((was + 2) % 3));
+	type("\x1bOC");	// Right, as a terminal in application mode sends it: back, nothing typed
+	pkt_cterm_poll(&t, 50300);
+	CHECK(t.cur == was && t.len == 0);
+	t.ansi = false;
+	type("\t");
+	CHECK(t.cur == was);	// plain: Tab does nothing
+	t.ansi = true;
+
+	uint8_t nmsg0 = f.nmsg[0];
+	// Home (the source offers an overview): chat 0, first in the bar and the Tab order; its page from the source;
+	// no messages typed there
+	t.home = true;
+	clear();
+	type("/o 0\r");
+	CHECK(t.cur == PKT_CTERM_HOME && has("\x1b[1;7m Home \x1b[0m") && has("\x1b[1mOnline:\x1b[0m\r\n  G4XYZ M0ABC\r\n") &&
+	      has("Home> "));
+	clear();
+	pkt_cterm_poll(&t, 60000);
+	type("\x1b[40;120R\x1b[38;1R");
+	CHECK(has(" [0:Home]  1:#packet-general"));
+	clear();
+	type("hello\r");
+	CHECK(has("?Home takes no messages") && f.nmsg[0] == nmsg0);
+	type("\t");
+	pkt_cterm_poll(&t, 60100);
+	CHECK(t.cur == 0);
+	type("\x1b[Z");
+	CHECK(t.cur == PKT_CTERM_HOME);
+	clear();
+	type("/c\r");
+	CHECK(has(" 0* \x1b[1mHome\x1b[0m"));
+	t.home = false;
+	type("/o 1\r");
+	pkt_cterm_poll(&t, 60200);
 
 	// Ctrl-C: /quit
 	clear();

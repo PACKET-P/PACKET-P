@@ -146,7 +146,7 @@ static void command(pkt_term_t *t, char *s)
 		// mode and the Packet settings, set on the radio (user, 2026-12-10)
 		bool own = strcmp(param, "MYCALL") == 0 || strcmp(param, "MONITOR") == 0;
 		if (*args && !own)
-			put(t, "?Set in Packet settings\r\n");
+			put(t, "?Set in Settings > Packet\r\n");
 		else if (*args && !t->ops->set(param, args, t->ctx))
 			put(t, "?Bad value\r\n");
 		else
@@ -154,7 +154,7 @@ static void command(pkt_term_t *t, char *s)
 	} else if (is(s, "DISPLAY", 4)) {
 		show(t, "MYCALL");
 		show(t, "MODE");
-		put(t, "From Packet settings:\r\n");
+		put(t, "From Settings > Packet:\r\n");
 		show(t, "TXDELAY");
 		show(t, "PACLEN");
 		show(t, "MAXFRAME");
@@ -170,9 +170,10 @@ static void command(pkt_term_t *t, char *s)
 		} else {
 			put(t, "?KISS ON\r\n");
 		}
-	} else if (is(s, "CHAT", 4) || is(s, "WPS", 3) || is(s, "WHATSPAC", 5)) {
-		if (t->ops->chat == NULL || !t->ops->chat(t->ctx))
-			put(t, "?No chat in this build\r\n");
+	} else if (is(s, "FRAMES", 5) || is(s, "WPS", 3) || is(s, "ACHAT", 5) || is(s, "APRSCHAT", 5)) {
+		uint8_t src = s[0] == 'A' || s[0] == 'a' ? PKT_TERM_CHAT_APRS : PKT_TERM_CHAT_WPS;
+		if (t->ops->chat == NULL || !t->ops->chat(src, t->ctx))
+			put(t, src == PKT_TERM_CHAT_WPS ? "?No Frames in this build\r\n" : "?No APRS Chat in this build\r\n");
 		else
 			t->handed = true;	// the chat client has the port: no prompt here
 	} else if (is(s, "QUIT", 4) || is(s, "EXIT", 4)) {
@@ -182,7 +183,7 @@ static void command(pkt_term_t *t, char *s)
 	} else if (is(s, "HELP", 1) || strcmp(s, "?") == 0) {
 		put(t, "Connect CALL [Via DIGI [DIGI]]  Disconnect  Converse (K)  MONitor ON|OFF\r\n"
 		       "MYcall [CALL[-n]|n|OFF] (this session)  DISPlay  KISS ON  QUIT   Ctrl-C: back here from converse\r\n"
-		       "CHAT: WhatsPac and APRS Chat, a line at a time (/quit back here)\r\n"
+		       "FRAMES: Frames   ACHAT: APRS Chat   (chat a line at a time; /quit back here)\r\n"
 		       "Read only (set on the radio): MODE  PACLEN  MAXframe  FRACK  RETRY  TXDELAY\r\n");
 	} else {
 		put(t, "?EH\r\n");

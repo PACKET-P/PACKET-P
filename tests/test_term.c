@@ -53,8 +53,8 @@ static bool set(const char *name, const char *v, void *c)
 	return true;
 }
 static void lv(bool kiss, void *c) { (void)c; left = true; left_kiss = kiss; }
-static bool chatted;
-static bool cht(void *c) { (void)c; chatted = true; return true; }
+static int chatted;
+static bool cht(uint8_t src, void *c) { (void)c; chatted = src; return true; }
 static const pkt_term_ops_t ops = { w, con, dis, snd, isup, get, set, lv, NULL };
 static const pkt_term_ops_t ops_chat = { w, con, dis, snd, isup, get, set, lv, cht };
 
@@ -96,7 +96,7 @@ int main(void)
 	CHECK(!t.converse && strstr(outbuf, "cmd:") != NULL, "disconnected: the prompt");
 	outn = 0;
 	type(&t, "txdelay 20\r");
-	CHECK(setname[0] == 0 && strstr(outbuf, "?Set in Packet settings"), "TXDELAY is read only (%s)", setname);
+	CHECK(setname[0] == 0 && strstr(outbuf, "?Set in Settings > Packet"), "TXDELAY is read only (%s)", setname);
 	outn = 0;
 	type(&t, "txd\r");
 	CHECK(strstr(outbuf, "TXDELAY ") != NULL, "TXDELAY shows ('%s')", outbuf);
@@ -105,7 +105,7 @@ int main(void)
 	CHECK(strcmp(setname, "MONITOR") == 0 && strcmp(setval, "ON") == 0, "MON ON (%s %s)", setname, setval);
 	outn = 0;
 	type(&t, "mode gfsk\r");
-	CHECK(strcmp(setname, "MONITOR") == 0 && strstr(outbuf, "?Set in Packet settings"), "MODE is read only");
+	CHECK(strcmp(setname, "MONITOR") == 0 && strstr(outbuf, "?Set in Settings > Packet"), "MODE is read only");
 	outn = 0;
 	type(&t, "my nocall-99\r");
 	CHECK(strstr(outbuf, "?Bad value") != NULL, "a refused value");
@@ -118,15 +118,27 @@ int main(void)
 	type(&t, "frobnicate\r");
 	CHECK(strstr(outbuf, "?EH") != NULL, "unknown command");
 	outn = 0;
+	type(&t, "frames\r");
+	CHECK(strstr(outbuf, "?No Frames in this build") != NULL && t.open, "FRAMES without a chat client");
+	outn = 0;
 	type(&t, "chat\r");
-	CHECK(strstr(outbuf, "?No chat in this build") != NULL && t.open, "CHAT without a chat client");
+	CHECK(strstr(outbuf, "?EH") != NULL, "CHAT isn't a command");
 	{
 		pkt_term_t tc;
 		pkt_term_init(&tc, &ops_chat, NULL);
 		type(&tc, "\x03");
 		outn = 0;
-		type(&tc, "chat\r");
-		CHECK(chatted && strstr(outbuf, "cmd:") == NULL, "CHAT hands the port over, no prompt after it ('%s')", outbuf);
+		type(&tc, "frames\r");
+		CHECK(chatted == PKT_TERM_CHAT_WPS && strstr(outbuf, "cmd:") == NULL,
+		      "FRAMES hands the port over, no prompt after it ('%s')", outbuf);
+		chatted = 0;
+		pkt_term_open(&tc);
+		type(&tc, "wps\r");
+		CHECK(chatted == PKT_TERM_CHAT_WPS, "WPS too");
+		chatted = 0;
+		pkt_term_open(&tc);	// the client quit
+		type(&tc, "aprsc\r");
+		CHECK(chatted == PKT_TERM_CHAT_APRS, "APRSCHAT (abbreviated): APRS Chat's client");
 		outn = 0;
 		type(&tc, "disp\r");
 		CHECK(strstr(outbuf, "cmd:") != NULL, "the prompt again after the next command");

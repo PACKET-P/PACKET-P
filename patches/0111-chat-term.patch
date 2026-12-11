@@ -30,10 +30,10 @@ index 4516546..1ec0ff3 100644
  $(if $(and $(call feature_on,PKT_DIAG),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_DIAG=y needs CONFIG_PKT=y))
  $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_CODEC_HOST=y (its PCM goes in the codec window)))
 diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
-index 17f9d38..76e89b0 100644
+index 17f9d38..ac59186 100644
 --- a/core/aprs/aprs_host.c
 +++ b/core/aprs/aprs_host.c
-@@ -152,8 +152,108 @@ static void t_leave(bool to_kiss, void *ctx)
+@@ -152,8 +152,113 @@ static void t_leave(bool to_kiss, void *ctx)
  	}
  }
  
@@ -46,20 +46,25 @@ index 17f9d38..76e89b0 100644
 +static uint8_t chat_in[CHAT_IN], chat_out[CHAT_OUT];
 +static volatile uint16_t chat_in_w, chat_in_r, chat_out_w, chat_out_r;
 +static volatile uint32_t chat_opens, chat_closes;
++static volatile uint8_t chat_source;	// PKT_TERM_CHAT_*: set before chat_opens moves
 +static bool chat_was_on;	// this task's: the prompt back once the client quits
 +
 +static bool chat_on(void) { return chat_opens != chat_closes; }
 +
-+static bool t_chat(void *ctx)
++static bool t_chat(uint8_t source, void *ctx)
 +{
 +	(void)ctx;
++	if ((source == PKT_TERM_CHAT_WPS && !CONFIG_PKT_WPS) || (source == PKT_TERM_CHAT_APRS && !CONFIG_APRS_CHAT))
++		return false;	// "?No ... in this build"
 +	chat_was_on = true;
++	chat_source = source;
 +	__asm__ volatile("" ::: "memory");
 +	chat_opens++;
 +	return true;
 +}
 +
 +uint32_t aprs_host_chat_opens(void) { return chat_opens; }
++uint8_t aprs_host_chat_source(void) { return chat_source; }
 +
 +void aprs_host_chat_closed(uint32_t opens)
 +{
@@ -143,7 +148,7 @@ index 17f9d38..76e89b0 100644
  
  // The radio's own Terminal: the same commands, typed in its editor while disconnected (UI task). Replies go in the
  // link's log, which the Terminal shows; the parameters and the link are the serial terminal's (both drive the one
-@@ -171,7 +271,7 @@ static void r_leave(bool to_kiss, void *ctx)
+@@ -171,7 +276,7 @@ static void r_leave(bool to_kiss, void *ctx)
  }
  
  static const pkt_term_ops_t radio_ops = { r_write, t_connect, t_disconnect, t_send, t_connected, t_get, t_set,
@@ -152,16 +157,17 @@ index 17f9d38..76e89b0 100644
  static pkt_term_t radio_term;
  
  // w abbreviates c, at least min letters (upper case w)
-@@ -205,7 +305,7 @@ void aprs_host_radio_command(const char *line)
+@@ -205,7 +310,8 @@ void aprs_host_radio_command(const char *line)
  	// The serial port's own commands, the monitor (Packet > Monitor on the radio), and the settings the link runs on
  	// (the PACKET channel's mode, Packet settings: user, 2026-12-10)
  	const char *param = pkt_term_param(w);
 -	if (word_is(w, n, "QUIT", 4) || word_is(w, n, "EXIT", 4) || word_is(w, n, "KISS", 4)) {
-+	if (word_is(w, n, "QUIT", 4) || word_is(w, n, "EXIT", 4) || word_is(w, n, "KISS", 4) || word_is(w, n, "CHAT", 4)) {
++	if (word_is(w, n, "QUIT", 4) || word_is(w, n, "EXIT", 4) || word_is(w, n, "KISS", 4) ||
++	    word_is(w, n, "WPS", 3) || word_is(w, n, "WHATSPAC", 5) || word_is(w, n, "ACHAT", 5) || word_is(w, n, "APRSCHAT", 5)) {
  		aprs_l2_note("?Serial port only\r", 18);
  	} else if (word_is(w, n, "MONITOR", 3)) {
  		aprs_l2_note("?Use Packet > Monitor\r", 22);
-@@ -436,6 +536,13 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
+@@ -436,6 +542,13 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
  	if (term.ops == NULL) {
  		pkt_term_init(&term, &term_ops, NULL);
  	}
@@ -175,7 +181,7 @@ index 17f9d38..76e89b0 100644
  	bool quiet_c = len > 0 && buf[0] == 0x03 && ctrl_c_opens(now_ms);
  	if (len > 0) {
  		ser_last_ms = now_ms;
-@@ -492,6 +599,13 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
+@@ -492,6 +605,13 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
  size_t aprs_host_port_output(uint8_t *out, size_t max)
  {
  #if CONFIG_PKT && CONFIG_APRS_AFSK
@@ -190,7 +196,7 @@ index 17f9d38..76e89b0 100644
  	size_t n = 0;
  	while (n < max && term_len > 0) {
 diff --git a/core/aprs/aprs_host.h b/core/aprs/aprs_host.h
-index a0034f1..146a60a 100644
+index a0034f1..0003fdc 100644
 --- a/core/aprs/aprs_host.h
 +++ b/core/aprs/aprs_host.h
 @@ -10,6 +10,7 @@
@@ -201,14 +207,15 @@ index a0034f1..146a60a 100644
  
  // From hostlink_start
  void aprs_host_start(void);
-@@ -23,6 +24,15 @@ bool aprs_host_in_frame(void);
+@@ -23,6 +24,16 @@ bool aprs_host_in_frame(void);
  void aprs_host_radio_command(const char *line);
  // What goes out on the port: the serial terminal's text first (CONFIG_PKT), then aprs_host_output's KISS frames
  size_t aprs_host_port_output(uint8_t *out, size_t max);
 +#if CONFIG_PKT_CHAT_TERM
-+// The serial chat client's side of the port (CHAT at the terminal's prompt; core/ui/ui_chatterm.c runs it on the UI
++// The serial chat client's side of the port (WPS or ACHAT at the terminal's prompt; core/ui/ui_chatterm.c runs it on the UI
 +// task). The host link task puts what is typed in and takes the client's text out; one writer each side
-+uint32_t aprs_host_chat_opens(void);			// counts CHATs; the client is on while it differs from closes
++uint32_t aprs_host_chat_opens(void);			// counts WPS/ACHATs; the client is on while it differs from closes
++uint8_t aprs_host_chat_source(void);			// the last one's: PKT_TERM_CHAT_WPS or _APRS
 +void aprs_host_chat_closed(uint32_t opens);		// the client quit (UI task): the TNC prompt comes back
 +size_t aprs_host_chat_input(uint8_t *out, size_t max);	// what was typed (UI task)
 +size_t aprs_host_chat_write(const char *s, size_t n);	// the client's text: what fitted (UI task)
@@ -249,16 +256,18 @@ index f990805..e69123a 100644
  #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 diff --git a/core/ui/ui_chatterm.c b/core/ui/ui_chatterm.c
 new file mode 100644
-index 0000000..1880d31
+index 0000000..60e7214
 --- /dev/null
 +++ b/core/ui/ui_chatterm.c
-@@ -0,0 +1,504 @@
+@@ -0,0 +1,583 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The PACKET/P Authors
 +// The serial chat client (CONFIG_PKT_CHAT_TERM, DM32-packet docs/WHATSPAC-PLAN.md): src/pkt/pkt_cterm.c on the USB
-+// serial port, CHAT at the TNC prompt. It runs here, on the UI task, beside the WhatsPac session (ui_wps.c) and APRS
-+// Chat's screen, so it reads their chats without locks; the port's bytes come and go through aprs_host.c's rings.
-+// The chats: WhatsPac's, in the radio's order (ids its chat slots), then APRS Chat's group (CHAT_APRS).
++// serial port, WPS or ACHAT at the TNC prompt. It runs here, on the UI task, beside the WhatsPac session (ui_wps.c)
++// and APRS Chat's screen, so it reads their chats without locks; the port's bytes come and go through aprs_host.c's
++// rings. One source a session, never both: WhatsPac runs on the packet channel and APRS Chat on the APRS frequency
++// (user, 2026-12-11). WPS: WhatsPac's chats in the radio's order (ids its chat slots); ACHAT: APRS Chat's group
++// (CHAT_APRS).
 +#include "config.h"
 +
 +#if CONFIG_PKT_CHAT_TERM
@@ -270,6 +279,7 @@ index 0000000..1880d31
 +#include "ui_screens.h"
 +#include "aprs/aprs_host.h"
 +#include "pkt/pkt_cterm.h"
++#include "pkt/pkt_term.h"
 +#include "settings/settings.h"
 +#include "fmt.h"
 +#include "hal_time.h"
@@ -283,6 +293,7 @@ index 0000000..1880d31
 +#define CHAT_APRS	0xFEu
 +
 +static pkt_cterm_t term;
++static uint8_t src;			// PKT_TERM_CHAT_*: this session's source
 +static uint32_t started;		// aprs_host_chat_opens() when the client last opened
 +static bool inited;
 +#if CONFIG_PKT_WPS
@@ -307,13 +318,15 @@ index 0000000..1880d31
 +	(void)ctx;
 +	uint8_t n = 0;
 +#if CONFIG_PKT_WPS
-+	uint8_t order[PKT_WCHAT_CHATS];
-+	uint8_t k = pkt_wchat_order(ui_wps(), order);
-+	for (uint8_t i = 0; i < k && n < max; i++)
-+		ids[n++] = order[i];
++	if (src == PKT_TERM_CHAT_WPS) {
++		uint8_t order[PKT_WCHAT_CHATS];
++		uint8_t k = pkt_wchat_order(ui_wps(), order);
++		for (uint8_t i = 0; i < k && n < max; i++)
++			ids[n++] = order[i];
++	}
 +#endif
 +#if CONFIG_APRS_CHAT
-+	if (n < max)
++	if (src == PKT_TERM_CHAT_APRS && n < max)
 +		ids[n++] = CHAT_APRS;
 +#endif
 +	return n;
@@ -323,6 +336,8 @@ index 0000000..1880d31
 +{
 +	(void)ctx;
 +	memset(out, 0, sizeof *out);
++	if ((id == CHAT_APRS) != (src == PKT_TERM_CHAT_APRS))
++		return false;	// the other source's: not this session's
 +#if CONFIG_APRS_CHAT
 +	if (id == CHAT_APRS) {
 +		static aprs_view_t v;	// off the UI task's stack, as every buffer here (the UI task only)
@@ -489,10 +504,12 @@ index 0000000..1880d31
 +	char u[PKT_CTERM_NAME];
 +	str_copy(u, sizeof u, n);
 +	upper(u);
-+	if (strcmp(u, "APRS") == 0 || strcmp(u, "APRS CHAT") == 0 || strcmp(u, "CHAT") == 0)
++	if (src == PKT_TERM_CHAT_APRS && (strcmp(u, "APRS") == 0 || strcmp(u, "APRS CHAT") == 0 || strcmp(u, "CHAT") == 0))
 +		return CHAT_APRS;
 +#endif
 +#if CONFIG_PKT_WPS
++	if (src != PKT_TERM_CHAT_WPS)
++		return PKT_CTERM_NONE;
 +	const pkt_wchat_t *w = ui_wps();
 +	for (uint8_t i = 0; i < PKT_WCHAT_CHATS; i++)
 +		if (w->chat[i].kind == PKT_WCHAT_CHANNEL && strcmp(w->chat[i].name, n) == 0)
@@ -556,6 +573,8 @@ index 0000000..1880d31
 +{
 +	(void)ctx;
 +#if CONFIG_PKT_WPS
++	if (src != PKT_TERM_CHAT_WPS)
++		return false;
 +	const pkt_wchat_t *w = ui_wps();
 +	if (strcmp(name, "CONNECT") == 0) {
 +		if (pkt_wchat_open_now(w)) {
@@ -647,14 +666,16 @@ index 0000000..1880d31
 +		"  /channels  /join #NAME  /part #NAME  /online",
 +		"  /open CALL                          a direct message (a new chat if need be)",
 +	};
-+	for (size_t i = 0; i < sizeof lines / sizeof lines[0]; i++) {
++	for (size_t i = 0; i < sizeof lines / sizeof lines[0] && src == PKT_TERM_CHAT_WPS; i++) {
 +		(void)c_write(lines[i], strlen(lines[i]), NULL);
 +		(void)c_write("\r\n", 2, NULL);
 +	}
 +#endif
 +#if CONFIG_APRS_CHAT
-+	static const char aprs[] = "APRS Chat: /open aprs (the group set on the radio; 67 ASCII characters a line)\r\n";
-+	(void)c_write(aprs, sizeof aprs - 1u, NULL);
++	static const char aprs[] = "APRS Chat: the group set on the radio, on the APRS frequency; 67 ASCII characters a "
++				   "line\r\n";
++	if (src == PKT_TERM_CHAT_APRS)
++		(void)c_write(aprs, sizeof aprs - 1u, NULL);
 +#endif
 +	(void)t;
 +}
@@ -673,24 +694,81 @@ index 0000000..1880d31
 +	aprs_host_chat_closed(started);
 +}
 +
-+// The status bar's end: WhatsPac's session ("WhatsPac: Online", "WhatsPac: Not connected")
++// The status bar's end: WhatsPac's session ("WhatsPac: Online", "WhatsPac: Not connected"); APRS Chat's none (its
++// group is in the chat's own name)
 +static void c_status(char *out, size_t cap, void *ctx)
 +{
 +	(void)ctx;
++	if (cap)
++		out[0] = 0;
 +#if CONFIG_PKT_WPS
++	if (src != PKT_TERM_CHAT_WPS)
++		return;
 +	const pkt_wchat_t *w = ui_wps();
 +	sbuf_t b;
 +	sb_init(&b, out, cap);
 +	sb_str(&b, "WhatsPac: ");
 +	sb_str(&b, w->wps.state == PKT_WPS_LIVE ? "Online" : states[w->wps.state < 9 ? w->wps.state : 0]);
++#endif
++}
++
++// Home's page (WhatsPac): the session if not online, who is online, the channels (the joined ones marked, with what's
++// new). Static buffers: the UI task's stack is small
++static void c_overview(pkt_cterm_t *t, void *ctx)
++{
++	(void)ctx;
++#if CONFIG_PKT_WPS
++	const pkt_wchat_t *w = ui_wps();
++	static char s[80];
++	sbuf_t b;
++	if (w->wps.state != PKT_WPS_LIVE)
++		say_status(t);
++	sb_init(&b, s, sizeof s);
++	sb_str(&b, "Online");
++	if (w->nonline) {
++		sb_str(&b, " (");
++		sb_u32(&b, w->nonline, 1);
++		sb_chr(&b, ')');
++	}
++	pkt_cterm_print(t, s, true);
++	if (w->nonline == 0)
++		pkt_cterm_print(t, "  nobody (or not connected)", false);
++	sb_init(&b, s, sizeof s);
++	sb_str(&b, " ");
++	for (uint8_t i = 0; i < w->nonline; i++) {
++		if ((size_t)(b.p - s) + 1u + strlen(w->online[i]) > 72u) {	// a line full: the next
++			pkt_cterm_print(t, s, false);
++			sb_init(&b, s, sizeof s);
++			sb_str(&b, " ");
++		}
++		sb_chr(&b, ' ');
++		sb_str(&b, w->online[i]);
++	}
++	if (w->nonline)
++		pkt_cterm_print(t, s, false);
++	pkt_cterm_print(t, "Channels (* joined)", true);
++	if (w->ndir == 0)
++		pkt_cterm_print(t, "  no list yet: WPS sends it at connect", false);
++	for (uint8_t i = 0; i < w->ndir; i++) {
++		uint8_t c = pkt_wchat_find_channel(w, w->dir[i].cid);
++		sb_init(&b, s, sizeof s);
++		sb_str(&b, c != PKT_WCHAT_NONE ? "  * #" : "    #");
++		sb_str(&b, w->dir[i].name);
++		if (c != PKT_WCHAT_NONE && w->chat[c].unread) {
++			sb_str(&b, "  ");
++			sb_u32(&b, w->chat[c].unread, 1);
++			sb_str(&b, " new");
++		}
++		pkt_cterm_print(t, s, false);
++	}
++	pkt_cterm_print(t, "/join #NAME, /part #NAME, /open CALL; Tab to a chat", false);
 +#else
-+	if (cap)
-+		out[0] = 0;
++	(void)t;
 +#endif
 +}
 +
 +static const pkt_cterm_ops_t ops = { c_write, c_room, c_list, c_chat, c_count, c_message, c_send, c_read, c_find,
-+				     c_when, c_color, c_command, c_help, c_ansi, c_quit, c_status };
++				     c_when, c_color, c_command, c_help, c_ansi, c_quit, c_status, c_overview };
 +
 +void ui_chatterm_tick(void)
 +{
@@ -706,6 +784,12 @@ index 0000000..1880d31
 +		}
 +		term.ansi = ansi;
 +		term.now_ms = hal_millis();
++		uint8_t s = aprs_host_chat_source();
++		if (s != src)
++			term.cur = PKT_CTERM_NONE;	// the other source's chat was open last time
++		src = s;
++		term.title = src == PKT_TERM_CHAT_APRS ? "APRS Chat" : "WhatsPac";
++		term.home = src == PKT_TERM_CHAT_WPS;	// Home: who is online, the channels (APRS Chat has neither)
 +#if CONFIG_APRS_CHAT
 +		static aprs_view_t v0;
 +		(void)ui_svc_aprs_view(&v0);
@@ -714,7 +798,8 @@ index 0000000..1880d31
 +		pkt_cterm_open(&term);
 +#if CONFIG_PKT_WPS
 +		wps_state = ui_wps()->wps.state;
-+		say_status(&term);
++		if (src == PKT_TERM_CHAT_WPS)
++			say_status(&term);
 +#endif
 +	}
 +	if (!inited || !term.open)
@@ -730,7 +815,8 @@ index 0000000..1880d31
 +	const pkt_wchat_t *w = ui_wps();
 +	if (w->wps.state != wps_state) {
 +		wps_state = w->wps.state;
-+		say_status(&term);
++		if (src == PKT_TERM_CHAT_WPS)
++			say_status(&term);
 +	}
 +#endif
 +#if CONFIG_APRS_CHAT
@@ -739,7 +825,7 @@ index 0000000..1880d31
 +	if (v.chat_serial != aprs_serial) {
 +		aprs_serial = v.chat_serial;
 +		uint8_t k = ui_svc_aprs_chat_count();
-+		if (k > 0 && ui_svc_aprs_chat_get((uint8_t)(k - 1u), &aprs_line) && !aprs_line.ours) {
++		if (src == PKT_TERM_CHAT_APRS && k > 0 && ui_svc_aprs_chat_get((uint8_t)(k - 1u), &aprs_line) && !aprs_line.ours) {
 +			pkt_cterm_msg_t m = { aprs_line.from, aprs_line.text, aprs_when(aprs_line.ms), 0 };
 +			pkt_cterm_incoming(&term, CHAT_APRS, &m);
 +		}
@@ -750,7 +836,7 @@ index 0000000..1880d31
 +#if CONFIG_PKT_WPS
 +void ui_chatterm_wps(uint8_t chat, const pkt_wchat_msg_t *m)
 +{
-+	if (!inited || !term.open)
++	if (!inited || !term.open || src != PKT_TERM_CHAT_WPS)
 +		return;
 +	pkt_cterm_msg_t c = { m->from, m->text, m->ts_ms, (uint8_t)(m->flags & PKT_WCHAT_LATE ? PKT_CTERM_LATE : 0) };
 +	pkt_cterm_incoming(&term, chat, &c);
