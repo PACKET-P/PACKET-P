@@ -2,7 +2,15 @@
 <!-- Copyright (c) 2026 The PACKET/P Authors -->
 # PACKET/P on the Retevis RT3S (TYT MD-UV380 / UV390)
 
-Status: plan agreed 2026-12-12, work on branch `rt3s`. Nothing built or run on an RT3S yet.
+Status: plan agreed 2026-12-12, work on branch `rt3s`. Nothing run on an RT3S yet.
+
+| Phase | State (2026-12-12) |
+|---|---|
+| 0 | Done: `./build.sh BOARD=mduv380` builds (patch 0123, the scripts). Flash 71 %, RAM 15 KB free, WhatsPac off |
+| 1 | Code done, unflashed (patch 0124): `pcm_start` on the PWM path (with `flat`), `rx_flat`, `tx_done_cb`. Pre-equalisation waits for an SDR measurement |
+| 2 | No code needed: the core falls back to the PHY session for transmit (`pkt_fm_c4` is false without `c4_start`); `hrc6000_air_fit` gives TX for both profiles; receive is the 8 kHz tap (`pkt_gfsk` tracks its own levels). Needs the bench |
+| 3 | Not started |
+| 4 | Not started |
 
 ## Scope
 

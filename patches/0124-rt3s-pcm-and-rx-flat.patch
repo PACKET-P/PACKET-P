@@ -1,0 +1,225 @@
+diff --git a/boards/uv380_family/afsk_uvf.c b/boards/uv380_family/afsk_uvf.c
+index 302d58e..de97e31 100644
+--- a/boards/uv380_family/afsk_uvf.c
++++ b/boards/uv380_family/afsk_uvf.c
+@@ -25,6 +25,7 @@ static uint16_t mark_hz, space_hz;
+ static volatile uint16_t cur_hz;
+ static volatile bool busy;
+ static volatile uint32_t skipped;	// tone writes that didn't happen (bus busy): a corrupt frame
++static void (*volatile done_cb)(void);	// hal_afsk_t.tx_done_cb: the core's wake at the last symbol (DM32-packet)
+ 
+ static bool symbol(uint16_t i)
+ {
+@@ -66,6 +67,10 @@ void TIM6_DAC_IRQHandler(void)
+ 	if (i >= nbits) {
+ 		timer_stop();		// the last symbol has had its full time
+ 		busy = false;
++		void (*cb)(void) = done_cb;
++		if (cb != NULL) {
++			cb();
++		}
+ 		return;
+ 	}
+ 	uint16_t hz = symbol(i) ? mark_hz : space_hz;
+@@ -103,17 +108,96 @@ static bool tx_busy(void)
+ 	return busy;
+ }
+ 
++#if CONFIG_PKT
++// --- 8 kHz PCM jobs (hal_afsk_t.pcm_start; DM32-packet's QPSK 3600, docs/RT3S-PORT-PLAN.md phase 1) ---
++//
++// Through the PWM audio on PC8 into the HR_C6000's microphone input (radio_uvf.c uvf_pcm_begin, audio_uvf.c): the
++// pull runs in the PWM DMA's interrupt, PWM_HALF_SAMPLES (40, 5 ms) a call, filling the half after the one going
++// out. Once gen has run dry its last samples are on air two calls later; PCM_TAIL_CALLS gives one more for the codec
++// and the FM chain before tx_busy() goes false.
++//
++// Level: the PWM path's full scale (32767) is +-50 timer steps, about 3.7 kHz peak deviation for a 1 kHz sine at the
++// mic gain it sets (hardware-dm1701.md 21.3.1). Level 50 asks about 3 kHz peak: +-40 steps, about 26200 counts.
++// Unmeasured on the RT3S: check on the SDR
++#define PCM_AMP_PER_LEVEL	524
++#define PCM_TAIL_CALLS		3u
++
++static size_t (*volatile pcm_gen)(int16_t *out, size_t max, int16_t amp);
++static int16_t pcm_amp;
++static volatile bool pcm_dry;		// gen returned 0: what's left is silence and the tail
++static volatile uint8_t pcm_tail;	// calls left until the end
++
++static void pcm_pull(int16_t *pcm, uint16_t n)
++{
++	uint16_t k = 0;
++	size_t (*g)(int16_t *, size_t, int16_t) = pcm_gen;
++	while (!pcm_dry && g != NULL && k < n) {
++		size_t m = g(pcm + k, (size_t)(n - k), pcm_amp);
++		if (m == 0) {
++			pcm_dry = true;
++			pcm_tail = PCM_TAIL_CALLS;
++		}
++		k = (uint16_t)(k + m);
++	}
++	for (; k < n; k++) {
++		pcm[k] = 0;
++	}
++	if (pcm_dry && pcm_tail != 0 && --pcm_tail == 0 && busy) {
++		busy = false;
++		void (*cb)(void) = done_cb;
++		if (cb != NULL) {
++			cb();
++		}
++	}
++}
++
++static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_t level, bool flat)
++{
++	if (busy || g == NULL) {
++		return false;
++	}
++	int32_t a = (int32_t)level * PCM_AMP_PER_LEVEL;
++	pcm_amp = (int16_t)(a > 32000 ? 32000 : a);
++	pcm_dry = false;
++	pcm_tail = 0;
++	pcm_gen = g;
++	busy = true;
++	if (!uvf_pcm_begin(pcm_pull, flat)) {
++		pcm_gen = NULL;
++		busy = false;
++		return false;
++	}
++	return true;
++}
++
++static void tx_done(void (*cb)(void))
++{
++	done_cb = cb;
++}
++#endif
++
+ static void tx_stop(void)
+ {
+ 	timer_stop();
+ 	busy = false;
+ 	uvf_afsk_end();
++#if CONFIG_PKT
++	if (pcm_gen != NULL) {
++		uvf_pcm_end();	// the PWM stopped first, so the pull isn't running when gen goes
++		pcm_gen = NULL;
++	}
++#endif
+ }
+ 
+ const hal_afsk_t uvf_afsk = {
+ 	.tx_start = tx_start,
+ 	.tx_busy = tx_busy,
+ 	.tx_stop = tx_stop,
++#if CONFIG_PKT
++	.pcm_start = pcm_start,
++	.tx_done_cb = tx_done,
++	.rx_flat = uvf_rx_flat,	// the receive path stays the I2S stream (aprs_ax25.c rx_by_stream)
++#endif
+ };
+ 
+ #endif
+diff --git a/boards/uv380_family/audio_uvf.c b/boards/uv380_family/audio_uvf.c
+index 7bf5972..3da92ab 100644
+--- a/boards/uv380_family/audio_uvf.c
++++ b/boards/uv380_family/audio_uvf.c
+@@ -85,7 +85,7 @@ static bool start(audio_block_cb_t cb, void *ctx)
+ const hal_audio_t uvf_audio = { .start = start, .stop = stm32_i2s_pcm_stop, .speaker_pcm = speaker_pcm,
+ 				.stream_stats = stm32_i2s_pcm_stream_stats };
+ 
+-#if CONFIG_NET_USRP
++#if CONFIG_NET_USRP || CONFIG_PKT
+ // --- FM transmit audio: PWM on PC8 into the HR_C6000's microphone input (hardware-dm1701.md 21.3.1, "PWM audio") ---
+ //
+ // PC8 (the stock beep PWM, TIM8 CH3 on AF3) reaches MIC_P / MIC_N; radio_uvf.c switches those inputs on and the
+diff --git a/boards/uv380_family/radio_uvf.c b/boards/uv380_family/radio_uvf.c
+index 4c77d1a..06ab72f 100644
+--- a/boards/uv380_family/radio_uvf.c
++++ b/boards/uv380_family/radio_uvf.c
+@@ -888,7 +888,7 @@ static void tone_restore(void)
+ 	r.tone_hz = 0;
+ }
+ 
+-#if CONFIG_NET_USRP
++#if CONFIG_NET_USRP || CONFIG_PKT
+ // FM TX audio from the MCU (hardware-dm1701.md 21.3.1, "PWM audio on PC8"): PWM on PC8 reaches the HR_C6000's
+ // differential microphone input, so MIC_P / MIC_N (4:0xE0 bits 1-2) go on and the microphone (LINEIN1, bit 6) off.
+ // The chip's FM chain does the rest as for the microphone: pre-emphasis, limiter, sub-audio tone. The mode tables
+@@ -927,6 +927,55 @@ bool uvf_fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
+ 	r.inject = true;
+ 	return true;
+ }
++
++#if CONFIG_PKT
++// DM32-packet's PCM jobs (QPSK 3600, docs/RT3S-PORT-PLAN.md phase 1): the PWM path as fm_tx_inject's. flat: 0x34's
++// processing bits 7-5 off for the burst (pre-emphasis and band-pass; flat, the path measured 0 dB at 1 kHz, -3.5 dB
++// at 2 kHz, -7 dB at 3 kHz: hardware-dm1701.md 21.3.1). The mode tables write 0x34 again at the next rx() as well
++static uint8_t pcm_saved_34;
++static bool pcm_flat;
++
++bool uvf_pcm_begin(audio_tap_pull_t pull, bool flat)
++{
++	if (pull == NULL || !uvf_fm_tx_inject(pull, AUDIO_TAP_VOICE)) {
++		return false;
++	}
++	pcm_flat = false;
++	if (flat && hrc_read(&r.modem, 4, 0x34, &pcm_saved_34)) {
++		count(hrc_write(&r.modem, 4, 0x34, (uint8_t)(pcm_saved_34 & ~0xE0u)));
++		pcm_flat = true;
++	}
++	return true;
++}
++
++void uvf_pcm_end(void)
++{
++	if (pcm_flat) {
++		count(hrc_write(&r.modem, 4, 0x34, pcm_saved_34));
++		pcm_flat = false;
++	}
++	inject_stop();
++}
++#endif
++
++#if CONFIG_PKT
++// hal_afsk_t.rx_flat (DM32-packet's QPSK 3600 receive): 0x34's receive band-pass (bit 7) and de-emphasis (bit 5) off,
++// or back on as the FM receive table has them (0x3C: de-emphasis on, band-pass off). Radio task, every poll: one bus
++// read, and a write only when a retune (whose table writes 0x34) or the other state left it different. FM receive only
++#define RX_FLAT_OFF	0xA0u
++
++void uvf_rx_flat(bool on)
++{
++	uint8_t v;
++	if (r.mode != RADIO_MODE_FM || r.tx_on || !hrc_read(&r.modem, 4, 0x34, &v)) {
++		return;
++	}
++	uint8_t want = on ? (uint8_t)(v & ~RX_FLAT_OFF) : (uint8_t)((v & ~RX_FLAT_OFF) | 0x20u);
++	if (want != v) {
++		count(hrc_write(&r.modem, 4, 0x34, want));
++	}
++}
++#endif
+ #else
+ static void inject_stop(void)
+ {
+diff --git a/boards/uv380_family/uvf.h b/boards/uv380_family/uvf.h
+index 0e28c8b..148e22a 100644
+--- a/boards/uv380_family/uvf.h
++++ b/boards/uv380_family/uvf.h
+@@ -86,10 +86,17 @@ extern const hal_audio_t uvf_audio;
+ // 21.3). audio_uvf.c; register access and the transmit source switch in radio_uvf.c
+ extern const hal_audio_tap_t uvf_audio_tap;
+ #endif
+-#if CONFIG_NET_USRP
++#if CONFIG_NET_USRP || CONFIG_PKT
+ bool uvf_fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode);
+ void uvf_pwm_audio(audio_tap_pull_t pull);	// PWM audio on PC8: start (pull) or stop (NULL)
+ #endif
++#if CONFIG_PKT
++// DM32-packet's PCM jobs (afsk_uvf.c pcm_start): the PWM audio as fm_tx_inject starts it, with flat = 0x34's
++// pre-emphasis and band-pass off for the burst; end puts both back. Task level, FM TX keyed
++bool uvf_pcm_begin(audio_tap_pull_t pull, bool flat);
++void uvf_pcm_end(void);
++void uvf_rx_flat(bool on);	// hal_afsk_t.rx_flat: 0x34's receive band-pass and de-emphasis off (on) or back
++#endif
+ // The backlight pin is held steady while either is on (backlight_uvf.h): transmitting, or receive audio from a signal
+ // open (hal_radio_t.rx_open, the radio's own). Then the set brightness again.
+ void uvf_backlight_tx(bool tx);
