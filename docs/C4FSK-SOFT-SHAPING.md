@@ -38,8 +38,11 @@ not correct, even on a strong signal. In the other direction, hat to radio, it w
 - The two-point modulator's bias register, SIG_CENTER (modem register 0x11000108), moves the carrier. On the DM-32,
   bits 23:16 are the live byte: DC coupled, about 29-31 Hz a step at DC and 26 Hz a step flat from 1 to 4.8 kHz.
   28.7 Hz a step is used. Bits 31:24 move nothing. This is not the 8 kHz audio path: the bias is written directly.
-- A 40 kHz timer interrupt (TIMER_AFSK) writes the bias every 25 µs: the sum of the five symbols around that moment,
-  each through a Gaussian pulse of BT 0.6 (32 phases a symbol).
+- A 125 kHz timer interrupt (TIMER_AFSK) writes the bias every 8 µs: the sum of the five symbols around that moment,
+  each through a Gaussian pulse of BT 0.6 (32 phases a symbol). It ran at 40 kHz (every 25 µs) until patch 0119.
+  The bias holds each value until the next tick, with no filter after it, so the steps' images ride on the carrier as
+  sidebands at the tick rate. A faster tick puts them further out and makes them weaker. The cost is the CPU while
+  sending: about 28 %, against 11 % at 40 kHz.
 - The symbol timing comes from the free-running 84 MHz clock, not from counting ticks, so a late tick doesn't slip
   the symbol rate (a tick-counted stream ran at 4791 symbols/s).
 - **Keyed in FM (the default, patch 0041):** a 9600CI job keys the radio in plain FM with no sub-tone, the board
