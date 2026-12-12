@@ -55,8 +55,11 @@ static bool set(const char *name, const char *v, void *c)
 static void lv(bool kiss, void *c) { (void)c; left = true; left_kiss = kiss; }
 static int chatted;
 static bool cht(uint8_t src, void *c) { (void)c; chatted = src; return true; }
-static const pkt_term_ops_t ops = { w, con, dis, snd, isup, get, set, lv, NULL };
-static const pkt_term_ops_t ops_chat = { w, con, dis, snd, isup, get, set, lv, cht };
+static const char *holder;	// the radio's own client holding the link (busy), NULL none
+static const char *bsy(void *c) { (void)c; return up ? holder : NULL; }
+static const pkt_term_ops_t ops = { w, con, dis, snd, isup, get, set, lv, NULL, NULL };
+static const pkt_term_ops_t ops_chat = { w, con, dis, snd, isup, get, set, lv, cht, NULL };
+static const pkt_term_ops_t ops_busy = { w, con, dis, snd, isup, get, set, lv, cht, bsy };
 
 static void type(pkt_term_t *t, const char *s)
 {
@@ -142,6 +145,44 @@ int main(void)
 		outn = 0;
 		type(&tc, "disp\r");
 		CHECK(strstr(outbuf, "cmd:") != NULL, "the prompt again after the next command");
+	}
+	{
+		// The radio's Frames session holds the link (video bug, 2026-12-12): the terminal at its prompt stays there,
+		// FRAMES opens the chat client on that session, and nothing typed reaches the link
+		pkt_term_t tb;
+		pkt_term_init(&tb, &ops_busy, NULL);
+		type(&tb, "\x03");
+		holder = "Frames";
+		up = true;
+		sentn = 0;
+		sent[0] = 0;
+		outn = 0;
+		pkt_term_poll(&tb);
+		CHECK(!tb.converse && outn == 0, "a Frames link: no converse, nothing shown ('%s')", outbuf);
+		chatted = 0;
+		type(&tb, "frames\r");
+		CHECK(chatted == PKT_TERM_CHAT_WPS && sentn == 0, "FRAMES opens the chat client, nothing sent ('%s')", sent);
+		pkt_term_open(&tb);
+		outn = 0;
+		target[0] = 0;
+		disc = false;
+		type(&tb, "c gb7xyz\rd\rk\r");
+		CHECK(target[0] == 0 && !disc && !tb.converse && sentn == 0, "Connect, Disconnect, Converse refused");
+		CHECK(strstr(outbuf, "?Link in use by Frames") != NULL, "and say why ('%s')", outbuf);
+		outn = 0;
+		type(&tb, "disp\r");
+		CHECK(strstr(outbuf, "Link: in use by Frames") != NULL, "DISPLAY says who has the link");
+		up = false;	// the session ends: no prompt again, as the terminal never had the link
+		outn = 0;
+		pkt_term_poll(&tb);
+		CHECK(outn == 0, "its end shows nothing ('%s')", outbuf);
+		holder = NULL;	// then a link of the terminal's own: converse as before
+		type(&tb, "c gb7pkt\r");
+		up = true;
+		pkt_term_poll(&tb);
+		CHECK(strcmp(target, "GB7PKT") == 0 && tb.converse, "the terminal's own link: converse");
+		up = false;
+		pkt_term_poll(&tb);
 	}
 	outn = 0;
 	type(&t, "dsp\b\bisp\r");

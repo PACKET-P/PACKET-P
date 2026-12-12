@@ -42,6 +42,9 @@ typedef struct {
 	// FRAMES / ACHAT: the port to the chat client (src/pkt/pkt_cterm.c) for that source (PKT_TERM_CHAT_*) until it
 	// quits; false (or NULL): not in this build. The terminal stays open behind it, its prompt back with pkt_term_open
 	bool (*chat)(uint8_t source, void *ctx);
+	// The link is up for one of the radio's own clients (Frames, Mail): that client's name. Such a link isn't the
+	// terminal's: no converse on it, and Connect, Disconnect and Converse refused. NULL (or no op): it may be
+	const char *(*busy)(void *ctx);
 } pkt_term_ops_t;
 
 typedef struct {

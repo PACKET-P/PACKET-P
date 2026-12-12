@@ -1,0 +1,298 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 8e452cb..1b41cec 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -152,9 +152,15 @@ typedef struct {
+ 	uint32_t csma_keyups, csma_dcd_last, csma_dcd_min;	// keyups; ms since the last DCD at the last / closest one
+ 	uint32_t dec[5];	// aprs_pkt_dec_note's: syncs, bad headers, frames, bad frames, fixed
+ 	uint32_t ses[4];	// aprs_pkt_session_counts': halves, overruns, chunks, copy restarts
++	uint8_t app;		// APRS_L2_*: who opened the link (the last link's until the next one opens)
+ } aprs_l2_view_t;
++// Who opened the link: a person (either terminal, the debug link, an incoming connection), or one of the radio's own
++// clients, whose session the serial terminal leaves alone (no converse on it: what it typed went to WPS)
++enum { APRS_L2_PERSON, APRS_L2_MAIL, APRS_L2_FRAMES };
+ // "CALL[-n] [DIGI[-n] [DIGI[-n]]]": false when the link is in use or the address is bad
+ bool aprs_l2_connect(const char *target, uint32_t now_ms);
++// The same for one of the radio's clients (APRS_L2_MAIL, APRS_L2_FRAMES)
++bool aprs_l2_connect_app(const char *target, uint8_t app, uint32_t now_ms);
+ bool aprs_l2_send(const uint8_t *data, size_t n, uint32_t now_ms);
+ void aprs_l2_disconnect(uint32_t now_ms);
+ void aprs_l2_accept(bool on);
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index a3d558f..c33fb72 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -974,10 +974,19 @@ static bool l2_takes(const uint8_t *frame, size_t n)
+ 	if (!ax25l_frame_for(frame, n, &aprs_s.l2.me)) {
+ 		return false;
+ 	}
+-	return aprs_s.l2.state != AX25_DISCONNECTED || aprs_s.l2.accept;
++	if (aprs_s.l2.state == AX25_DISCONNECTED && aprs_s.l2.accept) {
++		aprs_s.l2_app = APRS_L2_PERSON;	// an incoming connection: the terminals'
++		return true;
++	}
++	return aprs_s.l2.state != AX25_DISCONNECTED;
+ }
+ 
+ bool aprs_l2_connect(const char *target, uint32_t now_ms)
++{
++	return aprs_l2_connect_app(target, APRS_L2_PERSON, now_ms);
++}
++
++bool aprs_l2_connect_app(const char *target, uint8_t app, uint32_t now_ms)
+ {
+ 	char buf[40];
+ 	size_t tl = strlen(target);
+@@ -1001,6 +1010,9 @@ bool aprs_l2_connect(const char *target, uint32_t now_ms)
+ 	l2_me();
+ 	bool ok = aprs_s.ch_pkt && aprs_s.me_ok &&
+ 		  ax25_link_connect(&aprs_s.l2, peer.call, peer.ssid, digis, nd, now_ms);
++	if (ok) {
++		aprs_s.l2_app = app;
++	}
+ 	UNLOCK();
+ 	return ok;
+ }
+@@ -1351,6 +1363,7 @@ void aprs_l2_view(aprs_l2_view_t *v)
+ 		ax25l_addr_text(&aprs_s.l2.peer, v->peer);
+ 	}
+ 	v->accept = aprs_s.l2.accept;
++	v->app = aprs_s.l2_app;
+ 	v->unread = (uint16_t)(aprs_s.l2_total - aprs_s.l2_rd > sizeof(aprs_s.l2_ring) ? sizeof(aprs_s.l2_ring) :
+ 			       aprs_s.l2_total - aprs_s.l2_rd);
+ 	v->i_in = aprs_s.l2.i_in;
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index fa4dd50..81660ea 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -70,6 +70,23 @@ static bool t_connected(void *ctx)
+ 	return v.state == 2 || v.state == 3;	// AX25_CONNECTED, AX25_TIMER_RECOVERY
+ }
+ 
++// The radio's own client that opened the link (the last link's, after it ended), else NULL
++static const char *l2_app_name(void)
++{
++	aprs_l2_view_t v;
++	aprs_l2_view(&v);
++	return v.app == APRS_L2_FRAMES ? "Frames" : v.app == APRS_L2_MAIL ? "Mail" : NULL;
++}
++
++// The link is up for one of those: not the serial terminal's (pkt_term_ops_t.busy)
++static const char *t_busy(void *ctx)
++{
++	(void)ctx;
++	aprs_l2_view_t v;
++	aprs_l2_view(&v);
++	return v.state != 0 ? l2_app_name() : NULL;	// AX25_DISCONNECTED
++}
++
+ static void put_u(char *out, size_t max, uint32_t v)
+ {
+ 	char t[11];
+@@ -255,7 +272,7 @@ static size_t chat_output(uint8_t *out, size_t max)
+ #endif
+ 
+ static const pkt_term_ops_t term_ops = { t_write, t_connect, t_disconnect, t_send, t_connected, t_get, t_set,
+-					 t_leave, CHAT_OP };
++					 t_leave, CHAT_OP, t_busy };
+ 
+ // The radio's own Terminal: the same commands, typed in its editor while disconnected (UI task). Replies go in the
+ // link's log, which the Terminal shows; the parameters and the link are the serial terminal's (both drive the one
+@@ -273,7 +290,7 @@ static void r_leave(bool to_kiss, void *ctx)
+ }
+ 
+ static const pkt_term_ops_t radio_ops = { r_write, t_connect, t_disconnect, t_send, t_connected, t_get, t_set,
+-					  r_leave, NULL };	// CHAT: the serial port's only
++					  r_leave, NULL, t_busy };	// CHAT: the serial port's only
+ static pkt_term_t radio_term;
+ 
+ // w abbreviates c, at least min letters (upper case w)
+@@ -352,8 +369,13 @@ static void term_poll(void)
+ 	term_ms = hal_millis();
+ 	uint8_t buf[128];
+ 	uint16_t k;
+-	while ((k = aprs_l2_read(buf, sizeof buf)) != 0 && term_len + 2u * k < sizeof term_out) {
+-		pkt_term_link_data(&term, buf, k);
++	// A link a client on the radio opened (Frames, Mail) is that client's, which reads the log itself: its traffic
++	// and its end ("*** DISCONNECTED") aren't shown here
++	bool app = l2_app_name() != NULL;
++	while ((k = aprs_l2_read(buf, sizeof buf)) != 0 && (app || term_len + 2u * k < sizeof term_out)) {
++		if (!app) {
++			pkt_term_link_data(&term, buf, k);
++		}
+ 	}
+ 	if (!term.converse) {	// the monitor at the prompt only, as a TNC2 (MCON off)
+ 		while (term_len + sizeof buf < sizeof term_out && (k = aprs_mon_read(buf, sizeof buf)) != 0) {
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index 911d920..356347c 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -93,6 +93,7 @@ typedef struct {
+ 	// "*** " lines) for the terminal, the serial TNC and the debug link to read
+ 	ax25_link_t l2;
+ 	bool l2_accept;
++	uint8_t l2_app;			// APRS_L2_*: who opened the link (kept after it ends, until the next one)
+ 	// MYCALL for this session (a terminal's MYCALL CALL[-n], RAM only): in place of the radio's callsign and the
+ 	// Packet SSID until cleared or a restart
+ 	ax25l_addr_t l2_mycall;
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 17d06f9..3880633 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -46,6 +46,7 @@ WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg)
+ #if CONFIG_PKT
+ WEAK bool ui_svc_pkt_view(aprs_l2_view_t *v) { memset(v, 0, sizeof(*v)); return false; }
+ WEAK bool ui_svc_pkt_connect(const char *target) { (void)target; return false; }
++WEAK bool ui_svc_pkt_connect_app(const char *target, uint8_t app) { (void)app; return ui_svc_pkt_connect(target); }
+ WEAK uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max) { (void)out; (void)max; return 0; }
+ WEAK uint8_t ui_svc_aprs_msg_recent(char out[][10], uint8_t max) { (void)out; (void)max; return 0; }
+ WEAK bool ui_svc_pkt_send(const char *line) { (void)line; return false; }
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index f1c4445..5762f25 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -693,7 +693,11 @@ const ui_scr_def_t ui_pkt_mon_screen = {
+ // The client runs in the UI's task: it reads the link's log at its own position and sends through the link service.
+ // Its session stays while Mail, a message or the text editor it opened is on screen, and ends ("B") 2 s after.
+ 
+-static bool mail_connect(const char *target, void *ctx) { (void)ctx; return ui_svc_pkt_connect(target); }
++static bool mail_connect(const char *target, void *ctx)
++{
++	(void)ctx;
++	return ui_svc_pkt_connect_app(target, APRS_L2_MAIL);
++}
+ static void mail_disconnect(void *ctx) { (void)ctx; ui_svc_pkt_disconnect(); }
+ static bool mail_send(const char *line, void *ctx) { (void)ctx; return ui_svc_pkt_send_raw(line); }
+ static const pkt_mail_ops_t mail_ops = { mail_connect, mail_disconnect, mail_send };
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index df4b4b7..4045f87 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -73,6 +73,11 @@ bool ui_svc_pkt_connect(const char *target)
+ 	return aprs_l2_connect(target, hal_millis());
+ }
+ 
++bool ui_svc_pkt_connect_app(const char *target, uint8_t app)
++{
++	return aprs_l2_connect_app(target, app, hal_millis());
++}
++
+ bool ui_svc_pkt_send(const char *line)
+ {
+ 	uint8_t buf[130];	// a typed line (ui_packet.c holds fewer) and its CR
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index 27abf29..4096b67 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -43,6 +43,8 @@ void ui_svc_aprs_chat_seen(void);
+ // per frame heard) from *pos on, and the bytes ever written to each (a screen's "anything new?")
+ bool ui_svc_pkt_view(aprs_l2_view_t *v);
+ bool ui_svc_pkt_connect(const char *target);
++// The same for one of the radio's clients (APRS_L2_MAIL, APRS_L2_FRAMES): the serial terminal leaves its link alone
++bool ui_svc_pkt_connect_app(const char *target, uint8_t app);
+ // A line of the serial terminal's commands (C CALL V DIGI, DISPLAY, MYCALL ...), typed in the radio's Terminal
+ void ui_svc_pkt_command(const char *line);
+ uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max);	// aprs_pkt_stations: recent, then heard
+diff --git a/core/ui/ui_wps.c b/core/ui/ui_wps.c
+index 771e058..283bfb7 100644
+--- a/core/ui/ui_wps.c
++++ b/core/ui/ui_wps.c
+@@ -73,7 +73,11 @@ static void base_unpack(const uint8_t in[100], pkt_wps_base_t *b)
+ 
+ // --- the session's ops ---
+ 
+-static bool w_connect(const char *target, void *ctx) { (void)ctx; return ui_svc_pkt_connect(target); }
++static bool w_connect(const char *target, void *ctx)
++{
++	(void)ctx;
++	return ui_svc_pkt_connect_app(target, APRS_L2_FRAMES);
++}
+ static void w_disconnect(void *ctx) { (void)ctx; ui_svc_pkt_disconnect(); }
+ static bool w_send(const uint8_t *d, size_t n, void *ctx) { (void)ctx; return ui_svc_pkt_send_bytes(d, n); }
+ static uint64_t w_now(void *ctx) { (void)ctx; return clock_unix_ms(); }
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index ee9ac89..e5274f0 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2149,6 +2149,71 @@ static void test_serial_terminal_mode(void)
+ 	(void)port_out_has("");
+ }
+ 
++#if CONFIG_PKT
++// The radio's Frames (or Mail) session holds the link while the serial terminal is open (video bug, 2026-12-12): the
++// terminal stays at its prompt, the session's traffic isn't shown on it, what is typed is a command (FRAMES there opened
++// a chat client, but went to WPS as converse text and WPS dropped the session), and Connect/Disconnect are refused.
++// Once the session ends, a link of the terminal's own goes into converse as before
++static void test_serial_terminal_app_link(void)
++{
++	reset();
++	strcpy(cp_name, "Q1TST");	// a callsign: the link's frames go on the air
++	aprs_set_test_call("Q1TST");
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = 3;
++	radio_sm_init(&sm, now);
++	run(1000);
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	c.kiss = false;
++	c.pkt_term = true;
++	aprs_set_cfg(&c, now);
++	aprs_host_feed((const uint8_t *)"\r", 1, now);
++	CHECK(port_out_has("cmd:"));
++	CHECK(aprs_l2_connect_app("Q1ABC-2", APRS_L2_FRAMES, now));
++	run(500);
++	l2_peer_frame("Q1ABC-2", 0x73);	// UA, F
++	run(200);
++	aprs_l2_view_t lv;
++	aprs_l2_view(&lv);
++	CHECK(lv.state == AX25_CONNECTED && lv.app == APRS_L2_FRAMES);
++	CHECK(!port_out_has("CONNECTED to"));	// the session's own: not shown here
++	aprs_host_feed((const uint8_t *)"hello\r", 6, now);
++	aprs_l2_view(&lv);
++	CHECK(lv.i_out == 0 && port_out_has("?EH"));	// a command, not converse text for WPS
++	aprs_host_feed((const uint8_t *)"C Q1XYZ\r", 8, now);
++	CHECK(port_out_has("?Link in use by Frames"));
++	aprs_host_feed((const uint8_t *)"D\r", 2, now);
++	aprs_l2_view(&lv);
++	CHECK(lv.state == AX25_CONNECTED && port_out_has("?Link in use by Frames"));
++	aprs_l2_disconnect(now);		// the session ends
++	run(200);
++	l2_peer_frame("Q1ABC-2", 0x73);	// UA, F
++	run(200);
++	aprs_l2_view(&lv);
++	CHECK(lv.state == AX25_DISCONNECTED && !port_out_has("DISCONNECTED"));
++	aprs_host_feed((const uint8_t *)"C Q1ABC-2\r", 10, now);	// the terminal's own link
++	run(500);
++	l2_peer_frame("Q1ABC-2", 0x73);
++	run(200);
++	aprs_l2_view(&lv);
++	CHECK(lv.state == AX25_CONNECTED && lv.app == APRS_L2_PERSON && port_out_has("CONNECTED to"));
++	aprs_host_feed((const uint8_t *)"hello\r", 6, now);
++	run(500);
++	aprs_l2_view(&lv);
++	CHECK(lv.i_out == 1);			// converse: the line went to the link
++	aprs_l2_disconnect(now);
++	run(200);
++	l2_peer_frame("Q1ABC-2", 0x73);
++	run(200);
++	aprs_host_feed((const uint8_t *)"QUIT\r", 5, now);
++	aprs_get_cfg(&c);
++	c.pkt_term = false;	// as the other tests expect
++	aprs_set_cfg(&c, now);
++	(void)port_out_has("");
++}
++#endif
++
+ // The radio's Terminal, disconnected: a typed line runs the serial terminal's commands, the line and its replies in the
+ // link's log. MYCALL is for the session only (the saved Packet SSID stays); the serial port's own commands and the
+ // monitor are refused; a serial terminal that had read everything doesn't get these lines
+@@ -4509,6 +4574,9 @@ int main(void)
+ #endif
+ 	test_msg_recent();
+ 	test_serial_terminal_mode();
++#if CONFIG_PKT
++	test_serial_terminal_app_link();
++#endif
+ 	test_radio_terminal_commands();
+ 	test_kiss_slottime_not_ctrl_c();
+ 	test_usb_serial_kiss_strict();

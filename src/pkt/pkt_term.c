@@ -20,6 +20,30 @@ static void prompt(pkt_term_t *t)
 	put(t, "cmd:");
 }
 
+// The radio's own client holding the link (ops->busy), else NULL
+static const char *busy(const pkt_term_t *t)
+{
+	return t->ops->busy != NULL ? t->ops->busy(t->ctx) : NULL;
+}
+
+// The link is up and the terminal's to use (not a client's on the radio)
+static bool mine(const pkt_term_t *t)
+{
+	return t->ops->connected(t->ctx) && busy(t) == NULL;
+}
+
+// "?Link in use by Frames"
+static bool refuse_busy(pkt_term_t *t)
+{
+	const char *who = busy(t);
+	if (who == NULL)
+		return false;
+	put(t, "?Link in use by ");
+	put(t, who);
+	put(t, "\r\n");
+	return true;
+}
+
 void pkt_term_init(pkt_term_t *t, const pkt_term_ops_t *ops, void *ctx)
 {
 	memset(t, 0, sizeof(*t));
@@ -130,16 +154,19 @@ static void command(pkt_term_t *t, char *s)
 		target[k] = '\0';
 		if (k == 0)
 			put(t, "?Connect to whom\r\n");
+		else if (busy(t) != NULL)
+			(void)refuse_busy(t);
 		else if (t->ops->connected(t->ctx))
 			put(t, "?Already connected\r\n");
 		else if (!t->ops->connect(target, t->ctx))
 			put(t, "?Can't connect (not a PACKET channel, or a bad callsign)\r\n");
 	} else if (is(s, "DISCONNECT", 1)) {
-		t->ops->disconnect(t->ctx);
+		if (!refuse_busy(t))
+			t->ops->disconnect(t->ctx);
 	} else if (is(s, "CONVERSE", 4) || is(s, "K", 1) || is(s, "TRANSPARENT", 5)) {
-		if (t->ops->connected(t->ctx))
+		if (mine(t))
 			t->converse = true;
-		else
+		else if (!refuse_busy(t))
 			put(t, "?Not connected\r\n");
 	} else if ((param = param_of(s)) != NULL) {
 		// Read only but MYCALL (this session) and MONITOR (this terminal's): the link runs on the PACKET channel's
@@ -161,7 +188,13 @@ static void command(pkt_term_t *t, char *s)
 		show(t, "FRACK");
 		show(t, "RETRY");
 		show(t, "MONITOR");
-		put(t, t->ops->connected(t->ctx) ? "Link: connected\r\n" : "Link: disconnected\r\n");
+		if (busy(t) != NULL) {
+			put(t, "Link: in use by ");
+			put(t, busy(t));
+			put(t, "\r\n");
+		} else {
+			put(t, t->ops->connected(t->ctx) ? "Link: connected\r\n" : "Link: disconnected\r\n");
+		}
 	} else if (is(s, "KISS", 4)) {
 		if (strcmp(args, "ON") == 0) {
 			put(t, "KISS on (Ctrl-C: back here)\r\n");
@@ -270,7 +303,7 @@ void pkt_term_link_data(pkt_term_t *t, const uint8_t *data, size_t n)
 
 void pkt_term_poll(pkt_term_t *t)
 {
-	bool c = t->ops->connected(t->ctx);
+	bool c = mine(t);	// a client on the radio (Frames) holding the link: not ours, no converse on it
 	if (c && !t->was_connected) {
 		t->converse = t->open;	// connected: what is typed goes to the link (TNC2's auto converse)
 	} else if (!c && t->was_connected && t->open) {
