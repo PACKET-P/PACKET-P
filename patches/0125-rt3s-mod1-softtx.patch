@@ -1,0 +1,406 @@
+diff --git a/boards/uv380_family/afsk_uvf.c b/boards/uv380_family/afsk_uvf.c
+index de97e31..68c5050 100644
+--- a/boards/uv380_family/afsk_uvf.c
++++ b/boards/uv380_family/afsk_uvf.c
+@@ -105,6 +105,11 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
+ 
+ static bool tx_busy(void)
+ {
++#if CONFIG_PKT
++	if (uvf_softtx_busy()) {
++		return true;
++	}
++#endif
+ 	return busy;
+ }
+ 
+@@ -173,6 +178,14 @@ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_
+ static void tx_done(void (*cb)(void))
+ {
+ 	done_cb = cb;
++	uvf_softtx_done(cb);
++}
++
++// 9600 C4FSK and 4800 GFSK keyed in FM: the MOD1-offset software modulator (softtx_uvf.c), when its switch is
++// HAL_AIR_SOFT_FM; false otherwise, and the core sends through the physical layer instead
++static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100)
++{
++	return !busy && uvf_softtx_start(syms, nsyms, sym_rate, dev_outer_hz, bt_x100);
+ }
+ #endif
+ 
+@@ -182,6 +195,7 @@ static void tx_stop(void)
+ 	busy = false;
+ 	uvf_afsk_end();
+ #if CONFIG_PKT
++	uvf_softtx_stop();
+ 	if (pcm_gen != NULL) {
+ 		uvf_pcm_end();	// the PWM stopped first, so the pull isn't running when gen goes
+ 		pcm_gen = NULL;
+@@ -195,6 +209,7 @@ const hal_afsk_t uvf_afsk = {
+ 	.tx_stop = tx_stop,
+ #if CONFIG_PKT
+ 	.pcm_start = pcm_start,
++	.c4_start = c4_start,
+ 	.tx_done_cb = tx_done,
+ 	.rx_flat = uvf_rx_flat,	// the receive path stays the I2S stream (aprs_ax25.c rx_by_stream)
+ #endif
+diff --git a/boards/uv380_family/radio_uvf.c b/boards/uv380_family/radio_uvf.c
+index 06ab72f..f0c21e8 100644
+--- a/boards/uv380_family/radio_uvf.c
++++ b/boards/uv380_family/radio_uvf.c
+@@ -84,6 +84,8 @@ static struct {
+ 	bool asleep;			// rx_sleep(true): receiver off
+ 	volatile bool afsk;		// APRS AFSK running (afsk_uvf.c): the TIM6 interrupt owns I2C3
+ 	bool inject;			// FM TX audio from the MCU (fm_tx_inject) instead of the microphone
++	uint32_t fm_tx_hz;		// the FM transmission's frequency (DM32-packet's software modulator, softtx_uvf.c)
++	bool softtx;			// that modulator holds 0x04 and the microphone path (uvf_softtx_begin)
+ 	volatile int8_t mic_offset_db;	// hal_radio_t.mic_gain: taken at the next FM TX start, DMR entry or DMR TX start
+ 
+ 	// DMR per-burst keying (shared with the modem ISRs)
+@@ -964,6 +966,44 @@ void uvf_pcm_end(void)
+ // read, and a write only when a retune (whose table writes 0x34) or the other state left it different. FM receive only
+ #define RX_FLAT_OFF	0xA0u
+ 
++// The MOD1-offset software modulator (softtx_uvf.c, DM32-packet docs/RT3S-PORT-PLAN.md phase 3). begin, task level
++// with FM TX keyed: the microphone path off (0xE0 bit 6 LINEIN1, bits 2-1 MIC_N / MIC_P), so only 0x04 moves the
++// carrier; *ref the offset as tuned (signed), *hz the TX frequency. write, from the tick: one config port write, masked
++// as every transfer is. end (task or tick): 0x04 and 0xE0 as they were. The mode tables rewrite both at the next rx()
++static uint8_t soft_saved_e0;
++static int8_t soft_ref;
++
++bool uvf_softtx_begin(int8_t *ref, uint32_t *hz)
++{
++	uint8_t e0, v;
++	if (!r.tx_on || r.mode != RADIO_MODE_FM || r.softtx || r.inject || !hrc_read(&r.modem, 4, 0xE0, &e0) ||
++	    !hrc_read(&r.modem, 4, 0x04, &v)) {
++		return false;
++	}
++	soft_saved_e0 = e0;
++	soft_ref = (int8_t)v;
++	count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)(e0 & ~0x46u)));
++	*ref = soft_ref;
++	*hz = r.fm_tx_hz;
++	r.softtx = true;
++	return true;
++}
++
++void uvf_softtx_write(int8_t v)
++{
++	(void)hrc_write(&r.modem, 4, 0x04, (uint8_t)v);
++}
++
++void uvf_softtx_end(void)
++{
++	if (!r.softtx) {
++		return;
++	}
++	(void)hrc_write(&r.modem, 4, 0x04, (uint8_t)soft_ref);
++	(void)hrc_write(&r.modem, 4, 0xE0, soft_saved_e0);
++	r.softtx = false;
++}
++
+ void uvf_rx_flat(bool on)
+ {
+ 	uint8_t v;
+@@ -1142,6 +1182,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
+ 	PIN_WRITE(PIN_PA_EN1, true);
+ 	PIN_WRITE(PIN_PA_BAND, uhf);
+ 	PIN_WRITE(PIN_PA_EN2, true);
++	r.fm_tx_hz = hz;
+ 	r.tx_on = true;
+ 	return true;
+ }
+diff --git a/boards/uv380_family/softtx_uvf.c b/boards/uv380_family/softtx_uvf.c
+new file mode 100644
+index 0000000..6d4265f
+--- /dev/null
++++ b/boards/uv380_family/softtx_uvf.c
+@@ -0,0 +1,236 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// The UV380 family's software modulator for DM32-packet's 9600 C4FSK and 4800 GFSK (hal_afsk_t.c4_start, through
++// afsk_uvf.c; DM32-packet docs/RT3S-PORT-PLAN.md phase 3), the RT3S's counterpart of the DM-32's
++// platform/hrc7000/air_softtx.c.
++//
++// The HR_C6000's FM chain takes audio only from its codec, which cuts off near 3.5 kHz, too low for 4800 symbols/s.
++// Its two-point modulator's MOD1 offset (page 4 0x04, signed) moves the carrier directly: flat to 6 kHz, about
++// 160 ppb a step (74 Hz at 461 MHz, 23 Hz at 145 MHz), no codec, no pre-emphasis (hardware-dm1701.md 12.4, 21.3.1).
++// The radio is keyed in plain FM with the microphone path off (radio_uvf.c uvf_softtx_begin), and TIM5's interrupt
++// writes 0x04 = the tuned offset + the Gaussian-shaped sum of the five symbols around the moment, as the DM-32 draws
++// on its bias.
++//
++// The cost is the bus: 0x04 is on the bit-banged config port, about 9 us a write at 72 MHz with interrupts masked to
++// the RTOS level. UVF_SOFTTX_HZ ticks a second (24 kHz default: 5 a symbol at 4800, about a quarter of the CPU) and a
++// write only when the value changes. The value holds between ticks with nothing to filter it, so images of the
++// modulation sit at multiples of the tick rate either side of the carrier: measure them (DM32-packet tools/txspectrum)
++// before this becomes a default. The resolution is about 6 bits at UHF and the range +-127 steps less the tuned
++// offset: at VHF 9600 C4FSK's 2.5 kHz outer level is near 110 steps, so its peaks clip (counted, uvf_softtx_clips).
++//
++// The symbol clock is the core's cycle counter (DWT), not a count of ticks: a tick held off by another interrupt or a
++// masked bus transfer only skips ahead.
++//
++// Off by default (the switch, hal_system_t.air_soft: HAL_AIR_SOFT_CHIP): 9600CI and 4800GI then go through the
++// HR_C6000's physical layer. The debug link's DL_CHIP_AIR_SOFT sets HAL_AIR_SOFT_FM for the bench.
++#include "config.h"
++#if CONFIG_PKT
++#include <string.h>
++#include "uvf.h"
++#include "hal_system.h"
++#include "stm32f4xx_hal.h"
++#include "pkt/pkt_gauss.h"
++
++#ifndef UVF_SOFTTX_HZ
++#define UVF_SOFTTX_HZ		24000u
++#endif
++#ifndef UVF_SOFTTX_PPB
++#define UVF_SOFTTX_PPB		160u	// carrier movement a 0x04 step, parts per billion (hardware-dm1701.md 12.4)
++#endif
++#define SOFTTX_IRQ_PRIORITY	5	// with the modem's and TIM6's: at or under the RTOS syscall level, as the bus needs
++
++volatile uint32_t uvf_softtx_clips;	// samples clamped to 0x04's range in the last transmission (debug link: by symbol)
++
++static struct {
++	uint8_t mode;			// the switch: HAL_AIR_SOFT_*
++	volatile bool running;
++	const int16_t *pulse;
++	const uint8_t *src;
++	uint16_t n;
++	uint32_t sym_k;			// symbols a cycle, Q32
++	int32_t c;			// 0x04 as tuned
++	int32_t spu_q8;			// 0x04 steps a level unit (the inner level, a third of the outer deviation), Q8
++	int32_t last;			// the last value written
++	uint32_t t0;
++	uint32_t idx;			// symbols taken into the window
++	int8_t win[5];
++	// Figures
++	uint32_t ticks, writes, isr_sum, isr_max, symbols, t_begin, t_end, c_last, gap_max;
++} s = { .mode = HAL_AIR_SOFT_CHIP, .pulse = pkt_gauss06 };
++
++static void (*volatile done_cb)(void);
++
++static void timer_start(void)
++{
++	__HAL_RCC_TIM5_CLK_ENABLE();
++	uint32_t pclk = HAL_RCC_GetPCLK1Freq();
++	uint32_t clk = ((RCC->CFGR & RCC_CFGR_PPRE1) == RCC_CFGR_PPRE1_DIV1) ? pclk : 2u * pclk;	// APB1 timer clock
++	TIM5->CR1 = 0;
++	TIM5->PSC = 0;
++	TIM5->ARR = clk / UVF_SOFTTX_HZ - 1u;
++	TIM5->CNT = 0;
++	TIM5->EGR = TIM_EGR_UG;
++	TIM5->SR = 0;
++	TIM5->DIER = TIM_DIER_UIE;
++	HAL_NVIC_SetPriority(TIM5_IRQn, SOFTTX_IRQ_PRIORITY, 0);
++	HAL_NVIC_EnableIRQ(TIM5_IRQn);
++	TIM5->CR1 = TIM_CR1_CEN;
++}
++
++static void timer_stop(void)
++{
++	TIM5->CR1 = 0;
++	TIM5->DIER = 0;
++	HAL_NVIC_DisableIRQ(TIM5_IRQn);
++	TIM5->SR = 0;
++}
++
++// The end: from the tick after the last symbol's pulse, or uvf_softtx_stop (interrupts masked around it there)
++static void finish(void)
++{
++	timer_stop();
++	s.running = false;
++	s.t_end = DWT->CYCCNT;
++	uvf_softtx_end();	// 0x04 and the microphone path back
++}
++
++void TIM5_IRQHandler(void)
++{
++	if ((TIM5->SR & TIM_SR_UIF) == 0) {
++		return;
++	}
++	TIM5->SR = (uint16_t)~TIM_SR_UIF;
++	if (!s.running) {
++		return;
++	}
++	uint32_t c0 = DWT->CYCCNT;
++	if (s.ticks != 0 && c0 - s.c_last > s.gap_max) {
++		s.gap_max = c0 - s.c_last;
++	}
++	s.c_last = c0;
++	uint64_t pos = (uint64_t)(c0 - s.t0) * s.sym_k;	// symbols since the start, Q32
++	uint32_t sym = (uint32_t)(pos >> 32);
++	for (int k = 0; s.idx < sym && k < 8; k++) {	// one a symbol, more after a long hold-off
++		static const int8_t lv[4] = { 1, 3, -1, -3 };	// the DMR dibit map: 01 +3, 00 +1, 10 -1, 11 -3
++		uint32_t i = s.idx++;		// the symbol entering the window
++		s.win[0] = s.win[1];
++		s.win[1] = s.win[2];
++		s.win[2] = s.win[3];
++		s.win[3] = s.win[4];
++		s.win[4] = i < s.n ? lv[(s.src[i >> 2] >> (6u - 2u * (i & 3u))) & 3u] : 0;
++		s.symbols += i < s.n;
++	}
++	uint32_t f = (uint32_t)(pos >> 27) & (PKT_GAUSS_PHASES - 1u);
++	const int16_t *g = s.pulse;
++	int32_t acc = s.win[0] * g[f + 128u] + s.win[1] * g[f + 96u] + s.win[2] * g[f + 64u] + s.win[3] * g[f + 32u] +
++		      s.win[4] * g[f];	// Q14 level units
++	int32_t v = s.c + ((acc * s.spu_q8 + (1 << 21)) >> 22);
++	if (v < -128 || v > 127) {
++		v = v < -128 ? -128 : 127;
++		uvf_softtx_clips++;
++	}
++	if (v != s.last) {
++		uvf_softtx_write((int8_t)v);
++		s.last = v;
++		s.writes++;
++	}
++	uint32_t d = DWT->CYCCNT - c0;
++	s.ticks++;
++	s.isr_sum += d;
++	if (d > s.isr_max) {
++		s.isr_max = d;
++	}
++	if (s.idx >= (uint32_t)s.n + 3u) {
++		finish();	// the last symbol's pulse has played out (two symbols back in the window)
++		void (*cb)(void) = done_cb;
++		if (cb != NULL) {
++			cb();
++		}
++	}
++}
++
++bool uvf_softtx_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100)
++{
++	const int16_t *pulse = bt_x100 == 60 ? pkt_gauss06 : bt_x100 == 50 ? pkt_gauss05 : NULL;
++	if (s.mode != HAL_AIR_SOFT_FM || s.running || syms == NULL || nsyms == 0 || pulse == NULL || sym_rate != 4800u ||
++	    dev_outer_hz == 0) {
++		return false;	// 9600 symbols/s needs more writes a second than the bus takes
++	}
++	int8_t ref;
++	uint32_t hz;
++	if (!uvf_softtx_begin(&ref, &hz) || hz == 0) {
++		uvf_softtx_end();
++		return false;
++	}
++	// Hz a step x10 = hz x ppb x 10 / 1e9; steps a level unit (dev_outer / 3) in Q8
++	uint32_t hz_x10 = (uint32_t)(((uint64_t)hz * UVF_SOFTTX_PPB + 50000000u) / 100000000u);
++	if (hz_x10 == 0) {
++		uvf_softtx_end();
++		return false;
++	}
++	s.pulse = pulse;
++	s.src = syms;
++	s.n = nsyms;
++	s.sym_k = (uint32_t)(((uint64_t)sym_rate << 32) / SystemCoreClock);
++	s.c = ref;
++	s.last = ref;
++	s.spu_q8 = (int32_t)(((uint32_t)dev_outer_hz * 2560u) / (3u * hz_x10));
++	s.idx = 0;
++	memset(s.win, 0, sizeof s.win);
++	s.ticks = s.writes = s.isr_sum = s.isr_max = s.symbols = s.gap_max = 0;
++	uvf_softtx_clips = 0;
++	s.t_begin = DWT->CYCCNT;
++	s.t0 = s.t_begin;
++	s.c_last = s.t_begin;
++	s.running = true;
++	timer_start();
++	return true;
++}
++
++bool uvf_softtx_busy(void)
++{
++	return s.running;
++}
++
++void uvf_softtx_stop(void)
++{
++	__disable_irq();
++	bool was = s.running;
++	if (was) {
++		timer_stop();
++		s.running = false;
++		s.t_end = DWT->CYCCNT;
++	}
++	__enable_irq();
++	if (was) {
++		uvf_softtx_end();
++	}
++}
++
++void uvf_softtx_done(void (*cb)(void))
++{
++	done_cb = cb;
++}
++
++// hal_system_t.air_soft (platform/stm32f4/sysboot.c's weak hook): the switch and the last transmission's figures.
++// HAL_AIR_SOFT_PHY isn't offered: there is no software drawing inside the HR_C6000's physical layer
++bool stm32_air_soft(uint8_t set, hal_air_soft_stats_t *st)
++{
++	if (set == HAL_AIR_SOFT_CHIP || set == HAL_AIR_SOFT_FM) {
++		s.mode = set;
++	}
++	if (st != NULL) {
++		memset(st, 0, sizeof *st);
++		st->on = s.mode;
++		st->ticks = s.ticks;
++		st->isr_avg = s.ticks != 0 ? s.isr_sum / s.ticks : 0;
++		st->isr_max = s.isr_max;
++		st->isr_clk_hz = SystemCoreClock;
++		uint32_t span = (s.running ? DWT->CYCCNT : s.t_end) - s.t_begin;
++		st->busy_permille = span != 0 ? (uint32_t)(((uint64_t)s.isr_sum * 1000u) / span) : 0;
++		st->symbols = s.symbols;
++		st->gap_max = s.gap_max;
++	}
++	return true;
++}
++#endif
+diff --git a/boards/uv380_family/uvf.h b/boards/uv380_family/uvf.h
+index 148e22a..6379b21 100644
+--- a/boards/uv380_family/uvf.h
++++ b/boards/uv380_family/uvf.h
+@@ -96,6 +96,15 @@ void uvf_pwm_audio(audio_tap_pull_t pull);	// PWM audio on PC8: start (pull) or
+ bool uvf_pcm_begin(audio_tap_pull_t pull, bool flat);
+ void uvf_pcm_end(void);
+ void uvf_rx_flat(bool on);	// hal_afsk_t.rx_flat: 0x34's receive band-pass and de-emphasis off (on) or back
++// The MOD1-offset software modulator's access (radio_uvf.c for softtx_uvf.c)
++bool uvf_softtx_begin(int8_t *ref, uint32_t *hz);
++void uvf_softtx_write(int8_t v);
++void uvf_softtx_end(void);
++// softtx_uvf.c: hal_afsk_t.c4_start's work (afsk_uvf.c) and hal_system_t.air_soft (the platform's weak hook)
++bool uvf_softtx_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100);
++bool uvf_softtx_busy(void);
++void uvf_softtx_stop(void);
++void uvf_softtx_done(void (*cb)(void));
+ #endif
+ // The backlight pin is held steady while either is on (backlight_uvf.h): transmitting, or receive audio from a signal
+ // open (hal_radio_t.rx_open, the radio's own). Then the set brightness again.
+diff --git a/platform/stm32f4/sysboot.c b/platform/stm32f4/sysboot.c
+index 961991c..9419ad2 100644
+--- a/platform/stm32f4/sysboot.c
++++ b/platform/stm32f4/sysboot.c
+@@ -145,12 +145,26 @@ static void image(uint32_t *addr, uint32_t *len)
+ }
+ #endif
+ 
++#if CONFIG_PKT
++// DM32-packet: a board's software modulator switch and figures (hal_system_t.air_soft); none unless the board's own
++// strong definition replaces this one (boards/uv380_family/softtx_uvf.c)
++__attribute__((weak)) bool stm32_air_soft(uint8_t set, hal_air_soft_stats_t *st)
++{
++	(void)set;
++	(void)st;
++	return false;
++}
++#endif
++
+ const hal_system_t stm32_system = {
+ 	.chip = chip,
+ 	.read = read,
+ 	.mem_window = mem_window,
+ 	.reboot = reboot,
+ 	.irq_stack_free = stm32_irq_stack_free,	// irq_stack.c
++#if CONFIG_PKT
++	.air_soft = stm32_air_soft,
++#endif
+ #if CONFIG_DEBUGLINK
+ 	.reg = reg,
+ #endif
