@@ -31,7 +31,7 @@ void pkt_term_open(pkt_term_t *t)
 {
 	if (!t->open) {
 		t->open = true;
-		put(t, "\r\nDM32-packet TNC (HELP for commands)\r\n");
+		put(t, "\r\nPACKET/P TNC (HELP for commands)\r\n");
 	}
 	t->converse = false;
 	t->len = 0;
