@@ -1,0 +1,117 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 3549f1d..b9ca140 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -598,6 +598,13 @@ static void set_temporary(radio_sm_t *sm)
+ 				t |= RADIO_TEMP_TS;
+ 			}
+ 		}
++#if CONFIG_PKT
++		// A PACKET channel's packet mode is its color code field (pkt_mode_request): a change is temporary too, so
++		// hold OK saves it and the clear undoes it (without this a save kept the record's, often 1: 19200CI)
++		if (sm->view.ch.mode == RADIO_MODE_PACKET && sm->view.ch.color_code != sm->base_cc) {
++			t |= RADIO_TEMP_CC;
++		}
++#endif
+ 	}
+ 	sm->view.temp = t;
+ 	sm->view.temporary = t != 0 || sm->view.split != RADIO_SPLIT_OFF;
+@@ -10147,8 +10154,10 @@ static void vfo_sfr_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
+ 	tune(sm, now_ms);
+ }
+ #endif
++#endif	// CONFIG_DMR
+ 
+-// A temporary mode change is allowed (a channel of a kind keeps the kind's mode, channel-modes.md 6)
++// A temporary mode change is allowed (a channel of a kind keeps the kind's mode, channel-modes.md 6). Not DMR's own:
++// FM <-> PACKET in a build without DMR too (DM32-packet)
+ static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
+ {
+ 	if (sm->view.ch.kind != CODEPLUG_KIND_NONE || mode == sm->view.ch.mode) {
+@@ -10180,12 +10189,19 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
+ 		sm->view.ch.timeslot = 1;
+ 	}
+ #if CONFIG_PKT
+-	if (sm->view.ch.mode == RADIO_MODE_PACKET && !pkt_mode_ok(sm->view.ch.color_code)) {
++	if (sm->view.ch.mode == RADIO_MODE_PACKET && !sm->view.vfo) {
++		// A channel into PACKET: its own packet mode when it is stored as PACKET, else the default. Another mode's
++		// color code (a DMR CC, an FM channel's leftover 1) isn't a packet mode, though it may look like one (19200CI)
++		sm->view.ch.color_code = sm->base_mode == RADIO_MODE_PACKET && pkt_mode_ok(sm->base_cc) ?
++						 sm->base_cc : aprs_pkt_mode_default();
++	} else if (sm->view.ch.mode == RADIO_MODE_PACKET && !pkt_mode_ok(sm->view.ch.color_code)) {
+ 		sm->view.ch.color_code = aprs_pkt_mode_default();	// into PACKET with no packet mode yet: the default
+ 	}
+ #endif
+ 	pkt_bw_follow(&sm->view.ch);
++#if CONFIG_DMR
+ 	split_dmr(sm);
++#endif
+ 	if (sm->view.vfo) {
+ 		sm->vfo_ch.bw = sm->view.ch.bw;
+ 		sm->vfo_ch.mode = sm->view.ch.mode;	// the VFO's own mode, not a temporary change
+@@ -10196,6 +10212,7 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
+ 	tune(sm, now_ms);	// the call stack starts or stops with the mode
+ }
+ 
++#if CONFIG_DMR
+ static void dmr_focus_request(radio_sm_t *sm, const radio_req_t *req)
+ {
+ 	uint32_t id = (uint32_t)req->arg & DMR_ID_MAX;
+@@ -10482,6 +10499,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ 	case RREQ_PKT_MODE: pkt_mode_request(sm, req, busy, now_ms); break;	// FM-only builds too: outside CONFIG_DMR
+ #endif
+ 	case RREQ_TONE: tone_request(sm, req, busy, now_ms); break;
++	// A temporary mode change isn't DMR's own: FM <-> PACKET in a build without DMR too (DM32-packet)
++	case RREQ_MODE: mode_request(sm, req, busy, now_ms); break;
+ #if CONFIG_DMR
+ 	case RREQ_REPLY_CANCEL:
+ 		dmr_call_reply_cancel();
+@@ -10498,7 +10517,6 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ #if CONFIG_SFR
+ 	case RREQ_VFO_SFR: vfo_sfr_request(sm, req, busy, now_ms); break;
+ #endif
+-	case RREQ_MODE: mode_request(sm, req, busy, now_ms); break;
+ 	case RREQ_DMR_HEAR_ALL: set_hear_all_latch(sm, req->arg != 0); break;
+ 	case RREQ_DMR_FOCUS: dmr_focus_request(sm, req); break;
+ #if CONFIG_DMR_PRIVACY
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index e5274f0..1503f6b 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1559,9 +1559,18 @@ static void test_packet_bw_follows_mode(void)
+ 	aprs_l2_disconnect(now);
+ 	run(3000);
+ 	// The Packet mode's quick tile (a temporary change): 1200 to 9600CI, wide
++	uint8_t own = sm.view.ch.color_code;
+ 	req(RREQ_PKT_MODE, PKT_MODE_C4FSK9600);
+ 	run(200);
+ 	CHECK(sm.view.ch.color_code == PKT_MODE_C4FSK9600 && sm.view.ch.bw == RADIO_BW_25K);
++	// It is a temporary change of the color code field, as DMR's is: hold OK's save writes that field on RADIO_TEMP_CC
++	// (save_channel_job), and the clear goes back to the channel's (video bug, 2026-12-12: the save kept the record's)
++	CHECK((sm.view.temp & RADIO_TEMP_CC) != 0 && sm.view.temporary);
++	req(RREQ_CLEAR_TEMP, 0);
++	run(200);
++	CHECK(sm.view.ch.color_code == own && (sm.view.temp & RADIO_TEMP_CC) == 0);
++	req(RREQ_PKT_MODE, PKT_MODE_C4FSK9600);
++	run(200);
+ 	// A record saying narrow for a wide mode
+ 	chan.color_code = PKT_MODE_C4FSK19200;
+ 	chan.bw = RADIO_BW_12K5;
+@@ -1573,6 +1582,17 @@ static void test_packet_bw_follows_mode(void)
+ 	radio_sm_init(&sm, now);
+ 	run(500);
+ 	CHECK(sm.view.ch.bw == RADIO_BW_12K5);
++	// An FM channel into PACKET for now: the default packet mode, not the record's leftover color code (19200CI
++	// here), marked temporary so a save writes it
++	CHECK(aprs_pkt_mode_default() != PKT_MODE_C4FSK19200);
++	req(RREQ_MODE, RADIO_MODE_PACKET);
++	run(200);
++	CHECK(sm.view.ch.mode == RADIO_MODE_PACKET && sm.view.ch.color_code == aprs_pkt_mode_default() &&
++	      (sm.view.temp & (RADIO_TEMP_MODE | RADIO_TEMP_CC)) == (RADIO_TEMP_MODE | RADIO_TEMP_CC));
++	req(RREQ_CLEAR_TEMP, 0);
++	run(200);
++	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.color_code == PKT_MODE_C4FSK19200 &&
++	      sm.view.ch.bw == RADIO_BW_12K5);
+ 	req(RREQ_BANDWIDTH, RADIO_BW_25K);
+ 	run(100);
+ 	CHECK(sm.view.ch.bw == RADIO_BW_25K && hw.rx_bw == RADIO_BW_25K);
