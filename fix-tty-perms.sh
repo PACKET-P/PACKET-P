@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
 # fix-tty-perms.sh: keep /dev/ttyACM* and /dev/ttyUSB* at mode 666, and Raspberry Pi USB devices (vendor 2e8a: the
-# RP2350 node in BOOTSEL, for picotool) too; WSL runs no udev, so /etc/udev/rules.d/99-pico.rules never applies
+# RP2350 node in BOOTSEL, for picotool) and ST DFU devices (vendor 0483: the RT3S's TYT bootloader, for RadioFoundry's
+# flasher) too; WSL runs no udev, so /etc/udev/rules.d/99-pico.rules never applies
 # Usage: sudo ./fix-tty-perms.sh [interval_seconds]
 
 INTERVAL=${1:-2}
@@ -16,11 +17,12 @@ while true; do
         fi
     done
     for v in /sys/bus/usb/devices/*/idVendor; do
-        [[ $(cat "$v" 2>/dev/null) == 2e8a ]] || continue
+        vid=$(cat "$v" 2>/dev/null)
+        [[ $vid == 2e8a || $vid == 0483 ]] || continue
         d=${v%/idVendor}
         node=$(printf '/dev/bus/usb/%03d/%03d' "$(cat "$d/busnum")" "$(cat "$d/devnum")")
         if [[ -c $node && $(stat -c %a "$node") != 666 ]]; then
-            chmod 666 "$node" && echo "$(date '+%F %T') set 666 on $node (2e8a:$(cat "$d/idProduct"))"
+            chmod 666 "$node" && echo "$(date '+%F %T') set 666 on $node ($vid:$(cat "$d/idProduct"))"
         fi
     done
     sleep "$INTERVAL"
