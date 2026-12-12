@@ -21,7 +21,8 @@ and the browser flasher), is built from its own repository,
   - `GFSK-ON-THE-RADIO.md`, `C4FSK-SOFT-SHAPING.md`, `QPSK-RECEIVER.md`, `RX-DIRECT-PLAN.md`: how the modes work on
     this radio; `TURNAROUND.md`: transmit-to-receive turnaround against an MMDVM_HS hat; `EYE-DIAGRAMS.md`: each
     mode as transmitted, measured with an RTL-SDR;
-  - `APRS-CHAT-PLAN.md`, `DMR-TDD-PLAN.md`, `NETROM-PLAN.md`, `SITE-PLAN.md`: feature plans and notes.
+  - `APRS-CHAT-PLAN.md`, `DMR-TDD-PLAN.md`, `NETROM-PLAN.md`, `SITE-PLAN.md`: feature plans and notes;
+  - `RT3S-PORT-PLAN.md`: PACKET/P on the Retevis RT3S (TYT MD-UV380), branch `rt3s`.
 - `src/pkt/`: the mode-neutral packet code (IL2P codec, the modems' receivers, G3RUH framing, the AX.25 link, the
   mail client), built into RadioFoundry as `core/pkt/`.
 - `upstream/RadioFoundry`: the pinned RadioFoundry (352a320e), a submodule. It needn't be checked out (no

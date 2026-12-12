@@ -1,0 +1,136 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The PACKET/P Authors -->
+# PACKET/P on the Retevis RT3S (TYT MD-UV380 / UV390)
+
+Status: plan agreed 2026-12-12, work on branch `rt3s`. Nothing built or run on an RT3S yet.
+
+## Scope
+
+The RT3S is RadioFoundry's `mduv380` board (`boards/mduv380`, `boards/uv380_family`): STM32F405 at 72 MHz,
+HR_C6000 modem, one AT1846S, 160 × 128 colour LCD, USB. RadioFoundry already runs on it, so the port is PACKET/P's
+patch series built for a second board, plus the board hooks the packet modes need.
+
+The radio has no path for the 9600-symbol/s modes without a hardware modification, and modded radios are out of scope
+(user, 2026-12-12). Five of the eight modes are planned:
+
+| Mode | TX path on the RT3S | RX path on the RT3S | Phase |
+|---|---|---|---|
+| 1200A, 1200AI | AT1846S tone generator (upstream `afsk_uvf.c`) | FM audio on I2S (upstream APRS) | 1 |
+| 3600QI | PWM on PC8 into the HR_C6000 mic input (upstream `uvf_pwm_audio`), pre-equalised | FM audio on I2S, receive filters off (`rx_flat`) | 1 |
+| 9600CI | HR_C6000 4FSK PHY (`hrc6000_air.c` session), later the MOD1 soft modulator | HR_C6000 FM receive copy, 8 kHz (`stm32_hrc_baseband`), `CONFIG_PKT_C4_TAP` receiver | 2, 3 |
+| 4800GI | HR_C6000 PHY outer symbols, later the MOD1 soft modulator | the same 8 kHz copy | 2, 3 |
+| 9600G, 9600GI, 19200CI | none | none (needs more than the 8 kHz copy) | not carried |
+
+## What the RT3S has (facts from RadioFoundry's specs)
+
+All measured on the DM-1701 / UV380 family by RadioFoundry, not by us. Sources: `docs/spec/hardware-dm1701.md` 21.3
+("Audio paths for USB audio"), `docs/spec/modem-hrc6000.md` 8.1 and 10, `docs/spec/hardware-mduv380.md`.
+
+- **No MCU audio into the chip's FM chain over I2S, TX RAM or the prompt FIFO.** The chip's FM transmit chain takes
+  only its codec ADC.
+- **PWM on PC8 (TIM8 CH3) into MIC_P / MIC_N works without a mod.** It is the upstream `fm_tx_inject` (behind
+  `CONFIG_NET_USRP`): 72 kHz carrier, 9 periods a sample, DMA-fed. Response with 0x34's processing off: 0 dB to 1 kHz,
+  −3.5 dB at 2 kHz, −5.3 dB at 2.5 kHz, −7 dB at 3 kHz, nothing at 3.8 kHz. SINAD 14–15 dB.
+- **HR_C6000 MOD1 offset (page 4 0x04) moves the carrier, flat to 6 kHz**, about 75 Hz a step (57 Hz at 1 kHz),
+  signed byte, about 6 bits at normal deviation. It skips the codec. Writes go over the bit-banged config port (U_SPI,
+  PE2–PE5, about 1–2 Mbit/s): about 32,500–37,500 writes a second takes the whole CPU. SINAD 12.7 dB at 1 kHz with
+  microsecond timing.
+- **HR_C6000 4FSK PHY** (`modem-hrc6000.md` 10.3): 4800 symbols/s (and 2400), 2 or 4 levels, DMR's root-raised-cosine
+  pulse only. The core sends 288-bit TX RAM halves, one per 30 ms slot. The first symbol goes out 30–60 ms after
+  key-up, and about 28 ms of idle follow the last one. Outer deviation from Mod1/Mod2 (0x46/0x45), about 23.8 Hz a
+  Mod1 step. NXDN and C4FM already use it.
+- **Receive.** (a) The I2S stream: FM audio, squelch-gated, after 0x34's de-emphasis and filters. (b) The FM receive
+  RAM copy (`modem-hrc6000.md` 10.6): 8 kHz, ungated, every filter off, flat from about 300 Hz with a fixed sub-audio
+  high-pass about 20 dB down below 300 Hz. NXDN at 4800 and 9600 bit/s (4800 symbols/s) decodes through it. Nothing
+  faster reaches the MCU.
+- **The AT1846S** sets the receive bandwidth (its 0x30 / bandwidth tables), and its baseband filters are off in the
+  DMR set-up (0x40 bit 0).
+- **CPU**: a Cortex-M4F at 72 MHz with an FPU, against the DM-32's CK803S at 168 MHz with no FPU. The 24 kHz receivers,
+  the heaviest, are not carried here.
+- **Flash / RAM**: 720 KB app region (flash sectors 3–9), 128 KB RAM + 64 KB CCM.
+
+## Phase 0: build plumbing
+
+1. `tools/build-image.sh` takes `BOARD=dm32|mduv380` (default dm32). The board picks the toolchain image (RadioFoundry's
+   arm image for mduv380), the configuration and the output name (`build/rfoundry_<board>_packet.*`). `build.sh`,
+   `get-image.sh`, `ci.sh` and the release packaging follow `BOARD`. Release names: `packetp-mduv380-<tag>.*`.
+2. **Configuration for mduv380.** Start from the DM-32 line and drop what is DM-32-only or unwritten for this board:
+   - `CONFIG_STUB_ENTRY` (DM-32 flashing stub);
+   - `CONFIG_CODEC_HOST=n` (patch 0073 is DM-32 only; the RT3S codec sits in flash sectors 10–11, never linked into);
+   - `CONFIG_CLOCK` and so `CONFIG_PKT_WPS` (patch 0102's RTC is the HR_C7000's; the STM32 RTC is phase 4);
+   - `CONFIG_PKT_GFSK_SOFT` stays harmless: without `c4_start` the core takes the PHY session (`pkt_fm_c4`).
+3. **`CONFIG_PKT_FAST`** (new, default y; n for mduv380): 9600G, 9600GI and 19200CI become `PKT_PATH_NONE` in
+   `src/pkt/pkt_mode.c`. SETHW refuses them, and menus and mode cycling skip them, through `pkt_mode_ok()` as today.
+4. The image builds, and RadioFoundry's mduv380 host tests touched by the series pass. Find which DM-32 patches break
+   the build for this board (hal fields added, hrc7000-only calls in core) and make them board-neutral.
+
+## Phase 1: AFSK and QPSK
+
+1. **1200A / 1200AI.** These should work as they are: TX through `uvf_afsk` (tone generator, retuned by TIM6), RX
+   from I2S (`AUDIO_TAP_FM_RX`). Check that the IL2P bit hook (patch 0001) sees the I2S demodulator. Check that
+   TXDELAY, the CSMA wait and the tail wake (0064) work without `tx_done_cb` (or add it: TIM6 knows the end).
+2. **QPSK 3600 TX: `hal_afsk_t.pcm_start` on uv380.** Wrap the core's `gen` in a pull for `uvf_pwm_audio`. Build the
+   PWM code for `CONFIG_PKT` too, not only `CONFIG_NET_USRP`. Mute the mic (0xE0 as `uvf_fm_tx_inject` does). End the
+   transmission when `gen` returns 0, with `tx_busy` / `tx_stop` / `tx_done_cb`. `flat=true` turns off 0x34's
+   pre-emphasis and band-pass for the burst. Pre-equalise the codec's roll-off (about +3.5 dB at 2 kHz, +5.3 dB at
+   2.5 kHz; QPSK 3600 sits at 1650 Hz ± 900 Hz) with a short FIR in the board or in `pkt_qpsk`'s TX, and measure.
+3. **QPSK RX: `rx_flat` on uv380.** Clear 0x34's de-emphasis (bit 5) and band-pass (bit 7) while QPSK listens, and
+   put them back otherwise. The I2S stream stays squelch-gated: the QPSK receiver must cope with the squelch's start.
+   If it can't, read the ungated RX RAM copy instead (as phase 2 does).
+4. Test: RT3S ↔ DM-32 and RT3S ↔ hat in 1200A, 1200AI and 3600QI, the connected link, and mail against LinBPQ.
+
+## Phase 2: 9600CI and 4800GI on the HR_C6000 PHY
+
+1. The core already falls back to an air session when the board has no `c4_start`. The mduv380 board gives
+   `board.air = &stm32_hrc_air` and `board.baseband = &stm32_hrc_baseband` (8 kHz). Check that
+   `air_session_fit(board.air, pkt_air_c4fsk9600 / gfsk4800)` reports TX on the HR_C6000 profile set (`modem-hrc6000.md`
+   10.1), and RX on the tap (`pkt_tap_open`: `rx_rate_hz` 8000, no `rx_start_at` needed at 8 kHz).
+2. The DM-32 additions to the air and baseband interfaces (patches 0024 known gain, 0045 preamble tone DCD, 0052
+   `rx_start_at`, `rx_rate_max_hz`, `now_us`) need values or NULLs in `hrc6000_air.c` / `platform/stm32f4/hrc/dmr_glue.c`.
+   Give `now_us` (DWT cycle counter) for the bench counters, and work out the tap's counts per kHz, or let the receivers
+   take the level from each sync.
+3. **Deviation.** 9600CI outer ±2.4 kHz and 4800GI ±1.2 kHz through `tx_begin`'s Mod1/Mod2 scaling (calibrated for
+   1944 Hz). Measure on the SDR. Wide (25 kHz) receive for 9600CI through the AT1846S bandwidth (`CONFIG_PKT_RX_WIDE`).
+4. **The RRC pulse.** On the DM-32 the chip's RRC pulse made the hat retry (C4FSK-SOFT-SHAPING.md). Measure the eye and
+   the hat's frame counts before deciding whether phase 3 is needed for 9600CI. 4800GI through the PHY's outer
+   symbols worked on the DM-32 (3 of 3 at 1200 Hz).
+5. **Turnaround.** The slot clock adds 30–60 ms before the first symbol and about 28 ms after the last. Fold the lead
+   into TXDELAY (it counts as preamble only if the chip sends the preamble pattern in those slots: check), and measure
+   against the hat as TURNAROUND.md did.
+6. The sub-audio high-pass on the copy: check 4800GI's long runs (IL2P scrambles, so baseline wander should be small).
+
+## Phase 3: the MOD1-offset software modulator
+
+The RT3S version of the DM-32's `air_softtx.c` (patch 0041): a timer writes 4:0x04 = the calibrated offset + the
+Gaussian-shaped symbol sum.
+
+1. `hal_afsk_t.c4_start` and `hal_system_t.air_soft` on uv380, so `pkt_fm_c4` picks it for 9600CI (and 4800GI with
+   `CONFIG_PKT_GFSK_SOFT`). The radio is keyed in FM with the mic muted and the chip's own modulation zeroed (0x35
+   deviation 0, sub-tone off).
+2. **The bus.** One register write = 3 bytes on the bit-banged U_SPI. Own it for the burst: no RSSI reads (as 0043),
+   and no other HR_C6000 access from tasks or ISRs. Measure the write time at 72 MHz with tight GPIO code (BSRR, no
+   HAL). Options if it is too slow: SYSCLK to 168 MHz for the burst (APB, TIM and I2C dividers follow), or a
+   timer-triggered DMA to GPIOE->BSRR that clocks out a prepared write (as the backlight's TIM1 → BSRR DMA).
+3. **Rate and spurs.** At about 32 kHz the hold steps' images sit at ±32 kHz with nothing to filter them. Patch 0119
+   moved the DM-32 from 40 to 125 kHz for that reason. Measure the spectrum (tools/txspectrum, research/rf-spurs) and
+   the eye at the rates reached. Resolution is 6 bits (about 75 Hz a step), against the DM-32's 29 Hz.
+4. If it is clean enough, it is the default for 9600CI and 4800GI, and the PHY stays as the fallback through
+   `air_soft`. If not, it stays a bench option.
+5. Possible extra: QPSK TX through 0x04 with `flat`, if the PWM path's roll-off hurts in phase 1.
+
+## Phase 4: radio-specific UI, clock, release
+
+- **Screens.** Terminal, Monitor, Chat, Mail, station list, WhatsPac and the Packet settings were laid out for 240 × 320.
+  Fit them to 160 × 128 (RadioFoundry's 160 px class: `docs/spec/ui.md` 2.5) and check with the UI simulator.
+- **Keys.** The MD-UV380 has no P1/P2 and no top key (`hardware-mduv380.md` 5). Map patch 0115's side keys and the
+  shortcuts (Hold OK, STAR-3-BACK mode cycling) to keys it has.
+- **Clock.** An STM32 RTC `hal_rtc_t` for `CONFIG_CLOCK`, with GPS time on G models. That brings back `CONFIG_PKT_WPS`.
+- **Release.** CI builds both boards. Release assets per board. The web flasher and the site need an RT3S entry
+  (`packetp-site`; flashing through the TYT bootloader by DFU, PTT + SK1 at power-on).
+- **Bench.** `flash.sh`, `stubtool` and the HIL scripts are DM-32-specific. For the RT3S: RadioFoundry's `rfoundry flash`
+  over DFU, and the debug link over USB.
+
+## Open questions
+
+- An RT3S on the bench (and a UHF or VHF one?), and how it is flashed unattended.
+- Default mode on the RT3S: 1200A as APRS, and 9600CI or 4800GI for packet once phase 2 is measured.
