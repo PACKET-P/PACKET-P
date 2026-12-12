@@ -1,16 +1,24 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
-# Build the DM-32UV image from build/rf (tools/prepare.sh, run first) with PACKET/P's configuration and version stamp.
-# Uses csky-elf-gcc when it is on PATH, otherwise RadioFoundry's toolchain image through docker. CI runs this; build.sh
-# runs it in tools/docker-run.sh's container. Result: build/rfoundry_dm32_packet.{bin,elf,map}
-#   tools/build-image.sh [RELEASE=v0.1.0] [extra make variables]
+# Build a radio's image from build/rf (tools/prepare.sh, run first) with PACKET/P's configuration and version stamp.
+# BOARD (the environment, or a first argument BOARD=...) picks the radio: dm32 (the DM-32UV, the default) or mduv380
+# (the Retevis RT3S / TYT MD-UV380, docs/RT3S-PORT-PLAN.md). The DM-32 uses csky-elf-gcc when it is on PATH, otherwise
+# RadioFoundry's toolchain image through docker; the RT3S uses arm-none-eabi-gcc from ~/opt (the development container
+# has it), else RadioFoundry's tools/install-arm-toolchain.sh fetches it there. CI runs this; build.sh runs it in
+# tools/docker-run.sh's container. Result: build/rfoundry_<board>_packet.{bin,elf,map}
+#   tools/build-image.sh [BOARD=mduv380] [RELEASE=v0.1.0] [extra make variables]
 # A tag's build passes RELEASE= (tools/release_version.py's names: v0.1.0, v0.1.0b1), which the splash, About and the
 # debug link's release= show. PACKETP_GIT and PACKETP_GIT_TIME may be set by the caller (tools/pin.sh).
 set -eu
 cd "$(dirname "$0")/.."
 . tools/pin.sh
+case ${1:-} in BOARD=*) BOARD=${1#BOARD=}; shift ;; esac
+BOARD=${BOARD:-dm32}
 IMAGE=ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b
+# The Arm toolchain RadioFoundry's pin builds the STM32F4 radios with (platform/stm32f4/platform.toml [toolchain]):
+# ci/Dockerfile copies it into the development container
+ARM_IMAGE=ghcr.io/radiofoundry/rfoundry-arm-ci:13.3.rel1-20261117@sha256:9cc22ddf202dd7f10c133be9d69770e133be5071738b676027df86710ad41971
 # The image: packet modes on; P25, NXDN and Spanish out for flash and RAM (the DM-32's RAM is nearly full);
 # dual watch out (one receiver: packet listening wants the APRS channel). Room for connected packet
 # (docs/CONNECTED-PACKET-PLAN.md phase 0, the user's order): the MMDVM hotspot, the single-frequency repeater,
@@ -44,9 +52,20 @@ CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n CONFIG_PK
 CONFIG_DMR_SMS=n CONFIG_DMR_ARS=n CONFIG_DMR_LRRP=n CONFIG_DMR_SIGNALING=n CONFIG_ZONE_SHARE=n CONFIG_APRS_DMR=n \
 CONFIG_CONTACT_EDIT=n CONFIG_DMR_PRIVACY=n CONFIG_DMR_EMERGENCY=n CONFIG_DMR_ROAMING=n CONFIG_DMR_TRUNK=n CONFIG_DMR_GPS=n \
 CONFIG_DMR_TALKER_ALIAS=n CONFIG_APRS_REGION_EU=y CONFIG_SCREEN_STREAM=y CONFIG_APRS_POWER_DEFAULT=4 CONFIG_CLOCK=y CONFIG_PKT_WPS=y CONFIG_PKT_CHAT_TERM=y"
+# The RT3S (docs/RT3S-PORT-PLAN.md): no 9600 symbol/s modes (CONFIG_PKT_FAST=n: its FM receive copy is 8 kHz and it has
+# no FM-keyed software modulator yet); 4800GI and 9600CI go through the HR_C6000's physical layer, as the core does
+# for a board without c4_start. No RTC driver yet: the clock runs from GPS, the CPS or the debug link until power-off.
+# WhatsPac out for RAM (its screens' state is 21 KB; the RT3S has 128 KB + 64 KB CCM, all used) until its screens are
+# fitted to 160 x 128 (plan phase 4)
+case $BOARD in
+dm32) CC=csky-elf-gcc ;;
+mduv380) CC=arm-none-eabi-gcc; CONFIG="$(echo "$CONFIG" | sed 's/CONFIG_PKT_WPS=y/CONFIG_PKT_WPS=n/') CONFIG_PKT_FAST=n" ;;
+*) echo "build-image: BOARD=$BOARD: dm32 or mduv380" >&2; exit 2 ;;
+esac
 case ${1:-} in
 --print-config) echo "$CONFIG"; exit 0 ;;	# tools/package-release.py runs RadioFoundry's tools/release.py with it
 --print-image) echo "$IMAGE"; exit 0 ;;		# the release workflow reads the toolchain's version from it
+--print-arm-image) echo "$ARM_IMAGE"; exit 0 ;;	# tools/docker-run.sh builds the development container with it
 esac
 [ -f build/rf/Makefile ] || { echo "build-image: no build/rf: run tools/prepare.sh first" >&2; exit 1; }
 
@@ -67,15 +86,20 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
 fi
 
 JOBS=${JOBS:-$(nproc 2>/dev/null || echo 4)}
-set -- make -s -j"$JOBS" BOARD=dm32 $CONFIG "RFOUNDRY_VERSION=$PACKETP_GIT" "RFOUNDRY_GIT_TIME=$PACKETP_GIT_TIME" \
+set -- make -s -j"$JOBS" BOARD="$BOARD" $CONFIG "RFOUNDRY_VERSION=$PACKETP_GIT" "RFOUNDRY_GIT_TIME=$PACKETP_GIT_TIME" \
 	"RFOUNDRY_BASE=$BASE" "BUILD_SOURCE=$SOURCE" "BUILD_SOURCE_REPO=$REPO" "$@" all size
-if command -v csky-elf-gcc >/dev/null 2>&1; then
+if [ "$CC" = arm-none-eabi-gcc ]; then
+	# RadioFoundry's Makefile looks in ~/opt first (platform/stm32f4/platform.mk)
+	ls "$HOME"/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/arm-none-eabi-gcc >/dev/null 2>&1 || command -v "$CC" >/dev/null 2>&1 ||
+		build/rf/tools/install-arm-toolchain.sh
+	(cd build/rf && "$@")
+elif command -v "$CC" >/dev/null 2>&1; then
 	(cd build/rf && "$@")
 else
 	docker run --rm -v "$PWD/build/rf:/src" -w /src "$IMAGE" "$@"
 fi
 for f in bin elf map; do
-	cp "build/rf/build/dm32/rfoundry_dm32.$f" "build/rfoundry_dm32_packet.$f"
+	cp "build/rf/build/$BOARD/rfoundry_$BOARD.$f" "build/rfoundry_${BOARD}_packet.$f"
 done
-echo "build-image: $PACKETP_GIT ($BASE, $SOURCE)"
-ls -l build/rfoundry_dm32_packet.*
+echo "build-image: $PACKETP_GIT ($BASE, $SOURCE, $BOARD)"
+ls -l build/rfoundry_"${BOARD}"_packet.*

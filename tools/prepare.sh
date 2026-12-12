@@ -16,6 +16,14 @@ git -C "$RF" archive "$RF_PIN" hal core | tar x -C build/rf-pin
 # Submodules come out as empty directories, which the Makefile refuses; only FreeRTOS is used
 find build/rf/third_party -mindepth 1 -maxdepth 1 -type d -empty ! -name FreeRTOS-Kernel -delete
 freertos_into "$RF" build/rf/third_party/FreeRTOS-Kernel
+# The STM32 radios (BOARD=mduv380, the RT3S) also build ST's HAL and CMSIS and TinyUSB
+case ${BOARD:-dm32} in
+dm32) ;;
+*)
+	for m in stm32f4xx-hal-driver cmsis-device-f4 cmsis-core tinyusb; do
+		submodule_into "$RF" third_party/$m build/rf/third_party/$m
+	done ;;
+esac
 cd build/rf
 git init -q && git add -A && git -c user.name=b -c user.email=b@b commit -qm pin
 for p in ../../patches/*.patch; do

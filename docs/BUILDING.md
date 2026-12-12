@@ -101,6 +101,10 @@ You can add make variables. For example, `./build.sh CONFIG_PKT_C4_TAP=n` turns 
 `tools/build-image.sh`, and `./build.sh RELEASE=v0.1.0b1` stamps a release name (the release workflow does this
 for tags).
 
+`./build.sh BOARD=mduv380` builds for the Retevis RT3S / TYT MD-UV380 instead (work in progress, branch `rt3s`:
+[RT3S-PORT-PLAN.md](RT3S-PORT-PLAN.md)). Download it with `./get-image.sh mduv380`. It goes to
+`build/rfoundry_mduv380_packet.*`. The emulator tests (`./test-image.sh`) and `./flash.sh` are for the DM-32 only.
+
 ## 3. Test the image
 
 These are the extended tests, `tools/extended.sh` (CI runs them by hand, from the Extended tests workflow):
