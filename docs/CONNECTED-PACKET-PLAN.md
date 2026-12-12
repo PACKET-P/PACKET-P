@@ -237,6 +237,20 @@ APRS settings' "KISS on USB" row is gone from packet builds).
   Terminal for its terminal part (Ctrl-C now opens it on Terminal only). Host tests `test_serial_terminal_mode`,
   `test_usb_serial_kiss_strict` (aprsRadioTestPkt).
 
+**The software modulator's tick at 125 kHz (2026-12-12, patch 0119, user):** the FSK modes (9600G, 19200CI, 9600GI,
+9600CI, 4800GI) are drawn into the two-point modulator's bias by a timer tick (`platform/hrc7000/air_softtx.c`,
+`docs/C4FSK-SOFT-SHAPING.md`). Its rate goes from 40 to 125 kHz (`TICK_US` 25 to 8). The bias holds each tick's value
+with nothing to smooth it, so the steps' images ride on the carrier as sidebands at the tick rate. At 125 kHz they sit
+further out and weaker. That was checked on the radio with an RTL-SDR, against 0118 alone, at 500 mW to 8 W.
+- CPU while sending: about 28 % (11 % before). No late-tick restarts or underruns. The worst tick is 12.8 µs: longer
+  than a tick, but harmless, since the position comes from the clock.
+- `tools/txspectrum/`:
+  - `capture.py` keys the radio in each mode through KISS while `rtl_sdr` records, logging each key-up;
+  - `harmonics.py` measures the fundamental and its harmonics, and draws the plot;
+  - `lines.py` lists the lines near the carrier per mode;
+  - `sdr_offset.py` tells the radio's lines from the SDR's.
+- Not tried yet: another station decoding each FSK mode from this build.
+
 **PACKET/P's settings in the codeplug (2026-12-11, patch 0118, user):** the Codeplug Editor (packetp-site) shows and
 sets them. They are keys of the codeplug's settings area (`docs/spec/codeplug-settings.md` 3, RadioFoundry's way
 for settings the open-firmware layout has no field for), in a block of PACKET/P's own, 0x7000-0x70FF:

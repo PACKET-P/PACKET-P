@@ -1,0 +1,41 @@
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index 5633b8b..26d7035 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -7,11 +7,17 @@
+ // two-point modulator's bias: one byte of SIG_CENTER moves the carrier, DC coupled and flat to 4.8 kHz (on the DM-32
+ // b23:16, 28.7 Hz a step; measured with an RTL-SDR, DM32-packet 2026-12-07).
+ //
+-// TIMER_AFSK at 40 kHz (no AFSK transmission runs meanwhile; hrc_afsk.c registers its own handler at each start):
++// TIMER_AFSK at 125 kHz (no AFSK transmission runs meanwhile; hrc_afsk.c registers its own handler at each start):
+ // each tick writes the bias: the sum of the five symbols around the moment, each through the pulse (BT 0.6, 32 phases
+ // a symbol). The moment comes from the free-running clock, not a count of ticks: the slot interrupt runs long enough
+ // to lose a tick or two each slot, which slipped a tick-counted stream to 4791 symbols/s (measured).
+ //
++// The bias holds each tick's value, with no filter after it, so images of the modulation at the tick rate ride on the
++// carrier as sidebands that far out. The faster the tick, the further out they sit and the weaker they are: 125 kHz
++// (40 kHz before) puts them well clear of the channel. The cost is the CPU while sending: about 28 % (11 % at 40 kHz).
++// The tick takes about 2.3 us, 12.8 us at worst, longer than a tick: the position comes from the clock, so a late
++// tick only skips ahead.
++//
+ // Two ways to send (the switch, hal_system.h HAL_AIR_SOFT_*):
+ // - FM (the default, hrc_air_soft_fm_start): the radio keyed in plain FM, the symbols straight from the job's buffer,
+ //   the chip's own modulation and the microphone off. No physical layer, so no slot interrupt holds the drawing off:
+@@ -26,7 +32,7 @@
+ 
+ #if CONFIG_AIR && CONFIG_PKT
+ 
+-#define TICK_US		25u		// 40 kHz
++#define TICK_US		8u		// 125 kHz
+ #define CLK_HZ		84000000u	// hrc_cycles(): TIMER_CLOCK
+ #define SYM_K		245427u		// symbols a clock tick, Q32: 4800 x 2^32 / 84 MHz (1.3 ppm)
+ #define RING		512u		// symbols: three and a half slots of 144
+@@ -330,7 +336,7 @@ bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rat
+ 		return false;
+ 	}
+ 	s.pulse = pulse;
+-	s.sym_k = sym_rate == 9600u ? 2u * SYM_K : SYM_K;	// 40 kHz ticks: 8.3 a symbol at 4800, 4.2 at 9600
++	s.sym_k = sym_rate == 9600u ? 2u * SYM_K : SYM_K;	// 125 kHz ticks: 26 a symbol at 4800, 13 at 9600
+ 	s.shift = shift;
+ 	s.hz_x10 = hz_x10;
+ 	s.base = REG32(SIG_CENTER);
