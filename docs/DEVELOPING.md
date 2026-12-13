@@ -87,9 +87,10 @@ the image, get it, flash it.
   `ci/build-tools.sh` builds XuanTie QEMU, DM32EMU and LinBPQ from source at their pins (the workflow caches them;
   nothing is published), and `--apt` lists the Ubuntu packages they need.
 - **A release is a tag.** Pushing `v0.1.0` (or a beta, `v0.1.0b1`; `tools/release_version.py` in `build/rf` has the
-  rule) runs `release.yml`: the tests, then the image with that release name, packaged by `tools/package-release.py`
-  as `packetp-dm32-<tag>.bin/.json` (the manifest the web flasher reads), `.elf`, `.map`, `LICENSE` and
-  `SHA256SUMS`, in a draft release. Check it on the bench, fill in the notes (settings kept or reset), then publish;
+  rule) runs `release.yml`: the tests, then each radio's image with that release name, packaged by
+  `tools/package-release.py --board` as `packetp-<board>-<tag>.bin/.json` (`dm32`, the DM-32UV; `mduv380`, the
+  RT3S; the manifest the web flasher reads, with the radio's packet modes from `tools/packet_modes.py`), `.elf`,
+  `.map`, `LICENSE` and `SHA256SUMS`, in a draft release. Check it on the bench, fill in the notes (settings kept or reset), then publish;
   a beta goes out as a pre-release. The web site's daily build picks up a published release, or at once when the
   repository has a `SITE_DISPATCH_TOKEN` secret (docs/RELEASE-AND-TEST-PLAN.md).
 

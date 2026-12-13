@@ -62,29 +62,37 @@ jobs:
           path: build/rf/tests/host/*.log
           if-no-files-found: ignore
 
+  # Every radio's image: the DM-32UV and the RT3S (docs/RT3S-PORT-PLAN.md)
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [dm32, mduv380]
+    env:
+      BOARD: ${{ matrix.board }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/cache@v4
         with:
           path: build/upstream
-          key: upstream-img-${{ hashFiles('.gitmodules') }}
+          key: upstream-img-${{ matrix.board }}-${{ hashFiles('.gitmodules') }}
 
       - name: RadioFoundry at the pin with the patches
         run: tools/ci.sh prepare
 
-      # in RadioFoundry's toolchain image (public, ghcr.io); zero warnings
+      # the DM-32 in RadioFoundry's C-SKY toolchain image (public, ghcr.io); the RT3S with its pinned Arm toolchain
+      # (tools/build-image.sh fetches it); zero warnings
       - name: Image
         run: tools/ci.sh image
 
       - uses: actions/upload-artifact@v4
         with:
-          name: packetp-dm32-${{ github.sha }}
+          name: packetp-${{ matrix.board }}-${{ github.sha }}
           path: |
-            build/rfoundry_dm32_packet.bin
-            build/rfoundry_dm32_packet.elf
-            build/rfoundry_dm32_packet.map
+            build/rfoundry_${{ matrix.board }}_packet.bin
+            build/rfoundry_${{ matrix.board }}_packet.elf
+            build/rfoundry_${{ matrix.board }}_packet.map
             build/image.log

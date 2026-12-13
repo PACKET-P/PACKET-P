@@ -2,9 +2,10 @@
 # Copyright (c) 2026 The PACKET/P Authors
 #
 # A release is a tag (docs/RELEASE-AND-TEST-PLAN.md "Releases"): pushing v0.1.0 (or a beta, v0.1.0b1) runs the tests,
-# builds the image from the tag with its release name, packages it (tools/package-release.py) and makes a draft
-# release with packetp-dm32-<tag>.bin/.json, the .elf and .map, LICENSE and SHA256SUMS. Check it (the bench, the
-# notes: settings kept or reset), then publish it; a beta goes out as a pre-release.
+# builds every radio's image from the tag with its release name, packages each (tools/package-release.py --board) and
+# makes a draft release with packetp-<board>-<tag>.bin/.json, the .elf and .map for the DM-32UV (dm32) and the RT3S
+# (mduv380), LICENSE and SHA256SUMS. Check it (the bench, the notes: settings kept or reset), then publish it; a beta
+# goes out as a pre-release.
 #
 # Publishing tells the web site (PACKET-P/packet-p.github.io) to rebuild with the new release, when the repository has
 # a SITE_DISPATCH_TOKEN secret: a fine-grained token with Contents read and write on the site's repository. Without it
@@ -44,19 +45,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # BOARD=mduv380: the STM32 radios' sources too (ST's HAL, CMSIS, TinyUSB); the DM-32 build doesn't read them
       - name: RadioFoundry at the pin with the patches
-        run: tools/prepare.sh
+        run: BOARD=mduv380 tools/prepare.sh
 
       - name: The tag is a release name
         run: python3 build/rf/tools/release_version.py check "$GITHUB_REF_NAME"
 
-      - name: Image
-        run: tools/build-image.sh "RELEASE=$GITHUB_REF_NAME" 2>&1 | tee build/image.log
+      - name: Images
+        run: |
+          tools/build-image.sh BOARD=dm32 "RELEASE=$GITHUB_REF_NAME" 2>&1 | tee build/image-dm32.log
+          tools/build-image.sh BOARD=mduv380 "RELEASE=$GITHUB_REF_NAME" 2>&1 | tee build/image-mduv380.log
 
       - name: Package
         run: |
           TC=$(docker run --rm "$(tools/build-image.sh --print-image)" csky-elf-gcc --version | head -n 1)
-          python3 tools/package-release.py --version "$GITHUB_REF_NAME" --toolchain "$TC" --out dist
+          python3 tools/package-release.py --board dm32 --version "$GITHUB_REF_NAME" --toolchain "$TC" --out dist
+          GCC=$(ls "$HOME"/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/arm-none-eabi-gcc | head -n 1)
+          TC=$("$GCC" --version | head -n 1)
+          python3 tools/package-release.py --board mduv380 --version "$GITHUB_REF_NAME" --toolchain "$TC" --out dist
 
       - name: Draft release
         env:
@@ -66,9 +73,11 @@ jobs:
           PRE=
           if python3 build/rf/tools/release_version.py prerelease "$TAG"; then PRE=--prerelease; fi
           cat > notes.md <<EOF
-          PACKET/P $TAG for the Baofeng DM-32UV.
+          PACKET/P $TAG for the Baofeng DM-32UV and (beta) the Retevis RT3S / TYT MD-UV380 / UV390.
 
-          Install it from https://packet-p.github.io/ (the browser flasher), or flash packetp-dm32-$TAG.bin.
+          Install it from https://packet-p.github.io/ (the browser flasher), or flash packetp-dm32-$TAG.bin (DM-32UV) or
+          packetp-mduv380-$TAG.bin (RT3S, MD-UV380, MD-UV390 5 W; not the MD-UV390 Plus 10 W). The RT3S carries five of
+          the eight packet modes: no 9600-baud modes (its receive audio stops at about 3.4 kHz).
 
           - Settings: (kept or reset? say which)
           - Changes:
