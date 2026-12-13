@@ -20,7 +20,14 @@ running): moving the antennas fixed it.
 Image 1e424057 (2026-12-13, patches to 0131): flashed keyless through the stub (`stubtool --board mduv380
 --rfoundry-enter --write-app`, 11 s); settings, callsign and storage kept. A second stub flash with Frames opened
 (its buffers lent) loaded and verified cleanly, so the hand-back works. **1200AI: 6 of 6 messages acked first try, both
-ways; 1200A again 4 of 4.** Frames opens (its settings with no station set). Not yet: a live Frames session.
+ways; 1200A again 4 of 4.** Frames opens (its settings with no station set).
+
+**Frames live over the air (2026-12-13), the first 4800GI on the RT3S:** a PACKET VFO on 438.800 in 4800GI (transmit
+through the HR_C6000's physical layer, receive on the 8 kHz copy), 50 mW, to the P4 node M9RLD-10, `C SIPBPQ`, `WPS`:
+online in 20-25 s, the catch-up and the chat drawn at 160 x 128, **3 of 3 direct messages acknowledged by WPS**, the
+link 15 I-frames out / 22 in with no retry, the 4800GI decoder 0 bad frames (IL2P corrected 2). WPS knows a user by the
+callsign without its SSID and keeps one connection each: as M9RLD-8 the RT3S's login dropped another M9RLD client's,
+and its messages never reached WPS; as M6IJY-8 (its callsign since) all went through.
 
 ## Scope
 
