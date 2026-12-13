@@ -62,8 +62,9 @@ The port and its bench results are in [docs/RT3S-PORT-PLAN.md](docs/RT3S-PORT-PL
 
 ## Developing
 
-See [docs/BUILDING.md](docs/BUILDING.md) to test, build and flash an image, and [docs/DEVELOPING.md](docs/DEVELOPING.md) for the
-repository layout and the patch workflow.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. See [docs/BUILDING.md](docs/BUILDING.md) to
+test, build and flash an image, and [docs/DEVELOPING.md](docs/DEVELOPING.md) for the repository layout and the patch
+workflow.
 
 ## Attribution
 
