@@ -1,0 +1,19 @@
+diff --git a/core/ui/gfx.c b/core/ui/gfx.c
+index 91abbca..b6529c3 100644
+--- a/core/ui/gfx.c
++++ b/core/ui/gfx.c
+@@ -25,11 +25,12 @@ static bool all_dirty;
+ static volatile uint32_t frames_begun, frames_done;
+ #if CONFIG_NET_WEBCTL
+ static uint8_t row_new[(GFX_MAX_ROWS + 7u) / 8u];	// bit y: row y changed since the reader took it
++#endif
+ #if CONFIG_SCREEN_STREAM
+-static uint8_t stream_new[GFX_STREAM_BYTES];	// the same for the debug link's stream, frame buffer rows
++// The debug link's stream (frame buffer rows changed since its reader took them); independent of the web control
++static uint8_t stream_new[GFX_STREAM_BYTES];
+ static volatile uint32_t stream_gen;		// flushes that changed a row
+ #endif
+-#endif
+ #if GFX_INDEXED
+ // bpp 4: the colors the indexes stand for. An entry is only given a new color once nothing drawn since the last clear
+ // uses it, so no pixel on the screen changes color under it
