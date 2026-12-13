@@ -76,7 +76,7 @@ jobs:
           PACKET/P $TAG for the Baofeng DM-32UV and (beta) the Retevis RT3S / TYT MD-UV380 / UV390.
 
           Install it from https://packet-p.github.io/ (the browser flasher), or flash packetp-dm32-$TAG.bin (DM-32UV) or
-          packetp-mduv380-$TAG.bin (RT3S, MD-UV380, MD-UV390 5 W; not the MD-UV390 Plus 10 W). The RT3S carries five of
+          packetp-mduv380-$TAG.bin (RT3S, MD-UV380, MD-UV390). The RT3S carries five of
           the eight packet modes: no 9600-baud modes (its receive audio stops at about 3.4 kHz).
 
           - Settings: (kept or reset? say which)
