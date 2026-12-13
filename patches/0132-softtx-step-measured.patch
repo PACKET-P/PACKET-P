@@ -1,0 +1,36 @@
+diff --git a/boards/uv380_family/softtx_uvf.c b/boards/uv380_family/softtx_uvf.c
+index 6d4265f..101e623 100644
+--- a/boards/uv380_family/softtx_uvf.c
++++ b/boards/uv380_family/softtx_uvf.c
+@@ -6,7 +6,8 @@
+ //
+ // The HR_C6000's FM chain takes audio only from its codec, which cuts off near 3.5 kHz, too low for 4800 symbols/s.
+ // Its two-point modulator's MOD1 offset (page 4 0x04, signed) moves the carrier directly: flat to 6 kHz, about
+-// 160 ppb a step (74 Hz at 461 MHz, 23 Hz at 145 MHz), no codec, no pre-emphasis (hardware-dm1701.md 12.4, 21.3.1).
++// 95 ppb a step with symbols moving it (42 Hz at 438.8 MHz, 14 Hz at 145 MHz), no codec, no pre-emphasis
++// (hardware-dm1701.md 12.4, 21.3.1).
+ // The radio is keyed in plain FM with the microphone path off (radio_uvf.c uvf_softtx_begin), and TIM5's interrupt
+ // writes 0x04 = the tuned offset + the Gaussian-shaped sum of the five symbols around the moment, as the DM-32 draws
+ // on its bias.
+@@ -16,7 +17,8 @@
+ // write only when the value changes. The value holds between ticks with nothing to filter it, so images of the
+ // modulation sit at multiples of the tick rate either side of the carrier: measure them (DM32-packet tools/txspectrum)
+ // before this becomes a default. The resolution is about 6 bits at UHF and the range +-127 steps less the tuned
+-// offset: at VHF 9600 C4FSK's 2.5 kHz outer level is near 110 steps, so its peaks clip (counted, uvf_softtx_clips).
++// offset: 9600 C4FSK's 2.5 kHz outer level is about 60 steps at UHF, but about 180 at VHF, past the range, so VHF clips
++// (counted, uvf_softtx_clips).
+ //
+ // The symbol clock is the core's cycle counter (DWT), not a count of ticks: a tick held off by another interrupt or a
+ // masked bus transfer only skips ahead.
+@@ -35,7 +37,10 @@
+ #define UVF_SOFTTX_HZ		24000u
+ #endif
+ #ifndef UVF_SOFTTX_PPB
+-#define UVF_SOFTTX_PPB		160u	// carrier movement a 0x04 step, parts per billion (hardware-dm1701.md 12.4)
++// Carrier movement a 0x04 step while it moves with the symbols, parts per billion: 95 measured on an RT3S at 438.8 MHz
++// (2026-12-13, RTL-SDR: 160 gave +-1500 Hz for +-2500 Hz, so 41.7 Hz a step). A step held still moves it more (160 ppb,
++// hardware-dm1701.md 12.4, the reference trim's scale): the reference oscillator's pulling is slower than the symbols
++#define UVF_SOFTTX_PPB		95u
+ #endif
+ #define SOFTTX_IRQ_PRIORITY	5	// with the modem's and TIM6's: at or under the RTOS syscall level, as the bus needs
+ 
