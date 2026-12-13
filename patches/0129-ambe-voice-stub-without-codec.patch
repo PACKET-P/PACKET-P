@@ -1,0 +1,139 @@
+diff --git a/core/dmr/ambe/ambeVoice.c b/core/dmr/ambe/ambeVoice.c
+index 8263cb6..c765774 100644
+--- a/core/dmr/ambe/ambeVoice.c
++++ b/core/dmr/ambe/ambeVoice.c
+@@ -10,6 +10,8 @@
+ #include <stddef.h>
+ #include <string.h>
+ 
++#if CONFIG_CODEC_HOST	// DMR voice; without a codec (CONFIG_CODEC_HOST=n) the stubs at the end stand in
++
+ #if (AMBE_VOICE_QUEUE & (AMBE_VOICE_QUEUE - 1)) != 0 || AMBE_VOICE_QUEUE > 128
+ #error "AMBE_VOICE_QUEUE must be a power of two up to 128"
+ #endif
+@@ -791,3 +793,125 @@ void ambeVoiceGetStats(ambe_voice_stats_t *out)
+ {
+ 	*out = stats;
+ }
++
++#else	// CONFIG_CODEC_HOST
++// No DMR voice in this build (CONFIG_CODEC_HOST=n: no codec, DM32-packet). The same calls, doing nothing: no sink or
++// source for the call stack (dmr_call checks for NULL), no audio stream of its own, empty statistics. About 1.4 KB of
++// RAM and the voice path's code left out (the RT3S's RAM, DM32-packet docs/RT3S-PORT-PLAN.md)
++static ambe_voice_mic_gate_t mic_gate;
++
++void ambeVoiceInit(const hal_audio_t *audio, const hal_vocoder_t *vocoder)
++{
++	(void)audio;
++	(void)vocoder;
++}
++
++const dmr_voice_sink_t *ambeVoiceSink(void)
++{
++	return NULL;
++}
++
++const dmr_voice_source_t *ambeVoiceSource(void)
++{
++	return NULL;
++}
++
++void ambeVoiceStop(void)
++{
++}
++
++void ambeVoiceStart(void)
++{
++}
++
++bool ambeVoiceStreaming(void)
++{
++	return false;
++}
++
++void ambeVoiceSetMixer(ambe_voice_mixer_t mixer)
++{
++	(void)mixer;
++}
++
++void ambeVoiceSetMicGate(ambe_voice_mic_gate_t gate)
++{
++	mic_gate = gate;
++}
++
++ambe_voice_mic_gate_t ambeVoiceMicGate(void)
++{
++	return mic_gate;
++}
++
++void ambeVoiceSetMicGainQ8(uint16_t q8)
++{
++	(void)q8;
++}
++
++#if CONFIG_SIG_TONES
++void ambeVoiceTxTone(const beep_seg_t *steps, uint8_t n, bool final)
++{
++	(void)steps;
++	(void)n;
++	(void)final;
++}
++
++void ambeVoiceTxToneCancel(void)
++{
++}
++#endif
++
++void ambeVoiceSetTestSignal(bool on)
++{
++	(void)on;
++}
++
++bool ambeVoiceTestSignal(void)
++{
++	return false;
++}
++
++void ambeVoiceSetEncodeOptions(uint32_t opts)
++{
++	(void)opts;
++}
++
++uint32_t ambeVoiceEncodeOptions(void)
++{
++	return 0;
++}
++
++uint32_t ambeVoiceEncodeOptionsSupported(void)
++{
++	return 0;
++}
++
++void ambeVoiceGetStats(ambe_voice_stats_t *out)
++{
++	memset(out, 0, sizeof *out);
++}
++
++void ambeVoiceResetStats(void)
++{
++}
++
++void ambeVoiceCaptureArm(uint8_t n)
++{
++	(void)n;
++}
++
++uint8_t ambeVoiceCapture(const ambe_cap_entry_t **entries, uint8_t *want)
++{
++	*entries = NULL;
++	*want = 0;
++	return 0;
++}
++
++void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
++{
++	(void)mic;
++	(void)ctx;
++	memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof *spk);
++}
++#endif	// CONFIG_CODEC_HOST
