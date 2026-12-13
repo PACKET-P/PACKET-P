@@ -73,7 +73,7 @@ jobs:
           PRE=
           if python3 build/rf/tools/release_version.py prerelease "$TAG"; then PRE=--prerelease; fi
           cat > notes.md <<EOF
-          PACKET/P $TAG for the Baofeng DM-32UV and (beta) the Retevis RT3S / TYT MD-UV380 / UV390.
+          PACKET/P $TAG for the Baofeng DM-32UV and the Retevis RT3S / TYT MD-UV380 / UV390.
 
           Install it from https://packet-p.github.io/ (the browser flasher), or flash packetp-dm32-$TAG.bin (DM-32UV) or
           packetp-mduv380-$TAG.bin (RT3S, MD-UV380, MD-UV390). The RT3S carries five of

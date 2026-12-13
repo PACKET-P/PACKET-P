@@ -2,7 +2,7 @@
 <!-- Copyright (c) 2026 The PACKET/P Authors -->
 # PACKET/P
 
-PACKET/P is a "packet first" firmware for the Baofeng DM-32UV and, in beta, the Retevis RT3S / TYT MD-UV380 / MD-UV390, based on the [RadioFoundry](https://github.com/radiofoundry/radiofoundry) project.
+PACKET/P is a "packet first" firmware for the Baofeng DM-32UV and the Retevis RT3S / TYT MD-UV380 / MD-UV390, based on the [RadioFoundry](https://github.com/radiofoundry/radiofoundry) project.
 
 - **Website:** [packet-p.github.io](https://packet-p.github.io/): the user guide, and installing the firmware from the browser
 - **Source and releases:** [github.com/PACKET-P/PACKET-P](https://github.com/PACKET-P/PACKET-P) (this repository)
@@ -53,7 +53,7 @@ PACKET/P supports eight of the [NinoTNC](https://tarpn.net/t/nino-tnc/nino-tnc.h
 
 Not supported: NinoTNC's 300 baud and SSB modes (1000–1110). OFDM-FM was removed.
 
-### Retevis RT3S / TYT MD-UV380 / MD-UV390 (beta)
+### Retevis RT3S / TYT MD-UV380 / MD-UV390
 
 The RT3S carries five of the eight modes, bench tested against a DM-32UV: 9600CI and 4800GI (soft modulator; 9600CI
 needs a 25 kHz channel), 3600QI (FM audio; receive misses about 1 frame in 10), 1200A and 1200AI (the radio's tone
