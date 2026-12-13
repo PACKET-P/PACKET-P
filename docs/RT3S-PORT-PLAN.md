@@ -10,7 +10,7 @@ Status: plan agreed 2026-12-12, work on branch `rt3s`. Nothing run on an RT3S ye
 | 1 | Code done, unflashed (patch 0124): `pcm_start` on the PWM path (with `flat`), `rx_flat`, `tx_done_cb`. Pre-equalisation waits for an SDR measurement |
 | 2 | No code needed: the core falls back to the PHY session for transmit (`pkt_fm_c4` is false without `c4_start`); `hrc6000_air_fit` gives TX for both profiles; receive is the 8 kHz tap (`pkt_gfsk` tracks its own levels). Needs the bench |
 | 3 | Code done, unflashed (patch 0125): `boards/uv380_family/softtx_uvf.c`, TIM5 at 24 kHz writing 0x04 from the BT 0.6 / 0.5 pulses (`src/pkt/pkt_gauss.h`). 4800 symbols/s only. **Off by default** (`air_soft` = CHIP): turn it on with the debug link's `DL_CHIP_AIR_SOFT` set 1 for the bench. Clipped samples in `uvf_softtx_clips` (VHF 9600CI will clip) |
-| 4 | Started 2026-12-13. The packet screens at 160 x 128 in the UI simulator: they fit (RadioFoundry's 160 px class does the work); its layout check finds 0 problems in 1664 screens, no packet text shortened. The packet UI scripts run at both sizes (patch 0126). Only Frames (WhatsPac) uses Left / Right, which the RT3S lacks, and it is off there. Side keys: SK1 / SK2 take the packet functions in Settings > Keys. RAM for Frames (2026-12-13): network services trimmed (the IP stack and KISS over TCP kept), no DMR voice on STM32 (patches 0128, 0129), WhatsPac's receive buffers in the flash stub's idle 8 KB (patch 0130: line 3 KB, JSON 5 KB, about 50 channels in WPS's channel list against 38 before): **RAM 10.0 KB free with Frames on**. Frames' keys (patch 0131): without Left / Right the channel knob steps chats in a chat (Left / Right on the DM-32), Up / Down scroll; the list needs no change (Up / Down, the knob, long OK for the next unread). Its screens fit at 160 x 128 (simulator, map K). Open: the clock (STM32 RTC), release packaging |
+| 4 | Started 2026-12-13. The packet screens at 160 x 128 in the UI simulator: they fit (RadioFoundry's 160 px class does the work); its layout check finds 0 problems in 1664 screens, no packet text shortened. The packet UI scripts run at both sizes (patch 0126). Only Frames (WhatsPac) uses Left / Right, which the RT3S lacks, and it is off there. Side keys: SK1 / SK2 take the packet functions in Settings > Keys. RAM for Frames (2026-12-13): network services trimmed (the IP stack and KISS over TCP kept), no DMR voice on STM32 (patches 0128, 0129), WhatsPac's receive buffers in the flash stub's idle 8 KB (patch 0130: line 3 KB, JSON 5 KB, about 50 channels in WPS's channel list against 38 before): **RAM 10.0 KB free with Frames on**. Frames' keys (patch 0131): without Left / Right the channel knob steps chats in a chat (Left / Right on the DM-32), Up / Down scroll; the list needs no change (Up / Down, the knob, long OK for the next unread). Its screens fit at 160 x 128 (simulator, map K). Open: release packaging |
 
 On the radio (2026-12-12/13, image f506ba8d, an RT3S as M9RLD-8 against a DM-32, 144.800, 50 mW): boots, factory
 calibration read, storage claimed (stock bytes dumped first). **1200A: 6 of 6 APRS messages acked first try, both
@@ -61,6 +61,14 @@ DMR set-up (AT1846S 0x58 = 0x9CDD, every audio filter off) is flat to 3 kHz, -3 
 4-4.5, -29 dB 4.5-5 kHz: the same edge as at 8 kHz, set before the copy (the AT1846S's audio output, most likely its
 own DSP rate). `decode_raw gfsk9600` finds no sync in any capture, plain or with a first-order boost. So 9600-baud FSK
 is out on this radio without a hardware modification; 9600CI (4800 baud) fits under the edge.
+
+**The clock (2026-12-13, patch 0134):** `platform/stm32f4/rtc_stm32.c`, the MCU's RTC on the 32.768 kHz crystal as
+`board.rtc` for every STM32 board whose clock set-up starts the LSE (the RT3S, DM-1701, MD-380, MD-9600). UTC in the
+RTC's 24-hour calendar (2000-2099), "set" marked by a magic in RTC_BKP17R. On the RT3S: no errors (the crystal runs),
+set over the debug link and kept to the second through a restart (the time after the reboot came from the RTC); the
+calendar rolls a leap day into March, a year end, a 30-day month end, the 2096 leap day and the last second of 2099,
+the weekday right each time (read raw from TR / DR). Not yet: power off and on (whether VBAT stays up when the radio is
+switched off).
 
 ## Scope
 
