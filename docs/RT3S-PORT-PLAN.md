@@ -67,8 +67,8 @@ is out on this radio without a hardware modification; 9600CI (4800 baud) fits un
 RTC's 24-hour calendar (2000-2099), "set" marked by a magic in RTC_BKP17R. On the RT3S: no errors (the crystal runs),
 set over the debug link and kept to the second through a restart (the time after the reboot came from the RTC); the
 calendar rolls a leap day into March, a year end, a 30-day month end, the 2096 leap day and the last second of 2099,
-the weekday right each time (read raw from TR / DR). Not yet: power off and on (whether VBAT stays up when the radio is
-switched off).
+the weekday right each time (read raw from TR / DR). Switched off and on with the USB cable in: the time kept to the
+second. Not yet: the same unplugged (the cable's USB power may have kept the RTC up).
 
 ## Scope
 
