@@ -45,7 +45,12 @@ status frames each, `tools/eye_plots.py`:
 
 Soft modulator: 18.3 us a tick on average (23.8 at most), 44 % of the CPU while sending, no underrun. No spur at
 +-12.5, 24, 48, 72 or 96 kHz above the measurement floor (-44 dBc soft, -39 dBc PHY; an 8-bit RTL-SDR a few metres
-away: an attenuator and more averaging to look deeper).
+away: an attenuator and more averaging to look deeper). The lines in the preamble's spectrum are its own FM sidebands at multiples of 2.4 kHz, each within
+1.5 dB of the Bessel levels for a 2.4 kHz tone at index 1.05; nothing above -45 dB off that grid. 9600CI needs a 25 kHz
+channel on both radios (99 % OBW 8-9 kHz, the preamble's lines out to +-9.6 kHz), as `pkt_mode_wide` already says.
+
+**Decode with the soft modulator on (095 ppb, 2026-12-13, against the DM-32, 438.800):** 9600CI 20 of 20 frames, 4800GI
+20 of 20, every message acked first try (PHY 9600CI: 6 of 11). 17-18 us a tick, 41-44 % of the CPU while sending.
 
 ## Scope
 
