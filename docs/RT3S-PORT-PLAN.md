@@ -17,6 +17,11 @@ calibration read, storage claimed (stock bytes dumped first). **1200A: 6 of 6 AP
 ways, 0 bad frames.** RF into the USB cable dropped the RT3S's USB link twice while transmitting (the radio kept
 running): moving the antennas fixed it.
 
+Image 1e424057 (2026-12-13, patches to 0131): flashed keyless through the stub (`stubtool --board mduv380
+--rfoundry-enter --write-app`, 11 s); settings, callsign and storage kept. A second stub flash with Frames opened
+(its buffers lent) loaded and verified cleanly, so the hand-back works. **1200AI: 6 of 6 messages acked first try, both
+ways; 1200A again 4 of 4.** Frames opens (its settings with no station set). Not yet: a live Frames session.
+
 ## Scope
 
 The RT3S is RadioFoundry's `mduv380` board (`boards/mduv380`, `boards/uv380_family`): STM32F405 at 72 MHz,
