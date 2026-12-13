@@ -1,0 +1,26 @@
+diff --git a/boards/uv380_family/softtx_uvf.c b/boards/uv380_family/softtx_uvf.c
+index 101e623..95a2774 100644
+--- a/boards/uv380_family/softtx_uvf.c
++++ b/boards/uv380_family/softtx_uvf.c
+@@ -23,8 +23,10 @@
+ // The symbol clock is the core's cycle counter (DWT), not a count of ticks: a tick held off by another interrupt or a
+ // masked bus transfer only skips ahead.
+ //
+-// Off by default (the switch, hal_system_t.air_soft: HAL_AIR_SOFT_CHIP): 9600CI and 4800GI then go through the
+-// HR_C6000's physical layer. The debug link's DL_CHIP_AIR_SOFT sets HAL_AIR_SOFT_FM for the bench.
++// On by default (the switch, hal_system_t.air_soft: HAL_AIR_SOFT_FM), since the bench (DM32-packet
++// docs/RT3S-PORT-PLAN.md, 2026-12-13): 9600CI at +-2533 Hz, eye opening 41 against the physical layer's 6 (its DMR
++// pulse, 22 % over), and 20 of 20 frames each in 9600CI and 4800GI against a DM-32. The debug link's DL_CHIP_AIR_SOFT
++// sets HAL_AIR_SOFT_CHIP to send through the HR_C6000's physical layer instead (until the restart).
+ #include "config.h"
+ #if CONFIG_PKT
+ #include <string.h>
+@@ -61,7 +63,7 @@ static struct {
+ 	int8_t win[5];
+ 	// Figures
+ 	uint32_t ticks, writes, isr_sum, isr_max, symbols, t_begin, t_end, c_last, gap_max;
+-} s = { .mode = HAL_AIR_SOFT_CHIP, .pulse = pkt_gauss06 };
++} s = { .mode = HAL_AIR_SOFT_FM, .pulse = pkt_gauss06 };
+ 
+ static void (*volatile done_cb)(void);
+ 

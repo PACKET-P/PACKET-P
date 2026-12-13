@@ -67,7 +67,7 @@ The radio has no path for the 9600-symbol/s modes without a hardware modificatio
 | 3600QI | PWM on PC8 into the HR_C6000 mic input (upstream `uvf_pwm_audio`), pre-equalised | FM audio on I2S, receive filters off (`rx_flat`) | 1 |
 | 9600CI | HR_C6000 4FSK PHY (`hrc6000_air.c` session), later the MOD1 soft modulator | HR_C6000 FM receive copy, 8 kHz (`stm32_hrc_baseband`), `CONFIG_PKT_C4_TAP` receiver | 2, 3 |
 | 4800GI | HR_C6000 PHY outer symbols, later the MOD1 soft modulator | the same 8 kHz copy | 2, 3 |
-| 9600G, 9600GI, 19200CI | none | none (needs more than the 8 kHz copy) | not carried |
+| 9600G, 9600GI, 19200CI | none | none (needs more than the 8 kHz copy) | not carried: the HR_C6000 gives the MCU 8 kHz receive audio only (its 32 kHz sampling is inside its own tone decoders), and the soft modulator's 24 kHz tick is 2.5 updates a 9600-baud symbol |
 
 ## What the RT3S has (facts from RadioFoundry's specs)
 
@@ -163,7 +163,7 @@ Gaussian-shaped symbol sum.
    moved the DM-32 from 40 to 125 kHz for that reason. Measure the spectrum (tools/txspectrum, research/rf-spurs) and
    the eye at the rates reached. Resolution is 6 bits (about 75 Hz a step), against the DM-32's 29 Hz.
 4. If it is clean enough, it is the default for 9600CI and 4800GI, and the PHY stays as the fallback through
-   `air_soft`. If not, it stays a bench option.
+   `air_soft`. If not, it stays a bench option. **Done (patch 0133, 2026-12-13): the default.**
 5. Possible extra: QPSK TX through 0x04 with `flat`, if the PWM path's roll-off hurts in phase 1.
 
 ## Phase 4: radio-specific UI, clock, release
