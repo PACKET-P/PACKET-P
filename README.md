@@ -55,8 +55,9 @@ Not supported: NinoTNC's 300 baud and SSB modes (1000–1110). OFDM-FM was remov
 
 ## Developing
 
-See [docs/BUILDING.md](docs/BUILDING.md) to test, build and flash an image, and [docs/DEVELOPING.md](docs/DEVELOPING.md) for the
-repository layout and the patch workflow.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. See [docs/BUILDING.md](docs/BUILDING.md) to
+test, build and flash an image, and [docs/DEVELOPING.md](docs/DEVELOPING.md) for the repository layout and the patch
+workflow.
 
 ## Attribution
 
