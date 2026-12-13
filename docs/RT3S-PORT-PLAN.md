@@ -52,6 +52,16 @@ channel on both radios (99 % OBW 8-9 kHz, the preamble's lines out to +-9.6 kHz)
 **Decode with the soft modulator on (95 ppb, 2026-12-13, against the DM-32, 438.800):** 9600CI 20 of 20 frames, 4800GI
 20 of 20, every message acked first try (PHY 9600CI: 6 of 11). 17-18 us a tick, 41-44 % of the CPU while sending.
 
+**A faster receive copy (2026-12-13, diagnostics image with `CONFIG_AIR_RAW`), the DM-32's CLK_MGR idea:** the HR_C6000's
+audio runs off its codec clock, PLL 49.152 MHz / page 4 0xBA (4: 12.288 MHz, 8 kHz). The I2S block rate follows 0xBA
+exactly (3: 10.7 kHz, 2: 16 kHz; 1 stops the audio; the frame divider 0x32/0x33 changes nothing), and so does the
+receive copy (`air tap`: 15 900 samples a second at 0xBA = 2, no half lost: the 9600GI preamble's 4.8 kHz phase runs
+steady across the 256-sample halves). But the band doesn't follow: a DM-32 9600GI frame on the packet tap in the wide
+DMR set-up (AT1846S 0x58 = 0x9CDD, every audio filter off) is flat to 3 kHz, -3 dB 3-3.5 kHz, -10 dB 3.5-4, -18 dB
+4-4.5, -29 dB 4.5-5 kHz: the same edge as at 8 kHz, set before the copy (the AT1846S's audio output, most likely its
+own DSP rate). `decode_raw gfsk9600` finds no sync in any capture, plain or with a first-order boost. So 9600-baud FSK
+is out on this radio without a hardware modification; 9600CI (4800 baud) fits under the edge.
+
 ## Scope
 
 The RT3S is RadioFoundry's `mduv380` board (`boards/mduv380`, `boards/uv380_family`): STM32F405 at 72 MHz,
@@ -67,7 +77,7 @@ The radio has no path for the 9600-symbol/s modes without a hardware modificatio
 | 3600QI | PWM on PC8 into the HR_C6000 mic input (upstream `uvf_pwm_audio`), pre-equalised | FM audio on I2S, receive filters off (`rx_flat`) | 1 |
 | 9600CI | HR_C6000 4FSK PHY (`hrc6000_air.c` session), later the MOD1 soft modulator | HR_C6000 FM receive copy, 8 kHz (`stm32_hrc_baseband`), `CONFIG_PKT_C4_TAP` receiver | 2, 3 |
 | 4800GI | HR_C6000 PHY outer symbols, later the MOD1 soft modulator | the same 8 kHz copy | 2, 3 |
-| 9600G, 9600GI, 19200CI | none | none (needs more than the 8 kHz copy) | not carried: the HR_C6000 gives the MCU 8 kHz receive audio only (its 32 kHz sampling is inside its own tone decoders), and the soft modulator's 24 kHz tick is 2.5 updates a 9600-baud symbol |
+| 9600G, 9600GI, 19200CI | none | none | not carried: the receive audio stops at about 3.4 kHz before the HR_C6000's copy, whatever its rate (measured, below), and the soft modulator's 24 kHz tick is 2.5 updates a 9600-baud symbol |
 
 ## What the RT3S has (facts from RadioFoundry's specs)
 
