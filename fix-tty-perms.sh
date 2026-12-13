@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The PACKET/P Authors
 # fix-tty-perms.sh: keep /dev/ttyACM* and /dev/ttyUSB* at mode 666, and Raspberry Pi USB devices (vendor 2e8a: the
-# RP2350 node in BOOTSEL, for picotool) and ST DFU devices (vendor 0483: the RT3S's TYT bootloader, for RadioFoundry's
-# flasher) too; WSL runs no udev, so /etc/udev/rules.d/99-pico.rules never applies
+# RP2350 node in BOOTSEL, for picotool), ST DFU devices (vendor 0483: the RT3S's TYT bootloader, for RadioFoundry's
+# flasher) and Realtek RTL-SDR dongles (vendor 0bda, for rtl_sdr) too; WSL runs no udev, so /etc/udev/rules.d/99-pico.rules never applies
 # Usage: sudo ./fix-tty-perms.sh [interval_seconds]
 
 INTERVAL=${1:-2}
@@ -18,7 +18,7 @@ while true; do
     done
     for v in /sys/bus/usb/devices/*/idVendor; do
         vid=$(cat "$v" 2>/dev/null)
-        [[ $vid == 2e8a || $vid == 0483 ]] || continue
+        [[ $vid == 2e8a || $vid == 0483 || $vid == 0bda ]] || continue
         d=${v%/idVendor}
         node=$(printf '/dev/bus/usb/%03d/%03d' "$(cat "$d/busnum")" "$(cat "$d/devnum")")
         if [[ -c $node && $(stat -c %a "$node") != 666 ]]; then
