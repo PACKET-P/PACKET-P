@@ -55,11 +55,15 @@ CONFIG_DMR_TALKER_ALIAS=n CONFIG_APRS_REGION_EU=y CONFIG_SCREEN_STREAM=y CONFIG_
 # The RT3S (docs/RT3S-PORT-PLAN.md): no 9600 symbol/s modes (CONFIG_PKT_FAST=n: its FM receive copy is 8 kHz and it has
 # no FM-keyed software modulator yet); 4800GI and 9600CI go through the HR_C6000's physical layer, as the core does
 # for a board without c4_start. No RTC driver yet: the clock runs from GPS, the CPS or the debug link until power-off.
-# WhatsPac out for RAM (its screens' state is 21 KB; the RT3S has 128 KB + 64 KB CCM, all used) until its screens are
-# fitted to 160 x 128 (plan phase 4)
+# RAM (the RT3S has 128 KB + 64 KB CCM, the DM-32 about 280 KB): the USB network keeps TCP and KISS over TCP, without
+# SNMP, the web server and web control, rigctl, mDNS, TFTP, USRP (and the host audio buffers with it), the DMR control
+# station and the APRS-IS gateway: about 15 KB, room for WhatsPac (its state is 21 KB) with the 6 KB margin
 case $BOARD in
 dm32) CC=csky-elf-gcc ;;
-mduv380) CC=arm-none-eabi-gcc; CONFIG="$(echo "$CONFIG" | sed 's/CONFIG_PKT_WPS=y/CONFIG_PKT_WPS=n/') CONFIG_PKT_FAST=n" ;;
+mduv380)
+	CC=arm-none-eabi-gcc
+	CONFIG="$CONFIG CONFIG_PKT_FAST=n CONFIG_SNMP=n CONFIG_NET_HTTP=n CONFIG_NET_WEBCTL=n CONFIG_NET_RIGCTL=n \
+CONFIG_MDNS=n CONFIG_TFTP=n CONFIG_NET_USRP=n CONFIG_DMR_CONTROL_STATION=n CONFIG_NET_APRSIS=n" ;;
 *) echo "build-image: BOARD=$BOARD: dm32 or mduv380" >&2; exit 2 ;;
 esac
 case ${1:-} in
