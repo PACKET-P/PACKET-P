@@ -101,7 +101,9 @@ if [ "$CC" = arm-none-eabi-gcc ]; then
 elif command -v "$CC" >/dev/null 2>&1; then
 	(cd build/rf && "$@")
 else
-	docker run --rm -v "$PWD/build/rf:/src" -w /src "$IMAGE" "$@"
+	# as the caller's user: files the container writes as root would stop the next build outside it (the release
+	# workflow builds the DM-32 here, then the RT3S on the runner, in the same build/rf/build)
+	docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/build/rf:/src" -w /src "$IMAGE" "$@"
 fi
 for f in bin elf map; do
 	cp "build/rf/build/$BOARD/rfoundry_$BOARD.$f" "build/rfoundry_${BOARD}_packet.$f"
