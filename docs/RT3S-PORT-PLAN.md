@@ -10,7 +10,12 @@ Status: plan agreed 2026-12-12, work on branch `rt3s`. Nothing run on an RT3S ye
 | 1 | Code done, unflashed (patch 0124): `pcm_start` on the PWM path (with `flat`), `rx_flat`, `tx_done_cb`. Pre-equalisation waits for an SDR measurement |
 | 2 | No code needed: the core falls back to the PHY session for transmit (`pkt_fm_c4` is false without `c4_start`); `hrc6000_air_fit` gives TX for both profiles; receive is the 8 kHz tap (`pkt_gfsk` tracks its own levels). Needs the bench |
 | 3 | Code done, unflashed (patch 0125): `boards/uv380_family/softtx_uvf.c`, TIM5 at 24 kHz writing 0x04 from the BT 0.6 / 0.5 pulses (`src/pkt/pkt_gauss.h`). 4800 symbols/s only. **Off by default** (`air_soft` = CHIP): turn it on with the debug link's `DL_CHIP_AIR_SOFT` set 1 for the bench. Clipped samples in `uvf_softtx_clips` (VHF 9600CI will clip) |
-| 4 | Not started |
+| 4 | Started 2026-12-13 |
+
+On the radio (2026-12-12/13, image f506ba8d, an RT3S as M9RLD-8 against a DM-32, 144.800, 50 mW): boots, factory
+calibration read, storage claimed (stock bytes dumped first). **1200A: 6 of 6 APRS messages acked first try, both
+ways, 0 bad frames.** RF into the USB cable dropped the RT3S's USB link twice while transmitting (the radio kept
+running): moving the antennas fixed it.
 
 ## Scope
 
