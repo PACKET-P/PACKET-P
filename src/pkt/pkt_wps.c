@@ -167,6 +167,27 @@ void pkt_wps_init(pkt_wps_t *w, const pkt_wps_ops_t *ops, void *ctx)
 	memset(w, 0, sizeof(*w));
 	w->ops = ops;
 	w->ctx = ctx;
+#if !(defined(CONFIG_PKT_WPS_SCRATCH) && CONFIG_PKT_WPS_SCRATCH)
+	pkt_wps_buffers(w, w->line_store, sizeof w->line_store, w->json_store, sizeof w->json_store);
+#endif
+}
+
+void pkt_wps_buffers(pkt_wps_t *w, uint8_t *line, uint16_t line_cap, char *json, uint16_t json_cap)
+{
+	if (line == NULL || json == NULL) {
+		if (w->state != PKT_WPS_IDLE && w->state != PKT_WPS_FAILED) {
+			w->ops->disconnect(w->ctx);
+			set_state(w, PKT_WPS_FAILED, "Memory taken");
+		}
+		line = NULL;
+		json = NULL;
+		line_cap = json_cap = 0;
+	}
+	w->len = 0;
+	w->line = line;
+	w->json = json;
+	w->line_cap = line_cap;
+	w->json_cap = json_cap;
 }
 
 static void copy(char *d, size_t cap, const char *s)
@@ -184,6 +205,10 @@ bool pkt_wps_open(pkt_wps_t *w, const char *target, const char *app, const char 
 {
 	if (w->state != PKT_WPS_IDLE && w->state != PKT_WPS_FAILED)
 		return false;
+	if (w->line == NULL || w->json == NULL) {
+		set_state(w, PKT_WPS_FAILED, "No memory");
+		return false;
+	}
 	size_t n = 0;
 	for (; mycall[n] && mycall[n] != '-' && n + 1 < sizeof w->mycall; n++)
 		w->mycall[n] = (char)(mycall[n] >= 'a' && mycall[n] <= 'z' ? mycall[n] - 32 : mycall[n]);
@@ -623,7 +648,7 @@ static void line_in(pkt_wps_t *w, uint32_t now_ms)
 	const char *json;
 	size_t jn;
 	bool z = w->line[0] != '{';
-	if (!pkt_wps_unframe(w->line, n, w->json, sizeof w->json, &json, &jn)) {
+	if (!pkt_wps_unframe(w->line, n, w->json, w->json_cap, &json, &jn)) {
 		w->st.bad++;
 		return;
 	}
@@ -633,7 +658,7 @@ static void line_in(pkt_wps_t *w, uint32_t now_ms)
 
 void pkt_wps_rx(pkt_wps_t *w, const uint8_t *data, size_t n, uint32_t now_ms)
 {
-	if (w->state == PKT_WPS_IDLE || w->state == PKT_WPS_FAILED)
+	if (w->state == PKT_WPS_IDLE || w->state == PKT_WPS_FAILED || w->line == NULL)
 		return;
 	w->last_rx = now_ms;
 	for (size_t i = 0; i < n; i++) {
@@ -649,7 +674,7 @@ void pkt_wps_rx(pkt_wps_t *w, const uint8_t *data, size_t n, uint32_t now_ms)
 		}
 		if (w->discard)
 			continue;
-		if (w->len >= sizeof w->line) {	// too long to hold: dropped whole, never half-parsed
+		if (w->len >= w->line_cap) {	// too long to hold: dropped whole, never half-parsed
 			w->discard = true;
 			w->st.oversize++;
 			continue;

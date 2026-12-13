@@ -1,0 +1,252 @@
+diff --git a/config/features.mk b/config/features.mk
+index 22cecc1..c114ec9 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -385,6 +385,10 @@ CONFIG_PKT_C4_TAP ?= n
+ # FM-keyed software modulator. Off: not carried (the RT3S, DM32-packet docs/RT3S-PORT-PLAN.md): SETHW refuses them and
+ # the menus skip them. Acts only with PKT
+ CONFIG_PKT_FAST ?= y
++# DM32-packet: WhatsPac's receive buffers (6 KB as built in) in RAM the board lends while it doesn't need it
++# (hal_system_t.scratch: an STM32 board's flash-stub staging buffer, 8 KB): on the RT3S for RAM, the line and JSON
++# buffers 3 and 5 KB. A stub load takes it back and ends a WhatsPac session until the restart. Needs PKT_WPS, STUB_ENTRY
++CONFIG_PKT_WPS_SCRATCH ?= n
+ # DM32-packet: APRS's region Europe (144.800 MHz) out of the box instead of North America (144.390). A radio's saved
+ # region stays as it is
+ CONFIG_APRS_REGION_EU ?= n
+@@ -406,7 +410,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_WPS PKT_CHAT_TERM GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP PKT_FAST SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
++	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_WPS PKT_CHAT_TERM GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP PKT_FAST PKT_WPS_SCRATCH SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+@@ -480,6 +484,7 @@ $(if $(and $(call feature_on,APRS_CHAT),$(if $(call feature_on,APRS_RX),,x)),$(e
+ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_CHAT_TERM),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_CHAT_TERM=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_WPS),$(if $(and $(call feature_on,PKT),$(call feature_on,CLOCK)),,x)),$(error CONFIG_PKT_WPS=y needs CONFIG_PKT=y and CONFIG_CLOCK=y))
++$(if $(and $(call feature_on,PKT_WPS_SCRATCH),$(if $(and $(call feature_on,PKT_WPS),$(call feature_on,STUB_ENTRY)),,x)),$(error CONFIG_PKT_WPS_SCRATCH=y needs CONFIG_PKT_WPS=y and CONFIG_STUB_ENTRY=y))
+ $(if $(and $(call feature_on,PKT_DIAG),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_DIAG=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_CODEC_HOST=y (its PCM goes in the codec window)))
+ $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_NXDN=y needs CONFIG_CODEC_HOST=y (its voice is the DMR vocoder's)))
+diff --git a/core/config.h b/core/config.h
+index c4af22e..771fdcd 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -396,6 +396,10 @@
+ #ifndef CONFIG_PKT_FAST
+ #define CONFIG_PKT_FAST			1
+ #endif
++// DM32-packet: WhatsPac's receive buffers in the board's lent RAM (hal_system_t.scratch); off by default (features.mk)
++#ifndef CONFIG_PKT_WPS_SCRATCH
++#define CONFIG_PKT_WPS_SCRATCH		0
++#endif
+ // DM32-packet: the debug link's screen stream (SCREENSHOT format 4); off by default
+ #ifndef CONFIG_SCREEN_STREAM
+ #define CONFIG_SCREEN_STREAM		0
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 0c0c10f..b4007ec 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -45,6 +45,7 @@ WEAK uint8_t ui_svc_aprs_digi_log(aprs_digi_log_t *out, uint8_t max) { (void)out
+ WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg) { (void)s; (void)m; (void)deg; return false; }
+ #if CONFIG_PKT
+ WEAK bool ui_svc_pkt_view(aprs_l2_view_t *v) { memset(v, 0, sizeof(*v)); return false; }
++WEAK void *ui_svc_pkt_scratch(uint32_t *size, void (*revoke)(void)) { (void)revoke; *size = 0; return NULL; }
+ WEAK bool ui_svc_pkt_connect(const char *target) { (void)target; return false; }
+ WEAK bool ui_svc_pkt_connect_app(const char *target, uint8_t app) { (void)app; return ui_svc_pkt_connect(target); }
+ WEAK uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max) { (void)out; (void)max; return 0; }
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index 4045f87..781064d 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -47,6 +47,12 @@ bool ui_svc_aprs_send_now(void)
+ }
+ 
+ #if CONFIG_PKT
++void *ui_svc_pkt_scratch(uint32_t *size, void (*revoke)(void))
++{
++	*size = 0;
++	return board.system != NULL && board.system->scratch != NULL ? board.system->scratch(size, revoke) : NULL;
++}
++
+ bool ui_svc_pkt_view(aprs_l2_view_t *v)
+ {
+ 	aprs_l2_view(v);
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index 4096b67..27d3f45 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -57,6 +57,9 @@ void ui_svc_pkt_disconnect(void);
+ uint8_t ui_svc_pkt_activity(char call[10], uint32_t *heard_s);	// aprs_pkt_activity: the link, or the station heard last
+ uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max);
+ void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon);
++// RAM the board lends while it doesn't need it (hal_system_t.scratch): *size bytes, word aligned; NULL when it has none.
++// revoke is called (from any task) when the board takes it back: stop using it at once. One user at a time
++void *ui_svc_pkt_scratch(uint32_t *size, void (*revoke)(void));
+ #endif
+ 
+ #endif
+diff --git a/core/ui/ui_wps.c b/core/ui/ui_wps.c
+index 283bfb7..af11f98 100644
+--- a/core/ui/ui_wps.c
++++ b/core/ui/ui_wps.c
+@@ -108,10 +108,69 @@ static void w_notify(const pkt_wchat_chat_t *c, const pkt_wchat_msg_t *m, void *
+ 
+ static const pkt_wchat_ops_t ops = { w_connect, w_disconnect, w_send, w_now, w_time, w_save, w_notify };
+ 
++#if CONFIG_PKT_WPS_SCRATCH
++// The session's receive buffers in RAM the board lends (ui_svc_pkt_scratch: on the RT3S its flash stub's 8 KB staging
++// buffer, idle until a reflash; DM32-packet docs/RT3S-PORT-PLAN.md): 3/8 for a line as it comes, the rest for a
++// compressed line's JSON (a compressed line is about 0.58 of its JSON: WPS's channel list, 972 B for 1682 B). The board
++// takes it back (the stub loading) through scratch_revoke, from its own task: the UI task marks itself busy while it may
++// touch the buffers and looks for taken first, and revoke sets taken first and waits for busy to clear, so once revoke
++// returns nothing touches them. Not lent again: the reflash restarts the radio
++static volatile bool scratch_taken, scratch_busy, scratch_lent;
++
++static void scratch_revoke(void)
++{
++	scratch_taken = true;
++	__atomic_thread_fence(__ATOMIC_SEQ_CST);
++	uint32_t t0 = hal_millis();
++	while (scratch_busy && hal_millis() - t0 < 200u)
++		hal_delay_ms(1);
++}
++
++// UI task, before anything that may touch the buffers: false when they are gone (the session dropped, once)
++static bool scratch_enter(void)
++{
++	scratch_busy = true;
++	__atomic_thread_fence(__ATOMIC_SEQ_CST);
++	if (!scratch_taken)
++		return true;
++	if (scratch_lent) {
++		pkt_wps_buffers(&wc.wps, NULL, 0, NULL, 0);
++		scratch_lent = false;
++	}
++	scratch_busy = false;
++	return false;
++}
++
++static void scratch_leave(void)
++{
++	__atomic_thread_fence(__ATOMIC_SEQ_CST);
++	scratch_busy = false;
++}
++
++static void scratch_lend(void)
++{
++	uint32_t size = 0;
++	uint8_t *p = ui_svc_pkt_scratch(&size, scratch_revoke);
++	if (p == NULL || size < 4096u || scratch_taken)
++		return;
++	if (size > 0xFFFFu)
++		size = 0xFFFFu;
++	uint16_t line = (uint16_t)((size * 3u / 8u) & ~3u);
++	pkt_wps_buffers(&wc.wps, p, line, (char *)(p + line), (uint16_t)(size - line));
++	scratch_lent = true;
++}
++#else
++static bool scratch_enter(void) { return true; }
++static void scratch_leave(void) { }
++#endif
++
+ static void init(void)
+ {
+ 	if (!inited) {
+ 		pkt_wchat_init(&wc, &ops, NULL);
++#if CONFIG_PKT_WPS_SCRATCH
++		scratch_lend();
++#endif
+ 		inited = true;
+ 	}
+ }
+@@ -129,6 +188,8 @@ bool ui_wps_open(void)
+ 	init();
+ 	if (pkt_wchat_open_now(&wc))
+ 		return true;
++	if (scratch_enter())	// the buffers taken back: let them go now, and the open below fails ("No memory")
++		scratch_leave();
+ 	// Off the UI task's stack (the serial chat client's /connect reaches here deep in its own calls: stack-check.md)
+ 	static char target[sizeof(((settings_t *)0)->wps_target)], app[sizeof(((settings_t *)0)->wps_app)];
+ 	static char name[sizeof(((settings_t *)0)->wps_name)], via[sizeof(((settings_t *)0)->wps_via)];
+@@ -388,11 +449,14 @@ bool ui_wps_tick(uint8_t scr)
+ 	}
+ 	static uint8_t buf[128];	// off the UI task's stack (stack-check.md)
+ 	uint16_t n;
+-	while ((n = ui_svc_pkt_log(false, &log_pos, buf, sizeof buf)) != 0)
+-		pkt_wchat_rx(&wc, buf, n, ui_st.now_ms);
+-	aprs_l2_view_t l;
+-	(void)ui_svc_pkt_view(&l);
+-	pkt_wchat_poll(&wc, l.state == AX25_CONNECTED || l.state == AX25_TIMER_RECOVERY, ui_st.now_ms);
++	if (scratch_enter()) {
++		while ((n = ui_svc_pkt_log(false, &log_pos, buf, sizeof buf)) != 0)
++			pkt_wchat_rx(&wc, buf, n, ui_st.now_ms);
++		aprs_l2_view_t l;
++		(void)ui_svc_pkt_view(&l);
++		pkt_wchat_poll(&wc, l.state == AX25_CONNECTED || l.state == AX25_TIMER_RECOVERY, ui_st.now_ms);
++		scratch_leave();
++	}
+ 	if (wc.changes == seen)
+ 		return false;
+ 	seen = wc.changes;
+diff --git a/platform/stm32f4/platform.h b/platform/stm32f4/platform.h
+index 3a6624f..90e20e8 100644
+--- a/platform/stm32f4/platform.h
++++ b/platform/stm32f4/platform.h
+@@ -41,6 +41,7 @@ void board_sysboot_prepare(void);
+ // and the quiesce, copy-to-SRAM-base and jump. The transmitter goes off first (board_rf_safe); the power latch, display
+ // and USB pins stay
+ uint8_t *stm32_stub_region(uint32_t *size);
++void *stm32_scratch(uint32_t *size, void (*revoke)(void));	// hal_system_t.scratch: the stub's staging buffer (DM32-packet)
+ bool stm32_enter_stub(uint32_t entry);
+ // With CONFIG_WATCHDOG and the IWDG running: true only for an image whose header (stub/stm32f4/f4stub_header.h) says
+ // the stub feeds the IWDG. Otherwise true
+diff --git a/platform/stm32f4/stub_entry.c b/platform/stm32f4/stub_entry.c
+index a92717b..7f05c2d 100644
+--- a/platform/stm32f4/stub_entry.c
++++ b/platform/stm32f4/stub_entry.c
+@@ -25,8 +25,28 @@
+ 
+ static uint8_t stage[STUB_STAGE_SIZE] __attribute__((aligned(8)));
+ 
++#if CONFIG_PKT
++// The staging buffer lent while no stub is being loaded (hal_system_t.scratch; DM32-packet: WhatsPac's receive buffers
++// on the RT3S, CONFIG_PKT_WPS_SCRATCH). Its user is told to stop (revoke) before the debug link loads a stub here
++static void (*volatile scratch_revoke)(void);
++
++void *stm32_scratch(uint32_t *size, void (*revoke)(void))
++{
++	scratch_revoke = revoke;
++	*size = sizeof(stage);
++	return stage;
++}
++#endif
++
+ uint8_t *stm32_stub_region(uint32_t *size)
+ {
++#if CONFIG_PKT
++	void (*revoke)(void) = scratch_revoke;
++	scratch_revoke = NULL;
++	if (revoke != NULL) {
++		revoke();	// the lender's user stops before the stub's bytes land (it waits for it)
++	}
++#endif
+ 	*size = sizeof(stage);
+ 	return stage;
+ }
+diff --git a/platform/stm32f4/sysboot.c b/platform/stm32f4/sysboot.c
+index 9419ad2..f7a63d0 100644
+--- a/platform/stm32f4/sysboot.c
++++ b/platform/stm32f4/sysboot.c
+@@ -176,6 +176,9 @@ const hal_system_t stm32_system = {
+ 	.enter_stub = stm32_enter_stub,
+ 	.stub_run_addr = 0x20000000u,		// the staging buffer is copied to the SRAM base at entry
+ 	.stub_image_ok = stm32_stub_image_ok,	// with the IWDG running: only a stub that feeds it
++#if CONFIG_PKT
++	.scratch = stm32_scratch,		// the staging buffer, lent until a stub loads (DM32-packet)
++#endif
+ #endif
+ };
+ 
