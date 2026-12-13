@@ -29,6 +29,24 @@ link 15 I-frames out / 22 in with no retry, the 4800GI decoder 0 bad frames (IL2
 callsign without its SSID and keeps one connection each: as M9RLD-8 the RT3S's login dropped another M9RLD client's,
 and its messages never reached WPS; as M6IJY-8 (its callsign since) all went through.
 
+**3600QI (2026-12-13, 438.800, APRS messages):** RT3S to DM-32 31 of 31; DM-32 to RT3S 29 of 32 (misses intermittent,
+no bad frames counted). The RT3S's receive tap shows a healthy level (peak 14 200), the squelch-gated stream, and an 8
+dB rising tilt (DM-32 sends pre-emphasized, `rx_flat` takes de-emphasis off). Open: a late squelch or the tilt.
+
+**9600CI (2026-12-13):** DM-32 to RT3S 8 of 8 (the 8 kHz copy); RT3S to DM-32 through the PHY 6 of 11. RTL-SDR, 4
+status frames each, `tools/eye_plots.py`:
+
+| RT3S 9600CI | Outer (target 2500 Hz) | Inner/outer | Peak | Eye opening | 99% OBW |
+|---|---|---|---|---|---|
+| HR_C6000 PHY (DMR RRC pulse) | 3062 Hz | 0.29 | 4373 Hz | 6.1 | 10.0 kHz |
+| MOD1 soft modulator, 160 ppb | 1500 Hz | 0.34 | 1732 Hz | 23.9 | 5.5 kHz |
+| MOD1 soft modulator, 95 ppb (patch 0132) | 2533 Hz | 0.33 | 2831 Hz | 41.2 | 8.2 kHz |
+| (DM-32 soft modulator, EYE-DIAGRAMS.md) | 2650 Hz | 0.34 | 2918 Hz | 79.1 | 8.8 kHz |
+
+Soft modulator: 18.3 us a tick on average (23.8 at most), 44 % of the CPU while sending, no underrun. No spur at
++-12.5, 24, 48, 72 or 96 kHz above the measurement floor (-44 dBc soft, -39 dBc PHY; an 8-bit RTL-SDR a few metres
+away: an attenuator and more averaging to look deeper).
+
 ## Scope
 
 The RT3S is RadioFoundry's `mduv380` board (`boards/mduv380`, `boards/uv380_family`): STM32F405 at 72 MHz,
