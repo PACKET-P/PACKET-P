@@ -1,0 +1,41 @@
+diff --git a/core/ui/ui_whatspac.c b/core/ui/ui_whatspac.c
+index aeba448..c584183 100644
+--- a/core/ui/ui_whatspac.c
++++ b/core/ui/ui_whatspac.c
+@@ -489,6 +489,12 @@ static void chat_step(int dir)
+ 
+ static bool chat_key(const input_event_t *ev)
+ {
++	// A radio without Left / Right (the RT3S: Up / Down and the channel knob) steps chats with the knob, as a channel
++	// knob steps channels; Up / Down scroll. With Left / Right the knob scrolls too
++	if (ev->action == ACT_ENC_STEP && !ui_has_action(ACT_NAV_RIGHT)) {
++		chat_step(ev->value > 0 ? 1 : -1);
++		return true;
++	}
+ 	int dir = ev->action == ACT_NAV_UP ? -1 : ev->action == ACT_NAV_DOWN ? 1 :
+ 		  ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
+ 	if (dir != 0 && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT || ev->action == ACT_ENC_STEP)) {
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index e3d226b..c44fafd 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -883,6 +883,11 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \
+ WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=Frames_from_M7DEF \
+ 	expect:shows=on_air_tonight ctx expect:screen=wps-chat expect:shows=on_air_tonight \
+ 	pkt:wpslate expect:shows=Earlier_message_from_M7DEF expect:shows=Hi_Matt back expect:screen=wps
++# Frames on a radio without Left / Right (map K: Up / Down and the channel knob, as the RT3S) at 160x128: the knob steps
++# chats, Up / Down scroll
++WPS_KNOB_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps ok expect:screen=wps-chat \
++	expect:shows=packet-general enc+ expect:shows=packet-tech enc- expect:shows=packet-general \
++	up expect:screen=wps-chat back expect:screen=wps
+ run: run-packet-ui
+ # Each at the DM-32's 240x320 and the RT3S's 160x128 (DM32-packet docs/RT3S-PORT-PLAN.md); Frames at 240x320 only
+ # until its screens are fitted to the small panel (the RT3S builds without it)
+@@ -896,6 +901,7 @@ run-packet-ui: uiSimPkt
+ 	done
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"
++	./uiSimPkt --geom 160x128 --map K --script "$(WPS_KNOB_STEPS)"
+ .PHONY: run-packet-ui
+ 
+ ui-gallery: uiSim

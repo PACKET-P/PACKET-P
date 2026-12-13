@@ -172,8 +172,8 @@ everything transmits. What changes is that it becomes one runner with one report
 
 | File | Why |
 |---|---|
-| `packetp-dm32-<tag>.bin` | The image (`CONFIG_CODEC_HOST=n`: no AMBE codec, so nothing proprietary to keep out) |
-| `packetp-dm32-<tag>.json` (the manifest) | Tag, DM32-packet commit, RadioFoundry base (pin, date, describe, backports), patch count, the CONFIG line, sizes, RAM free, `settings_t` size, SHA-256 |
+| `packetp-<board>-<tag>.bin` | The image, one per radio (`dm32`, `mduv380`; `CONFIG_CODEC_HOST=n`: no AMBE codec, so nothing proprietary to keep out) |
+| `packetp-<board>-<tag>.json` (the manifest) | Tag, DM32-packet commit, RadioFoundry base (pin, date, describe, backports), patch count, the CONFIG line, sizes, RAM free, `settings_t` size, SHA-256, the radio's packet modes (`packet_modes`) |
 | `SHA256SUMS` | |
 | `.elf` and `.map` | To decode a crash record from a user's radio (public: the source is) |
 | `RELEASE-NOTES.md` | User-facing changes; **settings kept or reset** (any `settings_t` change); flashing steps; known issues |

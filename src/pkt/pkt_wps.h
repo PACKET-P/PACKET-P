@@ -129,8 +129,16 @@ typedef struct {
 	pkt_wps_stats_t st;
 	pkt_wps_ev_t ev;		// the event being handed out
 	uint16_t len;			// line[] in use
-	uint8_t line[PKT_WPS_LINE];
-	char json[PKT_WPS_JSON];
+	// The receive buffers: a line as it comes, and a compressed one's JSON. Inside the struct (PKT_WPS_LINE,
+	// PKT_WPS_JSON) unless built with CONFIG_PKT_WPS_SCRATCH, where the caller lends them (pkt_wps_buffers: the RT3S's
+	// idle flash-stub buffer, docs/RT3S-PORT-PLAN.md). NULL: none, no session opens
+	uint8_t *line;
+	char *json;
+	uint16_t line_cap, json_cap;
+#if !(defined(CONFIG_PKT_WPS_SCRATCH) && CONFIG_PKT_WPS_SCRATCH)
+	uint8_t line_store[PKT_WPS_LINE];
+	char json_store[PKT_WPS_JSON];
+#endif
 	char tx[PKT_WPS_TX];
 	uint8_t zbuf[PKT_WPS_TX];
 	uint8_t frame[PKT_WPS_TX * 4 / 3 + 16];
@@ -138,6 +146,9 @@ typedef struct {
 } pkt_wps_t;
 
 void pkt_wps_init(pkt_wps_t *w, const pkt_wps_ops_t *ops, void *ctx);
+// Lend the receive buffers (CONFIG_PKT_WPS_SCRATCH): line_cap bytes for a line, json_cap for a compressed line's JSON.
+// NULL takes them back: an open session ends at once (the link dropped, state FAILED) and nothing touches them after
+void pkt_wps_buffers(pkt_wps_t *w, uint8_t *line, uint16_t line_cap, char *json, uint16_t json_cap);
 // Connect to target ("CALL [DIGI ...]"), run app at its prompt ("" none; "C NODE;WPS" a command at each node's), log in as mycall (an SSID is dropped) with
 // name, sending base. False: a session is open, or the link refused
 bool pkt_wps_open(pkt_wps_t *w, const char *target, const char *app, const char *mycall, const char *name,

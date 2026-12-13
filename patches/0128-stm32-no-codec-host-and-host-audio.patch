@@ -1,0 +1,266 @@
+diff --git a/boards/dm1701/board.c b/boards/dm1701/board.c
+index 2d725d9..f427ef8 100644
+--- a/boards/dm1701/board.c
++++ b/boards/dm1701/board.c
+@@ -177,7 +177,9 @@ const board_t board = {
+ 	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+ #endif
+ 	.audio = &uvf_audio,
+-	.vocoder = &stm32_vocoder,
++#if CONFIG_CODEC_HOST
++	.vocoder = &stm32_vocoder,	// without it (CONFIG_CODEC_HOST=n): no DMR voice, FM and data only
++#endif
+ #if CONFIG_AUDIO_PROBE || CONFIG_NET_USRP || CONFIG_APRS_RX
+ 	.audio_tap = &uvf_audio_tap,
+ #endif
+diff --git a/boards/md380/board.c b/boards/md380/board.c
+index 01d3db1..3c2a8f5 100644
+--- a/boards/md380/board.c
++++ b/boards/md380/board.c
+@@ -128,7 +128,9 @@ const board_t board = {
+ 	.air = &stm32_hrc_air,
+ #endif
+ 	.audio = &md380_audio,
+-	.vocoder = &stm32_vocoder,
++#if CONFIG_CODEC_HOST
++	.vocoder = &stm32_vocoder,	// without it (CONFIG_CODEC_HOST=n): no DMR voice, FM and data only
++#endif
+ #endif
+ #if CONFIG_USB
+ 	.host_port = &usb_cdc_stream,
+diff --git a/boards/md9600/board.c b/boards/md9600/board.c
+index 6fd5ea1..b110c18 100644
+--- a/boards/md9600/board.c
++++ b/boards/md9600/board.c
+@@ -145,7 +145,9 @@ const board_t board = {
+ 	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+ #endif
+ 	.audio = &md9600_audio,
+-	.vocoder = &stm32_vocoder,
++#if CONFIG_CODEC_HOST
++	.vocoder = &stm32_vocoder,	// without it (CONFIG_CODEC_HOST=n): no DMR voice, FM and data only
++#endif
+ #if CONFIG_AUDIO_PROBE || MD9600_FM_RX_TAP
+ 	.audio_tap = &md9600_audio_tap,
+ #endif
+diff --git a/boards/mduv380/board.c b/boards/mduv380/board.c
+index 936fb3d..e145cbd 100644
+--- a/boards/mduv380/board.c
++++ b/boards/mduv380/board.c
+@@ -218,7 +218,9 @@ const board_t board = {
+ 	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+ #endif
+ 	.audio = &uvf_audio,
+-	.vocoder = &stm32_vocoder,
++#if CONFIG_CODEC_HOST
++	.vocoder = &stm32_vocoder,	// without it (CONFIG_CODEC_HOST=n): no DMR voice, FM and data only
++#endif
+ #if CONFIG_AUDIO_PROBE || CONFIG_NET_USRP || CONFIG_APRS_RX
+ 	.audio_tap = &uvf_audio_tap,
+ #endif
+diff --git a/config/features.mk b/config/features.mk
+index f77c29d..22cecc1 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -19,8 +19,10 @@ CONFIG_FM ?= y
+ CONFIG_SUBTONE ?= $(CONFIG_FM)
+ # DMR Tier II voice: modem driver, call stack, AMBE FEC, vocoder hosting
+ CONFIG_DMR ?= y
+-# The stock DMR codec hosted in the codec window (platform/hrc7000/vocoder.c, the HR_C7000 boards): n gives the window's
+-# RAM back to the image (DM32-packet, a board's memory_nocodec.ld) and leaves DMR without voice; DMR data stays
++# The stock DMR codec hosted in the codec window (platform/hrc7000/vocoder.c, the HR_C7000 boards), or run in place from
++# flash (platform/stm32f4/hrc/vocoder.c, the STM32 boards): n leaves DMR without voice, DMR data stays. On an HR_C7000
++# board it gives the window's RAM back to the image (DM32-packet, a board's memory_nocodec.ld); on an STM32 board the
++# codec's state in CCM goes back to the task heap
+ CONFIG_CODEC_HOST ?= y
+ # basic privacy, 8-bit and 16-bit keys, on the voice path (needs DMR)
+ CONFIG_DMR_PRIVACY ?= $(CONFIG_DMR)
+diff --git a/core/usbaudio/audio_mux.c b/core/usbaudio/audio_mux.c
+index d413ca3..309e6b6 100644
+--- a/core/usbaudio/audio_mux.c
++++ b/core/usbaudio/audio_mux.c
+@@ -21,10 +21,16 @@ static volatile bool host_tx_dmr;
+ static uint32_t retry_ms;
+ static bool retry_armed;
+ 
++// The host session's buffers: its receive copy and its transmit jitter buffer. Only the USRP bridge opens a host session
++// (core/usbaudio/usrp_net.c), so without it (CONFIG_NET_USRP=n) they are left out and the host side reads as idle: 4.5 KB
++// of RAM (DM32-packet: the RT3S's RAM, docs/RT3S-PORT-PLAN.md)
++#define HOST_AUDIO	CONFIG_NET_USRP
++#if HOST_AUDIO
+ static int16_t rx_ring[AUDIO_MUX_RX_CAP];
+ static volatile uint32_t rx_wr, rx_rd;		// free-running: the audio task writes, the host task reads
+ static pcm_slip_t slip;
+ static int16_t host_mic[AUDIO_BLOCK_SAMPLES];
++#endif
+ #if CONFIG_APRS_RX
+ static volatile bool aprs_on;
+ static int16_t aprs_ring[AUDIO_MUX_APRS_CAP];
+@@ -35,6 +41,7 @@ static volatile uint32_t aprs_wr, aprs_rd;	// the audio task writes, the radio t
+ #endif
+ static audio_mux_stats_t st;
+ 
++#if HOST_AUDIO
+ static void rx_put(const int16_t *pcm, uint32_t n)
+ {
+ 	uint32_t room = AUDIO_MUX_RX_CAP - (rx_wr - rx_rd);
+@@ -50,17 +57,20 @@ static void rx_put(const int16_t *pcm, uint32_t n)
+ 	rx_wr = w + n;
+ 	st.rx_samples += n;
+ }
++#endif
+ 
+ static void block(const int16_t *mic, int16_t *spk, void *ctx)
+ {
+ 	(void)ctx;
+ 	st.blocks++;
+ 	const int16_t *in = mic;
++#if HOST_AUDIO
+ 	if (host_tx_dmr) {
+ 		pcm_slip_pull(&slip, host_mic, AUDIO_BLOCK_SAMPLES);
+ 		in = host_mic;
+ 		st.tx_blocks++;
+ 	}
++#endif
+ 	audio_block_cb_t cb = prim_cb;
+ 	if (cb != NULL) {
+ 		cb(in, spk, prim_ctx);
+@@ -80,6 +90,7 @@ static void block(const int16_t *mic, int16_t *spk, void *ctx)
+ 		}
+ 	}
+ #endif
++#if HOST_AUDIO
+ 	audio_mux_rx_t src = host_rx;
+ 	if (src == AUDIO_MUX_RX_SILENT) {
+ 		static const int16_t silence[AUDIO_BLOCK_SAMPLES];
+@@ -87,6 +98,7 @@ static void block(const int16_t *mic, int16_t *spk, void *ctx)
+ 	} else if (src != AUDIO_MUX_RX_OFF) {
+ 		rx_put(src == AUDIO_MUX_RX_OUTPUT ? spk : mic, AUDIO_BLOCK_SAMPLES);
+ 	}
++#endif
+ 	// Last, after the host's copy of the output: the speaker's second output while the stream's can't be heard. Not
+ 	// after a stop from the callback: no block would follow to turn the output off
+ 	if (hw->spk_aux != NULL && running) {
+@@ -154,12 +166,16 @@ const hal_audio_t *audio_mux_wrap(const hal_audio_t *board_audio)
+ 	wrapped.speaker_lead_ms = board_audio->speaker_lead_ms;	// the beep player reads these through the wrapper
+ 	wrapped.speaker_warm = board_audio->speaker_warm;
+ 	wrapped.speaker_hang_s = board_audio->speaker_hang_s;
++#if HOST_AUDIO
+ 	pcm_slip_init(&slip, AUDIO_MUX_TX_TARGET, AUDIO_BLOCK_SAMPLES);
++#endif
+ 	return &wrapped;
+ }
+ 
+ // --- host side ---
+ 
++#if HOST_AUDIO
++
+ void audio_mux_host_rx(audio_mux_rx_t src)
+ {
+ 	if (src != AUDIO_MUX_RX_OFF && !host_rx_on) {
+@@ -222,6 +238,52 @@ uint32_t audio_mux_host_tx_fill(void)
+ {
+ 	return pcm_slip_fill(&slip);
+ }
++#else
++// No host session in this build: idle, nothing to read, a push dropped
++void audio_mux_host_rx(audio_mux_rx_t src)
++{
++	(void)src;
++}
++
++uint32_t audio_mux_host_avail(void)
++{
++	return 0;
++}
++
++uint32_t audio_mux_host_read(int16_t *pcm, uint32_t n)
++{
++	(void)pcm;
++	(void)n;
++	return 0;
++}
++
++void audio_mux_host_push(const int16_t *pcm, uint32_t n)
++{
++	(void)pcm;
++	(void)n;
++}
++
++void audio_mux_host_tx(bool on, bool dmr)
++{
++	(void)on;
++	(void)dmr;
++}
++
++bool audio_mux_host_mic(void)
++{
++	return false;
++}
++
++uint32_t audio_mux_host_pushes(void)
++{
++	return 0;
++}
++
++uint32_t audio_mux_host_tx_fill(void)
++{
++	return 0;
++}
++#endif
+ 
+ #if CONFIG_APRS_RX
+ // --- APRS (radio task) ---
+@@ -282,7 +344,11 @@ void audio_mux_service(uint32_t now_ms)
+ 
+ void audio_mux_fm_pull(int16_t *pcm, uint16_t n)
+ {
++#if HOST_AUDIO
+ 	pcm_slip_pull(&slip, pcm, n);
++#else
++	memset(pcm, 0, n * sizeof *pcm);
++#endif
+ 	st.fm_pulls += n;
+ }
+ 
+@@ -293,7 +359,11 @@ void audio_mux_stats(audio_mux_stats_t *out)
+ 
+ void audio_mux_slip_stats(pcm_slip_stats_t *out)
+ {
++#if HOST_AUDIO
+ 	*out = slip.stats;
++#else
++	memset(out, 0, sizeof *out);
++#endif
+ }
+ 
+ void audio_mux_reset(void)
+@@ -306,7 +376,9 @@ void audio_mux_reset(void)
+ 	host_rx = AUDIO_MUX_RX_OFF;
+ 	host_tx_dmr = false;
+ 	retry_armed = false;
++#if HOST_AUDIO
+ 	rx_wr = rx_rd = 0;
++#endif
+ #if CONFIG_APRS_RX
+ 	aprs_on = false;
+ 	aprs_wr = aprs_rd = 0;
+diff --git a/platform/stm32f4/hrc/vocoder.c b/platform/stm32f4/hrc/vocoder.c
+index 2f04e0b..b877af6 100644
+--- a/platform/stm32f4/hrc/vocoder.c
++++ b/platform/stm32f4/hrc/vocoder.c
+@@ -8,7 +8,7 @@
+ // 4 KB of the caller's stack (3.8 to 4.0 KB measured on the builds in use).
+ #include "hrc/vocoder.h"
+ 
+-#if CONFIG_DMR	// the whole file: DMR only
++#if CONFIG_DMR && CONFIG_CODEC_HOST	// the whole file: DMR voice with the stock codec (CONFIG_CODEC_HOST)
+ #include <string.h>
+ #include "codec_call.h"
+ #include "vocoder/ambe2_flags.h"
+@@ -197,4 +197,4 @@ const hal_vocoder_t stm32_vocoder = {
+ 	.options = options, .set_options = set_options, .encode_flags = encode_flags,
+ };
+ 
+-#endif	// CONFIG_DMR
++#endif	// CONFIG_DMR && CONFIG_CODEC_HOST

@@ -51,10 +51,11 @@ shift $((OPTIND - 1))
 
 # The image, named for what it is built from, so a change to either builds a new one
 BASE=$(tools/build-image.sh --print-image)
-TAG=packetp-dev:$(cat ci/Dockerfile ci/build-tools.sh | sha256sum | cut -c1-12)
+ARM=$(tools/build-image.sh --print-arm-image)
+TAG=packetp-dev:$({ cat ci/Dockerfile ci/build-tools.sh; echo "$BASE $ARM"; } | sha256sum | cut -c1-12)
 if ! docker image inspect "$TAG" >/dev/null 2>&1; then
 	echo "docker-run: building $TAG" >&2
-	docker build -q --build-arg "BASE=$BASE" -t "$TAG" ci >&2
+	docker build -q --build-arg "BASE=$BASE" --build-arg "ARM=$ARM" -t "$TAG" ci >&2
 fi
 
 ENV=

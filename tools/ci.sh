@@ -11,6 +11,7 @@
 #   rf-tests      RadioFoundry's host tests that cover what the patches change, on build/rf, and the packet
 #                 screens' simulator checks (run-packet-ui)
 #   image         tools/build-image.sh, zero warnings, and the image's checks
+# BOARD (the environment: dm32, the default, or mduv380, the RT3S) picks the radio for prepare and image.
 set -eu
 cd "$(dirname "$0")/.."
 JOBS=${JOBS:-$(nproc 2>/dev/null || echo 4)}
@@ -43,7 +44,7 @@ step_checks() {
 }
 
 step_prepare() {
-	tools/prepare.sh
+	BOARD=${BOARD:-dm32} tools/prepare.sh
 }
 
 step_refs() {
@@ -80,13 +81,13 @@ step_rf_tests() {
 }
 
 step_image() {
-	tools/build-image.sh 2>&1 | tee build/image.log
+	tools/build-image.sh BOARD="${BOARD:-dm32}" 2>&1 | tee build/image.log
 	# zero warnings, as RadioFoundry's CI asks (the build's own size checks fail the make above)
 	if grep -E 'warning:' build/image.log | grep -v 'registry.json is older'; then
 		echo "image: the build has warnings"; return 1
 	fi
 	# the size, for the log (the link fails if the image outgrows its flash region)
-	size=$(wc -c < build/rfoundry_dm32_packet.bin)
+	size=$(wc -c < "build/rfoundry_${BOARD:-dm32}_packet.bin")
 	echo "image: $size bytes"
 }
 

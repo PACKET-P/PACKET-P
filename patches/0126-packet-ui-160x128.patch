@@ -1,0 +1,39 @@
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index b116371..e3d226b 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -851,9 +851,10 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
+ 	2 expect:screen=packet expect:shows=Default_mode expect:hides=Monitor
+ # Quick settings tile 9: APRS mode, Off -> Hold -> Scan -> Off, the tile working in APRS mode too (user, 2026-12-11).
+ # KISS on (the stand-in's USB serial): no Scan, Hold -> Off; with USB serial on Terminal, Scan comes between
+-QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bright 9 expect:shows=Hold \
+-	9 expect:shows=Off back ok 9 2 2 expect:shows=Terminal back back back \
+-	quick 9 expect:shows=Hold 9 expect:shows=Scan 9 expect:shows=Off
++# wait:2000 after each press: on a 160x128 panel the toast it raises covers the row tile 9 is on until it goes (1.8 s)
++QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bright 9 wait:2000 expect:shows=Hold \
++	9 wait:2000 expect:shows=Off back ok 9 2 2 expect:shows=Terminal back back back \
++	quick 9 wait:2000 expect:shows=Hold 9 wait:2000 expect:shows=Scan 9 wait:2000 expect:shows=Off
+ # The packet build's side key functions (TODO 17): each opens its screen from Home, once (pressed again on it: no
+ # second copy); APRS mode Off <-> Hold; Frames with no station: its settings
+ SIDEKEY_STEPS := termkey expect:screen=packet-terminal termkey back expect:screen=home \
+@@ -883,11 +884,16 @@ WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=Fr
+ 	expect:shows=on_air_tonight ctx expect:screen=wps-chat expect:shows=on_air_tonight \
+ 	pkt:wpslate expect:shows=Earlier_message_from_M7DEF expect:shows=Hi_Matt back expect:screen=wps
+ run: run-packet-ui
++# Each at the DM-32's 240x320 and the RT3S's 160x128 (DM32-packet docs/RT3S-PORT-PLAN.md); Frames at 240x320 only
++# until its screens are fitted to the small panel (the RT3S builds without it)
++PKT_UI_GEOMS := 240x320 160x128
+ run-packet-ui: uiSimPkt
+-	./uiSimPkt --geom 240x320 --script "$(MENU_STEPS)"
+-	./uiSimPkt --geom 240x320 --script "$(QUICK_APRS_STEPS)"
+-	./uiSimPkt --geom 240x320 --script "$(SIDEKEY_STEPS)"
+-	./uiSimPkt --geom 240x320 --script "$(PKT_MODE_STEPS)"
++	for g in $(PKT_UI_GEOMS); do \
++		./uiSimPkt --geom $$g --script "$(MENU_STEPS)" && \
++		./uiSimPkt --geom $$g --script "$(QUICK_APRS_STEPS)" && \
++		./uiSimPkt --geom $$g --script "$(SIDEKEY_STEPS)" && \
++		./uiSimPkt --geom $$g --script "$(PKT_MODE_STEPS)" || exit 1; \
++	done
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"
+ .PHONY: run-packet-ui

@@ -39,21 +39,26 @@ rf_repo() {
 	(cd "$_d" && pwd)
 }
 
-# FreeRTOS-Kernel at the commit RadioFoundry's pin names (its submodule; the only one the DM-32 image uses), unpacked
-# into $2. $1 is rf_repo's path. The clone is kept in build/upstream/FreeRTOS-Kernel
-freertos_into() {
-	_commit=$(git -C "$1" ls-tree "$RF_PIN" third_party/FreeRTOS-Kernel | awk '{ print $3 }')
+# A submodule of RadioFoundry's ($2, e.g. third_party/FreeRTOS-Kernel) at the commit the pin names, unpacked into $3.
+# $1 is rf_repo's path. The clone is kept in build/upstream/<its name>
+submodule_into() {
+	_commit=$(git -C "$1" ls-tree "$RF_PIN" "$2" | awk '{ print $3 }')
 	_url=$(git -C "$1" show "$RF_PIN:.gitmodules" |
-		awk '/^\[submodule "third_party\/FreeRTOS-Kernel"\]/ { s = 1; next } /^\[/ { s = 0 } s && $1 == "url" { print $3 }')
-	[ -n "$_commit" ] && [ -n "$_url" ] || { echo "no FreeRTOS-Kernel submodule at $RF_PIN" >&2; return 1; }
-	_d=build/upstream/FreeRTOS-Kernel
+		awk -v p="$2" '$0 == "[submodule \"" p "\"]" { s = 1; next } /^\[/ { s = 0 } s && $1 == "url" { print $3 }')
+	[ -n "$_commit" ] && [ -n "$_url" ] || { echo "no $2 submodule at $RF_PIN" >&2; return 1; }
+	_d=build/upstream/$(basename "$2")
 	if [ ! -d "$_d/.git" ]; then
 		mkdir -p build/upstream
 		git clone -q --filter=blob:none --no-checkout "$_url" "$_d" >&2
 	fi
 	git -C "$_d" cat-file -e "$_commit^{commit}" 2>/dev/null || git -C "$_d" fetch -q origin "$_commit" >&2
-	mkdir -p "$2"
-	git -C "$_d" archive "$_commit" | tar x -C "$2"
+	mkdir -p "$3"
+	git -C "$_d" archive "$_commit" | tar x -C "$3"
+}
+
+# FreeRTOS-Kernel (the only submodule the DM-32 image uses) into $2
+freertos_into() {
+	submodule_into "$1" third_party/FreeRTOS-Kernel "$2"
 }
 
 # PACKET/P's version stamp, unless the caller set it (for a copy of the tree without its git history):

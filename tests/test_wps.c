@@ -373,6 +373,37 @@ static void test_session(void)
 	CHECK(!pkt_wps_open(&w, "M0BPQ", "WPS", "T3EST", "", NULL, now) && w.state == PKT_WPS_FAILED);
 }
 
+// Lent receive buffers (how CONFIG_PKT_WPS_SCRATCH builds run, the RT3S): a line longer than the lent line buffer is
+// dropped whole; taking them back ends an open session at once, nothing reads into them after, and no session opens
+static void test_lent_buffers(void)
+{
+	static uint8_t line[256];
+	static char json[512];
+	uint32_t now = 1000;
+	f.link_ok = true;
+	pkt_wps_init(&w, &ops, NULL);
+	pkt_wps_buffers(&w, line, sizeof line, json, sizeof json);
+	CHECK(w.line == line && w.line_cap == sizeof line && w.json == json && w.json_cap == sizeof json);
+	CHECK(pkt_wps_open(&w, "WTSPAC", "", "T3EST", "Tester", NULL, now));
+	pkt_wps_poll(&w, true, now += 100);
+	static uint8_t big[300];
+	memset(big, 'x', sizeof big);
+	big[0] = '{';
+	uint32_t over = w.st.oversize;
+	pkt_wps_rx(&w, big, sizeof big, now);
+	pkt_wps_rx(&w, (const uint8_t *)"\r", 1, now);
+	CHECK(w.st.oversize == over + 1 && w.len == 0);
+	pkt_wps_rx(&w, (const uint8_t *)"{\"t\"", 5, now);	// part of a line in hand
+	CHECK(w.len == 5);
+	pkt_wps_buffers(&w, NULL, 0, NULL, 0);
+	CHECK(w.state == PKT_WPS_FAILED && w.line == NULL && w.json == NULL && w.len == 0);
+	memset(line, 0, sizeof line);
+	pkt_wps_rx(&w, (const uint8_t *)"{\"t\":\"k\"}\r", 10, now);	// nothing lands in them
+	for (size_t i = 0; i < sizeof line; i++)
+		CHECK(line[i] == 0);
+	CHECK(!pkt_wps_open(&w, "WTSPAC", "", "T3EST", "Tester", NULL, now) && w.state == PKT_WPS_FAILED);
+}
+
 // Through two nodes: the first's text, quiet, "C SIPBPQ"; nothing until it says connected (its next node's text then
 // counts); quiet again, "WPS". A node that can't connect onward ends the session with its words
 static void test_hop(void)
@@ -447,6 +478,7 @@ int main(void)
 	test_framing();
 	test_session();
 	test_hop();
+	test_lent_buffers();
 	printf("test_wps: %d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

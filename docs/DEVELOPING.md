@@ -21,7 +21,8 @@ and the browser flasher), is built from its own repository,
   - `GFSK-ON-THE-RADIO.md`, `C4FSK-SOFT-SHAPING.md`, `QPSK-RECEIVER.md`, `RX-DIRECT-PLAN.md`: how the modes work on
     this radio; `TURNAROUND.md`: transmit-to-receive turnaround against an MMDVM_HS hat; `EYE-DIAGRAMS.md`: each
     mode as transmitted, measured with an RTL-SDR;
-  - `APRS-CHAT-PLAN.md`, `DMR-TDD-PLAN.md`, `NETROM-PLAN.md`, `SITE-PLAN.md`: feature plans and notes.
+  - `APRS-CHAT-PLAN.md`, `DMR-TDD-PLAN.md`, `NETROM-PLAN.md`, `SITE-PLAN.md`: feature plans and notes;
+  - `RT3S-PORT-PLAN.md`: PACKET/P on the Retevis RT3S (TYT MD-UV380), branch `rt3s`.
 - `src/pkt/`: the mode-neutral packet code (IL2P codec, the modems' receivers, G3RUH framing, the AX.25 link, the
   mail client), built into RadioFoundry as `core/pkt/`.
 - `upstream/RadioFoundry`: the pinned RadioFoundry (352a320e), a submodule. It needn't be checked out (no
@@ -86,9 +87,10 @@ the image, get it, flash it.
   `ci/build-tools.sh` builds XuanTie QEMU, DM32EMU and LinBPQ from source at their pins (the workflow caches them;
   nothing is published), and `--apt` lists the Ubuntu packages they need.
 - **A release is a tag.** Pushing `v0.1.0` (or a beta, `v0.1.0b1`; `tools/release_version.py` in `build/rf` has the
-  rule) runs `release.yml`: the tests, then the image with that release name, packaged by `tools/package-release.py`
-  as `packetp-dm32-<tag>.bin/.json` (the manifest the web flasher reads), `.elf`, `.map`, `LICENSE` and
-  `SHA256SUMS`, in a draft release. Check it on the bench, fill in the notes (settings kept or reset), then publish;
+  rule) runs `release.yml`: the tests, then each radio's image with that release name, packaged by
+  `tools/package-release.py --board` as `packetp-<board>-<tag>.bin/.json` (`dm32`, the DM-32UV; `mduv380`, the
+  RT3S; the manifest the web flasher reads, with the radio's packet modes from `tools/packet_modes.py`), `.elf`,
+  `.map`, `LICENSE` and `SHA256SUMS`, in a draft release. Check it on the bench, fill in the notes (settings kept or reset), then publish;
   a beta goes out as a pre-release. The web site's daily build picks up a published release, or at once when the
   repository has a `SITE_DISPATCH_TOKEN` secret (docs/RELEASE-AND-TEST-PLAN.md).
 

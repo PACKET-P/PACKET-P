@@ -101,6 +101,10 @@ You can add make variables. For example, `./build.sh CONFIG_PKT_C4_TAP=n` turns 
 `tools/build-image.sh`, and `./build.sh RELEASE=v0.1.0b1` stamps a release name (the release workflow does this
 for tags).
 
+`./build.sh BOARD=mduv380` builds for the Retevis RT3S / TYT MD-UV380 instead (work in progress, branch `rt3s`:
+[RT3S-PORT-PLAN.md](RT3S-PORT-PLAN.md)). Download it with `./get-image.sh mduv380`. It goes to
+`build/rfoundry_mduv380_packet.*`. The emulator tests (`./test-image.sh`) and `./flash.sh` are for the DM-32 only.
+
 ## 3. Test the image
 
 These are the extended tests, `tools/extended.sh` (CI runs them by hand, from the Extended tests workflow):
@@ -153,7 +157,8 @@ tools/get-github-image.sh latest         # the newest release, betas included
 ```
 
 - **CI images** need the GitHub CLI, logged in with `gh auth login`, because GitHub serves build artifacts only to a
-  signed-in user. Every push builds one, named `packetp-dm32-<commit>`.
+  signed-in user. Every push builds one per radio, named `packetp-dm32-<commit>` (and `packetp-mduv380-<commit>`
+  for the RT3S).
 - **Releases** need only curl. The files are checked against the release's `SHA256SUMS`. The web flasher at
   <https://packet-p.github.io/> also installs releases straight from the browser.
 

@@ -7,10 +7,16 @@
 
 // A radio with other paths (the MMDVM_HS hat) builds with PKT_MODE_TABLE_EXTERNAL and gives its own pkt_mode_info()
 #ifndef PKT_MODE_TABLE_EXTERNAL
+// The 9600 symbol/s modes (19200CI, 9600GI, 9600G) need the board's fast receive copy and its FM-keyed modulator;
+// CONFIG_PKT_FAST=0 (a board without them: the RT3S, docs/RT3S-PORT-PLAN.md) leaves them uncarried
+#ifndef CONFIG_PKT_FAST
+#define CONFIG_PKT_FAST 1
+#endif
+#define FAST_PATH (CONFIG_PKT_FAST ? PKT_PATH_BASEBAND : PKT_PATH_NONE)
 static const pkt_mode_info_t modes[PKT_MODE_COUNT] = {
 	[0] = {"-", PKT_PATH_NONE, false},	// NinoTNC's mode 0 (GFSK 9600 AX.25) is held at PKT_MODE_G3RUH (pkt_mode.h)
-	[PKT_MODE_C4FSK19200] = {"C4FSK 19200", PKT_PATH_BASEBAND, true},	// 9600 symbols/s: the 32 kHz copy, the FM-keyed modulator
-	[2] = {"GFSK 9600 IL2P", PKT_PATH_BASEBAND, true},	// framed as 4: the receive copy at 32 kHz, the FM-keyed modulator
+	[PKT_MODE_C4FSK19200] = {"C4FSK 19200", FAST_PATH, true},	// 9600 symbols/s: the 32 kHz copy, the FM-keyed modulator
+	[2] = {"GFSK 9600 IL2P", FAST_PATH, true},	// framed as 4: the receive copy at 32 kHz, the FM-keyed modulator
 	[PKT_MODE_C4FSK9600] = {"C4FSK 9600", PKT_PATH_BASEBAND, true},
 	[PKT_MODE_GFSK4800] = {"GFSK 4800", PKT_PATH_BASEBAND, true},	// the flat copy; TX the software modulator (CONFIG_PKT_GFSK_SOFT) or the PHY
 	[PKT_MODE_QPSK3600] = {"QPSK 3600", PKT_PATH_VOICE, true},
@@ -25,7 +31,7 @@ static const pkt_mode_info_t modes[PKT_MODE_COUNT] = {
 	[13] = {"AFSK 300 IL2P", PKT_PATH_NONE, true},
 	[14] = {"AFSK 300 IL2Pc", PKT_PATH_NONE, true},
 	// G3RUH: mode 2's modulation (the 24 kHz copy, the FM-keyed modulator) with HDLC, NRZI and the scrambler
-	[PKT_MODE_G3RUH] = {"GFSK 9600", PKT_PATH_BASEBAND, false},
+	[PKT_MODE_G3RUH] = {"GFSK 9600", FAST_PATH, false},
 };
 
 const pkt_mode_info_t *pkt_mode_info(uint8_t mode)
@@ -53,7 +59,7 @@ uint8_t pkt_mode_by_name(const char *s)
 {
 	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
 		if (strcmp(s, names[i].name) == 0 || strcmp(s, names[i].old) == 0)
-			return names[i].mode;
+			return pkt_mode_ok(names[i].mode) ? names[i].mode : (uint8_t)PKT_MODE_NONE;
 	return PKT_MODE_NONE;
 }
 #endif
