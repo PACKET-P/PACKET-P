@@ -1,0 +1,457 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 1b41cec..7e01336 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -19,6 +19,7 @@
+ #include <stddef.h>
+ #include "config.h"
+ #include "aprs/ax25.h"
++#include "aprs/aprs_fmt.h"
+ #include "position/position.h"
+ 
+ // Destination: our registered tocall APRDF?, the sixth character the board's (board.toml aprs_tocall, passed in by the
+@@ -303,11 +304,15 @@ typedef struct {
+ 	uint32_t pos_ms;	// when the position was heard (heard_ms moves on with every packet; the position only with one)
+ 	uint16_t course, speed_kn;
+ 	uint16_t count;
++	int16_t alt_m;		// meters, from the position report, when has_alt
++	aprs_telem_t telem;	// the last telemetry report, when has_telem
+ 	char call[AX25_CALL_LEN + 4];	// with SSID
+ 	char sym_table, sym_code;
+ 	uint8_t type;		// aprs_type_t of the last packet
+ 	bool direct : 1;	// heard without a digipeater
+ 	bool has_pos : 1;
++	bool has_alt : 1;
++	bool has_telem : 1;
+ 	char text[24];		// comment / status (truncated)
+ } aprs_station_t;
+ 
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index c33fb72..c335a51 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1487,6 +1487,7 @@ void aprs_ax25_tick(uint32_t now_ms)
+ 	for (uint8_t i = 0; i < aprs_s.nst; i++) {
+ 		if (aprs_s.st[i].has_pos && now_ms - aprs_s.st[i].pos_ms >= STATION_POS_MS) {
+ 			aprs_s.st[i].has_pos = false;
++			aprs_s.st[i].has_alt = false;
+ 			expired = true;
+ 		}
+ 	}
+@@ -1623,6 +1624,12 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
+ 		s->sym_code = p->pos.sym_code;
+ 		s->course = p->pos.course;
+ 		s->speed_kn = p->pos.speed_kn;
++		s->has_alt = p->pos.alt_m != APRS_ALT_NONE && p->pos.alt_m >= INT16_MIN && p->pos.alt_m <= INT16_MAX;
++		s->alt_m = s->has_alt ? (int16_t)p->pos.alt_m : 0;
++	}
++	if (p->has_telem) {
++		s->has_telem = true;
++		s->telem = p->telem;
+ 	}
+ 	if (p->text != NULL && p->type != APRS_T_MESSAGE) {
+ 		size_t k = p->text_len < sizeof(s->text) - 1u ? p->text_len : sizeof(s->text) - 1u;
+diff --git a/core/aprs/aprs_fmt.c b/core/aprs/aprs_fmt.c
+index ef034dd..8c4e0da 100644
+--- a/core/aprs/aprs_fmt.c
++++ b/core/aprs/aprs_fmt.c
+@@ -571,6 +571,82 @@ static void parse_message(const char *s, size_t n, aprs_parsed_t *p)
+ 	}
+ }
+ 
++// "T#005,199,000,255,073,123,01100001": the sequence ("MIC" or digits), five 0-255 values, eight 0/1 bits. Extra
++// fields (a trailing comment) are ignored; anything out of range or short is no telemetry
++static bool parse_telemetry(const char *s, size_t n, aprs_telem_t *t)
++{
++	if (n < 3u || s[0] != 'T' || s[1] != '#') {
++		return false;
++	}
++	size_t i = 2;
++	uint32_t v = 0;
++	size_t digits = 0;
++	if (n >= 5u && s[2] == 'M' && s[3] == 'I' && s[4] == 'C') {
++		t->seq = APRS_TELEM_MIC;
++		i = 5;
++	} else {
++		for (; i < n && digit(s[i]); i++) {
++			v = v * 10u + (uint32_t)(s[i] - '0');
++			digits++;
++		}
++		if (digits == 0 || digits > 3u) {
++			return false;
++		}
++		t->seq = (uint16_t)v;
++	}
++	for (uint8_t k = 0; k < 5; k++) {
++		if (i >= n || s[i] != ',') {
++			return false;
++		}
++		i++;
++		v = 0;
++		digits = 0;
++		for (; i < n && digit(s[i]); i++) {
++			v = v * 10u + (uint32_t)(s[i] - '0');
++			digits++;
++		}
++		if (digits == 0 || digits > 3u || v > 255u) {
++			return false;
++		}
++		t->a[k] = (uint8_t)v;
++	}
++	if (i >= n || s[i] != ',') {
++		return false;
++	}
++	i++;
++	t->bits = 0;
++	for (uint8_t k = 0; k < 8; k++, i++) {
++		if (i >= n || (s[i] != '0' && s[i] != '1')) {
++			return false;
++		}
++		if (s[i] == '1') {
++			t->bits = (uint8_t)(t->bits | (1u << k));
++		}
++	}
++	return true;
++}
++
++// The Maidenhead locator to 6 characters; unsigned so there is no overflow east of 34.7 E
++void aprs_locator(int32_t lat_e7, int32_t lon_e7, char out[7])
++{
++	uint32_t lo = (uint32_t)lon_e7 + 1800000000u, la = (uint32_t)lat_e7 + 900000000u;
++	if (lo >= 3600000000u) {
++		lo = 3599999999u;
++	}
++	if (la >= 1800000000u) {
++		la = 1799999999u;
++	}
++	out[0] = (char)('A' + lo / 200000000u);
++	out[1] = (char)('A' + la / 100000000u);
++	lo %= 200000000u;
++	la %= 100000000u;
++	out[2] = (char)('0' + lo / 20000000u);
++	out[3] = (char)('0' + la / 10000000u);
++	out[4] = (char)('a' + (lo % 20000000u) * 24u / 20000000u);
++	out[5] = (char)('a' + (la % 10000000u) * 24u / 10000000u);
++	out[6] = '\0';
++}
++
+ bool aprs_parse(const ax25_addr_t *dst, const uint8_t *info, size_t n, aprs_parsed_t *p)
+ {
+ 	memset(p, 0, sizeof(*p));
+@@ -660,6 +736,7 @@ bool aprs_parse(const ax25_addr_t *dst, const uint8_t *info, size_t n, aprs_pars
+ 		break;
+ 	case 'T':
+ 		p->type = APRS_T_TELEMETRY;
++		p->has_telem = parse_telemetry(s, n, &p->telem);
+ 		break;
+ 	default:
+ 		break;
+diff --git a/core/aprs/aprs_fmt.h b/core/aprs/aprs_fmt.h
+index fab0751..c94bffd 100644
+--- a/core/aprs/aprs_fmt.h
++++ b/core/aprs/aprs_fmt.h
+@@ -57,8 +57,20 @@ typedef enum {
+ 	APRS_T_THIRD_PARTY, APRS_T_QUERY, APRS_T_WEATHER, APRS_T_TELEMETRY, APRS_T_OTHER,
+ } aprs_type_t;
+ 
++// A telemetry report "T#005,199,000,255,073,123,01100001": a sequence, five analog values 0-255 and eight digital bits
++// (bit 0 is the first one sent). The channel names, units and equations come in messages (PARM. UNIT. EQNS. BITS.)
++// and are not kept: the values are shown as sent
++typedef struct {
++	uint16_t seq;		// 0..999; APRS_TELEM_MIC for "MIC" (a Mic-E station's telemetry)
++	uint8_t a[5];
++	uint8_t bits;
++} aprs_telem_t;
++#define APRS_TELEM_MIC	0xFFFFu
++
+ typedef struct {
+ 	uint8_t type;		// aprs_type_t
++	bool has_telem;		// APRS_T_TELEMETRY and it parsed
++	aprs_telem_t telem;
+ 	bool has_pos;
+ 	aprs_pos_t pos;
+ 	bool messaging;		// the station takes messages ('=' / '@' / Mic-E message capable)
+@@ -78,6 +90,9 @@ bool aprs_parse(const ax25_addr_t *dst, const uint8_t *info, size_t n, aprs_pars
+ 
+ // --- Geometry ---
+ 
++// The Maidenhead locator to 6 characters ("IO91wm") of a position in 1e-7 degrees
++void aprs_locator(int32_t lat_e7, int32_t lon_e7, char out[7]);
++
+ // Great circle distance in meters and initial bearing in degrees (0..359) from a to b
+ uint32_t aprs_distance_m(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2);
+ uint16_t aprs_bearing_deg(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2);
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index de146e1..f4b0dad 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1237,6 +1237,26 @@ msgctxt "LABEL_SPEED"
+ msgid "Speed"
+ msgstr "Velocidad"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_ALTITUDE"
++msgid "Altitude"
++msgstr "Altitud"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_LOCATOR"
++msgid "Locator"
++msgstr "Localizador"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_TELEM_ANALOG"
++msgid "Analog"
++msgstr "Analógico"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_TELEM_DIGITAL"
++msgid "Digital"
++msgstr "Digital"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index b7dbee8..9e48953 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1237,6 +1237,26 @@ msgctxt "LABEL_SPEED"
+ msgid "Speed"
+ msgstr "Vitesse"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_ALTITUDE"
++msgid "Altitude"
++msgstr "Altitude"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_LOCATOR"
++msgid "Locator"
++msgstr "Locator"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_TELEM_ANALOG"
++msgid "Analog"
++msgstr "Analogique"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_TELEM_DIGITAL"
++msgid "Digital"
++msgstr "Numérique"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index f08c433..22eaa4d 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1237,6 +1237,26 @@ msgctxt "LABEL_SPEED"
+ msgid "Speed"
+ msgstr "Velocità"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_ALTITUDE"
++msgid "Altitude"
++msgstr "Altitudine"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_LOCATOR"
++msgid "Locator"
++msgstr "Locatore"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_TELEM_ANALOG"
++msgid "Analog"
++msgstr "Analogico"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_TELEM_DIGITAL"
++msgid "Digital"
++msgstr "Digitale"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index e3a5343..c7d4ee2 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1239,6 +1239,26 @@ msgctxt "LABEL_SPEED"
+ msgid "Speed"
+ msgstr "速度"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_ALTITUDE"
++msgid "Altitude"
++msgstr "海拔"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_LOCATOR"
++msgid "Locator"
++msgstr "网格定位"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_TELEM_ANALOG"
++msgid "Analog"
++msgstr "模拟量"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_TELEM_DIGITAL"
++msgid "Digital"
++msgstr "数字量"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index b4007ec..d01e5e5 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -759,7 +759,8 @@ const ui_scr_def_t ui_aprs_heard_screen = {
+ };
+ 
+ #if CONFIG_APRS_RX
+-enum { ST_MESSAGE, ST_RANGE, ST_HEARD, ST_PATH, ST_POS_AGE, ST_SPEED, ST_COURSE, ST_SYMBOL, ST_TEXT, ST_PACKETS, ST_COUNT };
++enum { ST_MESSAGE, ST_RANGE, ST_LOCATOR, ST_ALT, ST_HEARD, ST_PATH, ST_POS_AGE, ST_SPEED, ST_COURSE, ST_SYMBOL, ST_TEXT,
++       ST_TELEM_A, ST_TELEM_D, ST_PACKETS, ST_COUNT };
+ 
+ // Resolve the rows to show from one station copy in one pass. Each row draw looks the station up again, so no copy
+ // of the engine's station table lives in the UI between draws.
+@@ -769,6 +770,9 @@ static uint8_t station_rows(const aprs_station_t *s, uint8_t shown[ST_COUNT], ui
+ 	uint8_t n = 0;
+ 	for (uint8_t row = 0; row < ST_COUNT; row++) {
+ 		if ((row == ST_RANGE && !range) ||
++		    (row == ST_LOCATOR && !s->has_pos) ||
++		    (row == ST_ALT && !(s->has_pos && s->has_alt)) ||
++		    ((row == ST_TELEM_A || row == ST_TELEM_D) && !s->has_telem) ||
+ 		    (row == ST_POS_AGE && (!s->has_pos || s->pos_ms == s->heard_ms)) ||
+ 		    (row == ST_SPEED && (!s->has_pos || s->speed_kn == 0xFFFFu)) ||
+ 		    (row == ST_COURSE && (!s->has_pos || s->course == 0xFFFFu)) ||
+@@ -818,6 +822,33 @@ static void station_item(uint16_t i, ui_item_t *it)
+ 			TEXT_ALT_NEXT "" TEXT_ALT_CLOSE);
+ 		sb_range(&b, m, deg);
+ 		break;
++	case ST_LOCATOR: {
++		char loc[7];
++		label = TR(APRS_LABEL_LOCATOR, "Locator");
++		aprs_locator(s.lat, s.lon, loc);
++		sb_str(&b, loc);
++		break;
++	}
++	case ST_ALT:
++		label = TR(APRS_LABEL_ALTITUDE, "Altitude");
++		if (s.alt_m < 0)
++			sb_chr(&b, '-');
++		sb_u32(&b, (uint32_t)(s.alt_m < 0 ? -(int32_t)s.alt_m : (int32_t)s.alt_m), 1);
++		sb_str(&b, " m");
++		break;
++	case ST_TELEM_A:
++		label = TR(APRS_LABEL_TELEM_ANALOG, "Analog");
++		for (uint8_t k = 0; k < 5; k++) {
++			if (k)
++				sb_chr(&b, ' ');
++			sb_u32(&b, s.telem.a[k], 1);
++		}
++		break;
++	case ST_TELEM_D:
++		label = TR(APRS_LABEL_TELEM_DIGITAL, "Digital");
++		for (uint8_t k = 0; k < 8; k++)
++			sb_chr(&b, (s.telem.bits >> k) & 1u ? '1' : '0');
++		break;
+ 	case ST_HEARD:
+ 		label = TR(APRS_TITLE_HEARD, "Heard");
+ 		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - s.heard_ms);
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 1503f6b..a4c1613 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2376,6 +2376,30 @@ static void test_radio_terminal_commands(void)
+ 	aprs_set_cfg(&c, now);
+ }
+ 
++// A heard station keeps its altitude and its last telemetry report (the Heard > station page shows them with the
++// locator); a position without an altitude clears the altitude, and telemetry from another station isn't mixed in
++static void test_station_details(void)
++{
++	reset();
++	aprs_set_test_call("Q1TST");
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = 3;
++	radio_sm_init(&sm, now);
++	run(1000);
++	aprs_station_t s;
++	rx_line("Q1ABC-9>APZTST:=4903.50N/07201.75W>088/036/A=003281Mobile");
++	CHECK(aprs_station_find("Q1ABC-9", &s) && s.has_pos && s.has_alt && s.alt_m == 1000 && !s.has_telem);
++	rx_line("Q1ABC-9>APZTST:T#007,001,002,003,004,255,10000001");
++	CHECK(aprs_station_find("Q1ABC-9", &s) && s.has_telem && s.telem.seq == 7 && s.telem.a[0] == 1 &&
++	      s.telem.a[4] == 255 && s.telem.bits == 0x81 && s.has_pos && s.has_alt);	// the position stays
++	rx_line("Q1DEF>APZTST:T#008,9,9,9,9,9,00000000");
++	CHECK(aprs_station_find("Q1ABC-9", &s) && s.telem.seq == 7);
++	rx_line("Q1ABC-9>APZTST:T#abc");		// not telemetry: the last one stays
++	CHECK(aprs_station_find("Q1ABC-9", &s) && s.has_telem && s.telem.seq == 7);
++	rx_line("Q1ABC-9>APZTST:=4903.50N/07201.75W>no altitude here");
++	CHECK(aprs_station_find("Q1ABC-9", &s) && s.has_pos && !s.has_alt && s.has_telem);	// the altitude goes, telemetry stays
++}
++
+ static void test_msg_recent(void)
+ {
+ 	reset();
+@@ -4589,6 +4613,7 @@ int main(void)
+ 	test_packet_qpsk_diag();
+ #endif
+ 	test_packet_stations();
++	test_station_details();
+ #if CONFIG_PKT
+ 	test_power_off_disc();
+ #endif
+diff --git a/tests/host/aprsTest.c b/tests/host/aprsTest.c
+index 97c5278..7ea7eba 100644
+--- a/tests/host/aprsTest.c
++++ b/tests/host/aprsTest.c
+@@ -422,6 +422,36 @@ static void test_position_parse(void)
+ // Destination: digits 3 3 2 5 6 4; message bits 1 1 1 (standard: P-Y), north (P-Y), longitude offset (P-Y), west (P-Y)
+ // -> "SSRUVT". Information: '`', lon 112 - 100 = 12 + 28 = '(', minutes 7 + 88 = '_', hundredths 74 + 28 = 'f',
+ // speed tens 2 + 80 + 28 = 'n', units 0 x 10 + course hundreds 2 + 4 + 28 = '"', course 51 + 28 = 'O', 'j', '/'
++static void test_telemetry_and_locator(void)
++{
++	aprs_parsed_t p;
++	ax25_addr_t dst = addr("APRS");
++	const char *s = "T#005,199,000,255,073,123,01100001";
++	CHECK(aprs_parse(&dst, (const uint8_t *)s, strlen(s), &p) && p.type == APRS_T_TELEMETRY && p.has_telem, "telemetry");
++	CHECK(p.telem.seq == 5 && p.telem.a[0] == 199 && p.telem.a[1] == 0 && p.telem.a[2] == 255 && p.telem.a[3] == 73 &&
++	      p.telem.a[4] == 123 && p.telem.bits == 0x86, "telemetry values %u %u %02x", p.telem.seq, p.telem.a[0],
++	      p.telem.bits);
++	s = "T#MIC,1,2,3,4,5,11111111 a comment";
++	CHECK(aprs_parse(&dst, (const uint8_t *)s, strlen(s), &p) && p.has_telem && p.telem.seq == APRS_TELEM_MIC &&
++	      p.telem.bits == 0xFF, "mic telemetry");
++	const char *bad[] = { "T#005,199,000", "T#005,199,000,256,073,123,01100001", "T#,1,2,3,4,5,00000000",
++			      "T#005,1,2,3,4,5,0110000", "T#005,1,2,3,4,5,01100002", "T#1234,1,2,3,4,5,00000000", "T5,1,2,3,4,5,0" };
++	for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
++		CHECK(aprs_parse(&dst, (const uint8_t *)bad[i], strlen(bad[i]), &p) && p.type == APRS_T_TELEMETRY && !p.has_telem,
++		      "telemetry refused: %s", bad[i]);
++	}
++	// the locator: Greenwich IO91xl, Sydney QF56od, and the edges
++	char loc[7];
++	aprs_locator(514778000, -14000, loc);
++	CHECK(strcmp(loc, "IO91xl") == 0, "Greenwich %s", loc);
++	aprs_locator(-338700000, 1512100000, loc);
++	CHECK(strcmp(loc, "QF56od") == 0, "Sydney %s", loc);
++	aprs_locator(900000000, 1800000000, loc);
++	CHECK(strcmp(loc, "RR99xx") == 0, "north-east edge %s", loc);
++	aprs_locator(-900000000, -1800000000, loc);
++	CHECK(strcmp(loc, "AA00aa") == 0, "south-west edge %s", loc);
++}
++
+ static void test_mice(void)
+ {
+ 	aprs_parsed_t p;
+@@ -1540,6 +1570,7 @@ int main(int argc, char **argv)
+ 	test_afsk();
+ 	test_position_build();
+ 	test_position_parse();
++	test_telemetry_and_locator();
+ 	test_mice();
+ 	test_messages();
+ 	test_compressed_cs();
