@@ -1,0 +1,22 @@
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index c33fb72..e6d6bc6 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -2951,13 +2951,13 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+ 	// callsign) apply as to our own packets; a burst of HOST_BURST, then one per HOST_REFILL_MS
+ 	bool ch = false;
+ #if CONFIG_PKT
+-	// On a PACKET channel the radio is the host's TNC: any AX.25 frame (connected mode too), our callsign as the
+-	// source, no rate limit beyond the queue's room; on the channel's frequency, which must be one we may use
++	// On a PACKET channel the radio is the host's TNC: any AX.25 frame (connected mode too) from any source
++	// callsign (a TNC does not police the source; the operator answers for it), no rate limit beyond the queue's
++	// room; on the channel's frequency, which must be one we may use
+ 	ch = aprs_s.ch_pkt;
+ 	if (ch) {
+ 		ok = ax25_decode_any(frame, n, &f) && APRS_KISS_LIVE() && aprs_s.me_ok &&
+-		     strcmp(f.src.call, aprs_s.me.call) == 0 && aprs_amateur_hz(aprs_s.ch_tx_hz) &&
+-		     band_tx(aprs_s.ch_tx_hz) && queue_raw(K_HOST, frame, n);
++		     aprs_amateur_hz(aprs_s.ch_tx_hz) && band_tx(aprs_s.ch_tx_hz) && queue_raw(K_HOST, frame, n);
+ 	}
+ #endif
+ 	if (!ch) {
