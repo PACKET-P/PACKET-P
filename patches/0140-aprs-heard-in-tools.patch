@@ -63,7 +63,7 @@ index c7d4ee2..4acf54b 100644
  msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
  msgid "Send APRS Beacon"
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index 8c97e57..5879d77 100644
+index 8c97e57..2da58e1 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
 @@ -1268,6 +1268,10 @@ static bool aprs_home_key(const input_event_t *ev)
@@ -71,7 +71,7 @@ index 8c97e57..5879d77 100644
  		return true;
  	}
 +	if (ev->action == ACT_CONTEXT && press) {
-+		(void)ui_aprs_open_last_heard();	// # is the last station heard here: its beacon, and Message to it
++		ui_aprs_open_heard();	// # is the list of stations heard here; OK on one shows its beacon, with Message
 +		return true;
 +	}
  	if (is_nav(ev) || digit_of(ev) >= 0 || ev->action == ACT_CONTEXT || ev->action == ACT_USER_1 ||
@@ -83,13 +83,13 @@ index 8c97e57..5879d77 100644
  			entry_commit();		// # tunes the typed frequency, like OK
 +#if CONFIG_APRS_RX
 +		else if (view->aprs_scan == RADIO_ASCAN_APRS || view->aprs_scan == RADIO_ASCAN_FM)
-+			(void)ui_aprs_open_last_heard();	// APRS Scan: the newest station heard (aprs.md 9.3)
++			ui_aprs_open_heard();	// APRS Scan: the stations heard (aprs.md 9.3)
 +#endif
  		else if (ui_st.scanning)
  			ui_push(SCR_SCAN, 0);	// skip / stay / always skip (task-flows.md 11)
  		else if (!CONFIG_PKT)
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index cbddacf..d846853 100644
+index cbddacf..dffcfd0 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -102,8 +102,8 @@ static const uint8_t rows[] = {
@@ -103,23 +103,15 @@ index cbddacf..d846853 100644
  #endif
  #if CONFIG_APRS_RX
  	AP_MUTE,	// after Stations heard: the rows above keep their digits
-@@ -927,6 +927,21 @@ const ui_scr_def_t ui_aprs_station_screen = {
+@@ -927,6 +927,13 @@ const ui_scr_def_t ui_aprs_station_screen = {
  	.count = station_count, .item = station_item, .select = station_select, .title = station_title,
  };
  
-+// The newest station heard, its page open (Message first): # on Home in APRS mode or APRS Scan. Nothing heard says so
-+bool ui_aprs_open_last_heard(void)
++// The Heard list, newest first (OK opens a station: its beacon, and Message): # on Home in APRS mode or APRS Scan. An
++// empty list says "Nothing heard yet" itself
++void ui_aprs_open_heard(void)
 +{
-+#if CONFIG_APRS_RX
-+	aprs_station_t s;
-+	if (ui_svc_aprs_station(0, &s)) {
-+		str_copy(station_call, sizeof station_call, s.call);
-+		ui_push(SCR_APRS_STATION, 0);
-+		return true;
-+	}
-+#endif
-+	ui_toast(TR(APRS_EMPTY_NOTHING_HEARD, "Nothing heard yet"));
-+	return false;
++	ui_push(SCR_APRS_HEARD, 0);
 +}
 +
  const char *ui_aprs_hold_why(void)
@@ -186,22 +178,22 @@ index be7373e..c273a34 100644
  #endif
  	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
 diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
-index 59352bf..fc66dda 100644
+index 59352bf..b3e9cce 100644
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
 @@ -166,6 +166,7 @@ bool ui_aprs_refuse(void);
  // APRS mode's Home in place of the channel's, and why a change is refused (the hold's reason; ui_aprs.c)
  void ui_aprs_mode_draw(void);
  const char *ui_aprs_hold_why(void);
-+bool ui_aprs_open_last_heard(void);	// # in APRS mode / APRS Scan: the newest station heard, or a toast
++void ui_aprs_open_heard(void);		// # in APRS mode / APRS Scan: the Heard list
  // "Not listening: APRS mode off" where an APRS reply would go unheard (Compose, Messages, the APRS page), else NULL
  const char *ui_aprs_listen_warning(void);
  // Send the position now, with the toast that says it went or why not (the APRS page's former row; with the packet
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index c44fafd..f242f8f 100644
+index c44fafd..cc4c056 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -846,21 +846,26 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
+@@ -846,21 +846,27 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
  MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail expect:shows=Packet_Terminal \
  	expect:shows=APRS_Messages expect:shows=APRS_Chat 2 expect:screen=packet-mail back 3 expect:screen=packet-terminal \
  	back 4 expect:screen=messages back 5 expect:screen=chat back \
@@ -219,7 +211,7 @@ index c44fafd..f242f8f 100644
  	9 wait:2000 expect:shows=Off back ok 9 2 2 expect:shows=Terminal back back back \
 -	quick 9 wait:2000 expect:shows=Hold 9 wait:2000 expect:shows=Scan 9 wait:2000 expect:shows=Off
 +	quick 9 wait:2000 expect:shows=Hold 9 wait:2000 expect:shows=Scan back \
-+	ctx expect:screen=aprs-station expect:shows=Q4WABC-15 back quick 9 wait:2000 expect:shows=Off
++	ctx expect:screen=aprs-heard ok expect:screen=aprs-station back back quick 9 wait:2000 expect:shows=Off
  # The packet build's side key functions (TODO 17): each opens its screen from Home, once (pressed again on it: no
  # second copy); APRS mode Off <-> Hold; Frames with no station: its settings
  SIDEKEY_STEPS := termkey expect:screen=packet-terminal termkey back expect:screen=home \
@@ -227,7 +219,8 @@ index c44fafd..f242f8f 100644
  	pmonkey expect:screen=packet-monitor back frameskey expect:screen=wps-settings back \
 -	beaconkey expect:screen=home aprskey quick expect:shows=Hold back aprskey quick expect:shows=Off back \
 +	beaconkey expect:screen=home aprskey quick expect:shows=Hold back \
-+	ctx expect:screen=aprs-station expect:shows=Q4WABC-15 expect:shows=Message back expect:screen=home \
++	ctx expect:screen=aprs-heard expect:shows=Q4WABC-15 ok expect:screen=aprs-station expect:shows=Message \
++	back back expect:screen=home \
 +	aprskey quick expect:shows=Off back \
  	chatkey expect:screen=chat back
  # Settings > Packet > Default mode steps through every mode in order, and back (a step by value went 9600CI -> 9600GI
