@@ -137,9 +137,10 @@ docs/CONNECTED-PACKET-PLAN.md "The user's list"). Add items below.
     limit): a KISS client may send frames from any callsign (a TNC does not police the source; the licensee is
     responsible). Still to check the digipeater, iGate and APRS chat rules that rely on it (own-message
     drop in docs/APRS-CHAT-PLAN.md).
-23. **The APRS callsign comes from the radio's callsign** (user, 2026-12-15). Today `aprs.call` is the first word of
+23. *(done, patch 0137, branch kiss-any-callsign)* **The APRS callsign comes from the radio's callsign** (user, 2026-12-15). Today `aprs.call` is the first word of
     the radio name (the debug link's RAM-only test call, else Settings > My radio's radio name, else the codeplug's
-    radio name; docs/spec/aprs.md 98) and the APRS settings point the user at QDMR. Make the radio's own callsign the
+    radio name; docs/spec/aprs.md 98) and the APRS settings point the user at QDMR. Found: it already is the radio name (aprs_ax25_identity), set in Settings > Callsign & name; only the "no callsign"
+    text wrongly said qdmr, now fixed (0137), as is aprs.md 3. The original ask was: make the radio's own callsign the
     one source, so a user sets it in one place (the radio's menu) and APRS, Packet and KISS all follow it, and the
     debug link's `aprs call` is no longer the only quick way to change it.
 
