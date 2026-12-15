@@ -27,7 +27,7 @@ index 1b41cec..7e01336 100644
  } aprs_station_t;
  
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index c33fb72..c335a51 100644
+index c33fb72..5d51f41 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
 @@ -1487,6 +1487,7 @@ void aprs_ax25_tick(uint32_t now_ms)
@@ -38,6 +38,15 @@ index c33fb72..c335a51 100644
  			expired = true;
  		}
  	}
+@@ -1539,7 +1540,7 @@ static void addr_text(const ax25_addr_t *x, char *out)
+ 	ax25_addr_format(x, false, out);
+ }
+ 
+-_Static_assert(sizeof(aprs_station_t) <= 60u, "aprs_station_t has padding again");
++_Static_assert(sizeof(aprs_station_t) <= 70u, "aprs_station_t has padding again");	// 60 + altitude and telemetry (10)
+ 
+ static aprs_station_t *station_find(const char *call)
+ {
 @@ -1623,6 +1624,12 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
  		s->sym_code = p->pos.sym_code;
  		s->course = p->pos.course;
