@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 1b41cec..7e01336 100644
+index 1b41cec..8b41976 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -19,6 +19,7 @@
@@ -10,11 +10,14 @@ index 1b41cec..7e01336 100644
  #include "position/position.h"
  
  // Destination: our registered tocall APRDF?, the sixth character the board's (board.toml aprs_tocall, passed in by the
-@@ -303,11 +304,15 @@ typedef struct {
+@@ -300,14 +301,18 @@ typedef struct {
+ typedef struct {
+ 	uint32_t heard_ms;
+ 	int32_t lat, lon;
++	int32_t alt_m;		// meters, from the position report, when has_alt
  	uint32_t pos_ms;	// when the position was heard (heard_ms moves on with every packet; the position only with one)
  	uint16_t course, speed_kn;
  	uint16_t count;
-+	int16_t alt_m;		// meters, from the position report, when has_alt
 +	aprs_telem_t telem;	// the last telemetry report, when has_telem
  	char call[AX25_CALL_LEN + 4];	// with SSID
  	char sym_table, sym_code;
@@ -27,7 +30,7 @@ index 1b41cec..7e01336 100644
  } aprs_station_t;
  
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index c33fb72..5d51f41 100644
+index c33fb72..39315b1 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
 @@ -1487,6 +1487,7 @@ void aprs_ax25_tick(uint32_t now_ms)
@@ -43,7 +46,7 @@ index c33fb72..5d51f41 100644
  }
  
 -_Static_assert(sizeof(aprs_station_t) <= 60u, "aprs_station_t has padding again");
-+_Static_assert(sizeof(aprs_station_t) <= 70u, "aprs_station_t has padding again");	// 60 + altitude and telemetry (10)
++_Static_assert(sizeof(aprs_station_t) <= 72u, "aprs_station_t has padding again");	// 60 + altitude and telemetry (12)
  
  static aprs_station_t *station_find(const char *call)
  {
@@ -51,8 +54,8 @@ index c33fb72..5d51f41 100644
  		s->sym_code = p->pos.sym_code;
  		s->course = p->pos.course;
  		s->speed_kn = p->pos.speed_kn;
-+		s->has_alt = p->pos.alt_m != APRS_ALT_NONE && p->pos.alt_m >= INT16_MIN && p->pos.alt_m <= INT16_MAX;
-+		s->alt_m = s->has_alt ? (int16_t)p->pos.alt_m : 0;
++		s->has_alt = p->pos.alt_m != APRS_ALT_NONE;
++		s->alt_m = s->has_alt ? p->pos.alt_m : 0;
 +	}
 +	if (p->has_telem) {
 +		s->has_telem = true;
@@ -315,7 +318,7 @@ index e3a5343..c7d4ee2 100644
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index b4007ec..d01e5e5 100644
+index b4007ec..cbddacf 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -759,7 +759,8 @@ const ui_scr_def_t ui_aprs_heard_screen = {
@@ -353,7 +356,7 @@ index b4007ec..d01e5e5 100644
 +		label = TR(APRS_LABEL_ALTITUDE, "Altitude");
 +		if (s.alt_m < 0)
 +			sb_chr(&b, '-');
-+		sb_u32(&b, (uint32_t)(s.alt_m < 0 ? -(int32_t)s.alt_m : (int32_t)s.alt_m), 1);
++		sb_u32(&b, (uint32_t)(s.alt_m < 0 ? -s.alt_m : s.alt_m), 1);
 +		sb_str(&b, " m");
 +		break;
 +	case ST_TELEM_A:
