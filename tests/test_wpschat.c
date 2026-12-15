@@ -152,7 +152,7 @@ int main(void)
 
 	// One that comes late (a slow path): notified as late, and put in time order, not at the end
 	f.notes = 0;
-	const char *slow = "{\"t\":\"m\",\"fc\":\"M8ABC\",\"tc\":\"T3EST\",\"m\":\"Sent first\",\"ts\":1796939475}\r";
+	const char *slow = "{\"t\":\"m\",\"fc\":\"M8ABC\",\"tc\":\"T3EST\",\"m\":\"Sent first\",\"ts\":1796939460}\r";	// 36 s before the newest: past the leeway
 	pkt_wchat_rx(&w, (const uint8_t *)slow, strlen(slow), now += 100);
 	n = pkt_wchat_history(&w, dm, h, 8);
 	CHECK(f.notes == 1 && n == 5);
@@ -161,6 +161,22 @@ int main(void)
 		CHECK(h[0]->ts_ms <= h[1]->ts_ms && h[1]->ts_ms <= h[2]->ts_ms && h[3]->ts_ms <= h[4]->ts_ms);
 		CHECK(strcmp(h[4]->text, "Hi Alfred :)") == 0);	// ours, the newest, still last
 	}
+	pkt_wchat_read(&w, dm);
+
+	// Clocks differ (PKT_WCHAT_LEEWAY_MS, 30 s): one stamped 31 s before the newest (496) is past it, late and put in
+	// order (after the 460 one, before the 476 ones); then one stamped 16 s before the newest is inside it: it stays
+	// where it came, last, and is not notified as late
+	f.notes = 0;
+	const char *edge = "{\"t\":\"m\",\"fc\":\"M8ABC\",\"tc\":\"T3EST\",\"m\":\"Edge\",\"ts\":1796939465}\r";
+	pkt_wchat_rx(&w, (const uint8_t *)edge, strlen(edge), now += 100);
+	n = pkt_wchat_history(&w, dm, h, 8);
+	CHECK(n == 6 && strcmp(h[1]->text, "Edge") == 0 && (h[1]->flags & PKT_WCHAT_LATE) && f.notes == 1);
+	f.notes = 0;
+	const char *near = "{\"t\":\"m\",\"fc\":\"M8ABC\",\"tc\":\"T3EST\",\"m\":\"Near\",\"ts\":1796939480}\r";
+	pkt_wchat_rx(&w, (const uint8_t *)near, strlen(near), now += 100);
+	n = pkt_wchat_history(&w, dm, h, 8);
+	CHECK(n == 7 && strcmp(h[6]->text, "Near") == 0 && !(h[6]->flags & PKT_WCHAT_LATE) && f.notes == 1);
+	CHECK(strcmp(h[5]->text, "Hi Alfred :)") == 0);	// ours, 496, before it: the order they came
 	pkt_wchat_read(&w, dm);
 
 	// Subscribe: a new channel chat; unsubscribe: it goes, and from the baseline

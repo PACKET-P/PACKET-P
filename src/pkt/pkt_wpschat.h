@@ -27,6 +27,7 @@ extern "C" {
 #define PKT_WCHAT_ONLINE	16u
 #define PKT_WCHAT_NAME		24u
 #define PKT_WCHAT_NAMES		16u	// names WPS told us (he), for correspondents' chats made later
+#define PKT_WCHAT_LEEWAY_MS	30000	// clocks differ: a message stamped up to this much before another is not "earlier"
 #define PKT_WCHAT_SAVE_MS	600000u	// the baseline kept at most this often while it changes
 #define PKT_WCHAT_NONE		0xFFu
 

@@ -220,7 +220,8 @@ static pkt_wchat_msg_t *add_msg(pkt_wchat_t *w, uint8_t chat, int64_t ts_ms, con
 uint8_t pkt_wchat_history(const pkt_wchat_t *w, uint8_t chat, const pkt_wchat_msg_t **out, uint8_t max)
 {
 	// The chat's messages in time order (one that came late goes where its stamp puts it; the same stamp: the order
-	// they came), the newest max of them
+	// they came), the newest max of them. Senders' clocks differ, so a message goes before another only when its stamp
+	// is more than PKT_WCHAT_LEEWAY_MS earlier; within that the order they came stays
 	static const pkt_wchat_msg_t *all[PKT_WCHAT_HIST];	// off the stack: the radio's UI task runs this
 	uint8_t total = 0;
 	for (uint8_t k = 0; k < w->hcount; k++) {
@@ -228,7 +229,7 @@ uint8_t pkt_wchat_history(const pkt_wchat_t *w, uint8_t chat, const pkt_wchat_ms
 		if (m->chat != chat)
 			continue;
 		uint8_t at = total++;
-		while (at > 0 && all[at - 1u]->ts_ms > m->ts_ms) {
+		while (at > 0 && all[at - 1u]->ts_ms - m->ts_ms > PKT_WCHAT_LEEWAY_MS) {
 			all[at] = all[at - 1u];
 			at--;
 		}
@@ -252,7 +253,7 @@ static void incoming(pkt_wchat_t *w, uint8_t chat, int64_t ts_ms, const char *fr
 			m->flags |= PKT_WCHAT_ACKED;	// WPS has it, as it sent it back
 		return;
 	}
-	bool late = !batch && ts_ms < w->chat[chat].last_ms;	// before add_msg moves last_ms
+	bool late = !batch && ts_ms + PKT_WCHAT_LEEWAY_MS < w->chat[chat].last_ms;	// before add_msg moves last_ms; clocks differ
 	static char shown[PKT_WCHAT_TEXT];	// off the stack: the radio's UI task runs this (one at a time)
 	(void)pkt_emoji_to_text(text, shown, sizeof shown);	// emoji as emoticons: the font has none
 	m = add_msg(w, chat, ts_ms, from, shown,
