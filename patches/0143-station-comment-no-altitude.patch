@@ -1,0 +1,41 @@
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index fa8b657..39cdbe2 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1632,8 +1632,22 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
+ 		s->telem = p->telem;
+ 	}
+ 	if (p->text != NULL && p->type != APRS_T_MESSAGE) {
+-		size_t k = p->text_len < sizeof(s->text) - 1u ? p->text_len : sizeof(s->text) - 1u;
+-		memcpy(s->text, p->text, k);
++		// The comment, without the altitude's "/A=000607" (feet: the station's page shows it as Altitude)
++		size_t k = 0;
++		for (size_t i = 0; i < p->text_len && k < sizeof(s->text) - 1u; i++) {
++			if (i + 9u <= p->text_len && p->text[i] == '/' && p->text[i + 1u] == 'A' && p->text[i + 2u] == '=') {
++				bool alt = true;
++				for (size_t j = 3; j < 9u; j++) {
++					char c = p->text[i + j];
++					alt = alt && ((c >= '0' && c <= '9') || (j == 3u && c == '-'));
++				}
++				if (alt) {
++					i += 8u;
++					continue;
++				}
++			}
++			s->text[k++] = p->text[i];
++		}
+ 		s->text[k] = '\0';
+ 	}
+ }
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index d908556..1da72f7 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2389,6 +2389,7 @@ static void test_station_details(void)
+ 	aprs_station_t s;
+ 	rx_line("Q1ABC-9>APZTST:=4903.50N/07201.75W>088/036/A=003281Mobile");
+ 	CHECK(aprs_station_find("Q1ABC-9", &s) && s.has_pos && s.has_alt && s.alt_m == 1000 && !s.has_telem);
++	CHECK(strcmp(s.text, "Mobile") == 0);	// the comment without /A=003281
+ 	rx_line("Q1ABC-9>APZTST:T#007,001,002,003,004,255,10000001");
+ 	CHECK(aprs_station_find("Q1ABC-9", &s) && s.has_telem && s.telem.seq == 7 && s.telem.a[0] == 1 &&
+ 	      s.telem.a[4] == 255 && s.telem.bits == 0x81 && s.has_pos && s.has_alt);	// the position stays
