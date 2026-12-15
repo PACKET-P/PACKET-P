@@ -1,0 +1,82 @@
+diff --git a/core/ui/ui_whatspac.c b/core/ui/ui_whatspac.c
+index c584183..c02a84f 100644
+--- a/core/ui/ui_whatspac.c
++++ b/core/ui/ui_whatspac.c
+@@ -372,6 +372,8 @@ static void chat_wrap(const font_t *f, int w)
+ 	}
+ }
+ 
++static bool chat_follow;		// the chat is at its newest line: a new message scrolls in (as the APRS Chat's)
++
+ static void chat_draw(void)
+ {
+ 	const ui_layout_t *L = &ui_layout;
+@@ -408,8 +410,11 @@ static void chat_draw(void)
+ 	}
+ 	ui_frame_t *fr = ui_frame();
+ 	uint16_t max_top = (uint16_t)(nlines > rows_fit ? nlines - rows_fit : 0);
+-	if (fr->top > max_top)
+-		fr->top = max_top;	// 0xFFFF on entry: the newest
++	if (fr->top == 0xFFFFu)
++		chat_follow = true;	// entry, a step to another chat, a line we sent: the newest
++	if (chat_follow || fr->top > max_top)
++		fr->top = max_top;	// at the bottom, new lines scroll in; scrolled up, the view stays where it is
++	chat_follow = fr->top == max_top;	// back at the bottom follows again
+ 	bool colors = ui_station_colors();
+ 	for (uint16_t r = fr->top; r < nlines && r < fr->top + (uint16_t)rows_fit; r++) {
+ 		int ly = y + (r - fr->top) * f->h;
+@@ -501,6 +506,8 @@ static bool chat_key(const input_event_t *ev)
+ 		ui_frame_t *fr = ui_frame();
+ 		int t = (fr->top == 0xFFFFu ? 0x7FFF : fr->top) + dir;
+ 		fr->top = (uint16_t)(t < 0 ? 0 : t);	// chat_draw clamps it to the last page
++		if (dir < 0)
++			chat_follow = false;	// scrolled up: new messages don't pull the view down; Down to the bottom follows
+ 		ui_dirty();
+ 		return true;
+ 	}
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index c44fafd..9fbabf4 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -883,6 +883,11 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \
+ WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=Frames_from_M7DEF \
+ 	expect:shows=on_air_tonight ctx expect:screen=wps-chat expect:shows=on_air_tonight \
+ 	pkt:wpslate expect:shows=Earlier_message_from_M7DEF expect:shows=Hi_Matt back expect:screen=wps
++# Frames' chat follows the newest message while at the bottom, and stays put once scrolled up (Up three lines): a
++# message that comes in meanwhile is not scrolled to, and Down back to the bottom follows again
++WPS_FOLLOW_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsfill ctx expect:screen=wps-chat \
++	expect:shows=Filler_30 pkt:wpsnew0 expect:shows=Fresh_31 \
++	up up up pkt:wpsnew1 expect:hides=Fresh_32 expect:hides=Fresh_31 down down down down down down down expect:shows=Fresh_32
+ # Frames on a radio without Left / Right (map K: Up / Down and the channel knob, as the RT3S) at 160x128: the knob steps
+ # chats, Up / Down scroll
+ WPS_KNOB_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps ok expect:screen=wps-chat \
+@@ -901,6 +906,7 @@ run-packet-ui: uiSimPkt
+ 	done
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"
++	./uiSimPkt --geom 240x320 --map M --script "$(WPS_FOLLOW_STEPS)"
+ 	./uiSimPkt --geom 160x128 --map K --script "$(WPS_KNOB_STEPS)"
+ .PHONY: run-packet-ui
+ 
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 3404aee..71f4a41 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -4477,6 +4477,17 @@ static bool run_token(char *t, char *err, size_t len)
+ 			sw_feed("{\"t\":\"m\",\"fc\":\"M7DEF\",\"tc\":\"2E0SIP\",\"m\":\"Are you on air tonight?\",\"ts\":1796912000}\r");
+ 		if (strcmp(arg, "wpslate") == 0)	// one M7DEF sent before that, come late
+ 			sw_feed("{\"t\":\"m\",\"fc\":\"M7DEF\",\"tc\":\"2E0SIP\",\"m\":\"Hi Matt\",\"ts\":1796911900}\r");
++		if (strncmp(arg, "wpsfill", 7) == 0 || strncmp(arg, "wpsnew", 6) == 0) {	// wpsfill: 30 direct messages from M7DEF,
++									// more than a screen; wpsnewN: one more, stamped later
++			bool fill = arg[3] == 'f';
++			int first = fill ? 1 : 31 + atoi(arg + 6), last = fill ? 30 : first;
++			for (int i = first; i <= last; i++) {
++				char m[160];
++				snprintf(m, sizeof m, "{\"t\":\"m\",\"fc\":\"M7DEF\",\"tc\":\"2E0SIP\",\"m\":\"%s %d\",\"ts\":%d}\r",
++					 fill ? "Filler" : "Fresh", i, 1796912000 + i * 60);
++				sw_feed(m);
++			}
++		}
+ #endif
+ 		advance(200);
+ 		return true;
