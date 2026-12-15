@@ -1,5 +1,5 @@
 diff --git a/core/ui/ui_whatspac.c b/core/ui/ui_whatspac.c
-index c584183..b03ff90 100644
+index c584183..c02a84f 100644
 --- a/core/ui/ui_whatspac.c
 +++ b/core/ui/ui_whatspac.c
 @@ -372,6 +372,8 @@ static void chat_wrap(const font_t *f, int w)
@@ -25,6 +25,15 @@ index c584183..b03ff90 100644
  	bool colors = ui_station_colors();
  	for (uint16_t r = fr->top; r < nlines && r < fr->top + (uint16_t)rows_fit; r++) {
  		int ly = y + (r - fr->top) * f->h;
+@@ -501,6 +506,8 @@ static bool chat_key(const input_event_t *ev)
+ 		ui_frame_t *fr = ui_frame();
+ 		int t = (fr->top == 0xFFFFu ? 0x7FFF : fr->top) + dir;
+ 		fr->top = (uint16_t)(t < 0 ? 0 : t);	// chat_draw clamps it to the last page
++		if (dir < 0)
++			chat_follow = false;	// scrolled up: new messages don't pull the view down; Down to the bottom follows
+ 		ui_dirty();
+ 		return true;
+ 	}
 diff --git a/tests/host/Makefile b/tests/host/Makefile
 index c44fafd..9fbabf4 100644
 --- a/tests/host/Makefile
