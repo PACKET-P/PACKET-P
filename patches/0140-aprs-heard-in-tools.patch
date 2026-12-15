@@ -190,7 +190,7 @@ index 59352bf..b3e9cce 100644
  const char *ui_aprs_listen_warning(void);
  // Send the position now, with the toast that says it went or why not (the APRS page's former row; with the packet
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index c44fafd..cc4c056 100644
+index c44fafd..6332383 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
 @@ -846,21 +846,27 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
@@ -220,7 +220,7 @@ index c44fafd..cc4c056 100644
 -	beaconkey expect:screen=home aprskey quick expect:shows=Hold back aprskey quick expect:shows=Off back \
 +	beaconkey expect:screen=home aprskey quick expect:shows=Hold back \
 +	ctx expect:screen=aprs-heard expect:shows=Q4WABC-15 ok expect:screen=aprs-station expect:shows=Message \
-+	back back expect:screen=home \
++	back back expect:screen=aprs-mode \
 +	aprskey quick expect:shows=Off back \
  	chatkey expect:screen=chat back
  # Settings > Packet > Default mode steps through every mode in order, and back (a step by value went 9600CI -> 9600GI
