@@ -198,10 +198,10 @@ index 59352bf..fc66dda 100644
  const char *ui_aprs_listen_warning(void);
  // Send the position now, with the toast that says it went or why not (the APRS page's former row; with the packet
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index c44fafd..9a7668c 100644
+index c44fafd..f242f8f 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -846,22 +846,26 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
+@@ -846,21 +846,26 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
  MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail expect:shows=Packet_Terminal \
  	expect:shows=APRS_Messages expect:shows=APRS_Chat 2 expect:screen=packet-mail back 3 expect:screen=packet-terminal \
  	back 4 expect:screen=messages back 5 expect:screen=chat back \
@@ -225,10 +225,10 @@ index c44fafd..9a7668c 100644
  SIDEKEY_STEPS := termkey expect:screen=packet-terminal termkey back expect:screen=home \
  	mailkey expect:screen=packet-mail back msgskey expect:screen=messages back \
  	pmonkey expect:screen=packet-monitor back frameskey expect:screen=wps-settings back \
- 	beaconkey expect:screen=home aprskey quick expect:shows=Hold back aprskey quick expect:shows=Off back \
--	chatkey expect:screen=chat back
-+	chatkey expect:screen=chat back \
-+	aprskey ctx expect:screen=aprs-station expect:shows=Q4WABC-15 expect:shows=Message back expect:screen=home aprskey
+-	beaconkey expect:screen=home aprskey quick expect:shows=Hold back aprskey quick expect:shows=Off back \
++	beaconkey expect:screen=home aprskey quick expect:shows=Hold back \
++	ctx expect:screen=aprs-station expect:shows=Q4WABC-15 expect:shows=Message back expect:screen=home \
++	aprskey quick expect:shows=Off back \
+ 	chatkey expect:screen=chat back
  # Settings > Packet > Default mode steps through every mode in order, and back (a step by value went 9600CI -> 9600GI
  # -> 9600CI, the two 9600 modes only)
- PKT_MODE_STEPS := chpkt:2,3 down ok 9 2 expect:shows=9600CI \
