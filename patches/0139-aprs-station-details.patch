@@ -467,3 +467,114 @@ index 97c5278..7ea7eba 100644
  	test_mice();
  	test_messages();
  	test_compressed_cs();
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 3404aee..a983438 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -527,7 +527,7 @@ static struct {
+ 	bool message_read;
+ 	uint32_t message_ms;
+ 	bool evicted;
+-	bool no_speed, no_course, zero_motion, no_station_pos, same_age, empty_text, long_text;
++	bool no_speed, no_course, zero_motion, no_station_pos, same_age, empty_text, long_text, details;
+ 	bool reordered;		// a packet moves the second station to the front
+ 	bool no_pos;		// "aprs:nopos": no position of our own (no GPS fix, no fixed position)
+ 	bool listening;		// "aprs:listening": receive runs on the APRS frequency outside APRS mode (an FM channel
+@@ -927,6 +927,10 @@ bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out)
+ 	out->sym_table = i == 0 && !aprs_sim.empty_text ? '/' : 0;
+ 	out->sym_code = i == 0 ? '>' : 0;
+ 	out->count = 3;
++	out->has_alt = i == 0 && aprs_sim.details && !aprs_sim.no_station_pos;	// aprs:details: altitude and telemetry
++	out->alt_m = 310;
++	out->has_telem = i == 0 && aprs_sim.details;
++	out->telem = (aprs_telem_t){ .seq = 42, .a = { 199, 0, 255, 73, 123 }, .bits = 0x86 };
+ 	strcpy(out->text, aprs_sim.empty_text ? "" : aprs_sim.long_text ? "12345678901234567890123" :
+ 	       i == 0 ? "On the road" : "At home");
+ 	out->pos_ms = aprs_sim.same_age ? out->heard_ms : 0;	// the position heard at start, the packets since (heard_ms) without one
+@@ -940,6 +944,24 @@ bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out)
+ 	}
+ 	return false;
+ }
++// The Maidenhead locator: the sim has no aprs_fmt.c, so this is its aprs_locator again (test: aprsTest.c)
++void aprs_locator(int32_t lat_e7, int32_t lon_e7, char out[7])
++{
++	uint32_t lo = (uint32_t)lon_e7 + 1800000000u, la = (uint32_t)lat_e7 + 900000000u;
++	if (lo >= 3600000000u)
++		lo = 3599999999u;
++	if (la >= 1800000000u)
++		la = 1799999999u;
++	out[0] = (char)('A' + lo / 200000000u);
++	out[1] = (char)('A' + la / 100000000u);
++	lo %= 200000000u;
++	la %= 100000000u;
++	out[2] = (char)('0' + lo / 20000000u);
++	out[3] = (char)('0' + la / 10000000u);
++	out[4] = (char)('a' + (lo % 20000000u) * 24u / 20000000u);
++	out[5] = (char)('a' + (la % 10000000u) * 24u / 10000000u);
++	out[6] = '\0';
++}
+ // The engine's range for station 0 from our position (the sim has no aprs_fmt.c: the figures, not the math)
+ bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg)
+ {
+@@ -4564,6 +4586,7 @@ static bool run_token(char *t, char *err, size_t len)
+ 		aprs_sim.same_age = strcmp(arg, "sameage") == 0;
+ 		aprs_sim.empty_text = strcmp(arg, "emptytext") == 0;
+ 		aprs_sim.long_text = strcmp(arg, "longtext") == 0;
++		aprs_sim.details = strcmp(arg, "details") == 0;
+ 		if (strcmp(arg, "heard") == 0) {
+ 			ui_push(SCR_APRS_HEARD, 0);
+ 			advance(200);
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 3360ece..051add5 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2229,31 +2229,35 @@ static void heard_checks(void)
+ static void station_checks(void)
+ {
+ 	static const struct { const char *name, *script; } cases[] = {
+-		{ "position", "wait:600000 ok 6 8 up up up ok ok expect:screen=aprs-station expect:count=10 "
+-		  "down expect:shows=14.5_km_NE down expect:shows=1m down expect:shows=Direct "
++		{ "position", "wait:600000 ok 6 8 up up up ok ok expect:screen=aprs-station expect:count=11 "
++		  "down expect:shows=14.5_km_NE down expect:shows=EM83at down expect:shows=1m down expect:shows=Direct "
+ 		  "down expect:shows=10m down expect:shows=19_km/h down expect:shows=40 "
+ 		  "down expect:shows=/> down expect:shows=On_the_road down expect:focus=Packets expect:shows=3 "
+ 		  "ok expect:screen=aprs-station" },
+-		{ "no local position", "aprs:nopos ok 6 8 up up up ok ok expect:count=8 down expect:shows=Heard" },
+-		{ "no speed", "aprs:nospeed ok 6 8 up up up ok ok expect:count=7 down down down down expect:shows=/>" },
++		{ "no local position", "aprs:nopos ok 6 8 up up up ok ok expect:count=9 down expect:shows=EM83at down expect:shows=Heard" },
++		{ "altitude and telemetry", "wait:600000 aprs:details ok 6 8 up up up ok ok expect:count=14 "
++		  "down down expect:shows=EM83at down expect:shows=310_m "
++		  "down down down down down down down down expect:shows=199_0_255_73_123 "
++		  "down expect:shows=01100001 down expect:focus=Packets" },
++		{ "no speed", "aprs:nospeed ok 6 8 up up up ok ok expect:count=8 down down down down down expect:shows=/>" },
+ 		{ "no station position", "ok 6 8 up up up ok down ok expect:count=5 down down "
+ 		  "expect:shows=Via_digipeater down expect:shows=At_home down expect:shows=Packets" },
+-		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up ok ok expect:count=8 "
+-		  "down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
+-		{ "course unknown", "aprs:courseunknown ok 6 8 up up up ok ok expect:count=8 "
+-		  "down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
+-		{ "known zero motion", "aprs:zero ok 6 8 up up up ok ok expect:count=9 "
+-		  "down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
+-		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up ok ok expect:count=9 "
+-		  "down down expect:focus=Heard expect:shows=1m down expect:focus=Direct down expect:focus=Speed" },
++		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up ok ok expect:count=9 "
++		  "down down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
++		{ "course unknown", "aprs:courseunknown ok 6 8 up up up ok ok expect:count=9 "
++		  "down down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
++		{ "known zero motion", "aprs:zero ok 6 8 up up up ok ok expect:count=10 "
++		  "down down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
++		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up ok ok expect:count=10 "
++		  "down down down expect:focus=Heard expect:shows=1m down expect:focus=Direct down expect:focus=Speed" },
+ 		{ "position lost while open", "wait:600000 ok 6 8 up up up ok ok aprs:stationnopos down "
+ 		  "expect:count=6 expect:shows=Q4WABC-15 expect:focus=Heard expect:hides=km "
+ 		  "down expect:focus=Direct down expect:focus=Symbol" },
+-		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up ok ok expect:count=7 "
++		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up ok ok expect:count=8 "
+ 		  "up expect:focus=Packets up expect:focus=Course" },
+ 		{ "retained text", "aprs:longtext ok 6 8 up up up ok ok up up "
+ 		  "expect:focus=12345678901234567890123" },
+-		{ "reordered detail", "ok 6 8 up up up ok ok aprs:reorder down expect:count=9 "
++		{ "reordered detail", "ok 6 8 up up up ok ok aprs:reorder down expect:count=10 "
+ 		  "expect:shows=Q4WABC-15 expect:shows=14.5_km_NE up ok expect:screen=compose expect:shows=Q4WABC-15" },
+ 		{ "evicted", "ok 6 8 up up up ok ok aprs:evict down expect:count=2 expect:shows=No_longer_in_list "
+ 		  "up ok expect:screen=compose expect:shows=Q4WABC-15" },
