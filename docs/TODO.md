@@ -129,6 +129,20 @@ docs/CONNECTED-PACKET-PLAN.md "The user's list"). Add items below.
     font (邮 "Mail", 终 "Terminal", and others: 链, 私, 早, 序; `tools/cjkfont.py` needs an outline font whose license
     allows embedding); "{Request acknowledgment|Request ack}" translated without its alternates (es, fr, it, zh); and
     spacing: fr ": put in order" (patch 0110) and zh "Chat: ". CI doesn't run the check, so none of it fails a build.
+22. *(done, patch 0136, branch kiss-any-callsign; not tried on a radio)* **Drop the matching-callsign limit on host (KISS) frames** (user, 2026-12-15). On a PACKET channel
+    `aprs_host_frame()` accepts a host frame only if its source base callsign (any SSID) equals the radio's own
+    (`strcmp(f.src.call, aprs_s.me.call)`); anything else is counted in `aprs.host_dropped` and never sent. Found when
+    frames-ota connected through the radio as G0ABC while the radio was M9RLD-1: every frame was dropped and nothing
+    went on air. Patch 0136 removes the rule on PACKET channels only (the APRS channel's host path keeps it, with its rate
+    limit): a KISS client may send frames from any callsign (a TNC does not police the source; the licensee is
+    responsible). Still to check the digipeater, iGate and APRS chat rules that rely on it (own-message
+    drop in docs/APRS-CHAT-PLAN.md).
+23. *(done, patch 0137, branch kiss-any-callsign)* **The APRS callsign comes from the radio's callsign** (user, 2026-12-15). Today `aprs.call` is the first word of
+    the radio name (the debug link's RAM-only test call, else Settings > My radio's radio name, else the codeplug's
+    radio name; docs/spec/aprs.md 98) and the APRS settings point the user at QDMR. Found: it already is the radio name (aprs_ax25_identity), set in Settings > Callsign & name; only the "no callsign"
+    text wrongly said qdmr, now fixed (0137), as is aprs.md 3. The original ask was: make the radio's own callsign the
+    one source, so a user sets it in one place (the radio's menu) and APRS, Packet and KISS all follow it, and the
+    debug link's `aprs call` is no longer the only quick way to change it.
 
 Patch 0039 notes (the main menu has changed since: patch 0113, docs/WHATSPAC-PLAN.md). Main menu then: 1-5 as before, 6 APRS, 7 Packet, 8 Tools, 9 Settings; Tools keeps its numbers apart from APRS
 (gone) and Satellite (now 8). Green LED: the FM-path modes (3600QI, 1200AI, 1200A) from the FM squelch as before; the

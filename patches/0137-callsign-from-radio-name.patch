@@ -1,0 +1,99 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index de146e1..ff5071b 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -929,8 +929,8 @@ msgstr "Propio"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_WHY_NO_CALLSIGN"
+-msgid "Set your callsign (the radio name) in qdmr."
+-msgstr "Define tu indicativo (nombre de radio) en qdmr."
++msgid "Set your callsign in Settings > My Radio > Callsign & name."
++msgstr "Define tu indicativo en Ajustes > Mi radio > Indicativo y nombre."
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_WHY_NO_FREQUENCY"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index b7dbee8..420a11f 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -929,8 +929,8 @@ msgstr "Personnalisé"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_WHY_NO_CALLSIGN"
+-msgid "Set your callsign (the radio name) in qdmr."
+-msgstr "Régler indicat. qdmr"
++msgid "Set your callsign in Settings > My Radio > Callsign & name."
++msgstr "Régler l'indicatif: Réglages > Ma radio > Indicatif et nom."
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_WHY_NO_FREQUENCY"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index f08c433..423b063 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -929,8 +929,8 @@ msgstr "Personal."
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_WHY_NO_CALLSIGN"
+-msgid "Set your callsign (the radio name) in qdmr."
+-msgstr "Imposta il nominativo (il nome radio) in qdmr."
++msgid "Set your callsign in Settings > My Radio > Callsign & name."
++msgstr "Imposta il nominativo in Impostazioni > Mia radio > Nominativo e nome."
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_WHY_NO_FREQUENCY"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index e3a5343..6d09b9a 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -931,8 +931,8 @@ msgstr "自定义"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_WHY_NO_CALLSIGN"
+-msgid "Set your callsign (the radio name) in qdmr."
+-msgstr "请在 qdmr 中设置呼号（电台名）。"
++msgid "Set your callsign in Settings > My Radio > Callsign & name."
++msgstr "请在“设置 > 我的电台 > 呼号和名称”中设置呼号。"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_WHY_NO_FREQUENCY"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index b4007ec..b8d6b42 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -174,7 +174,7 @@ static bool rf_send(void)
+ static const char *why_text(uint8_t block)
+ {
+ 	switch (block) {
+-	case APRS_NO_CALL: return TR(APRS_WHY_NO_CALLSIGN, "Set your callsign (the radio name) in qdmr.");
++	case APRS_NO_CALL: return TR(APRS_WHY_NO_CALLSIGN, "Set your callsign in Settings > My Radio > Callsign & name.");
+ 	case APRS_NO_FREQ: return TR(APRS_WHY_NO_FREQUENCY, "No APRS frequency: pick a region.");
+ 	case APRS_NOT_AMATEUR: return TR(APRS_WHY_NOT_HAM_BAND, "Pick a frequency in a ham band this radio sends on.");
+ 	case APRS_NO_AFSK: return TR(APRS_WHY_NO_TONES, "No APRS tones on this radio; DMR positions work.");
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index abd1d4b..ff773b9 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -95,15 +95,17 @@ with the DMR backend alone.
+ 
+ - Transmit is off by default. Automatic beacons need Tools > APRS > Automatic beacons; "Send position now" works
+   without it.
+-- A callsign is required: the debug link's test call, else Settings > My radio's radio name, else the codeplug's
+-  radio name; its first word, upper case, 3-6 letters and digits with a digit after the first character, not N0CALL.
++- A callsign is required, and it is the radio's own: the debug link's test call, else the radio name (Settings >
++  My Radio > Callsign & name, also qdmr and the Codeplug Editor), else the codeplug's radio name; its first word,
++  upper case, 3-6 letters and digits with a digit after the first character (a letter O for the digit 0 fails), not
++  N0CALL.
+   Our SSID comes from the APRS settings (7 by default). No callsign: nothing goes out, the page says why.
+ - RF only on amateur frequencies: the APRS frequency must be in 144-148, 222-225, 420-450 or 902-928 MHz and in a
+   band the board transmits in; else the reason is "not amateur" and nothing is keyed.
+ - A hard minimum of 30 s between automatic beacons (`AUTO_MIN_S`), 10 s for any configuration
+   (`APRS_MIN_INTERVAL_FLOOR_S`), and "send now" pressed again within 5 s is ignored.
+-- Frames from the host (KISS) must carry our callsign (any SSID) as the source and are rate limited: a burst of 3,
+-  then one per 10 s.
++- Frames from the host (KISS) on the APRS channel must carry our callsign (any SSID) as the source and are rate
++  limited: a burst of 3, then one per 10 s. On a PACKET channel any source callsign is sent (patch 0136).
+ - CSMA before every RF transmission (section 6); our own PTT always wins (an APRS transmission is aborted, the
+   channel restored).
+ - iGate transmit (IS -> RF) only for messages to stations heard directly in the last 30 minutes (section 9.1).
