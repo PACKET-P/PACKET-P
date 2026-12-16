@@ -1,0 +1,109 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index b4d8ff5..dd39f1b 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1302,6 +1302,11 @@ msgctxt "APRS_DIGI_BODY_REPEATED"
+ msgid "Repeated "
+ msgstr "Repetidos "
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_HINT_LH"
++msgid "OK Menu  Back LH"
++msgstr "OK Menú  Atrás LH"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_MODE_HINT"
+ msgid "OK Menu  Hold Back stop"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 4baaaa1..15f9df6 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1302,6 +1302,11 @@ msgctxt "APRS_DIGI_BODY_REPEATED"
+ msgid "Repeated "
+ msgstr "Répétés "
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_HINT_LH"
++msgid "OK Menu  Back LH"
++msgstr "OK Menu  Retour LH"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_MODE_HINT"
+ msgid "OK Menu  Hold Back stop"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 169f35c..10d1ace 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1302,6 +1302,11 @@ msgctxt "APRS_DIGI_BODY_REPEATED"
+ msgid "Repeated "
+ msgstr "Ripetuti "
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_HINT_LH"
++msgid "OK Menu  Back LH"
++msgstr "OK Menu  Indietro LH"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_MODE_HINT"
+ msgid "OK Menu  Hold Back stop"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 27ef7ce..65aa96a 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1304,6 +1304,11 @@ msgctxt "APRS_DIGI_BODY_REPEATED"
+ msgid "Repeated "
+ msgstr "转发 "
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_MODE_HINT_LH"
++msgid "OK Menu  Back LH"
++msgstr "OK 菜单  返回 LH"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_MODE_HINT"
+ msgid "OK Menu  Hold Back stop"
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 9b8fe71..17d7a16 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2367,8 +2367,8 @@ static bool hold_key(const input_event_t *ev)
+ {
+ 	if (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG)
+ 		return false;
+-	if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && sp == 0) {
+-		ui_push(SCR_APRS_STOP, 0);
++	if (!CONFIG_PKT && ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && sp == 0) {
++		ui_push(SCR_APRS_STOP, 0);	// not in DM32-packet: Back is the Heard list, Quick tile 9 stops the mode
+ 		return true;
+ 	}
+ 	switch (ev->action) {
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index ece9022..7958c36 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -1068,7 +1068,11 @@ void ui_aprs_mode_draw(void)
+ 		y += f->h;
+ 	}
+ 	ui_draw_banner(&ui_st);
++#if CONFIG_PKT
++	ui_draw_bottom(&ui_st, TR(APRS_MODE_HINT_LH, "OK Menu  Back LH"));	// Back: the last heard list; no long Back
++#else
+ 	ui_draw_bottom(&ui_st, TR(APRS_MODE_HINT, "OK Menu  Hold Back stop"));
++#endif
+ }
+ 
+ // "Stop APRS mode?": long Back on its Home or in Chat. OK turns it off, the digipeater with it, and the radio goes back
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 79c4545..3794380 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -863,7 +863,8 @@ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bri
+ SIDEKEY_STEPS := termkey expect:screen=packet-terminal termkey back expect:screen=home \
+ 	mailkey expect:screen=packet-mail back msgskey expect:screen=messages back \
+ 	pmonkey expect:screen=packet-monitor back frameskey expect:screen=wps-settings back \
+-	beaconkey expect:screen=home aprskey quick expect:shows=Hold back expect:hides=Heard_ \
++	beaconkey expect:screen=home aprskey quick expect:shows=Hold back expect:hides=Heard_ expect:shows=Back_LH expect:hides=Hold_Back \
++	long:back expect:screen=aprs-mode \
+ 	back expect:screen=aprs-heard expect:shows=Q4WABC-15 ok expect:screen=aprs-station expect:shows=Message \
+ 	back back expect:screen=aprs-mode \
+ 	aprskey quick expect:shows=Off back \
