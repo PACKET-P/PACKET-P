@@ -1,0 +1,469 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index 5dcb732..863aeb4 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -113,6 +113,7 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
+ 	c->dmr_udt = (f2 & SETTINGS_APRS2_DMR_UDT) != 0;
+ 	c->to_is = (f2 & SETTINGS_APRS2_TO_IS) != 0;
+ 	c->mute = (f2 & SETTINGS_APRS2_MUTE) != 0;
++	c->answer_queries = (s->aprs_flags3 & SETTINGS_APRS3_QUERIES) != 0;
+ 	c->region = s->aprs_region < APRS_REGION_COUNT ? s->aprs_region : APRS_REGION_NA;
+ 	c->ssid = s->aprs_ssid <= 15 ? s->aprs_ssid : APRS_SSID_DEFAULT;
+ 	c->freq_hz = s->aprs_freq_hz;
+@@ -182,8 +183,9 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
+ 				   (c->dmr_udt ? SETTINGS_APRS2_DMR_UDT : 0) | (c->to_is ? SETTINGS_APRS2_TO_IS : 0) |
+ 				   (c->mute ? SETTINGS_APRS2_MUTE : 0) | (c->mode != APRS_MODE_OFF ? SETTINGS_APRS2_MODE : 0) |
+ 				   (s->aprs_flags2 & SETTINGS_APRS2_DMR_GPS));
+-	s->aprs_flags3 = (uint8_t)((s->aprs_flags3 & ~SETTINGS_APRS3_SCAN) |
+-				   (c->mode == APRS_MODE_SCAN ? SETTINGS_APRS3_SCAN : 0));
++	s->aprs_flags3 = (uint8_t)((s->aprs_flags3 & ~(SETTINGS_APRS3_SCAN | SETTINGS_APRS3_QUERIES)) |
++				   (c->mode == APRS_MODE_SCAN ? SETTINGS_APRS3_SCAN : 0) |
++				   (c->answer_queries ? SETTINGS_APRS3_QUERIES : 0));
+ 	s->aprs_region = c->region;
+ 	s->aprs_ssid = c->ssid;
+ 	s->aprs_freq_hz = c->freq_hz;
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 7904705..a65b192 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -85,6 +85,7 @@ typedef struct {
+ 				// whatever the channel; Scan, it alternates between the selected channel and the APRS
+ 				// frequency (dual watch). Off turns the digipeater off too
+ 	bool mute;		// the speaker stays off on the APRS frequency in FM; decoding goes on, Monitor plays it
++	bool answer_queries;	// reply to ?APRSP, ?APRST and ?PING? messages to us (off: they are ordinary messages)
+ 	uint8_t modem;		// how packets go on RF: a NinoTNC mode number (core/pkt/pkt_mode.h); APRS_MODEM_AFSK = AX.25
+ #if CONFIG_PKT
+ 	// The Packet settings (DM32-packet; the Packet menu): the default packet mode (a PACKET channel without one, the
+@@ -469,6 +470,20 @@ void aprs_get_cfg(aprs_cfg_t *c);
+ void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms);
+ // "Send now": a position beacon at once (on the configured paths)
+ bool aprs_send_now(void);
++// Directed queries we send (aprs.md 9.4): "?APRSP" (position) or "?APRST" (trace: the path the query took) to a
++// station, once. The last one is kept: APRS_QS_REPLIED when the station's position (APRS_Q_POSITION, in the stations
++// list) or its trace message (APRS_Q_TRACE, in reply) came back within APRS_QUERY_WAIT_S
++#define APRS_QUERY_WAIT_S	120u
++enum { APRS_QS_WAITING, APRS_QS_REPLIED, APRS_QS_TIMEOUT };
++typedef struct {
++	uint8_t kind;		// aprs_query_t
++	uint8_t state;		// APRS_QS_*
++	char call[AX25_CALL_LEN + 4];
++	uint32_t sent_ms;
++	char reply[APRS_MSG_TEXT_MAX + 1];	// a trace's answer
++} aprs_query_view_t;
++bool aprs_send_query(const char *to, uint8_t kind);
++bool aprs_query_view(aprs_query_view_t *v);	// false: none sent
+ // Message options. Position appends a coordinate snapshot to the text; ACK adds a message number and retries.
+ #define APRS_MSG_ACK		0x01u
+ #define APRS_MSG_POSITION	0x02u
+@@ -575,6 +590,8 @@ static inline void aprs_rx_release(void) {}
+ static inline uint8_t aprs_hold_active(uint32_t *hz, bool *narrow) { (void)hz; (void)narrow; return 0; }
+ static inline uint32_t aprs_mute_hz(void) { return 0u; }
+ static inline bool aprs_send_status(const char *text) { (void)text; return false; }
++static inline bool aprs_send_query(const char *to, uint8_t kind) { (void)to; (void)kind; return false; }
++static inline bool aprs_query_view(aprs_query_view_t *v) { (void)v; return false; }
+ static inline bool aprs_send_message(const char *to, const char *text) { (void)to; (void)text; return false; }
+ static inline bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
+ {
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 39cdbe2..b9ed8a7 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1631,6 +1631,11 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
+ 		s->has_telem = true;
+ 		s->telem = p->telem;
+ 	}
++	if (p->has_pos && aprs_s.query.kind == APRS_Q_POSITION && !aprs_s.query.replied &&
++	    strcmp(aprs_s.query.call, call) == 0 && aprs_s.now - aprs_s.query.sent_ms < APRS_QUERY_WAIT_S * 1000u) {
++		aprs_s.query.replied = true;	// the position we asked for: in the stations list
++		aprs_changed();
++	}
+ 	if (p->text != NULL && p->type != APRS_T_MESSAGE) {
+ 		// The comment, without the altitude's "/A=000607" (feet: the station's page shows it as Altitude)
+ 		size_t k = 0;
+@@ -1804,6 +1809,100 @@ static bool chat_in(const char *from, const aprs_parsed_t *p)
+ }
+ #endif
+ 
++#define QUERY_REPLY_GAP_MS	30000u	// one answer to a station each this long: a query storm is not ours to repeat
++
++// False when this station was answered less than QUERY_REPLY_GAP_MS ago; else notes the answer now (lock held)
++static bool query_gap_ok(const char *call)
++{
++	uint8_t slot = 0;
++	bool found = false;
++	for (uint8_t i = 0; i < 4u; i++) {
++		if (aprs_s.qreply[i].call[0] != '\0' && strcmp(aprs_s.qreply[i].call, call) == 0) {
++			if (aprs_s.now - aprs_s.qreply[i].ms < QUERY_REPLY_GAP_MS) {
++				return false;
++			}
++			slot = i;
++			found = true;
++			break;
++		}
++	}
++	if (!found) {	// an empty slot, else the one answered longest ago
++		for (uint8_t i = 1; i < 4u; i++) {
++			if (aprs_s.qreply[slot].call[0] != '\0' &&
++			    (aprs_s.qreply[i].call[0] == '\0' || aprs_s.qreply[i].ms < aprs_s.qreply[slot].ms)) {
++				slot = i;
++			}
++		}
++	}
++	size_t k = strnlen(call, sizeof aprs_s.qreply[slot].call - 1u);
++	memcpy(aprs_s.qreply[slot].call, call, k);
++	aprs_s.qreply[slot].call[k] = '\0';
++	aprs_s.qreply[slot].ms = aprs_s.now;
++	return true;
++}
++
++// "G4XYZ>APRS,WIDE1-1*,WIDE2-1": the path a frame took to us, as the trace query answers it (cut at max - 1)
++static void trace_text(const ax25_frame_t *f, char *out, size_t max)
++{
++	char a[AX25_CALL_LEN + 4];
++	size_t n = 0;
++	addr_text(&f->src, a);
++	for (size_t i = 0; a[i] != '\0' && n + 1u < max; i++) {
++		out[n++] = a[i];
++	}
++	if (n + 1u < max) {
++		out[n++] = '>';
++	}
++	addr_text(&f->dst, a);
++	for (size_t i = 0; a[i] != '\0' && n + 1u < max; i++) {
++		out[n++] = a[i];
++	}
++	for (uint8_t d = 0; d < f->ndigi; d++) {
++		if (n + 1u < max) {
++			out[n++] = ',';
++		}
++		addr_text(&f->digi[d], a);
++		for (size_t i = 0; a[i] != '\0' && n + 1u < max; i++) {
++			out[n++] = a[i];
++		}
++		if (f->digi[d].h && n + 1u < max) {
++			out[n++] = '*';
++		}
++	}
++	out[n] = '\0';
++}
++
++// A directed query to us (lock held): acked as any message with a number is, then answered when Answer queries is on
++// and the station has not been answered lately: ?APRSP with a position beacon, ?APRST and ?PING? with a message of
++// the path the query took. True: it was one we handle, not stored as a message
++static bool query_in(const ax25_frame_t *f, const aprs_parsed_t *p, const char *from)
++{
++	aprs_query_t q = aprs_parse_query(p->text, p->text_len);
++	if (q == APRS_Q_NONE || !aprs_s.cfg.answer_queries) {
++		return false;
++	}
++	if (p->msgno[0] != '\0' && aprs_s.block == APRS_OK) {
++		size_t n = aprs_build_ack(from, p->msgno, false, aprs_s.info, sizeof(aprs_s.info));
++		if (n != 0) {
++			queue_frame(K_ACK, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n);
++		}
++	}
++	if (!query_gap_ok(from)) {
++		return true;
++	}
++	if (q == APRS_Q_POSITION) {
++		aprs_beacon_manual(&aprs_s.bc, aprs_s.now);	// the beacon logic sends it, or says why not (the view's block)
++	} else if (aprs_s.block == APRS_OK) {
++		char t[APRS_MSG_TEXT_MAX + 1];
++		trace_text(f, t, sizeof t);
++		size_t n = aprs_build_message(from, t, NULL, aprs_s.info, sizeof(aprs_s.info));
++		if (n != 0) {
++			queue_frame(K_ACK, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n);
++		}
++	}
++	return true;
++}
++
+ static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
+ {
+ 	char from[AX25_CALL_LEN + 4], me[AX25_CALL_LEN + 4];
+@@ -1828,6 +1927,17 @@ static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
+ 		}
+ 		return;
+ 	}
++	if (query_in(f, p, from)) {
++		return;
++	}
++	if (aprs_s.query.kind == APRS_Q_TRACE && !aprs_s.query.replied && strcmp(aprs_s.query.call, from) == 0 &&
++	    aprs_s.now - aprs_s.query.sent_ms < APRS_QUERY_WAIT_S * 1000u) {
++		size_t k = p->text_len < sizeof(aprs_s.query.reply) - 1u ? p->text_len : sizeof(aprs_s.query.reply) - 1u;
++		memcpy(aprs_s.query.reply, p->text, k);	// the trace's answer, kept for the query's page (and in Messages)
++		aprs_s.query.reply[k] = '\0';
++		aprs_s.query.replied = true;
++		aprs_changed();
++	}
+ 	bool dup = false;
+ 	for (uint8_t i = 0; i < aprs_s.nmsg; i++) {
+ 		if (strcmp(aprs_s.msgs[i].from, from) == 0 && p->msgno[0] != '\0' && strcmp(aprs_s.msgs[i].msgno, p->msgno) == 0 &&
+@@ -2824,6 +2934,39 @@ bool aprs_send_message(const char *to, const char *text)
+ 	return aprs_send_message_opts(to, text, APRS_MSG_ACK);
+ }
+ 
++bool aprs_send_query(const char *to, uint8_t kind)
++{
++	const char *text = aprs_query_text((aprs_query_t)kind);
++	ax25_addr_t x;
++	if (text == NULL || to == NULL || !ax25_addr_parse(to, strlen(to), &x) || !aprs_send_message_opts(to, text, 0)) {
++		return false;
++	}
++	LOCK();
++	memset(&aprs_s.query, 0, sizeof(aprs_s.query));
++	aprs_s.query.kind = kind;
++	ax25_addr_format(&x, false, aprs_s.query.call);
++	aprs_s.query.sent_ms = aprs_s.now;
++	aprs_changed();
++	UNLOCK();
++	return true;
++}
++
++bool aprs_query_view(aprs_query_view_t *v)
++{
++	LOCK();
++	bool any = aprs_s.query.kind != APRS_Q_NONE;
++	if (any) {
++		v->kind = aprs_s.query.kind;
++		memcpy(v->call, aprs_s.query.call, sizeof v->call);
++		v->sent_ms = aprs_s.query.sent_ms;
++		memcpy(v->reply, aprs_s.query.reply, sizeof v->reply);
++		v->state = aprs_s.query.replied ? APRS_QS_REPLIED :
++			   aprs_s.now - aprs_s.query.sent_ms < APRS_QUERY_WAIT_S * 1000u ? APRS_QS_WAITING : APRS_QS_TIMEOUT;
++	}
++	UNLOCK();
++	return any;
++}
++
+ #if CONFIG_APRS_CHAT
+ // Its own frame (K_CHAT), never aprs_s.out: a message waiting for its ack keeps its retries
+ bool aprs_chat_send(const char *text)
+diff --git a/core/aprs/aprs_fmt.c b/core/aprs/aprs_fmt.c
+index 8c4e0da..097a3e3 100644
+--- a/core/aprs/aprs_fmt.c
++++ b/core/aprs/aprs_fmt.c
+@@ -626,6 +626,28 @@ static bool parse_telemetry(const char *s, size_t n, aprs_telem_t *t)
+ 	return true;
+ }
+ 
++aprs_query_t aprs_parse_query(const char *text, size_t n)
++{
++	while (n > 0 && text[n - 1u] == ' ') {
++		n--;
++	}
++	static const struct { const char *text; aprs_query_t q; } known[] = {
++		{ "?APRSP", APRS_Q_POSITION }, { "?APRST", APRS_Q_TRACE }, { "?PING?", APRS_Q_TRACE },
++	};
++	for (size_t i = 0; i < sizeof known / sizeof known[0]; i++) {
++		size_t l = strlen(known[i].text);
++		if (n == l && memcmp(text, known[i].text, l) == 0) {
++			return known[i].q;
++		}
++	}
++	return APRS_Q_NONE;
++}
++
++const char *aprs_query_text(aprs_query_t q)
++{
++	return q == APRS_Q_POSITION ? "?APRSP" : q == APRS_Q_TRACE ? "?APRST" : NULL;
++}
++
+ // The Maidenhead locator to 6 characters; unsigned so there is no overflow east of 34.7 E
+ void aprs_locator(int32_t lat_e7, int32_t lon_e7, char out[7])
+ {
+diff --git a/core/aprs/aprs_fmt.h b/core/aprs/aprs_fmt.h
+index c94bffd..721ed2a 100644
+--- a/core/aprs/aprs_fmt.h
++++ b/core/aprs/aprs_fmt.h
+@@ -88,6 +88,15 @@ typedef struct {
+ // field is empty; unknown types come back as APRS_T_UNKNOWN / APRS_T_OTHER
+ bool aprs_parse(const ax25_addr_t *dst, const uint8_t *info, size_t n, aprs_parsed_t *p);
+ 
++// --- Directed queries (APRS 1.01 chapter 15): a message to one station whose text asks something of it ---
++
++typedef enum { APRS_Q_NONE, APRS_Q_POSITION, APRS_Q_TRACE } aprs_query_t;
++// "?APRSP" asks for the position, "?APRST" and "?PING?" for the path the query took; trailing spaces are allowed,
++// anything else is APRS_Q_NONE
++aprs_query_t aprs_parse_query(const char *text, size_t n);
++// The text that asks it ("?APRSP" or "?APRST"); NULL for APRS_Q_NONE
++const char *aprs_query_text(aprs_query_t q);
++
+ // --- Geometry ---
+ 
+ // The Maidenhead locator to 6 characters ("IO91wm") of a position in 1e-7 degrees
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index 356347c..1bd088f 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -76,6 +76,19 @@ typedef struct {
+ 		bool acked;
+ 		bool want_ack;
+ 	} out;
++	struct {			// the last directed query we sent (aprs_send_query)
++		uint8_t kind;		// aprs_query_t, 0 = none
++		bool replied;
++		char call[AX25_CALL_LEN + 4];
++		uint32_t sent_ms;
++		char reply[APRS_MSG_TEXT_MAX + 1];
++	} query;
++#if CONFIG_APRS_RX
++	struct {			// the stations whose queries we answered, and when (one reply each QUERY_REPLY_GAP_MS)
++		char call[AX25_CALL_LEN + 4];
++		uint32_t ms;
++	} qreply[4];
++#endif
+ 	uint16_t msg_seq;
+ 	uint8_t ring[OUT_RING];		// frames for the host, each a 16-bit length, the type byte and the data
+ 	uint16_t r_head, r_len;
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index e69123a..0e75932 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -549,6 +549,7 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
+ #define SETTINGS_APRS2_MODE		0x80u	// APRS mode: the radio holds the APRS frequency (aprs.md 9.2)
+ // settings_t.aprs_flags3
+ #define SETTINGS_APRS3_SCAN		0x01u	// with SETTINGS_APRS2_MODE: APRS mode is Scan, not Hold (aprs.md 9.3)
++#define SETTINGS_APRS3_QUERIES		0x02u	// answer ?APRSP, ?APRST and ?PING? sent to us (aprs.md 9.4)
+ // aprs_misc bit 7: the position service's settings are set (core/position: aprs_lat, aprs_lon, aprs_alt_m,
+ // aprs_pos_src, the ambiguity and SETTINGS_APRS2_DMR_GPS). They are also taken when aprs_stored is 1
+ #define SETTINGS_APRS_MISC_POSITION	0x80u
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 1da72f7..3c092b7 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1205,6 +1205,92 @@ static void test_message_ends_blocked(void)
+ 	CHECK(v.block == APRS_NOT_AMATEUR && !v.msg_pending && hw.starts == 3);
+ }
+ 
++#if CONFIG_APRS_RX
++// Directed queries (aprs.md 9.4): ?APRSP answered with our position, ?APRST and ?PING? with the path the query took,
++// only with Answer queries on, once to a station in 30 s; the same asked of another station by us
++static void test_queries(void)
++{
++	reset();
++	aprs_set_test_call("Q1TST");
++	configure(0, false);
++	// Off (the default): the query is an ordinary message, nothing answered
++	nframes = 0;
++	rx_line("Q1ABC-9>APZTST::Q1TST-7  :?APRSP");
++	run(3000);
++	CHECK(nframes == 0 && aprs_msg_count() == 1);
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	CHECK(!c.answer_queries);
++	c.answer_queries = true;
++	aprs_set_cfg(&c, now);
++	aprs_get_cfg(&c);
++	CHECK(c.answer_queries);	// kept with the settings
++	// ?APRSP: our position goes out, and the query is not stored as a message
++	nframes = 0;
++	rx_line("Q1ABC-9>APZTST::Q1TST-7  :?APRSP");
++	CHECK(wait_start(1, 8000));
++	wait_idle();
++	CHECK(nframes == 1 && strstr(frames[0], ":=4903.50N/07201.75W") != NULL && aprs_msg_count() == 1);
++	// the same station again at once: not answered twice
++	nframes = 0;
++	hw.starts = 0;
++	rx_line("Q1ABC-9>APZTST::Q1TST-7  :?APRSP");
++	run(5000);
++	CHECK(nframes == 0 && hw.starts == 0);
++	// ?APRST: a message back with the path it took; a number is acked
++	nframes = 0;
++	hw.starts = 0;
++	rx_line("Q2DEF>APZTST,WIDE1-1*,WIDE2-1::Q1TST-7  :?APRST{7");
++	CHECK(wait_start(1, 8000));
++	wait_idle();
++	run(2000);
++	bool ack = false, path = false;
++	for (int i = 0; i < nframes; i++) {
++		ack = ack || strstr(frames[i], "::Q2DEF    :ack7") != NULL;
++		path = path || strstr(frames[i], "::Q2DEF    :Q2DEF>APZTST,WIDE1-1*,WIDE2-1") != NULL;
++	}
++	CHECK(ack && path && aprs_msg_count() == 1);
++	// ?PING? is the same, case matters and extra text is not a query
++	nframes = 0;
++	rx_line("Q3GHI>APZTST::Q1TST-7  :?PING?");
++	CHECK(wait_start(2, 8000));
++	wait_idle();
++	run(2000);
++	path = false;
++	for (int i = 0; i < nframes; i++)
++		path = path || strstr(frames[i], "::Q3GHI    :Q3GHI>APZTST") != NULL;
++	CHECK(path);
++	rx_line("Q4JKL>APZTST::Q1TST-7  :?aprsp");
++	rx_line("Q4JKL>APZTST::Q1TST-7  :?APRSP now please");
++	CHECK(aprs_msg_count() == 3);
++	// Sending one: a message to the station, once; its position coming back is the reply
++	nframes = 0;
++	hw.starts = 0;
++	CHECK(!aprs_send_query("Q1ABC-9", 0) && !aprs_send_query("not a call", APRS_Q_POSITION));
++	aprs_query_view_t qv;
++	CHECK(!aprs_query_view(&qv));
++	run(40000);
++	CHECK(aprs_send_query("Q1ABC-9", APRS_Q_POSITION));
++	CHECK(wait_start(1, 8000));
++	wait_idle();
++	CHECK(nframes == 1 && strstr(frames[0], "::Q1ABC-9  :?APRSP") != NULL && strchr(frames[0], '{') == NULL);
++	CHECK(aprs_query_view(&qv) && qv.kind == APRS_Q_POSITION && qv.state == APRS_QS_WAITING &&
++	      strcmp(qv.call, "Q1ABC-9") == 0);
++	rx_line("Q1ABC-9>APZTST:=4903.50N/07201.75W>Mobile");
++	CHECK(aprs_query_view(&qv) && qv.state == APRS_QS_REPLIED);
++	// a trace: its answer is the message back from that station
++	CHECK(aprs_send_query("Q5MNO-3", APRS_Q_TRACE));
++	run(3000);
++	rx_line("Q5MNO-3>APZTST::Q1TST-7  :Q1TST-7>APZTST,WIDE2-1");
++	CHECK(aprs_query_view(&qv) && qv.kind == APRS_Q_TRACE && qv.state == APRS_QS_REPLIED &&
++	      strcmp(qv.reply, "Q1TST-7>APZTST,WIDE2-1") == 0);
++	// no answer: it times out
++	CHECK(aprs_send_query("Q6PQR", APRS_Q_TRACE));
++	run(APRS_QUERY_WAIT_S * 1000u + 1000u);
++	CHECK(aprs_query_view(&qv) && qv.state == APRS_QS_TIMEOUT);
++}
++#endif
++
+ static void test_messages(void)
+ {
+ 	reset();
+@@ -4667,6 +4753,9 @@ int main(void)
+ 	test_kiss_shared_decoder();
+ 	test_queue_pool();
+ 	test_messages();
++#if CONFIG_APRS_RX
++	test_queries();
++#endif
+ 	test_message_ends_blocked();
+ 	test_third_party_messages();
+ 	test_message_options();
+diff --git a/tests/host/aprsTest.c b/tests/host/aprsTest.c
+index 7ea7eba..7accaa4 100644
+--- a/tests/host/aprsTest.c
++++ b/tests/host/aprsTest.c
+@@ -422,6 +422,19 @@ static void test_position_parse(void)
+ // Destination: digits 3 3 2 5 6 4; message bits 1 1 1 (standard: P-Y), north (P-Y), longitude offset (P-Y), west (P-Y)
+ // -> "SSRUVT". Information: '`', lon 112 - 100 = 12 + 28 = '(', minutes 7 + 88 = '_', hundredths 74 + 28 = 'f',
+ // speed tens 2 + 80 + 28 = 'n', units 0 x 10 + course hundreds 2 + 4 + 28 = '"', course 51 + 28 = 'O', 'j', '/'
++static void test_query_parse(void)
++{
++	CHECK(aprs_parse_query("?APRSP", 6) == APRS_Q_POSITION, "position");
++	CHECK(aprs_parse_query("?APRST", 6) == APRS_Q_TRACE, "trace");
++	CHECK(aprs_parse_query("?PING?", 6) == APRS_Q_TRACE, "ping");
++	CHECK(aprs_parse_query("?APRSP   ", 9) == APRS_Q_POSITION, "trailing spaces");
++	const char *bad[] = { "", "?", "?APRS", "?APRSS", "?APRSD", "?aprsp", "APRSP", "?APRSP now", " ?APRSP", "?APRSPP" };
++	for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
++		CHECK(aprs_parse_query(bad[i], strlen(bad[i])) == APRS_Q_NONE, "not a query: '%s'", bad[i]);
++	CHECK(strcmp(aprs_query_text(APRS_Q_POSITION), "?APRSP") == 0 && strcmp(aprs_query_text(APRS_Q_TRACE), "?APRST") == 0 &&
++	      aprs_query_text(APRS_Q_NONE) == NULL, "texts");
++}
++
+ static void test_telemetry_and_locator(void)
+ {
+ 	aprs_parsed_t p;
+@@ -1571,6 +1584,7 @@ int main(int argc, char **argv)
+ 	test_position_build();
+ 	test_position_parse();
+ 	test_telemetry_and_locator();
++	test_query_parse();
+ 	test_mice();
+ 	test_messages();
+ 	test_compressed_cs();
