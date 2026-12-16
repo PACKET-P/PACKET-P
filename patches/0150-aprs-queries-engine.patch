@@ -329,7 +329,7 @@ index e69123a..0e75932 100644
  // aprs_pos_src, the ambiguity and SETTINGS_APRS2_DMR_GPS). They are also taken when aprs_stored is 1
  #define SETTINGS_APRS_MISC_POSITION	0x80u
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 1da72f7..3c092b7 100644
+index 1da72f7..3691b07 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -1205,6 +1205,92 @@ static void test_message_ends_blocked(void)
@@ -361,7 +361,7 @@ index 1da72f7..3c092b7 100644
 +	rx_line("Q1ABC-9>APZTST::Q1TST-7  :?APRSP");
 +	CHECK(wait_start(1, 8000));
 +	wait_idle();
-+	CHECK(nframes == 1 && strstr(frames[0], ":=4903.50N/07201.75W") != NULL && aprs_msg_count() == 1);
++	CHECK(nframes == 1 && strstr(frames[0], ":!4903.50N/07201.75W") != NULL && aprs_msg_count() == 1);
 +	// the same station again at once: not answered twice
 +	nframes = 0;
 +	hw.starts = 0;
