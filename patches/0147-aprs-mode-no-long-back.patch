@@ -1,5 +1,5 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index b4d8ff5..dd39f1b 100644
+index 36e21e7..7a31587 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
 @@ -1302,6 +1302,11 @@ msgctxt "APRS_DIGI_BODY_REPEATED"
@@ -15,7 +15,7 @@ index b4d8ff5..dd39f1b 100644
  msgctxt "APRS_MODE_HINT"
  msgid "OK Menu  Hold Back stop"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 4baaaa1..15f9df6 100644
+index 69888a3..0be1b7f 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
 @@ -1302,6 +1302,11 @@ msgctxt "APRS_DIGI_BODY_REPEATED"
@@ -31,7 +31,7 @@ index 4baaaa1..15f9df6 100644
  msgctxt "APRS_MODE_HINT"
  msgid "OK Menu  Hold Back stop"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 169f35c..10d1ace 100644
+index ad1fb41..f235c9e 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
 @@ -1302,6 +1302,11 @@ msgctxt "APRS_DIGI_BODY_REPEATED"
@@ -47,7 +47,7 @@ index 169f35c..10d1ace 100644
  msgctxt "APRS_MODE_HINT"
  msgid "OK Menu  Hold Back stop"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 27ef7ce..65aa96a 100644
+index 38b2f79..f655a1b 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
 @@ -1304,6 +1304,11 @@ msgctxt "APRS_DIGI_BODY_REPEATED"
@@ -78,7 +78,7 @@ index 9b8fe71..17d7a16 100644
  	}
  	switch (ev->action) {
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index ece9022..7958c36 100644
+index 3387943..7ba1c6b 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -1068,7 +1068,11 @@ void ui_aprs_mode_draw(void)
@@ -94,7 +94,7 @@ index ece9022..7958c36 100644
  
  // "Stop APRS mode?": long Back on its Home or in Chat. OK turns it off, the digipeater with it, and the radio goes back
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 79c4545..3794380 100644
+index 90977e2..6063f6f 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
 @@ -863,7 +863,8 @@ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bri

@@ -14,7 +14,7 @@ index 8b41976..7904705 100644
  typedef struct {
  	uint32_t ms;		// when it was heard
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 39315b1..fa8b657 100644
+index e7ca4ce..911a00b 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
 @@ -1864,17 +1864,27 @@ static void third_party_in(const ax25_frame_t *f)
@@ -54,7 +54,7 @@ index 39315b1..fa8b657 100644
  
  uint8_t aprs_digi_log(aprs_digi_log_t *out, uint8_t max)
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index a4c1613..d908556 100644
+index 23ac603..69db302 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -3691,6 +3691,14 @@ static void test_digi_mode(void)

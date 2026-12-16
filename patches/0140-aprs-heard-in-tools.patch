@@ -1,5 +1,5 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index f4b0dad..90142c0 100644
+index 138f3cc..a285546 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
 @@ -3962,6 +3962,11 @@ msgctxt "TITLE_DIAGNOSTICS"
@@ -15,7 +15,7 @@ index f4b0dad..90142c0 100644
  msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
  msgid "Send APRS Beacon"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 9e48953..ad0c5af 100644
+index 18737e8..8b5b8d0 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
 @@ -3962,6 +3962,11 @@ msgctxt "TITLE_DIAGNOSTICS"
@@ -31,7 +31,7 @@ index 9e48953..ad0c5af 100644
  msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
  msgid "Send APRS Beacon"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 22eaa4d..0f29c00 100644
+index 0be4fc6..3b3ebc1 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
 @@ -3962,6 +3962,11 @@ msgctxt "TITLE_DIAGNOSTICS"
@@ -47,7 +47,7 @@ index 22eaa4d..0f29c00 100644
  msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
  msgid "Send APRS Beacon"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index c7d4ee2..4acf54b 100644
+index f6c4c84..148242f 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
 @@ -3964,6 +3964,11 @@ msgctxt "TITLE_DIAGNOSTICS"
@@ -89,7 +89,7 @@ index 8c97e57..2da58e1 100644
  			ui_push(SCR_SCAN, 0);	// skip / stay / always skip (task-flows.md 11)
  		else if (!CONFIG_PKT)
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index cbddacf..dffcfd0 100644
+index 3810327..4046317 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -102,8 +102,8 @@ static const uint8_t rows[] = {
@@ -190,7 +190,7 @@ index 59352bf..b3e9cce 100644
  const char *ui_aprs_listen_warning(void);
  // Send the position now, with the toast that says it went or why not (the APRS page's former row; with the packet
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index c44fafd..6332383 100644
+index 9fbabf4..b8aa42e 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
 @@ -846,21 +846,27 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p

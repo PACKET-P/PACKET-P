@@ -1,5 +1,5 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index ab2c12c..b4d8ff5 100644
+index 8dda718..36e21e7 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
 @@ -1297,11 +1297,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
@@ -15,7 +15,7 @@ index ab2c12c..b4d8ff5 100644
  msgctxt "APRS_DIGI_BODY_REPEATED"
  msgid "Repeated "
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 30751e9..4baaaa1 100644
+index 60e61c0..69888a3 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
 @@ -1297,11 +1297,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
@@ -31,7 +31,7 @@ index 30751e9..4baaaa1 100644
  msgctxt "APRS_DIGI_BODY_REPEATED"
  msgid "Repeated "
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 7395a39..169f35c 100644
+index e999417..ad1fb41 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
 @@ -1297,11 +1297,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
@@ -47,7 +47,7 @@ index 7395a39..169f35c 100644
  msgctxt "APRS_DIGI_BODY_REPEATED"
  msgid "Repeated "
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index b24df2f..27ef7ce 100644
+index caa7676..38b2f79 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
 @@ -1299,11 +1299,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
@@ -63,7 +63,7 @@ index b24df2f..27ef7ce 100644
  msgctxt "APRS_DIGI_BODY_REPEATED"
  msgid "Repeated "
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index be4dd7b..03bef93 100644
+index f9e783e..c64efb1 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -1032,17 +1032,15 @@ void ui_aprs_mode_draw(void)
@@ -90,7 +90,7 @@ index be4dd7b..03bef93 100644
  		gfx_hline(0, y + 1, w, ui_col.line);
  		y += 3;
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 2a0ee98..aea6ddb 100644
+index 7770e2c..e9b4898 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
 @@ -863,7 +863,7 @@ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bri

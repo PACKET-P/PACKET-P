@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index fa8b657..39cdbe2 100644
+index 911a00b..e942466 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
 @@ -1632,8 +1632,22 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
@@ -28,7 +28,7 @@ index fa8b657..39cdbe2 100644
  	}
  }
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index d908556..1da72f7 100644
+index 69db302..b5cdeaf 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -2389,6 +2389,7 @@ static void test_station_details(void)

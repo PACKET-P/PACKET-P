@@ -42,7 +42,7 @@ index 2da58e1..9b8fe71 100644
  			ui_push(SCR_SCAN, 0);	// skip / stay / always skip (task-flows.md 11)
  		else if (!CONFIG_PKT)
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 03bef93..ece9022 100644
+index c64efb1..3387943 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -941,7 +941,7 @@ const ui_scr_def_t ui_aprs_station_screen = {
@@ -68,7 +68,7 @@ index b3e9cce..54175c7 100644
  const char *ui_aprs_listen_warning(void);
  // Send the position now, with the toast that says it went or why not (the APRS page's former row; with the packet
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index aea6ddb..79c4545 100644
+index e9b4898..90977e2 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
 @@ -857,14 +857,14 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail

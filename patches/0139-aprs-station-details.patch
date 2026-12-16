@@ -30,7 +30,7 @@ index 1b41cec..8b41976 100644
  } aprs_station_t;
  
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index c33fb72..39315b1 100644
+index e6d6bc6..e7ca4ce 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
 @@ -1487,6 +1487,7 @@ void aprs_ax25_tick(uint32_t now_ms)
@@ -194,7 +194,7 @@ index fab0751..c94bffd 100644
  uint32_t aprs_distance_m(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2);
  uint16_t aprs_bearing_deg(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2);
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index de146e1..f4b0dad 100644
+index ff5071b..138f3cc 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
 @@ -1237,6 +1237,26 @@ msgctxt "LABEL_SPEED"
@@ -225,7 +225,7 @@ index de146e1..f4b0dad 100644
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index b7dbee8..9e48953 100644
+index 420a11f..18737e8 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
 @@ -1237,6 +1237,26 @@ msgctxt "LABEL_SPEED"
@@ -256,7 +256,7 @@ index b7dbee8..9e48953 100644
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index f08c433..22eaa4d 100644
+index 423b063..0be4fc6 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
 @@ -1237,6 +1237,26 @@ msgctxt "LABEL_SPEED"
@@ -287,7 +287,7 @@ index f08c433..22eaa4d 100644
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index e3a5343..c7d4ee2 100644
+index 6d09b9a..f6c4c84 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
 @@ -1239,6 +1239,26 @@ msgctxt "LABEL_SPEED"
@@ -318,7 +318,7 @@ index e3a5343..c7d4ee2 100644
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index b4007ec..cbddacf 100644
+index b8d6b42..3810327 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -759,7 +759,8 @@ const ui_scr_def_t ui_aprs_heard_screen = {
@@ -376,7 +376,7 @@ index b4007ec..cbddacf 100644
  		label = TR(APRS_TITLE_HEARD, "Heard");
  		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - s.heard_ms);
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 1503f6b..a4c1613 100644
+index 22097dc..23ac603 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -2376,6 +2376,30 @@ static void test_radio_terminal_commands(void)
@@ -410,14 +410,14 @@ index 1503f6b..a4c1613 100644
  static void test_msg_recent(void)
  {
  	reset();
-@@ -4589,6 +4613,7 @@ int main(void)
+@@ -4642,6 +4666,7 @@ int main(void)
  	test_packet_qpsk_diag();
  #endif
  	test_packet_stations();
 +	test_station_details();
  #if CONFIG_PKT
  	test_power_off_disc();
- #endif
+ 	test_packet_host_any_callsign();
 diff --git a/tests/host/aprsTest.c b/tests/host/aprsTest.c
 index 97c5278..7ea7eba 100644
 --- a/tests/host/aprsTest.c
@@ -468,7 +468,7 @@ index 97c5278..7ea7eba 100644
  	test_messages();
  	test_compressed_cs();
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 3404aee..a983438 100644
+index 71f4a41..451a68e 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
 @@ -527,7 +527,7 @@ static struct {
@@ -516,7 +516,7 @@ index 3404aee..a983438 100644
  // The engine's range for station 0 from our position (the sim has no aprs_fmt.c: the figures, not the math)
  bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg)
  {
-@@ -4564,6 +4586,7 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4575,6 +4597,7 @@ static bool run_token(char *t, char *err, size_t len)
  		aprs_sim.same_age = strcmp(arg, "sameage") == 0;
  		aprs_sim.empty_text = strcmp(arg, "emptytext") == 0;
  		aprs_sim.long_text = strcmp(arg, "longtext") == 0;

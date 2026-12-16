@@ -1,5 +1,5 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index dd39f1b..d45e00f 100644
+index 7a31587..ec9ac2f 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
 @@ -1187,6 +1187,11 @@ msgctxt "APRS_WHY_CANT_RECEIVE"
@@ -15,7 +15,7 @@ index dd39f1b..d45e00f 100644
  msgctxt "APRS_TITLE_HEARD"
  msgid "Heard"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 15f9df6..6534b3d 100644
+index 0be1b7f..792112b 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
 @@ -1187,6 +1187,11 @@ msgctxt "APRS_WHY_CANT_RECEIVE"
@@ -31,7 +31,7 @@ index 15f9df6..6534b3d 100644
  msgctxt "APRS_TITLE_HEARD"
  msgid "Heard"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 10d1ace..1212de0 100644
+index f235c9e..cb2886a 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
 @@ -1187,6 +1187,11 @@ msgctxt "APRS_WHY_CANT_RECEIVE"
@@ -47,7 +47,7 @@ index 10d1ace..1212de0 100644
  msgctxt "APRS_TITLE_HEARD"
  msgid "Heard"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 65aa96a..4e43339 100644
+index f655a1b..826b0db 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
 @@ -1189,6 +1189,11 @@ msgctxt "APRS_WHY_CANT_RECEIVE"
@@ -82,7 +82,7 @@ index 17d7a16..633ab6f 100644
  	case ACT_ZONE_UP:
  	case ACT_ZONE_DOWN:
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 7958c36..b89833d 100644
+index 7ba1c6b..f66c568 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -752,8 +752,8 @@ static void heard_item(uint16_t i, ui_item_t *it)
@@ -133,7 +133,7 @@ index c273a34..e7a0abd 100644
  #endif
  #if CONFIG_APRS_CHAT
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 3794380..fa0af8d 100644
+index 6063f6f..75633bb 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
 @@ -847,7 +847,7 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
