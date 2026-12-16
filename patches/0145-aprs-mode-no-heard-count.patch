@@ -1,0 +1,104 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index ab2c12c..b4d8ff5 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1297,11 +1297,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
+ msgid "Chat "
+ msgstr "Chat "
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_DIGI_BODY_HEARD"
+-msgid "Heard "
+-msgstr "Oídos "
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_DIGI_BODY_REPEATED"
+ msgid "Repeated "
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 30751e9..4baaaa1 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1297,11 +1297,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
+ msgid "Chat "
+ msgstr "Chat "
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_DIGI_BODY_HEARD"
+-msgid "Heard "
+-msgstr "Reçus "
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_DIGI_BODY_REPEATED"
+ msgid "Repeated "
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 7395a39..169f35c 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1297,11 +1297,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
+ msgid "Chat "
+ msgstr "Chat "
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_DIGI_BODY_HEARD"
+-msgid "Heard "
+-msgstr "Ricevuti "
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_DIGI_BODY_REPEATED"
+ msgid "Repeated "
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index b24df2f..27ef7ce 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1299,11 +1299,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
+ msgid "Chat "
+ msgstr "聊天 "
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_DIGI_BODY_HEARD"
+-msgid "Heard "
+-msgstr "收到 "
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_DIGI_BODY_REPEATED"
+ msgid "Repeated "
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index be4dd7b..03bef93 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -1032,17 +1032,15 @@ void ui_aprs_mode_draw(void)
+ 	unread = (uint16_t)(unread + av.chat_unread);
+ #endif
+ 	y = mode_line(L->small, y, end, buf, unread != 0 ? ui_col.warn : ui_col.fg);
+-	// Stations heard (each once, not a count of packets: the list's length, at most APRS_STATIONS) and, with the
+-	// digipeater, packets repeated; the arrow is the one the stations below carry
+-	sb_init(&b, buf, sizeof buf);
+-	sb_str(&b, TR(APRS_DIGI_BODY_HEARD, "Heard "));
+-	sb_u32(&b, av.stations, 1);
++	// With the digipeater, the packets repeated (the arrow is the one the stations below carry). No count of what was
++	// heard: packets went up with every beacon, and the stations are the list below (user, 2026-12-16)
+ 	if (digi) {
+-		sb_str(&b, "  " GLYPH_ARROW);
++		sb_init(&b, buf, sizeof buf);
++		sb_str(&b, GLYPH_ARROW);
+ 		sb_str(&b, TR(APRS_DIGI_BODY_REPEATED, "Repeated "));
+ 		sb_u32(&b, av.digi_sent, 1);
++		y = mode_line(L->small, y, end, buf, ui_col.fg);
+ 	}
+-	y = mode_line(L->small, y, end, buf, ui_col.fg);
+ 	if (y + 3 < end) {
+ 		gfx_hline(0, y + 1, w, ui_col.line);
+ 		y += 3;
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 2a0ee98..aea6ddb 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -863,7 +863,7 @@ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bri
+ SIDEKEY_STEPS := termkey expect:screen=packet-terminal termkey back expect:screen=home \
+ 	mailkey expect:screen=packet-mail back msgskey expect:screen=messages back \
+ 	pmonkey expect:screen=packet-monitor back frameskey expect:screen=wps-settings back \
+-	beaconkey expect:screen=home aprskey quick expect:shows=Hold back expect:shows=Heard_2 expect:hides=Heard_12 \
++	beaconkey expect:screen=home aprskey quick expect:shows=Hold back expect:hides=Heard_ \
+ 	ctx expect:screen=aprs-heard expect:shows=Q4WABC-15 ok expect:screen=aprs-station expect:shows=Message \
+ 	back back expect:screen=aprs-mode \
+ 	aprskey quick expect:shows=Off back \
