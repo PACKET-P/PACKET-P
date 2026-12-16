@@ -1,0 +1,147 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index dd39f1b..d45e00f 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1187,6 +1187,11 @@ msgctxt "APRS_WHY_CANT_RECEIVE"
+ msgid "This radio can't receive APRS"
+ msgstr "Esta radio no recibe APRS"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_LAST_HEARD"
++msgid "Last Heard"
++msgstr "Últimos oídos"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 15f9df6..6534b3d 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1187,6 +1187,11 @@ msgctxt "APRS_WHY_CANT_RECEIVE"
+ msgid "This radio can't receive APRS"
+ msgstr "Pas de RX APRS"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_LAST_HEARD"
++msgid "Last Heard"
++msgstr "Derniers reçus"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 10d1ace..1212de0 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1187,6 +1187,11 @@ msgctxt "APRS_WHY_CANT_RECEIVE"
+ msgid "This radio can't receive APRS"
+ msgstr "Questa radio non riceve APRS"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_LAST_HEARD"
++msgid "Last Heard"
++msgstr "Ultimi ascoltati"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 65aa96a..4e43339 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1189,6 +1189,11 @@ msgctxt "APRS_WHY_CANT_RECEIVE"
+ msgid "This radio can't receive APRS"
+ msgstr "本机无法接收 APRS"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_LAST_HEARD"
++msgid "Last Heard"
++msgstr "最近收到"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TITLE_HEARD"
+ msgid "Heard"
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 17d7a16..633ab6f 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2367,10 +2367,12 @@ static bool hold_key(const input_event_t *ev)
+ {
+ 	if (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG)
+ 		return false;
+-	if (!CONFIG_PKT && ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && sp == 0) {
+-		ui_push(SCR_APRS_STOP, 0);	// not in DM32-packet: Back is the Heard list, Quick tile 9 stops the mode
++#if !CONFIG_PKT	// DM32-packet: Back is the Heard list, Quick tile 9 stops the mode
++	if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && sp == 0) {
++		ui_push(SCR_APRS_STOP, 0);
+ 		return true;
+ 	}
++#endif
+ 	switch (ev->action) {
+ 	case ACT_ZONE_UP:
+ 	case ACT_ZONE_DOWN:
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 7958c36..b89833d 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -752,8 +752,8 @@ static void heard_item(uint16_t i, ui_item_t *it)
+ }
+ 
+ const ui_scr_def_t ui_aprs_heard_screen = {
+-	.name = "aprs-heard", .flags = SF_LIST | SF_FIELD, .prefix = TRN(APRS_TITLE_HEARD, "Heard"),
+-	.hint = TRN(HINT_BACK, "Back"),
++	.name = "aprs-heard", .flags = SF_LIST | SF_FIELD, .prefix = TRN(APRS_TITLE_LAST_HEARD, "Last Heard"),
++	.hint = TRN(HINT_OK_CHOOSE_BACK, "OK choose  Back"),
+ 	.empty = TRN(APRS_EMPTY_NOTHING_HEARD, "Nothing heard yet"),
+ 	.count = heard_count, .item = heard_item, .select = heard_select,
+ };
+@@ -1075,6 +1075,7 @@ void ui_aprs_mode_draw(void)
+ #endif
+ }
+ 
++#if !CONFIG_PKT	// DM32-packet: Back on APRS mode's Home is the Heard list, and Quick tile 9 turns the mode off
+ // "Stop APRS mode?": long Back on its Home or in Chat. OK turns it off, the digipeater with it, and the radio goes back
+ // to the channel; Back keeps it
+ static uint16_t stop_count(void) { return 1; }
+@@ -1114,3 +1115,4 @@ const ui_scr_def_t ui_aprs_stop_screen = {
+ 	.count = stop_count, .item = stop_item, .select = stop_select, .body = stop_body,
+ };
+ #endif
++#endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index c273a34..e7a0abd 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -65,7 +65,9 @@
+ 
+ extern const ui_scr_def_t ui_find_screen;
+ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_screen;	// ui_aprs.c
++#if !CONFIG_PKT
+ extern const ui_scr_def_t ui_aprs_stop_screen;	// ui_aprs.c
++#endif
+ extern const ui_scr_def_t ui_aprs_chat_screen;		// ui_aprs_chat.c
+ #if CONFIG_PKT
+ extern const ui_scr_def_t ui_packet_screen, ui_pkt_term_screen, ui_pkt_mon_screen;	// ui_packet.c (DM32-packet)
+@@ -8847,7 +8849,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ 	[SCR_WPS_SET] = &ui_wps_set_screen,
+ #endif
+ 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
+-#if CONFIG_APRS_RX
++#if CONFIG_APRS_RX && !CONFIG_PKT
+ 	[SCR_APRS_STOP] = &ui_aprs_stop_screen,
+ #endif
+ #if CONFIG_APRS_CHAT
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 3794380..fa0af8d 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -847,7 +847,7 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
+ 	expect:shows=APRS_Messages expect:shows=APRS_Chat 2 expect:screen=packet-mail back 3 expect:screen=packet-terminal \
+ 	back 4 expect:screen=messages back 5 expect:screen=chat back \
+ 	8 expect:screen=tools expect:shows=Send_APRS_Beacon expect:shows=APRS_Heard expect:shows=Packet_Monitor \
+-	4 expect:screen=aprs-heard expect:shows=Q4WABC-15 back 5 expect:screen=packet-monitor \
++	4 expect:screen=aprs-heard expect:shows=Last_Heard expect:shows=Q4WABC-15 expect:shows=OK_choose back 5 expect:screen=packet-monitor \
+ 	back back 9 expect:screen=settings expect:shows=Sound 1 expect:screen=aprs expect:hides=Send_position_now \
+ 	expect:hides=Stations_heard back \
+ 	2 expect:screen=packet expect:shows=Default_mode expect:hides=Monitor
