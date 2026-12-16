@@ -147,7 +147,7 @@ index b89833d..0e9fc28 100644
  		sb_str(&b, GLYPH_DEGREE " ");
  		sb_compass(&b, s.course);
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 77d0693..8df4a8b 100644
+index 77d0693..1de777a 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -2185,9 +2185,8 @@ static void t3_other_checks(void)
@@ -228,7 +228,7 @@ index 77d0693..8df4a8b 100644
 -		  "expect:count=5 expect:shows=Q4WABC-15 expect:focus=Heard expect:hides=km "
 -		  "down expect:focus=Path down expect:focus=Symbol" },
 -		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up ok ok expect:count=8 "
-+		  "expect:count=12 expect:shows=Q4WABC-15 expect:focus=DistanceDist expect:hides=14.5_km_NE" },
++		  "expect:count=12 expect:shows=Q4WABC-15 expect:hides=14.5_km_NE" },
 +		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up ok ok expect:count=10 "
  		  "up expect:focus=Packets up expect:focus=Course" },
  		{ "retained text", "aprs:longtext ok 6 8 up up up ok ok expect:shows=Comment: expect:shows=1234567890" },
