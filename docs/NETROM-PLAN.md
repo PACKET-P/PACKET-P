@@ -134,11 +134,45 @@ messages (the radio's libc must provide it, or swap in its own formatter).
   us, our prompt, a command); and at our prompt `C BPQ` opens a circuit to BPQ's own node, which answers a command.
   So layer 3, the interlink handling, layer 4 connect, data and disconnect interoperate with BPQ.
 
-Not done: INP3 (L3RTT, RIF; BPQ's INP3 is off in the test, ours is not there); more than one port; an on-air test
-between two radios; the dual-band link over K1; a UI place for the node's alias; digipeaters on interlinks; a status
-screen (neighbours, circuits, counters); idle timeouts for users.
+**2026-12-17, step 4: INP3, our own, against LinBPQ.** Written from DB7KG's paper (the Internode Protocol; fetched
+as a PDF and read, docs/BORROWED.md), not from any implementation.
+- `src/pkt/netrom_inp3.c`: the L3RTT frame (destination `L3RTT-0`, text `$N` and padding) and the RIF (0xFF, RIPs of
+  callsign, hops, time in 10 ms units MSB first, optional fields, 0x00). The paper's optional field is `[overall length][type]
+  [data]`, so a length byte of 0 can only be the end of the RIP: that settles the alias-versus-EOP ambiguity packet.net's
+  notes flagged (it reads type first). 68 byte-level checks (hand-worked vectors, 30,000 random inputs, every prefix).
+- `netrom_route.c`: time routes per (destination, neighbour) with the route time the neighbour told us; target time =
+  that + our smoothed time to it (SNTT: the first sample doubled, then 7/8 old + 1/8 new); lowest target time wins
+  (`prefer_inp3`, default on); the horizon (600 s) and a hop limit (30) make a route negative; what each neighbour was
+  last told is kept so an update goes out only when it has moved by more than an eighth (at least 30 ms), at once when
+  worse and when withdrawn; a route is never told back to the neighbour it came from (the best alternate goes instead,
+  or the horizon), and each propagation adds one 10 ms step and one hop. A destination stays in the table until
+  neighbours who were told of it have been told it's gone. 41 table and RIF checks.
+- `pkt_node.c`: with `inp3` on it opens an interlink to each neighbour it hears to find out whether it speaks INP3
+  (closing it again if not, 30 s), keeps the link up if it does, probes every 5 min (20 s in the tests), reflects
+  neighbours' probes unchanged, resets a link whose probe goes unanswered for 180 s (the paper), sends its own RIP and
+  then changes once a second, and drops a neighbour's routes when the link goes. Four nodes in a line (`tests/test_node.c`,
+  now 82 checks): all neighbours measured, times grow with distance (A to D three hops, alias carried), circuits routed
+  by time, and a cut path withdraws the route at both A and B.
+- **Patch 0137**: Packet > Node is Off, On or On + INP3 (codeplug key 0x700D is an enum 0-2).
+- **LinBPQ** (`make -C tests interop-inp3`, BPQ with `PREFERINP3ROUTES=1` and a locked `ROUTES:` line with the INP3 flag):
+  7 of 7. BPQ reflects our probes (SNTT 15-30 ms on loopback), our node recognises BPQ's probe and its `$N`, takes
+  its RIF as a one-hop time route (`BPQ:M0BPQ`), and sends it ours. Two things only the bench showed: BPQ's L3RTT
+  has opcode 5 (not 2) and sets high bits in the destination's SSID byte, so a frame is told by its destination alone;
+  and BPQ sends no RIF until its own probe has been reflected, so a node that drops unrecognised probes gets nothing.
+  Not yet checked against BPQ: that BPQ accepts the time we send in a RIP (it should list us as an INP3 route), a
+  multi-hop RIF through BPQ, and XRouter.
 
-**Next:** on air between two radios, the K1 serial test (step 0, bench), then INP3 and the second radio as a KISS port.
+The image with all of it (CI container, zero warnings): flash 608,448 bytes (+15.4 KB over the same build without the
+node), static RAM 236,768 of 286,720 (+26 KB, about 40 KB left). Every CI step passes on the patched tree (checks,
+packet tests, RadioFoundry host tests, image).
+
+Not done: more than one port; an on-air test between two radios; the dual-band link over K1 (hardware: its pinout and
+whether a crossover cable works are still unknown); a UI place for the alias and for node status (neighbours, circuits,
+counters); digipeaters on interlinks; user idle timeouts; INP3-only neighbours' NODES handling (a neighbour with INP3 on
+still gets and sends NODES); IP over INP3.
+
+**Next:** flash a radio and run the node on air (the bench has two radios): NODES between them, a user connect, a
+circuit; then the K1 test and the second radio as a KISS port.
 
 ## Original notes (2026-12-09)
 
