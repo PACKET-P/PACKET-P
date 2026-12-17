@@ -25,6 +25,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # libil2p only (deps/libil2p): prepare.sh and the tests copy it in. RadioFoundry's submodule stays out (fetched at
+      # the pin by prepare.sh)
+      - run: git submodule update --init --depth 1 deps/libil2p
 
       # RadioFoundry and FreeRTOS at the pin (the submodule's commit; prepare.sh fetches it, so the checkout leaves the
       # submodule out) and the reference clones, kept between runs. A re-pin fetches the new commit into the cache
@@ -74,6 +77,9 @@ jobs:
       BOARD: ${{ matrix.board }}
     steps:
       - uses: actions/checkout@v4
+      # libil2p only (deps/libil2p): prepare.sh and the tests copy it in. RadioFoundry's submodule stays out (fetched at
+      # the pin by prepare.sh)
+      - run: git submodule update --init --depth 1 deps/libil2p
 
       - uses: actions/cache@v4
         with:

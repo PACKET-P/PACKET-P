@@ -31,5 +31,7 @@ for p in ../../patches/*.patch; do
 	git apply --index "$p" || { echo "patch $p failed"; exit 1; }
 	git -c user.name=b -c user.email=b@b commit -qm "$(basename "$p")"
 done
-mkdir -p core/pkt && cp ../../src/pkt/*.c ../../src/pkt/*.h core/pkt/
+# libil2p (deps/libil2p, a submodule) beside it: IL2P and its bit-stream receiver
+[ -f ../../deps/libil2p/src/il2p.c ] || { echo "no deps/libil2p: git submodule update --init deps/libil2p"; exit 1; }
+mkdir -p core/pkt && cp ../../src/pkt/*.c ../../src/pkt/*.h ../../deps/libil2p/src/*.c ../../deps/libil2p/src/*.h core/pkt/
 echo "build/rf ready: $(git log --oneline | wc -l) commits"

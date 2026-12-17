@@ -15,7 +15,7 @@ IMAGE=${IMAGE:-ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b}
 RF=${RF:-build/rf-pin}
 B=tests/build/csky
 rm -rf $B && mkdir -p $B/tree/core/pkt $B/tree/core/aprs
-cp src/pkt/*.c src/pkt/*.h $B/tree/core/pkt/
+cp src/pkt/*.c src/pkt/*.h deps/libil2p/src/*.c deps/libil2p/src/*.h $B/tree/core/pkt/
 cp "$RF"/core/aprs/hdlc.[ch] "$RF"/core/aprs/ax25.[ch] $B/tree/core/aprs/
 # The patches' changes to hdlc (the frame minimum)
 for p in $(grep -l '^diff --git a/core/aprs/hdlc\.' patches/*.patch); do

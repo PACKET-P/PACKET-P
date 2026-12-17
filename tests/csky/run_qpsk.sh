@@ -11,7 +11,7 @@ INSN=${INSN:-build/ci-tools/libinsn.so}
 IMAGE=${IMAGE:-ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b}
 B=tests/build/csky_qpsk
 rm -rf $B && mkdir -p $B/tree/core/pkt
-cp src/pkt/*.c src/pkt/*.h $B/tree/core/pkt/
+cp src/pkt/*.c src/pkt/*.h deps/libil2p/src/*.c deps/libil2p/src/*.h $B/tree/core/pkt/
 cp tests/csky/bench_qpsk.c tests/csky/start.S tests/csky/link.ld $B/
 # csky-elf-gcc when it is on PATH (tools/docker-run.sh's container), otherwise RadioFoundry's toolchain image
 in_toolchain() {

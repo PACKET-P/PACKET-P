@@ -4,3 +4,8 @@
 [submodule "upstream/RadioFoundry"]
 	path = upstream/RadioFoundry
 	url = https://github.com/RadioFoundry/RadioFoundry.git
+# libil2p (IL2P and its bit-stream receiver), shared with the MMDVM_HS hat firmware: copied into core/pkt beside src/pkt
+# by tools/prepare.sh and the tests. git submodule update --init deps/libil2p
+[submodule "deps/libil2p"]
+	path = deps/libil2p
+	url = https://github.com/PACKET-P/libil2p.git
