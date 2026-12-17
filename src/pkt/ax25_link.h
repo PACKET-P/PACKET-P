@@ -28,7 +28,7 @@ extern "C" {
 // These three can be set before this header is included, to shrink a link (a NET/ROM interlink carries whole
 // datagrams of up to 256 bytes, in a window of 2 or 4, and has no use for the stream ring)
 #ifndef AX25_LINK_PACLEN_MAX
-#define AX25_LINK_PACLEN_MAX	128u	// the largest information field we send (we take up to AX25_LINK_RX_MAX)
+#define AX25_LINK_PACLEN_MAX	256u	// the largest information field we send (we take up to AX25_LINK_RX_MAX)
 #endif
 #ifndef AX25_LINK_SLOTS
 #define AX25_LINK_SLOTS		8u	// sent-and-unacknowledged frames kept: 1, 2, 4 or 8; the window is at most this
@@ -82,7 +82,7 @@ typedef struct {
 	// Parameters (set after init; the defaults are AX.25's usual ones)
 	uint8_t k;		// window 1-7
 	uint8_t n2;		// retries
-	uint8_t paclen;		// 1-AX25_LINK_PACLEN_MAX
+	uint16_t paclen;	// 1-AX25_LINK_PACLEN_MAX
 	uint8_t pid;		// the PID of the I frames we send (AX25_LINK_PID_NONE until set)
 	uint8_t rx_pid;		// the PID of the last I frame taken: valid while deliver is running
 	uint32_t t1_ms;		// FRACK: the wait for an acknowledgement, scaled by the path (1 + 2 x digis)
@@ -98,7 +98,7 @@ typedef struct {
 	bool disc_held;		// a disconnect asked for while our SABM is unanswered: acted on when it is (UA or DM)
 	uint32_t t1_at, t2_at, t3_at;	// deadlines; 0 = stopped
 	// Sent and not acknowledged, by N(S)
-	uint8_t slot_len[AX25_LINK_SLOTS];
+	uint16_t slot_len[AX25_LINK_SLOTS];
 	uint8_t slot[AX25_LINK_SLOTS][AX25_LINK_PACLEN_MAX];	// by N(S) & (AX25_LINK_SLOTS - 1)
 	// Waiting to be framed
 	uint8_t ring[AX25_LINK_SEND_RING];

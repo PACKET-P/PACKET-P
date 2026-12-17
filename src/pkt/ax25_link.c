@@ -22,7 +22,7 @@
 
 _Static_assert(AX25_LINK_SLOTS == 1u || AX25_LINK_SLOTS == 2u || AX25_LINK_SLOTS == 4u || AX25_LINK_SLOTS == 8u,
 	       "AX25_LINK_SLOTS: 1, 2, 4 or 8 (N(S) wraps at 8)");
-_Static_assert(AX25_LINK_PACLEN_MAX <= 255u && AX25_LINK_PACLEN_MAX <= AX25_LINK_RX_MAX, "AX25_LINK_PACLEN_MAX");
+_Static_assert(AX25_LINK_PACLEN_MAX <= AX25_LINK_RX_MAX, "AX25_LINK_PACLEN_MAX");
 
 // ---- addresses ----
 
@@ -226,7 +226,8 @@ static void push(ax25_link_t *l, uint32_t now)
 	if (l->state != AX25_CONNECTED || l->peer_busy)
 		return;
 	while (l->r_len > 0 && outstanding(l) < window(l)) {
-		uint8_t ns = l->vs, n = 0;
+		uint8_t ns = l->vs;
+		uint16_t n = 0;
 		while (n < l->paclen && l->r_len > 0) {
 			l->slot[SLOT(ns)][n++] = l->ring[l->r_head];
 			l->r_head = (uint16_t)((l->r_head + 1u) % AX25_LINK_SEND_RING);
@@ -376,7 +377,7 @@ bool ax25_link_send_msg(ax25_link_t *l, const uint8_t *data, size_t n, uint32_t 
 		return false;
 	uint8_t ns = l->vs;
 	memcpy(l->slot[SLOT(ns)], data, n);
-	l->slot_len[SLOT(ns)] = (uint8_t)n;
+	l->slot_len[SLOT(ns)] = (uint16_t)n;
 	send_i(l, ns, false);
 	l->vs = (uint8_t)((l->vs + 1u) & 7u);
 	if (l->t1_at == 0)

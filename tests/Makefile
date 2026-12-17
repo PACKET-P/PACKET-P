@@ -17,13 +17,15 @@ PKT_H = $(wildcard ../src/pkt/*.h)
 T = $(B)/tree
 
 .PHONY: test clean
-test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_pool $(B)/test_netrom $(B)/test_term $(B)/test_mail \
+test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_pool $(B)/test_netrom $(B)/test_circ $(B)/test_node $(B)/test_term $(B)/test_mail \
 		$(B)/test_g3ruh $(B)/test_qpsk_channel $(B)/test_wps $(B)/test_wpschat $(B)/test_emoji $(B)/test_cterm
 	$(RUN) $(B)/test_qpsk_channel
 	$(RUN) $(B)/test_g3ruh
 	$(RUN) $(B)/test_link
 	$(RUN) $(B)/test_pool
 	$(RUN) $(B)/test_netrom
+	$(RUN) $(B)/test_circ
+	$(RUN) $(B)/test_node
 	$(RUN) $(B)/test_term
 	$(RUN) $(B)/test_mail
 	$(RUN) $(B)/test_wps
@@ -125,6 +127,19 @@ $(B)/test_netrom: test_netrom.c ../src/pkt/netrom_wire.c ../src/pkt/netrom_route
 		../src/pkt/netrom_route.h ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_netrom.c ../src/pkt/netrom_wire.c ../src/pkt/netrom_route.c ../src/pkt/ax25_link.c
+
+# NET/ROM layer 4 circuits (src/pkt/netrom_circ.c)
+$(B)/test_circ: test_circ.c ../src/pkt/netrom_circ.c ../src/pkt/netrom_circ.h ../src/pkt/netrom_wire.c \
+		../src/pkt/netrom_wire.h ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_circ.c ../src/pkt/netrom_circ.c ../src/pkt/netrom_wire.c ../src/pkt/ax25_link.c
+
+# The tiny NET/ROM node (src/pkt/pkt_node.c): four nodes and their users on a simulated channel
+NODE_SRC = ../src/pkt/pkt_node.c ../src/pkt/netrom_circ.c ../src/pkt/netrom_route.c ../src/pkt/netrom_wire.c \
+	../src/pkt/ax25_pool.c ../src/pkt/ax25_link.c
+$(B)/test_node: test_node.c $(NODE_SRC) $(wildcard ../src/pkt/pkt_node.h ../src/pkt/netrom_*.h ../src/pkt/ax25_*.h)
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_node.c $(NODE_SRC)
 
 # The TNC2-like terminal (src/pkt/pkt_term.c): portable
 $(B)/test_term: test_term.c ../src/pkt/pkt_term.c ../src/pkt/pkt_term.h

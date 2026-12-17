@@ -97,8 +97,30 @@ and every prefix of a valid frame under ASan/UBSan, quality arithmetic, ageing, 
 `-Os`: `netrom_wire.o` 0.7 KB, `netrom_route.o` 1.6 KB; `nr_table_t` 1,044 B (32 destinations, 8 neighbours).
 Not yet: checked against LinBPQ on the bench (tests/bpq); the INP3 parts.
 
-**Next:** the radio-side shim (port 0 = the radio, UI frames to `NODES` into `nr_route_hear`, our broadcast on a timer),
-which gives the Nodes pick list; then layer 3 forwarding, layer 4 circuits and the tiny node's commands.
+**2026-12-17, step 2: layer 4 circuits and the tiny node, all host-tested.** `src/pkt/netrom_circ.c`: circuits (connect,
+windowed acknowledged data mod 256, NAK, choke, resend on T1, n2 tries, refusal when full, stale-frame rejection, flow
+control by not acknowledging data the application can't take). `src/pkt/pkt_node.c`: the node, with `ax25_pool`,
+`netrom_route` and `netrom_circ` under it: NODES in and out (UI to `NODES`, PID 0xCF, on a timer: 5 s after start, then
+30 min), interlinks opened on demand and queued for (6 datagrams, 90 s), L3 forwarding with TTL and no-route counters,
+users told from neighbours by whether they are in the routing table, and the commands `N [name]`, `P`, `C <node>` (a
+circuit), `C <port> <call>` (a direct link), `B`, with `? N P C B` for anything else; a user's `C` bridges both ways, and
+whoever hangs up releases the other end; an incoming circuit gets the same commands, so a user at one node can `C` on
+from another. `ax25_link` now sends frames up to 256 bytes (`paclen` and slot lengths are 16 bits) so a full-size
+transit datagram (20 + 236) fits one I frame. Tests (`tests/test_node.c`, 65 checks): four nodes in a line with a user and
+two listening stations, each hearing only its neighbours: routes converge to the hand-worked qualities (192, 144, 108),
+every command, a circuit across three interlinks to D and from D on to a station beside it, 1,500 bytes each way end to
+end, hang-ups in both directions, a full node refusing, an 8% loss network, and a cut path. All suites also run under
+ASan/UBSan (VM). ARM `-Os`: the node and everything under it is 13.5 KB of code; `pkt_node_t` is 24.2 KB of RAM (4
+links 12.8 KB, 4 circuits 4.0 KB, 8 sessions 4.6 KB, the table 1.0 KB, queued datagrams 1.7 KB).
+
+Limits to know about: one port; no digipeaters on interlinks; INP3, L3RTT and a `$N`-style capability handshake are not
+there (vanilla NET/ROM only: neighbours' INP3 frames to `L3RTT-0` are dropped as no-route); a user that outruns a
+circuit's window is buffered up to 512 bytes and then dropped; no idle timeout for users; `snprintf` is used for the
+messages (the radio's libc must provide it, or swap in its own formatter).
+
+**Next:** the radio side: feed received AX.25 frames from RadioFoundry's packet path into `pkt_node_rx`, send what
+`ops->tx` gives through the modem, run `pkt_node_tick` from the packet task, and give it a place in the UI (a Node mode
+or setting, the node's call, alias and NODES interval). Then bench-check against LinBPQ (tests/bpq), then INP3.
 
 ## Original notes (2026-12-09)
 
