@@ -293,11 +293,68 @@ static void route_l3(pkt_node_t *n, const uint8_t *pkt, size_t len)
 	send_l3_to(n, &nx.nbr->call, pkt, len);
 }
 
-static void l3_in(pkt_node_t *n, const uint8_t *pkt, size_t len)
+// The neighbour's index for a link (made if it isn't in the table yet), or -1
+static int nbr_of_link(pkt_node_t *n, uint8_t i)
+{
+	ax25_link_t *l = link_of(n, i);
+	return l ? nr_route_nbr(&n->rt, &l->peer, 0, n->port_quality[0], n->now) : -1;
+}
+
+// An L3RTT frame from the link's neighbour: our own probe back, or theirs to reflect
+static void l3rtt_in(pkt_node_t *n, uint8_t li, const uint8_t *pkt, size_t len, const nr_l3_t *h)
+{
+	int idx = nbr_of_link(n, li);
+	if (!n->inp3 || idx < 0)
+		return;	// not speaking INP3: dropped, as a node that doesn't know it would
+	nr_nbr_t *nb = &n->rt.nbr[idx];
+	node_inp_t *st = &n->inp[idx];
+	if (nr_addr_eq(&h->origin, &n->rt.me)) {
+		if (!st->outstanding)
+			return;
+		st->outstanding = false;
+		st->state = INP_YES;
+		st->probe_at = (n->now + n->l3rtt_interval_ms) | 1u;
+		nr_route_sntt(&n->rt, (uint8_t)idx, n->now - st->sent_at);
+		n->probes_back++;
+		return;
+	}
+	nr_l3rtt_flags_t f = nr_l3rtt_flags(pkt, len);
+	if (f.inp) {
+		nb->inp = true;
+		st->state = INP_YES;
+		if (!st->outstanding && !nb->inp_up)
+			st->probe_at = n->now | 1u;	// it speaks INP: measure it now
+	}
+	// Reflected at once, unchanged: the same bytes back on the same link
+	send_l3_to(n, &link_of(n, li)->peer, pkt, len);
+}
+
+static void rip_in(const nr_rip_t *r, void *ctx)
+{
+	void **c = ctx;
+	nr_route_rip(&((pkt_node_t *)c[0])->rt, (uint8_t)(uintptr_t)c[1], r);
+}
+
+static void rif_in(pkt_node_t *n, uint8_t li, const uint8_t *d, size_t len)
+{
+	int idx = nbr_of_link(n, li);
+	if (!n->inp3 || idx < 0 || !n->rt.nbr[idx].inp_up)
+		return;
+	void *c[2] = { n, (void *)(uintptr_t)idx };
+	if (nr_rif_parse(d, len, rip_in, c))
+		n->rifs_in++;
+}
+
+static void l3_in(pkt_node_t *n, uint8_t li, const uint8_t *pkt, size_t len)
 {
 	nr_l3_t h;
 	if (!nr_l3_read(pkt, len, &h) || len > NR_L3_LEN + NR_L4_LEN + NR_INFO_MAX)
 		return;
+	nr_l3_t rtt;
+	if (nr_l3rtt_is(pkt, len, &rtt)) {
+		l3rtt_in(n, li, pkt, len, &rtt);
+		return;
+	}
 	if (nr_addr_eq(&h.dest, &n->rt.me)) {
 		nr_circ_rx(&n->circs, &h.origin, pkt + NR_L3_LEN, len - NR_L3_LEN, n->now);
 		return;
@@ -673,7 +730,10 @@ static void pool_deliver(uint8_t i, uint8_t pid, const uint8_t *d, size_t len, v
 			n->role[i] = LR_INTERLINK;
 			link_of(n, i)->pid = NR_PID;
 		}
-		l3_in(n, d, len);
+		if (len > 0 && d[0] == NR_INP3_SIG)
+			rif_in(n, i, d, len);
+		else
+			l3_in(n, i, d, len);
 		return;
 	}
 	node_sess_t *s = sess_find(n, SK_LINK, i);
@@ -710,14 +770,26 @@ static void pool_event(uint8_t i, ax25_event_t ev, void *ctx)
 			if (t)
 				connected(n, t);
 		}
+		if (n->role[i] == LR_INTERLINK && n->inp3) {
+			int ni = nbr_of_link(n, i);
+			if (ni >= 0 && !n->inp[ni].outstanding)
+				n->inp[ni].probe_at = n->now | 1u;
+		}
 		pending_flush(n);
 		break;
 	case AX25_EV_DISCONNECTED:
 	case AX25_EV_FAILED:
 	case AX25_EV_BUSY: {
 		node_sess_t *s = sess_find(n, SK_LINK, i);
-		if (n->role[i] == LR_INTERLINK)
+		if (n->role[i] == LR_INTERLINK) {
 			pending_drop_for(n, &l->peer);
+			int ni = nr_route_nbr_find(&n->rt, &l->peer, 0);
+			if (ni >= 0) {
+				nr_route_inp_lost(&n->rt, (uint8_t)ni);
+				n->inp[ni].outstanding = false;
+				n->inp[ni].probe_at = 0;
+			}
+		}
 		n->role[i] = LR_NONE;
 		l->pid = AX25_LINK_PID_NONE;
 		if (s)
@@ -793,6 +865,8 @@ void pkt_node_init(pkt_node_t *n, const pkt_node_ops_t *ops, void *ctx, const ch
 		n->port_quality[i] = 192;
 	n->nodes_first_ms = 5000;
 	n->nodes_interval_ms = 1800000;
+	n->l3rtt_interval_ms = 300000;
+	n->l3rtt_width = 16;
 	nr_route_init(&n->rt, call, ssid, alias);
 	nr_circ_init(&n->circs, &CIRC_OPS, n, &n->rt.me);
 	ax25_pool_init(&n->pool, n->slot, NODE_LINKS, &POOL_OPS, n, call, ssid);
@@ -805,6 +879,65 @@ bool pkt_node_rx(pkt_node_t *n, uint8_t port, const uint8_t *f, size_t len, uint
 	if (take_nodes(n, port, f, len, now))
 		return true;
 	return ax25_pool_rx(&n->pool, f, len, now);
+}
+
+// INP3, per neighbour: open its interlink to find out whether it speaks INP3 (and keep it if it does), probe it, reset a
+// link that doesn't answer, and send it what has changed
+static void inp_tick(pkt_node_t *n, uint32_t now)
+{
+	if (!n->inp3)
+		return;
+	for (uint8_t idx = 0; idx < NR_MAX_NBRS; idx++) {
+		nr_nbr_t *nb = &n->rt.nbr[idx];
+		if (!nb->used)
+			continue;
+		node_inp_t *st = &n->inp[idx];
+		int li = ax25_pool_find(&n->pool, &nb->call);
+		ax25_link_t *l = li >= 0 ? link_of(n, (uint8_t)li) : NULL;
+		bool up = l && ax25_link_up(l) && n->role[li] == LR_INTERLINK;
+		if (!up) {
+			if (li < 0 && st->state != INP_NO && (st->dial_at == 0 || due(st->dial_at, now))) {
+				int k = ax25_pool_connect(&n->pool, nb->call.call, nb->call.ssid, NULL, 0, now);
+				if (k >= 0) {
+					n->role[k] = LR_INTERLINK;
+					link_of(n, (uint8_t)k)->pid = NR_PID;
+					st->probe_dialled = st->state == INP_UNKNOWN;
+				}
+				st->dial_at = (now + 60000u) | 1u;
+			}
+			continue;
+		}
+		if (!st->outstanding && st->probe_at && due(st->probe_at, now) && ax25_link_msg_room(l)) {
+			uint8_t b[NR_L3RTT_MAX];
+			size_t len = nr_l3rtt_build(b, &n->rt.me, n->l3rtt_width);
+			if (ax25_link_send_msg(l, b, len, now)) {
+				st->outstanding = true;
+				st->sent_at = now;
+				st->probe_at = 0;
+				n->probes_sent++;
+			}
+		}
+		if (st->outstanding) {
+			uint32_t waited = now - st->sent_at;
+			if (nb->inp || st->state == INP_YES) {
+				if (waited > 180000u)
+					ax25_link_disconnect(l, now);	// the paper: no answer in 180 s resets the interlink
+			} else if (waited > 30000u) {
+				st->state = INP_NO;	// it doesn't reflect: plain NET/ROM
+				st->outstanding = false;
+				st->dial_at = (now + 3600000u) | 1u;
+				if (st->probe_dialled)
+					ax25_link_disconnect(l, now);
+			}
+		}
+		if (nb->inp_up && (st->rif_at == 0 || due(st->rif_at, now)) && ax25_link_msg_room(l)) {
+			st->rif_at = (now + 1000u) | 1u;
+			uint8_t b[NR_RIF_MAX];
+			size_t len = nr_route_rif(&n->rt, idx, b, sizeof b);
+			if (len && ax25_link_send_msg(l, b, len, now))
+				n->rifs_out++;
+		}
+	}
 }
 
 void pkt_node_tick(pkt_node_t *n, uint32_t now)
@@ -834,6 +967,7 @@ void pkt_node_tick(pkt_node_t *n, uint32_t now)
 			}
 		}
 	}
+	inp_tick(n, now);
 	pending_flush(n);
 	// Datagrams that waited too long for their interlink
 	while (n->pend_n && (int32_t)(now - n->pend[n->pend_head].at) > (int32_t)PEND_MAX_AGE_MS) {

@@ -375,6 +375,79 @@ static void test_cut(void)
 	CHECK(saw(U, "*** Disconnected from #DDD") && saw(U, "#AAA:GB7AAA} "), "cut path: user told and back at A: [%s]", st[U].out);
 }
 
+// INP3 on every node: probes, smoothed times, time routes across the line, circuits routed by time, a cut withdrawing them
+static void dump_inp(void)
+{
+	for (int i = 0; i < NNODES; i++) {
+		printf("node %d: nodes_heard %u no_route %u dropped %u pend %u |", i, node[i].nodes_heard, node[i].no_route, node[i].dropped, node[i].pend_n);
+		for (unsigned k = 0; k < NODE_LINKS; k++) {
+			const ax25_link_t *l = &node[i].slot[k].l;
+			printf(" L%u st%d role%d %s", k, l->state, node[i].role[k], l->state ? l->peer.call : "-");
+		}
+		printf("\n   nbrs:");
+		for (size_t k = 0; k < NR_MAX_NBRS; k++)
+			if (node[i].rt.nbr[k].used)
+				printf(" %s(inp%d up%d sntt%u state%d out%d)", node[i].rt.nbr[k].call.call, node[i].rt.nbr[k].inp, node[i].rt.nbr[k].inp_up,
+				       node[i].rt.nbr[k].sntt_ms, node[i].inp[k].state, node[i].inp[k].outstanding);
+		printf("\n");
+	}
+}
+
+static void test_inp3(void)
+{
+	setup();
+	for (int i = 0; i < NNODES; i++) {
+		node[i].inp3 = true;
+		node[i].l3rtt_interval_ms = 20000;
+	}
+	run(180000);
+	if (getenv("DUMP"))
+		dump_inp();
+	for (int i = 0; i < NNODES; i++) {
+		unsigned up = 0;
+		for (int k = 0; k < (int)NR_MAX_NBRS; k++)
+			up += node[i].rt.nbr[k].used && node[i].rt.nbr[k].inp_up;
+		unsigned want = (i == 0 || i == NNODES - 1) ? 1u : 2u;
+		CHECK(up == want, "node %d: %u neighbours measured (want %u); probes %u back %u rifs in %u out %u", i, up, want,
+		      node[i].probes_sent, node[i].probes_back, node[i].rifs_in, node[i].rifs_out);
+	}
+	nr_next_t nx;
+	CHECK(nr_route_find(&node[0].rt, "#DDD", &nx) && nx.tt > 0 && nx.quality == 0 && strcmp(nx.nbr->call.call, "GB7BBB") == 0,
+	      "A reaches D by time, through B (tt %u)", nx.tt);
+	uint16_t ttb = 0, ttc = 0, ttd = 0;
+	CHECK(nr_route_find(&node[0].rt, "#BBB", &nx), "A to B");
+	ttb = nx.tt;
+	CHECK(nr_route_find(&node[0].rt, "#CCC", &nx), "A to C");
+	ttc = nx.tt;
+	CHECK(nr_route_find(&node[0].rt, "#DDD", &nx), "A to D");
+	ttd = nx.tt;
+	CHECK(ttb > 0 && ttc > ttb && ttd > ttc, "times grow with distance: %u < %u < %u", ttb, ttc, ttd);
+	CHECK(nr_route_find(&node[0].rt, "#DDD", &nx) && nx.dest->alias.s[0] == '#', "the alias came with the RIP");
+	// Hops from the table
+	bool hops3 = false;
+	for (size_t k = 0; k < NR_I3_ROUTES; k++)
+		if (node[0].rt.i3[k].used && strcmp(node[0].rt.dest[node[0].rt.i3[k].dest].call.call, "GB7DDD") == 0)
+			hops3 = node[0].rt.i3[k].hops == 3;
+	CHECK(hops3, "D is 3 hops from A");
+
+	// A user connects across it, routed by time
+	ax25_link_connect(&st[U].l, "GB7AAA", 0, NULL, 0, now);
+	run(3000);
+	clear(U);
+	say(U, "C #DDD\r");
+	run(30000);
+	CHECK(saw(U, "*** Connected to #DDD") && saw(U, "#DDD:GB7DDD} "), "a circuit across, by time: [%s]", st[U].out);
+	say(U, "B\r");
+	run(30000);
+
+	// The path is cut between C and D: C's link to D fails, and the news reaches A as the horizon
+	blocked[2][3] = blocked[3][2] = true;
+	run(600000);
+	CHECK(!nr_route_find(&node[0].rt, "#DDD", &nx) || nx.tt == 0, "after the cut, A has no time route to D");
+	CHECK(!nr_route_find(&node[1].rt, "#DDD", &nx) || nx.tt == 0, "nor has B");
+	CHECK(nr_route_find(&node[0].rt, "#CCC", &nx) && nx.tt > 0, "but C is still there");
+}
+
 int main(void)
 {
 	test_nodes();
@@ -384,6 +457,7 @@ int main(void)
 	test_limits();
 	test_loss();
 	test_cut();
+	test_inp3();
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
 	return fails != 0;
 }

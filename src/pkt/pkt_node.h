@@ -63,6 +63,16 @@ typedef struct {
 	uint8_t d[NR_L3_LEN + NR_L4_LEN + NR_INFO_MAX];
 } node_pending_t;
 
+typedef enum { INP_UNKNOWN, INP_NO, INP_YES } node_inp_state_t;
+
+// What the node keeps per neighbour for INP3 (the table has what the routes need)
+typedef struct {
+	node_inp_state_t state;		// does it speak INP3
+	bool outstanding;		// a probe of ours is out
+	bool probe_dialled;		// we opened its interlink only to find out: closed again if it doesn't
+	uint32_t probe_at, sent_at, dial_at, rif_at;	// 0 = none
+} node_inp_t;
+
 typedef struct {
 	const pkt_node_ops_t *ops;
 	void *ctx;
@@ -71,6 +81,9 @@ typedef struct {
 	uint32_t nodes_first_ms;		// the first NODES broadcast after start: 5000
 	uint32_t nodes_interval_ms;		// then every: 1800000
 	const char *banner;			// sent to a user who connects (NULL: none)
+	bool inp3;				// speak INP3 to neighbours that do (off: it is plain NET/ROM)
+	uint32_t l3rtt_interval_ms;		// between probes of a neighbour: 300000
+	uint8_t l3rtt_width;			// the probe's text, 16 bytes
 	// State
 	ax25_pool_t pool;
 	ax25_pool_slot_t slot[NODE_LINKS];
@@ -78,12 +91,13 @@ typedef struct {
 	nr_table_t rt;
 	nr_circs_t circs;
 	node_sess_t sess[NODE_SESSIONS];
+	node_inp_t inp[NR_MAX_NBRS];
 	node_pending_t pend[NODE_PENDING];	// a ring: oldest first
 	uint8_t pend_head, pend_n;
 	uint32_t now;
 	uint32_t nodes_at;
 	// Counters
-	uint32_t fwd, dropped, ttl_expired, no_route, nodes_heard, nodes_sent;
+	uint32_t fwd, dropped, ttl_expired, no_route, nodes_heard, nodes_sent, probes_sent, probes_back, rifs_in, rifs_out;
 } pkt_node_t;
 
 void pkt_node_init(pkt_node_t *n, const pkt_node_ops_t *ops, void *ctx, const char *call, uint8_t ssid,
