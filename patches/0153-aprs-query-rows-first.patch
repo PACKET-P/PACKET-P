@@ -1,0 +1,158 @@
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 4447414..282f9da 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -796,8 +796,8 @@ const ui_scr_def_t ui_aprs_heard_screen = {
+ };
+ 
+ #if CONFIG_APRS_RX
+-enum { ST_MESSAGE, ST_RANGE, ST_LOCATOR, ST_LAT, ST_LON, ST_ALT, ST_HEARD, ST_PATH, ST_POS_AGE, ST_SPEED, ST_COURSE, ST_SYMBOL,
+-       ST_TELEM_A, ST_TELEM_D, ST_PACKETS, ST_QUERY_POS, ST_QUERY_TRACE, ST_COUNT };	// the comment is the page's body, wrapped (station_body)
++enum { ST_MESSAGE, ST_QUERY_POS, ST_QUERY_TRACE, ST_RANGE, ST_LOCATOR, ST_LAT, ST_LON, ST_ALT, ST_HEARD, ST_PATH, ST_POS_AGE, ST_SPEED, ST_COURSE, ST_SYMBOL,
++       ST_TELEM_A, ST_TELEM_D, ST_PACKETS, ST_COUNT };	// the comment is the page's body, wrapped (station_body)
+ 
+ // Which rows the page has is decided once, when it opens, from the station as it is then, and kept while it is open:
+ // rows that came and went with each packet (the position's age, our own GPS fix for the distance) made the page jump
+@@ -862,7 +862,7 @@ static uint16_t station_count(void)
+ {
+ 	aprs_station_t s;
+ 	if (!ui_svc_aprs_station_find(station_call, &s)) {
+-		return 4;	// Message, a line saying why there is no more, and the two queries
++		return 4;	// Message, the two queries and a line saying why there is no more
+ 	}
+ 	uint8_t shown[ST_COUNT];
+ 	uint32_t m;
+@@ -880,7 +880,7 @@ static void station_item(uint16_t i, ui_item_t *it)
+ 	}
+ 	if (!found) {
+ 		// A station not in the list: gone from it, or a callsign typed to query. It can still be queried
+-		if (i == 1) {
++		if (i == 3) {
+ #if QUERY_ENTRY
+ 			if (station_typed) {
+ 				str_copy(it->label, sizeof it->label, TR(APRS_BODY_STATION_NOT_HEARD, "Not heard yet"));
+@@ -892,9 +892,9 @@ static void station_item(uint16_t i, ui_item_t *it)
+ 		}
+ 		sbuf_t q;
+ 		sb_init(&q, it->value, sizeof it->value);
+-		str_copy(it->label, sizeof it->label, i == 2 ? TR(APRS_LABEL_QUERY_POSITION, "Query position") :
++		str_copy(it->label, sizeof it->label, i == 1 ? TR(APRS_LABEL_QUERY_POSITION, "Query position") :
+ 							      TR(APRS_LABEL_QUERY_PATH, "Query path"));
+-		query_state(&q, station_call, i == 2 ? APRS_Q_POSITION : APRS_Q_TRACE);
++		query_state(&q, station_call, i == 1 ? APRS_Q_POSITION : APRS_Q_TRACE);
+ 		return;
+ 	}
+ 	sbuf_t b;
+@@ -1072,8 +1072,8 @@ static void station_select(uint16_t i, bool hold)
+ 	uint32_t m;
+ 	uint16_t deg;
+ 	if (!ui_svc_aprs_station_find(station_call, &s)) {
+-		if (i == 2 || i == 3)
+-			query(station_call, i == 2 ? APRS_Q_POSITION : APRS_Q_TRACE);
++		if (i == 1 || i == 2)
++			query(station_call, i == 1 ? APRS_Q_POSITION : APRS_Q_TRACE);
+ 		return;
+ 	}
+ 	if (i >= station_rows(&s, shown, &m, &deg))
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 41feca4..6fab68c 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -67,11 +67,11 @@ course appear only when known for the retained position. The remaining rows show
+ the retained comment or status, and the packet count. The radio retains at most 23 text characters plus the end
+ marker; longer comments are incomplete. No digipeater name is retained.
+ 
+-The last two rows query the station. **Query position** sends it `?APRSP` and **Query path** sends `?APRST`; the radio
++The two rows after **Message** query the station. **Query position** sends it `?APRSP` and **Query path** sends `?APRST`; the radio
+ needs your callsign and sends once, to that station only. The row then reads **Waiting**, and **Replied** once the answer
+ arrives, or **No reply** after two minutes. A path's answer is not put in Messages: the page shows it above the rows as
+ **Path: CALL>DEST, DIGI*, ...**, on its own lines. Away from the page, an answer raises a banner (**Reply: CALL**,
+-**#** opens the page); on the page a toast says **Reply received**. The page keeps the last query's answer only. Up from **Message** goes to the last row.
++**#** opens the page); on the page a toast says **Reply received**. The page keeps the last query's answer only.
+ Stations answer only when they are set to.
+ 
+ To query a station that isn't in the list, open **Tools > APRS Query** (packet builds), type its callsign and press **OK**. Its page says
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index f9d0f55..0a05c6c 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -849,7 +849,7 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
+ 	8 expect:screen=tools expect:shows=Send_APRS_Beacon expect:shows=APRS_Heard expect:shows=APRS_Query expect:shows=Packet_Monitor \
+ 	4 expect:screen=aprs-heard expect:shows=Last_Heard expect:shows=Q4WABC-15 expect:shows=OK_choose back \
+ 	5 expect:screen=aprs-to 4 ok expect:screen=aprs-station expect:shows=Not_heard_yet expect:shows=Query_position \
+-	up ok expect:toast=Querying expect:shows=Waiting back expect:screen=tools \
++	down down ok expect:toast=Querying expect:shows=Waiting back expect:screen=tools \
+ 	6 expect:screen=packet-monitor \
+ 	back back 9 expect:screen=settings expect:shows=Sound 1 expect:screen=aprs expect:hides=Send_position_now \
+ 	expect:hides=Stations_heard back \
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 941408c..c0eebe5 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1315,17 +1315,17 @@ static const flow_t flows[] = {
+ 	  "screen=compose shows=Q4WABC-15", 1, false },
+ 	{ "A station opens its Message action", "ok 6 8 up up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
+ 	// The page's last rows query the station: Up from Message wraps to them (Query path, then Query position)
+-	{ "A station queries its path", "ok 6 8 up up up ok ok", "up ok", "aprs_query=2,Q4WABC-15 toast=Querying shows=Waiting", 2, false },
+-	{ "A station queries its position", "ok 6 8 up up up ok ok", "up up ok", "aprs_query=1,Q4WABC-15 toast=Querying shows=Waiting", 3, false },
+-	{ "A station queries nothing until OK", "ok 6 8 up up up ok ok", "up", "shows=Query_path aprs_query=0,", 1, false },
+-	{ "A station can't be asked without a callsign", "aprs:nocall ok 6 8 up up up ok ok", "up ok",
+-	  "aprs_query=0, toast=Set_your_callsign", 2, false },
++	{ "A station queries its path", "ok 6 8 up up up ok ok", "down down ok", "aprs_query=2,Q4WABC-15 toast=Querying shows=Waiting", 3, false },
++	{ "A station queries its position", "ok 6 8 up up up ok ok", "down ok", "aprs_query=1,Q4WABC-15 toast=Querying shows=Waiting", 2, false },
++	{ "A station queries nothing until OK", "ok 6 8 up up up ok ok", "down down", "shows=Query_path aprs_query=0,", 2, false },
++	{ "A station can't be asked without a callsign", "aprs:nocall ok 6 8 up up up ok ok", "down down ok",
++	  "aprs_query=0, toast=Set_your_callsign", 3, false },
+ 	// An answer to our query: a banner (# opens the station's page) away from the page, a toast on it; the path goes in
+ 	// the page's text, the Query path row says Replied
+ 	{ "A path answer raises a banner", "", "aprsreply:path,Q4WABC-15", "shows=Reply:_Q4WABC-15 shows=Path_received", 0, false },
+ 	{ "A path answer's banner opens the station page", "aprsreply:path,Q4WABC-15", "ctx",
+ 	  "screen=aprs-station shows=Path:_Q0SIM-7>APRS,", 1, false },
+-	{ "A path answer on the page is a toast", "ok 6 8 up up up ok ok up ok", "aprsreply:path,Q4WABC-15",
++	{ "A path answer on the page is a toast", "ok 6 8 up up up ok ok down down ok", "aprsreply:path,Q4WABC-15",
+ 	  "screen=aprs-station toast=Reply_received shows=Replied shows=WIDE2-1", 0, false },
+ 	{ "A position answer raises a banner", "", "aprsreply:position,Q4WABC-15", "shows=Position_received", 0, false },
+ 	{ "A station Message fills its callsign", "ok 6 8 up up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
+@@ -2242,32 +2242,32 @@ static void station_checks(void)
+ {
+ 	static const struct { const char *name, *script; } cases[] = {
+ 		{ "position", "wait:600000 ok 6 8 up up up ok ok expect:screen=aprs-station expect:count=14 "
+-		  "down expect:shows=14.5_km_NE down expect:shows=EM83at down expect:shows=33.800000_N "
++		  "down down down expect:shows=14.5_km_NE down expect:shows=EM83at down expect:shows=33.800000_N "
+ 		  "down expect:shows=84.000000_W down expect:shows=1m down expect:shows=Direct "
+ 		  "down expect:shows=10m down expect:shows=19_km/h down expect:shows=40 "
+ 		  "down expect:shows=/> expect:shows=Comment:_On_the_road down expect:focus=Packets expect:shows=3 "
+ 		  "ok expect:screen=aprs-station" },
+-		{ "no local position", "aprs:nopos ok 6 8 up up up ok ok expect:count=12 down expect:shows=EM83at down down down expect:shows=Heard" },
++		{ "no local position", "aprs:nopos ok 6 8 up up up ok ok expect:count=12 down down down expect:shows=EM83at down down down expect:shows=Heard" },
+ 		{ "altitude and telemetry", "wait:600000 aprs:details ok 6 8 up up up ok ok expect:count=17 "
+-		  "down down expect:shows=EM83at down expect:shows=33.800000_N down expect:shows=84.000000_W "
++		  "down down down down expect:shows=EM83at down expect:shows=33.800000_N down expect:shows=84.000000_W "
+ 		  "down expect:shows=310_m "
+ 		  "down down down down down down down expect:shows=199_0_255_73_123 "
+ 		  "down expect:shows=01100001 down expect:focus=Packets" },
+-		{ "no speed", "aprs:nospeed ok 6 8 up up up ok ok expect:count=11 down down down down down down down expect:shows=/>" },
+-		{ "no station position", "ok 6 8 up up up ok down ok expect:count=6 down down "
++		{ "no speed", "aprs:nospeed ok 6 8 up up up ok ok expect:count=11 down down down down down down down down down expect:shows=/>" },
++		{ "no station position", "ok 6 8 up up up ok down ok expect:count=6 down down down down "
+ 		  "expect:shows=Via_digipeater expect:shows=At_home down expect:shows=Packets" },
+ 		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up ok ok expect:count=12 "
+-		  "down down down down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
++		  "down down down down down down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
+ 		{ "course unknown", "aprs:courseunknown ok 6 8 up up up ok ok expect:count=12 "
+-		  "down down down down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
++		  "down down down down down down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
+ 		{ "known zero motion", "aprs:zero ok 6 8 up up up ok ok expect:count=13 "
+-		  "down down down down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
++		  "down down down down down down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
+ 		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up ok ok expect:count=13 "
+-		  "down down down down down expect:focus=Heard expect:shows=1m down expect:focus=Path down expect:focus=Speed" },
++		  "down down down down down down down expect:focus=Heard expect:shows=1m down expect:focus=Path down expect:focus=Speed" },
+ 		{ "position lost while open", "wait:600000 ok 6 8 up up up ok ok aprs:stationnopos down "
+ 		  "expect:count=14 expect:shows=Q4WABC-15 expect:hides=14.5_km_NE" },
+ 		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up ok ok expect:count=12 "
+-		  "up up up expect:focus=Packets up expect:focus=Course" },
++		  "up expect:focus=Packets up expect:focus=Course" },
+ 		{ "retained text", "aprs:longtext ok 6 8 up up up ok ok expect:shows=Comment: expect:shows=1234567890" },
+ 		{ "reordered detail", "ok 6 8 up up up ok ok aprs:reorder down expect:count=13 "
+ 		  "expect:shows=Q4WABC-15 expect:shows=14.5_km_NE up ok expect:screen=compose expect:shows=Q4WABC-15" },
