@@ -5,7 +5,7 @@
 # no hardware. tools/extended.sh [STEP...], all of them in order when none is named. Run tools/ci.sh prepare first.
 #   tools     ci/build-tools.sh: XuanTie QEMU, DM32EMU and LinBPQ at their pins, into build/ci-tools ($CI_TOOLS)
 #   interop   the AX.25 link, the mail client and the WhatsPac client against LinBPQ's node, its BBS and a WPS behind it
-#             (make -C tests interop-bpq interop-node interop-mail interop-wps; WPS from tools/fetch-refs.sh wps)
+#             (make -C tests interop-bpq interop-node interop-inp3 interop-mail interop-wps; WPS from tools/fetch-refs.sh wps)
 #   cpu       the receivers' instructions per sample on the CK803 in QEMU against tests/csky/budget.txt (+20 %)
 #   emu       two emulated DM-32UVs in DM32EMU running the image: KISS frames from A to B in 1200A, 1200AI and 3600QI
 #             (emu/run_dual.sh). The emulator doesn't model the receive tap or the C4FSK path, so the other modes
@@ -29,7 +29,7 @@ for s in $STEPS; do
 		;;
 	interop)
 		tools/fetch-refs.sh wps
-		LINBPQ="$T/linbpq" make -C tests interop-bpq interop-node interop-mail interop-wps
+		LINBPQ="$T/linbpq" make -C tests interop-bpq interop-node interop-inp3 interop-mail interop-wps
 		;;
 	cpu)
 		Q="$T/qemu-system-cskyv2" INSN="$T/libinsn.so" RF="$PWD/build/rf-pin" sh tests/csky/run.sh | tee build/extended/cpu.txt
