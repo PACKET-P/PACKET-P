@@ -64,7 +64,7 @@ To make this possible:
 
 | Suite | What it proves | Needs |
 |---|---|---|
-| LinBPQ interop | `make -C tests interop-bpq interop-mail`: the AX.25 link and mail client against a real BBS | A pinned `linbpq` binary (newer glibc than the laptop; fine on ubuntu-24.04), `tests/bpq` config |
+| LinBPQ interop | `make -C tests interop-bpq interop-node interop-mail`: the AX.25 link, the NET/ROM node and the mail client against LinBPQ | A pinned `linbpq` binary (newer glibc than the laptop; fine on ubuntu-24.04), `tests/bpq` config |
 | pdn-soundmodem interop | `tools/g3ruh_interop.sh`, `tools/qpsk_pdn.sh`, `tools/corpus_check.py`: our TX decoded by pdn, pdn's and NinoTNC's audio decoded by us | .NET 10 and pdn-soundmodem at its `fetch-refs` pin, built and cached |
 | CPU budgets | `tests/csky/run.sh` and `run_qpsk.sh`: instructions per sample of each receiver on the CK803S | XuanTie QEMU with the insn plugin. Fails when a mode goes more than 20 % over its measured count (decided), recorded in a checked-in budget file, so CPU regressions show up before the radio drops frames |
 | Boot smoke (dm32uv-qemu) | The exact `.bin` we ship boots to Home, answers VERSION on the debug link, and leaves no crash record | dm32uv-qemu with our csky-qemu EPSR patch. PolyForm Noncommercial: fine for private CI, but its binaries and the container never go public |

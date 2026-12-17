@@ -118,9 +118,27 @@ there (vanilla NET/ROM only: neighbours' INP3 frames to `L3RTT-0` are dropped as
 circuit's window is buffered up to 512 bytes and then dropped; no idle timeout for users; `snprintf` is used for the
 messages (the radio's libc must provide it, or swap in its own formatter).
 
-**Next:** the radio side: feed received AX.25 frames from RadioFoundry's packet path into `pkt_node_rx`, send what
-`ops->tx` gives through the modem, run `pkt_node_tick` from the packet task, and give it a place in the UI (a Node mode
-or setting, the node's call, alias and NODES interval). Then bench-check against LinBPQ (tests/bpq), then INP3.
+**2026-12-17, step 3: in the radio, and against LinBPQ.**
+- **Patch 0136** (`patches/0136-netrom-node.patch`): Settings > Packet > **Node** (On/Off, off by default) and codeplug keys
+  0x700D (node) and 0x700E (alias, up to 6 characters; empty = the callsign). The node's address is the callsign and
+  the Packet SSID. `aprs_ax25.c` feeds it every frame heard on a PACKET channel (before the radio's own link), sends
+  its frames through the transmit queue (`K_L2`, so TXDELAY, persistence and the busy check apply as for the link), and
+  ticks it. While it is on, the Terminal and the Mail client don't connect (they would share the address). Strings for
+  the label are in the four .po files. The CK803S image builds (the toolchain container, zero warnings): flash
+  593,020 to 604,952 bytes (+11.9 KB), static RAM +24.2 KB (RAM used 235,400 of 286,720; about 44 KB left). RadioFoundry's
+  host tests on the patched tree pass (settings, codeplug keys, UI flows, debug link, APRS and packet radio tests, the
+  packet-UI simulator) and so do ours (tools/ci.sh checks, packet-tests, rf-tests; image).
+- **LinBPQ interop** (`tests/node_bpq.py`, `make -C tests interop-node`; in `tools/extended.sh`): 19 of 19 checks on
+  the first run. NODES both ways (we learn M0BPQ, BPQ lists PKT:G0NOD-1); BPQ's console connects over AX.25 (banner,
+  prompt, `?`, `P`, `N`, `B`); BPQ's console connects through NET/ROM (`C PKT`: BPQ opens an interlink and a circuit to
+  us, our prompt, a command); and at our prompt `C BPQ` opens a circuit to BPQ's own node, which answers a command.
+  So layer 3, the interlink handling, layer 4 connect, data and disconnect interoperate with BPQ.
+
+Not done: INP3 (L3RTT, RIF; BPQ's INP3 is off in the test, ours is not there); more than one port; an on-air test
+between two radios; the dual-band link over K1; a UI place for the node's alias; digipeaters on interlinks; a status
+screen (neighbours, circuits, counters); idle timeouts for users.
+
+**Next:** on air between two radios, the K1 serial test (step 0, bench), then INP3 and the second radio as a KISS port.
 
 ## Original notes (2026-12-09)
 
