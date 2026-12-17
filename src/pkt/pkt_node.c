@@ -3,8 +3,6 @@
 // A tiny NET/ROM node (pkt_node.h)
 #include "pkt_node.h"
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #define PEND_MAX_AGE_MS	90000u
@@ -44,6 +42,39 @@ static void upper(char *s)
 	for (; *s; s++)
 		if (*s >= 'a' && *s <= 'z')
 			*s = (char)(*s - 32);
+}
+
+// Text without stdio (snprintf costs the radio 28 KB of flash): a bounded buffer built up with cat and num
+typedef struct {
+	char *b;
+	size_t cap, n;
+} text_t;
+
+static void cat(text_t *t, const char *s)
+{
+	while (*s && t->n + 1u < t->cap)
+		t->b[t->n++] = *s++;
+	t->b[t->n] = '\0';
+}
+
+static void num(text_t *t, unsigned v)
+{
+	char d[11];
+	size_t k = 0;
+	do {
+		d[k++] = (char)('0' + v % 10u);
+		v /= 10u;
+	} while (v && k < sizeof d);
+	while (k && t->n + 1u < t->cap)
+		t->b[t->n++] = d[--k];
+	t->b[t->n] = '\0';
+}
+
+static void put_text(char *dst, size_t cap, const char *src)
+{
+	text_t t = { dst, cap, 0 };
+	t.b[0] = '\0';
+	cat(&t, src);
 }
 
 // ---- sessions: a user's side of a connection, over a link or a circuit ----
@@ -110,7 +141,11 @@ static void prompt(pkt_node_t *n, node_sess_t *s)
 {
 	char c[10], b[40];
 	fmt_addr(c, &n->rt.me);
-	snprintf(b, sizeof b, "%s:%s} ", n->rt.alias.s[0] ? n->rt.alias.s : "NODE", c);
+	text_t t = { b, sizeof b, 0 };
+	cat(&t, n->rt.alias.s[0] ? n->rt.alias.s : "NODE");
+	cat(&t, ":");
+	cat(&t, c);
+	cat(&t, "} ");
 	sess_puts(n, s, b);
 }
 
@@ -149,9 +184,11 @@ static void sess_gone(pkt_node_t *n, node_sess_t *s)
 		return;
 	if (!p->leg) {
 		// p is the one who asked: back to the node's commands, whether the connection had come up or not
-		char b[40];
-		snprintf(b, sizeof b, was_connecting ? "*** Failure with %s\r" : "*** Disconnected from %s\r",
-			 p->target[0] ? p->target : t);
+		char b[48];
+		text_t x = { b, sizeof b, 0 };
+		cat(&x, was_connecting ? "*** Failure with " : "*** Disconnected from ");
+		cat(&x, p->target[0] ? p->target : t);
+		cat(&x, "\r");
 		p->mode = SM_CMD;
 		sess_puts(n, p, b);
 		prompt(n, p);
@@ -349,15 +386,25 @@ static void cmd_nodes(pkt_node_t *n, node_sess_t *s, const char *arg)
 			return;
 		}
 		const nr_dest_t *d = nx.dest;
+		text_t x = { b, sizeof b, 0 };
 		fmt_addr(c, &d->call);
-		k += (size_t)snprintf(b + k, sizeof b - k, "%s:%s\r", d->alias.s[0] ? d->alias.s : "-", c);
+		cat(&x, d->alias.s[0] ? d->alias.s : "-");
+		cat(&x, ":");
+		cat(&x, c);
+		cat(&x, "\r");
 		for (size_t i = 0; i < NR_ROUTES; i++) {
 			if (!d->r[i].used)
 				continue;
 			fmt_addr(c, &n->rt.nbr[d->r[i].nbr].call);
-			k += (size_t)snprintf(b + k, sizeof b - k, " %u %u %s\r", d->r[i].quality, d->r[i].obs, c);
+			cat(&x, " ");
+			num(&x, d->r[i].quality);
+			cat(&x, " ");
+			num(&x, d->r[i].obs);
+			cat(&x, " ");
+			cat(&x, c);
+			cat(&x, "\r");
 		}
-		(void)sess_write(n, s, (const uint8_t *)b, k);
+		(void)sess_write(n, s, (const uint8_t *)b, x.n);
 		return;
 	}
 	size_t col = 0, count = 0;
@@ -367,32 +414,42 @@ static void cmd_nodes(pkt_node_t *n, node_sess_t *s, const char *arg)
 			continue;
 		char e[24];
 		fmt_addr(c, &d->call);
-		int el = snprintf(e, sizeof e, "%s:%s", d->alias.s[0] ? d->alias.s : "-", c);
-		if (k + (size_t)el + 6 >= sizeof b) {
-			k += (size_t)snprintf(b + k, sizeof b - k, "...");
+		text_t x = { e, sizeof e, 0 };
+		cat(&x, d->alias.s[0] ? d->alias.s : "-");
+		cat(&x, ":");
+		cat(&x, c);
+		size_t el = x.n;
+		if (k + el + 6 >= sizeof b) {
+			memcpy(b + k, "...", 3);
+			k += 3;
 			break;
 		}
-		if (col + (size_t)el + 1 > 72) {
+		if (col + el + 1 > 72) {
 			b[k++] = '\r';
 			col = 0;
 		}
-		memcpy(b + k, e, (size_t)el);
-		k += (size_t)el;
+		memcpy(b + k, e, el);
+		k += el;
 		b[k++] = ' ';
-		col += (size_t)el + 1;
+		col += el + 1;
 		count++;
 	}
-	if (count == 0)
-		k = (size_t)snprintf(b, sizeof b, "No nodes\r");
-	else
+	if (count == 0) {
+		memcpy(b, "No nodes\r", 9);
+		k = 9;
+	} else {
 		b[k++] = '\r';
+	}
 	(void)sess_write(n, s, (const uint8_t *)b, k);
 }
 
 static void cmd_ports(pkt_node_t *n, node_sess_t *s)
 {
-	char b[64];
-	snprintf(b, sizeof b, "1 Radio (%u neighbours)\r", (unsigned)nr_route_nnbrs(&n->rt));
+	char b[48];
+	text_t x = { b, sizeof b, 0 };
+	cat(&x, "1 Radio (");
+	num(&x, (unsigned)nr_route_nnbrs(&n->rt));
+	cat(&x, " neighbours)\r");
 	sess_puts(n, s, b);
 }
 
@@ -423,11 +480,11 @@ static bool begin(pkt_node_t *n, node_sess_t *s, node_sk_t tk, uint8_t ti, const
 	t->leg = true;
 	t->tkind = s->kind;
 	t->tidx = s->idx;
-	snprintf(t->target, sizeof t->target, "%s", name);
+	put_text(t->target, sizeof t->target, name);
 	s->mode = SM_CONNECTING;
 	s->tkind = tk;
 	s->tidx = ti;
-	snprintf(s->target, sizeof s->target, "%s", name);
+	put_text(s->target, sizeof s->target, name);
 	return true;
 }
 
@@ -440,7 +497,9 @@ static void cmd_connect(pkt_node_t *n, node_sess_t *s, const char *a1, const cha
 	char b[48];
 	if (is_digits(a1)) {
 		// C <port> <call>: straight out of a port, no NET/ROM
-		unsigned port = (unsigned)atoi(a1);
+		unsigned port = 0;
+		for (const char *d = a1; *d && port < 1000u; d++)
+			port = port * 10u + (unsigned)(*d - '0');
 		if (port < 1 || port > NODE_PORTS) {
 			sess_puts(n, s, "No such port\r");
 			return;
@@ -468,7 +527,10 @@ static void cmd_connect(pkt_node_t *n, node_sess_t *s, const char *a1, const cha
 			sess_puts(n, s, "Busy\r");
 			return;
 		}
-		snprintf(b, sizeof b, "Trying %s...\r", t);
+		text_t x = { b, sizeof b, 0 };
+		cat(&x, "Trying ");
+		cat(&x, t);
+		cat(&x, "...\r");
 		sess_puts(n, s, b);
 		return;
 	}
@@ -493,7 +555,10 @@ static void cmd_connect(pkt_node_t *n, node_sess_t *s, const char *a1, const cha
 		sess_puts(n, s, "Busy\r");
 		return;
 	}
-	snprintf(b, sizeof b, "Trying %s...\r", a1);
+	text_t x = { b, sizeof b, 0 };
+	cat(&x, "Trying ");
+	cat(&x, a1);
+	cat(&x, "...\r");
 	sess_puts(n, s, b);
 }
 
@@ -590,7 +655,10 @@ static void connected(pkt_node_t *n, node_sess_t *t)
 	t->mode = SM_BRIDGE;
 	u->mode = SM_BRIDGE;
 	char b[40];
-	snprintf(b, sizeof b, "*** Connected to %s\r", t->target);
+	text_t x = { b, sizeof b, 0 };
+	cat(&x, "*** Connected to ");
+	cat(&x, t->target);
+	cat(&x, "\r");
 	sess_puts(n, u, b);
 }
 
