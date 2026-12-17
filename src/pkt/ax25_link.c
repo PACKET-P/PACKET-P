@@ -17,7 +17,12 @@
 #define C_RNR		0x05u
 #define C_REJ		0x09u
 #define PF		0x10u
-#define PID_NONE	0xF0u
+#define PID_NONE	AX25_LINK_PID_NONE
+#define SLOT(ns)	((ns) & (AX25_LINK_SLOTS - 1u))
+
+_Static_assert(AX25_LINK_SLOTS == 1u || AX25_LINK_SLOTS == 2u || AX25_LINK_SLOTS == 4u || AX25_LINK_SLOTS == 8u,
+	       "AX25_LINK_SLOTS: 1, 2, 4 or 8 (N(S) wraps at 8)");
+_Static_assert(AX25_LINK_PACLEN_MAX <= 255u && AX25_LINK_PACLEN_MAX <= AX25_LINK_RX_MAX, "AX25_LINK_PACLEN_MAX");
 
 // ---- addresses ----
 
@@ -130,7 +135,7 @@ static void out(ax25_link_t *l, bool command, uint8_t control, const uint8_t *in
 	}
 	f[k++] = control;
 	if ((control & 1u) == 0 || (control & ~PF) == C_UI) {
-		f[k++] = PID_NONE;
+		f[k++] = (control & 1u) == 0 ? l->pid : PID_NONE;
 		if (n > AX25_LINK_RX_MAX)
 			n = AX25_LINK_RX_MAX;
 		memcpy(f + k, info, n);
@@ -203,10 +208,16 @@ static uint8_t outstanding(const ax25_link_t *l)
 // I frame N(S) = ns, from its slot
 static void send_i(ax25_link_t *l, uint8_t ns, bool poll)
 {
-	out(l, true, (uint8_t)((l->vr << 5) | (poll ? PF : 0u) | (ns << 1)), l->slot[ns], l->slot_len[ns]);
+	out(l, true, (uint8_t)((l->vr << 5) | (poll ? PF : 0u) | (ns << 1)), l->slot[SLOT(ns)], l->slot_len[SLOT(ns)]);
 	l->ack_pending = false;	// it carries N(R)
 	l->t2_at = 0;
 	l->i_out++;
+}
+
+// The window: k, but no more than the frames we keep for resending
+static uint8_t window(const ax25_link_t *l)
+{
+	return l->k < AX25_LINK_SLOTS ? l->k : (uint8_t)AX25_LINK_SLOTS;
 }
 
 // New I frames while the window, the peer and our queue allow
@@ -214,14 +225,14 @@ static void push(ax25_link_t *l, uint32_t now)
 {
 	if (l->state != AX25_CONNECTED || l->peer_busy)
 		return;
-	while (l->r_len > 0 && outstanding(l) < l->k) {
+	while (l->r_len > 0 && outstanding(l) < window(l)) {
 		uint8_t ns = l->vs, n = 0;
 		while (n < l->paclen && l->r_len > 0) {
-			l->slot[ns][n++] = l->ring[l->r_head];
+			l->slot[SLOT(ns)][n++] = l->ring[l->r_head];
 			l->r_head = (uint16_t)((l->r_head + 1u) % AX25_LINK_SEND_RING);
 			l->r_len--;
 		}
-		l->slot_len[ns] = n;
+		l->slot_len[SLOT(ns)] = n;
 		send_i(l, ns, false);
 		l->vs = (uint8_t)((l->vs + 1u) & 7u);
 		if (l->t1_at == 0)
@@ -290,9 +301,10 @@ void ax25_link_init(ax25_link_t *l, const ax25_link_ops_t *ops, void *ctx, const
 	l->ctx = ctx;
 	(void)ax25l_addr_parse(call, &l->me);
 	l->me.ssid = (uint8_t)(ssid & 15u);
-	l->k = 4;
+	l->k = AX25_LINK_SLOTS < 4u ? (uint8_t)AX25_LINK_SLOTS : 4u;
 	l->n2 = 10;
 	l->paclen = AX25_LINK_PACLEN_MAX;
+	l->pid = PID_NONE;
 	l->t1_ms = 4000;
 	l->t2_ms = 300;
 	l->t3_ms = 180000;
@@ -350,6 +362,50 @@ bool ax25_link_send(ax25_link_t *l, const uint8_t *data, size_t n, uint32_t now_
 		l->ring[(l->r_head + l->r_len + i) % AX25_LINK_SEND_RING] = data[i];
 	l->r_len = (uint16_t)(l->r_len + n);
 	push(l, now_ms);
+	return true;
+}
+
+bool ax25_link_msg_room(const ax25_link_t *l)
+{
+	return l->state == AX25_CONNECTED && !l->peer_busy && l->r_len == 0 && outstanding(l) < window(l);
+}
+
+bool ax25_link_send_msg(ax25_link_t *l, const uint8_t *data, size_t n, uint32_t now_ms)
+{
+	if (n == 0 || n > l->paclen || !ax25_link_msg_room(l))
+		return false;
+	uint8_t ns = l->vs;
+	memcpy(l->slot[SLOT(ns)], data, n);
+	l->slot_len[SLOT(ns)] = (uint8_t)n;
+	send_i(l, ns, false);
+	l->vs = (uint8_t)((l->vs + 1u) & 7u);
+	if (l->t1_at == 0)
+		t1_start(l, now_ms);
+	l->t3_at = 0;
+	return true;
+}
+
+bool ax25_link_refuse(const ax25_link_ops_t *ops, void *ctx, const ax25l_addr_t *me, const uint8_t *f, size_t n)
+{
+	if (!ax25l_frame_for(f, n, me))
+		return false;
+	size_t al = addr_len(f, n);
+	if ((f[6] & 0x80u) == 0 || (f[13] & 0x80u) != 0)
+		return false;	// not a command
+	// The path back: the digipeaters in reverse, as an accepted link would use
+	ax25l_addr_t src, digis[AX25_LINK_DIGIS];
+	uint8_t nd = 0;
+	get_addr(f + 7, &src);
+	for (size_t k = al / 7u - 1u; k >= 2 && nd < AX25_LINK_DIGIS; k--)
+		get_addr(f + k * 7u, &digis[nd++]);
+	uint8_t r[7u * (2u + AX25_LINK_DIGIS) + 1u];
+	put_addr(r, &src, false, false);
+	put_addr(r + 7, me, true, nd == 0);
+	size_t k = 14;
+	for (uint8_t i = 0; i < nd; i++, k += 7)
+		put_addr(r + k, &digis[i], false, i + 1u == nd);
+	r[k++] = (uint8_t)(C_DM | (f[al] & PF));
+	ops->send(r, k, ctx);
 	return true;
 }
 
@@ -475,8 +531,10 @@ bool ax25_link_rx(ax25_link_t *l, const uint8_t *f, size_t n, uint32_t now)
 			l->vr = (uint8_t)((l->vr + 1u) & 7u);
 			l->reject_sent = false;
 			l->i_in++;
-			if (info)
+			if (info) {
+				l->rx_pid = f[al + 1u];
 				l->ops->deliver(f + al + 2u, info, l->ctx);
+			}
 			if (pf) {
 				s_frame(l, C_RR, false, true);
 			} else if (!l->ack_pending) {

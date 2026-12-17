@@ -4,6 +4,91 @@
 
 Status: notes only, not scheduled (user, 2026-12-09: "I'd still like to pursue this but not immediately").
 
+## Feasibility and scope (2026-12-17, issue PACKET-P#18)
+
+Verdict: feasible. Supersedes the A/B/C options at the end of this file; the study below stays as background.
+
+**Source.** uAX25's `core/src/netrom/` (4,001 lines: NODES, routing, L3 forwarding, L4 circuits, INP3) has no SDL
+dependency (only `nc_alloc` and `nc_text`), no floating point, and has run on air and against LinBPQ. Port it rather
+than rewrite: it carries the INP3 interop answers (L3RTT text, alias TLV vs EOP). Cost: the image becomes AGPL-3.0
+(uAX25 derives from pico-node); undecided. The radio keeps its own `ax25_link` (MIT, about 2.2 KB per link), not
+uAX25's SDL tables.
+
+**Radio-side gaps.** `ax25_link` is already per-instance: add a pool and demux by address; add PID 0xCF (it hard-codes
+0xF0 and `deliver` gives no PID); the RAM and flash figures below predate the soft modulator, adaptive EQ and screen
+capture and must be re-measured with a build.
+
+**The tiny node.** Transit, NODES origination and INP3 need no console. Users who connect to the radio get four
+commands, single letters:
+
+| Cmd | Does |
+|---|---|
+| `N` | nodes (alias:call, quality or INP3 time); `N <alias>` shows the routes |
+| `P` | ports (radio; serial link when up) |
+| `C <alias or call>` | L4 circuit through the routing table, bridged to the user's link |
+| `C <port> <call>` | direct AX.25 connect out of that port, skipping NET/ROM (wanted, user 2026-12-17) |
+| `B` | disconnect |
+
+Unknown command: an abbreviated list, the single letters (`? N P C B`). The bridge for `C` is the real work (uAX25's
+`connector.c` and `circuit_manager.c` give connect-by-alias and circuits; the user-link-to-circuit relay with flow
+control is new). The radio's existing Terminal is the client side, so it serves as the local sysop view (add NODES,
+ROUTES, NEIGHBOURS, INP3 commands) but not for incoming users.
+
+**Dual band.** (1) Preferred: one node; radio B is a plain KISS modem on the serial port and radio A treats it as port
+2 (uAX25's `kiss_port.c` is the model; routes keyed per port and callsign, as in BPQ). (2) Fallback: two full nodes
+with different SSIDs and aliases, interlinked over serial as an AX.25 port; works with no special support but is two
+nodes. Open hardware question, test first: UART0 on the two-pin K1 jack (115200) is the only usable UART (USB is not
+wired, GPS is UART1), PTT shares a line with serial data, and the jack's pinout and levels are not known; whether a
+crossover cable between two radios works must be tried on the bench. Linked mode would take over the K1 port from
+KISS, the Terminal and the debug link.
+
+**INP3 caveats.** About 1,000 lines, but each INP3 neighbour needs a standing interlink (RAM and air time): keep to 2-3.
+BPQ's INP3 is the shaky end, and packet.net records an unresolved divergence (cost added on receive by packet.net, on
+send by BPQ). Do vanilla NET/ROM first, INP3 last.
+
+**Measured (2026-12-17).** Image: CI's build of PR `aprs-queries` (5fdaa3ca, `rfoundry_dm32_packet.map`/`.elf`). Node
+size: uAX25's `core/src/netrom/*.c` plus `nc_text.c`, `arm-none-eabi-gcc` 10.3 `-Os -mthumb` (Cortex-M3; the CK803S
+code size will differ a little).
+
+| | Free | Node needs |
+|---|---|---|
+| Flash | 880 KB region, 583 KB used: **about 297 KB free** | **about 21 KB** for all of NET/ROM and INP3 (routing 5.5 KB, circuits 3.2 KB, INP3 4.3 KB, connector 1.8 KB, wire 1.4 KB, `nc_text` 1.7 KB); plus the port glue, the tiny node's commands and the link pool |
+| RAM | 280 KB region, 210.5 KB placed (158.6 KB static, 33 KB task heap): **about 76 KB unreserved**; modem SRAM about 5.6 KB | **about 17-25 KB**, below |
+
+RAM, from `sizeof` on ARM: a routing destination with 3 routes is 92 B (32 destinations about 2.9 KB; uAX25's default of
+128 is 11.8 KB, so cap it); a neighbour 56 B plus 40 B of INP3 state; a circuit 160 B plus its window (24 B and a
+payload of up to 236 B per unacknowledged frame, about 1.2 KB at window 4); the connector, INP3 engine, scheduler and
+service together about 0.4 KB. Links dominate: 2.2 KB each today, so a user link, an outbound `C` link and 3 interlinks
+is about 11 KB, or about 7 KB with lean interlinks (window 2, 256 B ring). Sum for 32 destinations, 8 neighbours, 4
+circuits: about 21 KB with today's links, about 17 KB lean. It fits in the unreserved RAM without removing any
+feature; the node's `nc_alloc` needs a heap there (the task heap is only 33 KB), so give it a static arena or grow
+`.rtos_heap`. Not measured: the CK803S's real code size, and CPU.
+
+**Order.** 0: K1 serial test, re-measure RAM and flash, decide the licence. 1: link pool, PID 0xCF, `netrom/` port,
+NODES receive (gives the pick list). 2: NODES transmit, forwarding, L4 circuits, the tiny node's commands. 3: radio B
+as a KISS port. 4: INP3.
+
+## Progress
+
+**2026-12-17, step 1a: the link pool (branch `netrom`).** `src/pkt/ax25_pool.c` (new): N links from one address, demux
+by peer, an incoming SABM taken by a free slot or answered DM when none is free (`ax25_link_refuse`), `ax25_pool_connect`
+for links we open (one per station), per-link callbacks with the slot index and the I frame's PID. `ax25_link` gained:
+`pid` (I frames sent; 0xF0 until set) and `rx_pid`; `ax25_link_send_msg` (one datagram = one I frame, boundaries kept,
+no stream ring: NET/ROM packets must not be merged or split); `AX25_LINK_SLOTS`/`PACLEN_MAX`/`SEND_RING` overridable
+(defaults unchanged, so the terminal, mail and WhatsPac links behave as before). Host tests `tests/test_pool.c` (44
+checks incl. a lossy channel with datagrams; ASan/UBSan, VM) and the existing `test_link` (39) pass. ARM (Thumb-2,
+`-Os`): `ax25_link.o` 3.4 KB, `ax25_pool.o` 0.7 KB. A link is 2160 B today; with `SLOTS=2 PACLEN_MAX=255 SEND_RING=16`
+632 B, but those are compile-time and global: a node image using lean links gives the terminal link the same limits,
+so keep the defaults until the radio's other users of `ax25_link` are decided (RAM is not tight: see Measured).
+
+**Frame size.** `paclen` and the slots are bytes, so a link sends at most 255 information bytes; a NET/ROM datagram
+is 20 + up to 236 = 256. Set the circuit fragment size to 235 or less (receiving up to 256 works). Peers take any size.
+
+**Next:** port `core/src/netrom/` and a radio-side shim (NODES receive into the table, port 0 = the radio); then
+forwarding, circuits and the tiny node's commands.
+
+## Original notes (2026-12-09)
+
 The idea: a proper connected-packet node on the DM-32 itself, with NET/ROM routing and INP3, alongside today's
 AX.25 connected mode (one link, `src/pkt/ax25_link.c`), the Terminal, the mail client and KISS.
 

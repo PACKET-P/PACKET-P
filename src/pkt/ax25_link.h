@@ -25,10 +25,21 @@
 extern "C" {
 #endif
 
+// These three can be set before this header is included, to shrink a link (a NET/ROM interlink carries whole
+// datagrams of up to 256 bytes, in a window of 2 or 4, and has no use for the stream ring)
+#ifndef AX25_LINK_PACLEN_MAX
 #define AX25_LINK_PACLEN_MAX	128u	// the largest information field we send (we take up to AX25_LINK_RX_MAX)
+#endif
+#ifndef AX25_LINK_SLOTS
+#define AX25_LINK_SLOTS		8u	// sent-and-unacknowledged frames kept: 1, 2, 4 or 8; the window is at most this
+#endif
+#ifndef AX25_LINK_SEND_RING
+#define AX25_LINK_SEND_RING	1024u	// bytes waiting to be framed
+#endif
 #define AX25_LINK_RX_MAX	256u
 #define AX25_LINK_DIGIS		2u
-#define AX25_LINK_SEND_RING	1024u	// bytes waiting to be framed
+#define AX25_LINK_PID_NONE	0xF0u	// no layer 3
+#define AX25_LINK_PID_NETROM	0xCFu	// NET/ROM (and INP3)
 #define AX25_LINK_FRAME_MAX	(7u * (2u + AX25_LINK_DIGIS) + 2u + AX25_LINK_RX_MAX)
 
 typedef struct {
@@ -72,6 +83,8 @@ typedef struct {
 	uint8_t k;		// window 1-7
 	uint8_t n2;		// retries
 	uint8_t paclen;		// 1-AX25_LINK_PACLEN_MAX
+	uint8_t pid;		// the PID of the I frames we send (AX25_LINK_PID_NONE until set)
+	uint8_t rx_pid;		// the PID of the last I frame taken: valid while deliver is running
 	uint32_t t1_ms;		// FRACK: the wait for an acknowledgement, scaled by the path (1 + 2 x digis)
 	uint32_t t2_ms;		// the delay before an acknowledgement nothing else carries
 	uint32_t t3_ms;		// the idle time before we poll the peer
@@ -85,8 +98,8 @@ typedef struct {
 	bool disc_held;		// a disconnect asked for while our SABM is unanswered: acted on when it is (UA or DM)
 	uint32_t t1_at, t2_at, t3_at;	// deadlines; 0 = stopped
 	// Sent and not acknowledged, by N(S)
-	uint8_t slot_len[8];
-	uint8_t slot[8][AX25_LINK_PACLEN_MAX];
+	uint8_t slot_len[AX25_LINK_SLOTS];
+	uint8_t slot[AX25_LINK_SLOTS][AX25_LINK_PACLEN_MAX];	// by N(S) & (AX25_LINK_SLOTS - 1)
 	// Waiting to be framed
 	uint8_t ring[AX25_LINK_SEND_RING];
 	uint16_t r_head, r_len;
@@ -105,6 +118,15 @@ void ax25_link_abort(ax25_link_t *l, uint32_t now_ms);
 // Bytes queued (all or none): false when they don't fit or the link isn't up
 bool ax25_link_send(ax25_link_t *l, const uint8_t *data, size_t n, uint32_t now_ms);
 size_t ax25_link_room(const ax25_link_t *l);
+// One datagram as one I frame, boundaries kept (layer 3 over PID 0xCF: NET/ROM packets must not be merged or split):
+// true when it went out (or is in the window for resending). False when the link isn't up, the peer sent RNR, the
+// stream ring has bytes waiting, the window is full, or n is 0 or above paclen: the caller keeps it and tries again
+bool ax25_link_send_msg(ax25_link_t *l, const uint8_t *data, size_t n, uint32_t now_ms);
+// Whether ax25_link_send_msg would take a datagram now
+bool ax25_link_msg_room(const ax25_link_t *l);
+// A DM from us to the sender of an incoming SABM (or other command), for a station with no link to spare: frame is
+// the frame heard, me our address. True when it was a command to us and the DM was sent
+bool ax25_link_refuse(const ax25_link_ops_t *ops, void *ctx, const ax25l_addr_t *me, const uint8_t *frame, size_t n);
 // A frame heard (no FCS). True when it was this link's (or an incoming SABM it took or refused)
 bool ax25_link_rx(ax25_link_t *l, const uint8_t *frame, size_t n, uint32_t now_ms);
 void ax25_link_tick(ax25_link_t *l, uint32_t now_ms);
