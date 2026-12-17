@@ -1,0 +1,294 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index 5dcb732..0643353 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -54,6 +54,8 @@ void aprs_cfg_default(aprs_cfg_t *c)
+ 	c->pkt_hold_s = APRS_PKT_HOLD_DEFAULT;
+ 	c->pkt_ssid = 0;
+ 	c->pkt_bbs[0] = 0;
++	c->pkt_node = false;
++	c->pkt_alias[0] = 0;
+ 	c->pkt_frack_s = APRS_PKT_FRACK_DEFAULT;
+ 	c->pkt_retry = APRS_PKT_RETRY_DEFAULT;
+ 	c->pkt_maxframe = APRS_PKT_MAXFRAME_DEFAULT;
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 1b41cec..8b29191 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -105,6 +105,11 @@ typedef struct {
+ 	// is typed, no Ctrl-C needed, and it never closes for being idle. Never with kiss (USB serial: KISS); both set,
+ 	// KISS wins (aprs_set_cfg)
+ 	bool pkt_term;
++	// A NET/ROM node (DM32-packet patch 0136, docs/NETROM-PLAN.md): the radio answers NODES broadcasts and the users and
++	// neighbours that connect to its address (the callsign and pkt_ssid), and forwards for them. Off by default. While
++	// it is on, the Terminal and the Mail client don't connect (they would share the address)
++	bool pkt_node;
++	char pkt_alias[7];	// the node's alias, up to 6 characters; "" = the callsign
+ #endif
+ #if CONFIG_APRS_CHAT
+ 	char chat_group[APRS_CHAT_GROUP_MAX + 1];	// APRS Chat's group, the addressee (aprs.md 14): upper case letters and
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index c33fb72..7b530d2 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -23,6 +23,7 @@
+ #include "pkt/pkt_qpsk.h"
+ #include "pkt/pkt_afsk_il2p.h"
+ #include "pkt/pkt_cap.h"
++#include "pkt/pkt_node.h"
+ #endif
+ 
+ #define TAIL_FLAGS	3
+@@ -772,6 +773,49 @@ static uint16_t log_read(const uint8_t *ring, uint32_t size, uint32_t total, uin
+ 	return n;
+ }
+ 
++// --- The NET/ROM node (docs/NETROM-PLAN.md): lock held throughout, as for the radio's own link ---
++static pkt_node_t node;
++static bool node_live;			// node was initialised for node_call, node_ssid and node_alias
++static char node_call[AX25_CALL_LEN + 1], node_alias[7];
++static uint8_t node_ssid;
++
++static void node_tx(uint8_t port, const uint8_t *frame, size_t n, void *ctx)
++{
++	(void)port;
++	(void)ctx;
++	if (aprs_s.ch_pkt && aprs_s.me_ok) {
++		(void)queue_raw(K_L2, frame, n);
++	}
++}
++
++static const pkt_node_ops_t node_ops = { node_tx };
++
++// The node is on, and it has a callsign and a PACKET channel to be on; initialises it, or re-addresses it when the
++// callsign, SSID or alias changed
++static bool node_ready(uint32_t now_ms)
++{
++	if (!aprs_s.cfg.pkt_node || !aprs_s.ch_pkt || !aprs_s.me_ok) {
++		node_live = false;
++		return false;
++	}
++	char alias[7];
++	const char *a = aprs_s.cfg.pkt_alias[0] ? aprs_s.cfg.pkt_alias : aprs_s.me.call;
++	size_t k = 0;
++	for (; a[k] != 0 && k < sizeof alias - 1u; k++) {
++		alias[k] = (a[k] >= 'a' && a[k] <= 'z') ? (char)(a[k] - 32) : a[k];
++	}
++	alias[k] = 0;
++	uint8_t ssid = (uint8_t)(aprs_s.cfg.pkt_ssid & 15u);
++	if (!node_live || ssid != node_ssid || strcmp(node_call, aprs_s.me.call) != 0 || strcmp(node_alias, alias) != 0) {
++		pkt_node_init(&node, &node_ops, NULL, aprs_s.me.call, ssid, alias, now_ms);
++		memcpy(node_call, aprs_s.me.call, sizeof node_call);
++		memcpy(node_alias, alias, sizeof node_alias);
++		node_ssid = ssid;
++		node_live = true;
++	}
++	return true;
++}
++
+ static void l2_send(const uint8_t *frame, size_t n, void *ctx)
+ {
+ 	(void)ctx;
+@@ -964,7 +1008,7 @@ static void l2_me(void)
+ 	aprs_s.l2.k = aprs_s.cfg.pkt_maxframe;
+ 	aprs_s.l2.paclen = aprs_s.cfg.pkt_paclen;
+ 	// Incoming links when asked for, and not while a host's KISS is the TNC (it may answer to the same call)
+-	aprs_s.l2.accept = aprs_s.l2_accept && (!APRS_KISS_LIVE() || aprs_s.kiss_held);
++	aprs_s.l2.accept = aprs_s.l2_accept && (!APRS_KISS_LIVE() || aprs_s.kiss_held) && !aprs_s.cfg.pkt_node;
+ }
+ 
+ // A frame for the radio's own link: one for its address while the link is up or incoming links are taken
+@@ -1471,6 +1515,9 @@ void aprs_ax25_tick(uint32_t now_ms)
+ #if CONFIG_PKT
+ 	l2_me();
+ 	ax25_link_tick(&aprs_s.l2, now_ms);
++	if (node_ready(now_ms)) {
++		pkt_node_tick(&node, now_ms);
++	}
+ #endif
+ 	while (aprs_s.host_tokens < HOST_BURST && now_ms - aprs_s.host_refill_ms >= HOST_REFILL_MS) {
+ 		aprs_s.host_tokens++;
+@@ -1898,6 +1945,11 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+ 	if (!ok && ax25_decode_any(frame, n, &f)) {
+ 		LOCK();
+ 		aprs_s.now = now_ms;
++		if (node_ready(now_ms) && pkt_node_rx(&node, 0, frame, n, now_ms)) {
++			aprs_s.v.rx_frames++;
++			UNLOCK();
++			return;
++		}
+ 		if (l2_takes(frame, n)) {
+ 			ax25_link_rx(&aprs_s.l2, frame, n, now_ms);	// the radio's own link's: not the host's
+ 			aprs_s.v.rx_frames++;
+diff --git a/core/codeplug/codeplug_kv.h b/core/codeplug/codeplug_kv.h
+index 9195cda..4c7097a 100644
+--- a/core/codeplug/codeplug_kv.h
++++ b/core/codeplug/codeplug_kv.h
+@@ -42,6 +42,8 @@
+ #define CODEPLUG_KEY_PKT_PACLEN		0x700Au	// uint bytes
+ #define CODEPLUG_KEY_PKT_BUSY		0x700Bu	// enum: 0 decoder, 1 decoder and carrier
+ #define CODEPLUG_KEY_PKT_MAIL_BBS	0x700Cu	// string: "CALL-n", "" none
++#define CODEPLUG_KEY_PKT_NODE		0x700Du	// bool: the NET/ROM node is on
++#define CODEPLUG_KEY_PKT_NODE_ALIAS	0x700Eu	// string: the node's alias, "" = the callsign
+ // Settings > APRS (those the codeplug's APRS record doesn't hold)
+ #define CODEPLUG_KEY_APRS_MODE		0x7010u	// enum: 0 Off, 1 Hold, 2 Scan
+ #define CODEPLUG_KEY_APRS_AUTO		0x7011u	// bool: automatic beacons
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index de146e1..ba7bab7 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -5052,6 +5052,11 @@ msgctxt "PACKET_LABEL_BUSY_DETECT"
+ msgid "Busy detect"
+ msgstr "Canal ocupado"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_NODE"
++msgid "Node"
++msgstr "Nodo"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_BUSY_BOTH"
+ msgid "Decoder + carrier"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index b7dbee8..a8e64c0 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -5052,6 +5052,11 @@ msgctxt "PACKET_LABEL_BUSY_DETECT"
+ msgid "Busy detect"
+ msgstr "Détection occupé"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_NODE"
++msgid "Node"
++msgstr "Nœud"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_BUSY_BOTH"
+ msgid "Decoder + carrier"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index f08c433..b2b5fe0 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -5052,6 +5052,11 @@ msgctxt "PACKET_LABEL_BUSY_DETECT"
+ msgid "Busy detect"
+ msgstr "Canale occupato"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_NODE"
++msgid "Node"
++msgstr "Nodo"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_BUSY_BOTH"
+ msgid "Decoder + carrier"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index e3a5343..ae2709a 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -5054,6 +5054,11 @@ msgctxt "PACKET_LABEL_BUSY_DETECT"
+ msgid "Busy detect"
+ msgstr "忙检测"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_NODE"
++msgid "Node"
++msgstr "节点"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_BUSY_BOTH"
+ msgid "Decoder + carrier"
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index ea35e61..9305d4f 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -36,7 +36,7 @@ enum { PK_TERM, PK_MON, PK_MAIL,
+ #if CONFIG_PKT_WPS
+        PK_WPS,		// WhatsPac (ui_whatspac.c): after Mail, the other way to talk through a node
+ #endif
+-       PK_MODE, PK_KISS, PK_HOLD, PK_SSID, PK_BBS, PK_LINK,
++       PK_MODE, PK_KISS, PK_HOLD, PK_SSID, PK_BBS, PK_NODE, PK_LINK,
+        PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_FRACK, PK_RETRY, PK_MAXFRAME, PK_PACLEN, PK_BUSY, PK_ALL };
+ #define PK_COUNT	PK_TXDELAY		// Packet's rows
+ #define PK_LINK_COUNT	(PK_ALL - PK_TXDELAY)	// Link settings' rows
+@@ -103,7 +103,7 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 		[PK_MODE] = TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"),
+ 		[PK_KISS] = TRN(PACKET_LABEL_USB_SERIAL, "USB serial"),
+ 		[PK_HOLD] = TRN(PACKET_LABEL_BEACON_PAUSE, "KISS beacon pause"), [PK_SSID] = TRX(APRS_LABEL_SSID, "SSID"),
+-		[PK_BBS] = TRN(PACKET_LABEL_MAIL_BBS, "Mail BBS"),
++		[PK_BBS] = TRN(PACKET_LABEL_MAIL_BBS, "Mail BBS"), [PK_NODE] = TRN(PACKET_LABEL_NODE, "Node"),
+ 		[PK_LINK] = TRN(PACKET_LABEL_LINK_SETTINGS, "Link settings"),
+ 		[PK_TXDELAY] = TRX(PACKET_LABEL_TXDELAY, "TXDELAY"), [PK_PERSIST] = TRN(PACKET_LABEL_PERSISTENCE, "Persistence"),
+ 		[PK_SLOT] = TRN(PACKET_LABEL_SLOT_TIME, "Slot time"), [PK_FRACK] = TRX(PACKET_LABEL_FRACK, "FRACK"),
+@@ -136,6 +136,7 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 		sb_str(&b, " s");
+ 		break;
+ 	case PK_SSID: sb_u32(&b, c.pkt_ssid, 1); break;
++	case PK_NODE: sb_str(&b, c.pkt_node ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
+ 	case PK_FRACK:
+ 		sb_u32(&b, c.pkt_frack_s, 1);
+ 		sb_str(&b, " s");
+@@ -243,6 +244,7 @@ static void row_select(uint16_t i, bool hold)
+ 	case PK_MAXFRAME: c.pkt_maxframe = step(maxframes, sizeof maxframes, c.pkt_maxframe, hold); break;
+ 	case PK_PACLEN: c.pkt_paclen = step(paclens, sizeof paclens, c.pkt_paclen, hold); break;
+ 	case PK_BUSY: c.pkt_busy_carrier = !c.pkt_busy_carrier; break;
++	case PK_NODE: c.pkt_node = !c.pkt_node; break;
+ 	default: return;
+ 	}
+ 	ui_svc_aprs_set_cfg(&c);
+diff --git a/core/ui/ui_pkt_keys.c b/core/ui/ui_pkt_keys.c
+index 50821f1..8a1d19c6a 100644
+--- a/core/ui/ui_pkt_keys.c
++++ b/core/ui/ui_pkt_keys.c
+@@ -65,6 +65,8 @@ __attribute__((noinline)) static void get(ui_pkt_keys_t *k)
+ 	k->pkt_paclen = c.pkt_paclen;
+ 	k->pkt_busy = c.pkt_busy_carrier ? 1u : 0u;
+ 	copy_str(k->pkt_bbs, sizeof k->pkt_bbs, c.pkt_bbs);
++	k->pkt_node = c.pkt_node;
++	copy_str(k->pkt_alias, sizeof k->pkt_alias, c.pkt_alias);
+ 	k->aprs_mode = c.mode;
+ 	k->aprs_auto = c.tx_on;
+ 	k->aprs_modem = c.modem;
+@@ -117,6 +119,8 @@ __attribute__((noinline)) static void set(const ui_pkt_keys_t *k, const ui_pkt_k
+ 	c.pkt_paclen = k->pkt_paclen;
+ 	c.pkt_busy_carrier = k->pkt_busy != 0;
+ 	copy_str(c.pkt_bbs, sizeof c.pkt_bbs, k->pkt_bbs);
++	c.pkt_node = k->pkt_node;
++	copy_str(c.pkt_alias, sizeof c.pkt_alias, k->pkt_alias);
+ 	c.mode = k->aprs_mode;
+ 	c.tx_on = k->aprs_auto;
+ 	c.modem = k->aprs_modem;
+diff --git a/core/ui/ui_pkt_keys.h b/core/ui/ui_pkt_keys.h
+index 15ce5c5..180c69c 100644
+--- a/core/ui/ui_pkt_keys.h
++++ b/core/ui/ui_pkt_keys.h
+@@ -23,6 +23,8 @@ typedef struct {
+ 	uint8_t pkt_frack_s, pkt_retry, pkt_maxframe, pkt_paclen;
+ 	uint8_t pkt_busy;		// 0 decoder, 1 decoder and carrier
+ 	char pkt_bbs[12];
++	bool pkt_node;
++	char pkt_alias[8];
+ 	// Settings > APRS
+ 	uint8_t aprs_mode;
+ 	bool aprs_auto;
+@@ -56,6 +58,8 @@ static const codeplug_key_row_t ui_pkt_rows[] = {
+ 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_PACLEN, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, pkt_paclen, 1, 128),
+ 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_BUSY, CODEPLUG_T_ENUM, CONFIG_PKT, ui_pkt_keys_t, pkt_busy, 0, 1),
+ 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_MAIL_BBS, CODEPLUG_T_STRING, CONFIG_PKT, ui_pkt_keys_t, pkt_bbs, 0, 11),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_NODE, CODEPLUG_T_BOOL, CONFIG_PKT, ui_pkt_keys_t, pkt_node, 0, 1),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_NODE_ALIAS, CODEPLUG_T_STRING, CONFIG_PKT, ui_pkt_keys_t, pkt_alias, 0, 6),
+ };
+ 
+ static const codeplug_key_row_t ui_pkt_aprs_rows[] = {
+diff --git a/docs/spec/codeplug-settings.md b/docs/spec/codeplug-settings.md
+index 20e3327..e59fa3c 100644
+--- a/docs/spec/codeplug-settings.md
++++ b/docs/spec/codeplug-settings.md
+@@ -116,6 +116,8 @@ continuation keeps the reserved bytes and the header length as it found them.
+ | 0x700A | PACLEN | uint | 1-128 bytes | `pkt_paclen` | PACKET/P (`CONFIG_PKT`) |
+ | 0x700B | Busy detect | enum | 0 decoder, 1 decoder and carrier | `pkt_flags` `SETTINGS_PKT_BUSY_CARRIER` | PACKET/P (`CONFIG_PKT`) |
+ | 0x700C | Mail BBS | string | 0-11 characters: "CALL-n", empty for none | `pkt_bbs` | PACKET/P (`CONFIG_PKT`) |
++| 0x700D | Node | bool | the NET/ROM node answers NODES and connections to the radio's address (callsign and SSID); off by default | `pkt_node` | PACKET/P (`CONFIG_PKT`) |
++| 0x700E | Node alias | string | 0-6 characters; empty = the callsign | `pkt_alias` | PACKET/P (`CONFIG_PKT`) |
+ | 0x7010 | APRS mode | enum | 0 Off, 1 Hold, 2 Scan ([aprs.md](aprs.md) 9.2) | `aprs_flags2`, `aprs_flags3` | PACKET/P (`CONFIG_PKT`) |
+ | 0x7011 | Automatic beacons | bool | On: beacons at the interval | `aprs_flags` `SETTINGS_APRS_TX` | PACKET/P (`CONFIG_PKT`) |
+ | 0x7012 | APRS modem | enum | A NinoTNC mode number: how APRS packets go on air | `aprs_modem` | PACKET/P (`CONFIG_PKT`) |
