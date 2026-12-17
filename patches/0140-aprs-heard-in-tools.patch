@@ -1,0 +1,227 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 138f3cc..a285546 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -3962,6 +3962,11 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "Diagnóstico"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_APRS_HEARD"
++msgid "APRS Heard"
++msgstr "APRS oídos"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
+ msgid "Send APRS Beacon"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 18737e8..8b5b8d0 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -3962,6 +3962,11 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "Diagnostics"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_APRS_HEARD"
++msgid "APRS Heard"
++msgstr "APRS reçus"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
+ msgid "Send APRS Beacon"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 0be4fc6..3b3ebc1 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -3962,6 +3962,11 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "Diagnostica"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_APRS_HEARD"
++msgid "APRS Heard"
++msgstr "APRS ascoltati"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
+ msgid "Send APRS Beacon"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index f6c4c84..148242f 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -3964,6 +3964,11 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "诊断"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_APRS_HEARD"
++msgid "APRS Heard"
++msgstr "APRS 已收站点"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
+ msgid "Send APRS Beacon"
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 8c97e57..2da58e1 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1268,6 +1268,10 @@ static bool aprs_home_key(const input_event_t *ev)
+ 		dirty = true;
+ 		return true;
+ 	}
++	if (ev->action == ACT_CONTEXT && press) {
++		ui_aprs_open_heard();	// # is the list of stations heard here; OK on one shows its beacon, with Message
++		return true;
++	}
+ 	if (is_nav(ev) || digit_of(ev) >= 0 || ev->action == ACT_CONTEXT || ev->action == ACT_USER_1 ||
+ 	    ev->action == ACT_USER_4 || ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT) {
+ 		if (press || ev->gesture == GESTURE_LONG || ev->action == ACT_ENC_STEP)
+@@ -1394,6 +1398,10 @@ bool ui_home_key(const input_event_t *ev)
+ 	case ACT_CONTEXT:
+ 		if (ui_st.entry)
+ 			entry_commit();		// # tunes the typed frequency, like OK
++#if CONFIG_APRS_RX
++		else if (view->aprs_scan == RADIO_ASCAN_APRS || view->aprs_scan == RADIO_ASCAN_FM)
++			ui_aprs_open_heard();	// APRS Scan: the stations heard (aprs.md 9.3)
++#endif
+ 		else if (ui_st.scanning)
+ 			ui_push(SCR_SCAN, 0);	// skip / stay / always skip (task-flows.md 11)
+ 		else if (!CONFIG_PKT)
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 3810327..4046317 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -102,8 +102,8 @@ static const uint8_t rows[] = {
+ #if CONFIG_APRS_AFSK && CONFIG_APRS_RX
+ 	AP_DIGI,	// above Stations heard: Up from the top still reaches the rows below it in the same presses
+ #endif
+-#if CONFIG_APRS_AFSK
+-	AP_HEARD,
++#if CONFIG_APRS_AFSK && !CONFIG_PKT
++	AP_HEARD,	// with the packet modes: Tools > APRS Heard, this page being settings (user, 2026-12-15)
+ #endif
+ #if CONFIG_APRS_RX
+ 	AP_MUTE,	// after Stations heard: the rows above keep their digits
+@@ -927,6 +927,13 @@ const ui_scr_def_t ui_aprs_station_screen = {
+ 	.count = station_count, .item = station_item, .select = station_select, .title = station_title,
+ };
+ 
++// The Heard list, newest first (OK opens a station: its beacon, and Message): # on Home in APRS mode or APRS Scan. An
++// empty list says "Nothing heard yet" itself
++void ui_aprs_open_heard(void)
++{
++	ui_push(SCR_APRS_HEARD, 0);
++}
++
+ const char *ui_aprs_hold_why(void)
+ {
+ 	const radio_view_t *v = ui_view();
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index be7373e..c273a34 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6785,14 +6785,15 @@ void ui_crash_tick(uint32_t now_ms)
+ // the main menu instead (the hub): Satellite takes 8, 9 is free, Zones received stays on 0; without them the list is as
+ // it was
+ #if CONFIG_PKT
+-// DM32-packet (user, 2026-12-11): Send APRS Beacon 3 and Packet Monitor 4 (the APRS page's Send position now and
+-// Packet's Monitor, those pages being settings now), then what this build has: USB network 5, Diagnostics 6,
+-// Satellite 7, Hotspot 8, Single-freq repeater 9, Zones received 0. Roaming and APRS (the hub's) never show
+-enum { T_SCAN, T_POSITION, T_BEACON, T_PKT_MON, T_USB_NET, T_DIAG, T_SATELLITE, T_HOTSPOT, T_SFR, T_ZONE_OFFER, T_ROAM,
++// DM32-packet (user, 2026-12-11): Send APRS Beacon 3 and Packet Monitor (the APRS page's Send position now and
++// Packet's Monitor, those pages being settings now), APRS Heard between them (user, 2026-12-15: Stations heard moved
++// out of the settings page), then what this build has: USB network, Diagnostics, Satellite, Hotspot, Single-freq
++// repeater, Zones received 0. Roaming and APRS (the hub's) never show
++enum { T_SCAN, T_POSITION, T_BEACON, T_HEARD, T_PKT_MON, T_USB_NET, T_DIAG, T_SATELLITE, T_HOTSPOT, T_SFR, T_ZONE_OFFER, T_ROAM,
+        T_APRS, T_COUNT, T_PACKET = T_COUNT };
+ #else
+ enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_BEACON,
+-       T_PKT_MON, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON: the packet build's only
++       T_PKT_MON, T_HEARD, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON, T_HEARD: the packet build's only
+ #endif
+ 
+ // A tool this build doesn't have is left out of the list
+@@ -6804,6 +6805,8 @@ static bool tool_shown(uint16_t i)
+ #endif
+ 	if (i == T_BEACON || i == T_PKT_MON)
+ 		return CONFIG_PKT;
++	if (i == T_HEARD)
++		return CONFIG_PKT && CONFIG_APRS_RX;
+ 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
+ 	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR) && i != T_APRS &&
+ 				i != T_ROAM));	// DMR roaming: no DMR calls in DM32-packet
+@@ -6855,6 +6858,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
+ 		[T_ROAM] = TRN(TITLE_ROAMING, "Roaming"), [T_DIAG] = TRN(TITLE_DIAGNOSTICS, "Diagnostics"),
+ 		[T_APRS] = TRX(WORD_APRS, "APRS"), [T_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
+ 		[T_BEACON] = TRN(TOOLS_ROW_SEND_APRS_BEACON, "Send APRS Beacon"),
++		[T_HEARD] = TRN(TOOLS_ROW_APRS_HEARD, "APRS Heard"),
+ 		[T_PKT_MON] = TRN(TOOLS_ROW_PACKET_MONITOR, "Packet Monitor"),
+ 		[T_ZONE_OFFER] = TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
+ 	};
+@@ -6911,6 +6915,9 @@ static void tools_item(uint16_t row, ui_item_t *it)
+ 		if (!CONFIG_APRS)
+ 			it->flags |= UI_ITEM_DIM;
+ 		break;
++	case T_HEARD:
++		sb_u32(&b, ui_svc_aprs_station_count(), 1);	// how many are in the list
++		break;
+ #if CONFIG_ZONE_SHARE
+ 	case T_ZONE_OFFER: {
+ 		ui_zone_offer_t o;
+@@ -6949,6 +6956,7 @@ static void tools_select(uint16_t row, bool hold)
+ 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
+ #if CONFIG_PKT
+ 	case T_BEACON: ui_aprs_send_position(); break;
++	case T_HEARD: ui_push(SCR_APRS_HEARD, 0); break;
+ 	case T_PKT_MON: ui_push(SCR_PKT_MON, 0); break;
+ #endif
+ 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 59352bf..b3e9cce 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -166,6 +166,7 @@ bool ui_aprs_refuse(void);
+ // APRS mode's Home in place of the channel's, and why a change is refused (the hold's reason; ui_aprs.c)
+ void ui_aprs_mode_draw(void);
+ const char *ui_aprs_hold_why(void);
++void ui_aprs_open_heard(void);		// # in APRS mode / APRS Scan: the Heard list
+ // "Not listening: APRS mode off" where an APRS reply would go unheard (Compose, Messages, the APRS page), else NULL
+ const char *ui_aprs_listen_warning(void);
+ // Send the position now, with the toast that says it went or why not (the APRS page's former row; with the packet
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 9fbabf4..b8aa42e 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -846,21 +846,27 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
+ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail expect:shows=Packet_Terminal \
+ 	expect:shows=APRS_Messages expect:shows=APRS_Chat 2 expect:screen=packet-mail back 3 expect:screen=packet-terminal \
+ 	back 4 expect:screen=messages back 5 expect:screen=chat back \
+-	8 expect:screen=tools expect:shows=Send_APRS_Beacon expect:shows=Packet_Monitor 4 expect:screen=packet-monitor \
+-	back back 9 expect:screen=settings expect:shows=Sound 1 expect:screen=aprs expect:hides=Send_position_now back \
++	8 expect:screen=tools expect:shows=Send_APRS_Beacon expect:shows=APRS_Heard expect:shows=Packet_Monitor \
++	4 expect:screen=aprs-heard expect:shows=Q4WABC-15 back 5 expect:screen=packet-monitor \
++	back back 9 expect:screen=settings expect:shows=Sound 1 expect:screen=aprs expect:hides=Send_position_now \
++	expect:hides=Stations_heard back \
+ 	2 expect:screen=packet expect:shows=Default_mode expect:hides=Monitor
+ # Quick settings tile 9: APRS mode, Off -> Hold -> Scan -> Off, the tile working in APRS mode too (user, 2026-12-11).
+ # KISS on (the stand-in's USB serial): no Scan, Hold -> Off; with USB serial on Terminal, Scan comes between
+ # wait:2000 after each press: on a 160x128 panel the toast it raises covers the row tile 9 is on until it goes (1.8 s)
+ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bright 9 wait:2000 expect:shows=Hold \
+ 	9 wait:2000 expect:shows=Off back ok 9 2 2 expect:shows=Terminal back back back \
+-	quick 9 wait:2000 expect:shows=Hold 9 wait:2000 expect:shows=Scan 9 wait:2000 expect:shows=Off
++	quick 9 wait:2000 expect:shows=Hold 9 wait:2000 expect:shows=Scan back \
++	ctx expect:screen=aprs-heard ok expect:screen=aprs-station back back quick 9 wait:2000 expect:shows=Off
+ # The packet build's side key functions (TODO 17): each opens its screen from Home, once (pressed again on it: no
+ # second copy); APRS mode Off <-> Hold; Frames with no station: its settings
+ SIDEKEY_STEPS := termkey expect:screen=packet-terminal termkey back expect:screen=home \
+ 	mailkey expect:screen=packet-mail back msgskey expect:screen=messages back \
+ 	pmonkey expect:screen=packet-monitor back frameskey expect:screen=wps-settings back \
+-	beaconkey expect:screen=home aprskey quick expect:shows=Hold back aprskey quick expect:shows=Off back \
++	beaconkey expect:screen=home aprskey quick expect:shows=Hold back \
++	ctx expect:screen=aprs-heard expect:shows=Q4WABC-15 ok expect:screen=aprs-station expect:shows=Message \
++	back back expect:screen=aprs-mode \
++	aprskey quick expect:shows=Off back \
+ 	chatkey expect:screen=chat back
+ # Settings > Packet > Default mode steps through every mode in order, and back (a step by value went 9600CI -> 9600GI
+ # -> 9600CI, the two 9600 modes only)

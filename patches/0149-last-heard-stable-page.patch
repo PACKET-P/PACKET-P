@@ -1,0 +1,239 @@
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index f66c568..99a4f13 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -709,6 +709,8 @@ const ui_scr_def_t ui_aprs_screen = {
+ 
+ #if CONFIG_APRS_RX
+ static char station_call[AX25_CALL_LEN + 4];
++static char mask_call[AX25_CALL_LEN + 4];	// the station the page's rows (station_mask) were decided for
++static uint16_t station_mask;
+ #endif
+ 
+ static uint16_t heard_count(void) { return ui_svc_aprs_station_count(); }
+@@ -720,6 +722,7 @@ static void heard_select(uint16_t i, bool hold)
+ 	aprs_station_t s;
+ 	if (ui_svc_aprs_station((uint8_t)i, &s)) {
+ 		str_copy(station_call, sizeof station_call, s.call);
++		mask_call[0] = '\0';	// the page's rows are decided again on this visit
+ 		ui_push(SCR_APRS_STATION, 0);
+ 	}
+ #else
+@@ -733,19 +736,12 @@ static void heard_item(uint16_t i, ui_item_t *it)
+ 	if (!ui_svc_aprs_station((uint8_t)i, &s)) {
+ 		return;
+ 	}
++	// The call and when it was last heard: no distance here, it moved with our own GPS (user, 2026-12-16); the
++	// station's page has it
+ 	sbuf_t b;
+-	uint32_t m, at = s.heard_ms;
+-	uint16_t deg;
+ 	sb_init(&b, it->label, sizeof it->label);
+ 	sb_str(&b, s.call);
+-	if (ui_svc_aprs_range(&s, &m, &deg)) {
+-		// How far and which way ("12.3 km NE"): an alternate, so a narrow row drops it before the call (font.h)
+-		sb_str(&b, TEXT_ALT_OPEN " ");
+-		sb_range(&b, m, deg);
+-		sb_str(&b, TEXT_ALT_NEXT TEXT_ALT_CLOSE);
+-		at = s.pos_ms;	// the age of the position the range is from, not of the station's last packet
+-	}
+-	ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - at);
++	ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - s.heard_ms);
+ 	if (!s.direct) {
+ 		it->flags |= UI_ITEM_TEMP;	// heard through a digipeater
+ 	}
+@@ -759,27 +755,38 @@ const ui_scr_def_t ui_aprs_heard_screen = {
+ };
+ 
+ #if CONFIG_APRS_RX
+-enum { ST_MESSAGE, ST_RANGE, ST_LOCATOR, ST_ALT, ST_HEARD, ST_PATH, ST_POS_AGE, ST_SPEED, ST_COURSE, ST_SYMBOL,
++enum { ST_MESSAGE, ST_RANGE, ST_LOCATOR, ST_LAT, ST_LON, ST_ALT, ST_HEARD, ST_PATH, ST_POS_AGE, ST_SPEED, ST_COURSE, ST_SYMBOL,
+        ST_TELEM_A, ST_TELEM_D, ST_PACKETS, ST_COUNT };	// the comment is the page's body, wrapped (station_body)
+ 
++// Which rows the page has is decided once, when it opens, from the station as it is then, and kept while it is open:
++// rows that came and went with each packet (the position's age, our own GPS fix for the distance) made the page jump
++// under the cursor (user, 2026-12-16). The values stay live; one that is gone reads "-"
+ // Resolve the rows to show from one station copy in one pass. Each row draw looks the station up again, so no copy
+ // of the engine's station table lives in the UI between draws.
+ static uint8_t station_rows(const aprs_station_t *s, uint8_t shown[ST_COUNT], uint32_t *m, uint16_t *deg)
+ {
+ 	bool range = ui_svc_aprs_range(s, m, deg);
++	if (!range)
++		*m = UINT32_MAX;
++	if (strcmp(mask_call, station_call) != 0) {
++		station_mask = 0;
++		for (uint8_t row = 0; row < ST_COUNT; row++) {
++			if (!((row == ST_RANGE && !range) ||
++			      ((row == ST_LOCATOR || row == ST_LAT || row == ST_LON) && !s->has_pos) ||
++			      (row == ST_ALT && !(s->has_pos && s->has_alt)) ||
++			      ((row == ST_TELEM_A || row == ST_TELEM_D) && !s->has_telem) ||
++			      (row == ST_POS_AGE && (!s->has_pos || s->pos_ms == s->heard_ms)) ||
++			      (row == ST_SPEED && (!s->has_pos || s->speed_kn == 0xFFFFu)) ||
++			      (row == ST_COURSE && (!s->has_pos || s->course == 0xFFFFu)) ||
++			      (row == ST_SYMBOL && (!s->sym_table || !s->sym_code))))
++				station_mask = (uint16_t)(station_mask | (1u << row));
++		}
++		str_copy(mask_call, sizeof mask_call, station_call);
++	}
+ 	uint8_t n = 0;
+ 	for (uint8_t row = 0; row < ST_COUNT; row++) {
+-		if ((row == ST_RANGE && !range) ||
+-		    (row == ST_LOCATOR && !s->has_pos) ||
+-		    (row == ST_ALT && !(s->has_pos && s->has_alt)) ||
+-		    ((row == ST_TELEM_A || row == ST_TELEM_D) && !s->has_telem) ||
+-		    (row == ST_POS_AGE && (!s->has_pos || s->pos_ms == s->heard_ms)) ||
+-		    (row == ST_SPEED && (!s->has_pos || s->speed_kn == 0xFFFFu)) ||
+-		    (row == ST_COURSE && (!s->has_pos || s->course == 0xFFFFu)) ||
+-		    (row == ST_SYMBOL && (!s->sym_table || !s->sym_code))) {
+-			continue;
+-		}
+-		shown[n++] = row;
++		if (station_mask & (1u << row))
++			shown[n++] = row;
+ 	}
+ 	return n;
+ }
+@@ -819,7 +826,10 @@ static void station_item(uint16_t i, ui_item_t *it)
+ 	case ST_RANGE:
+ 		label = TR(APRS_LABEL_DISTANCE, TEXT_ALT_OPEN "Distance" TEXT_ALT_NEXT "Dist"
+ 			TEXT_ALT_NEXT "" TEXT_ALT_CLOSE);
+-		sb_range(&b, m, deg);
++		if (m == UINT32_MAX)
++			sb_chr(&b, '-');	// no position of ours now (or the station's)
++		else
++			sb_range(&b, m, deg);
+ 		break;
+ 	case ST_LOCATOR: {
+ 		char loc[7];
+@@ -828,8 +838,20 @@ static void station_item(uint16_t i, ui_item_t *it)
+ 		sb_str(&b, loc);
+ 		break;
+ 	}
++	case ST_LAT:
++		label = TR(POS_LABEL_LATITUDE, "Latitude");
++		sb_coord(&b, s.lat, 'N', 'S');
++		break;
++	case ST_LON:
++		label = TR(POS_LABEL_LONGITUDE, "Longitude");
++		sb_coord(&b, s.lon, 'E', 'W');
++		break;
+ 	case ST_ALT:
+ 		label = TR(APRS_LABEL_ALTITUDE, "Altitude");
++		if (!s.has_alt) {
++			sb_chr(&b, '-');
++			break;
++		}
+ 		if (s.alt_m < 0)
+ 			sb_chr(&b, '-');
+ 		sb_u32(&b, (uint32_t)(s.alt_m < 0 ? -s.alt_m : s.alt_m), 1);
+@@ -863,11 +885,19 @@ static void station_item(uint16_t i, ui_item_t *it)
+ 		break;
+ 	case ST_SPEED:
+ 		label = TR(LABEL_SPEED, "Speed");
++		if (s.speed_kn == 0xFFFFu) {
++			sb_chr(&b, '-');
++			break;
++		}
+ 		sb_u32(&b, ((uint32_t)s.speed_kn * 1852u + 500u) / 1000u, 1);
+ 		sb_str(&b, " km/h");
+ 		break;
+ 	case ST_COURSE:
+ 		label = TR(APRS_LABEL_COURSE, "Course");
++		if (s.course == 0xFFFFu) {
++			sb_chr(&b, '-');
++			break;
++		}
+ 		sb_u32(&b, s.course, 1);
+ 		sb_str(&b, GLYPH_DEGREE " ");
+ 		sb_compass(&b, s.course);
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 77d0693..1de777a 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2185,9 +2185,8 @@ static void t3_other_checks(void)
+ }
+ #endif
+ 
+-// Tools > APRS > Stations heard, at every display class: a station with a position shows how far and which way it is
+-// from ours, beside the longest call there is, kept whole. No position of ours, or none of the station's: the row is
+-// the call and its age, as before.
++// Tools > APRS > Stations heard, at every display class: the call, kept whole beside the longest there is, and when it
++// was heard. No distance on the list (it moved with our own GPS; the station's page has it).
+ // EP: our position none / fixed x the station's none / valid (QJ4XYZ has none)
+ static void heard_checks(void)
+ {
+@@ -2201,17 +2200,16 @@ static void heard_checks(void)
+ 			sim_reset(&sim_geoms[g], SIM_MAP_K);
+ 			snprintf(buf, sizeof buf, "%sok 6 8 up up up ok expect:screen=aprs-heard expect:shows=Q4WABC-15 "
+ 				 "expect:shows=QJ4XYZ expect:%s=14.5_km_NE", cases[i].setup,
+-				 cases[i].range ? "shows" : "hides");
++				 "hides");
+ 			if (!sim_run(buf, err, sizeof err)) {
+ 				printf("FAIL stations heard %s [%s]: %s\n", cases[i].name, sim_geoms[g].name, err);
+ 				fails++;
+ 			}
+ 		}
+ 	}
+-	// Packets without a position since the last one: the row's age is the position's (10 min), not the last
+-	// packet's (1 min), so it says how old the range is
++	// The row's age is when the station was last heard (1 min), not its position's (10 min)
+ 	sim_reset(&sim_geoms[0], SIM_MAP_K);
+-	if (!sim_run("wait:600000 ok 6 8 up up up ok expect:shows=14.5_km_NE expect:shows=10m expect:hides=1m", err,
++	if (!sim_run("wait:600000 ok 6 8 up up up ok expect:shows=1m expect:hides=10m expect:hides=14.5_km_NE", err,
+ 		     sizeof err)) {
+ 		printf("FAIL stations heard position age [%s]: %s\n", sim_geoms[0].name, err);
+ 		fails++;
+@@ -2229,34 +2227,35 @@ static void heard_checks(void)
+ static void station_checks(void)
+ {
+ 	static const struct { const char *name, *script; } cases[] = {
+-		{ "position", "wait:600000 ok 6 8 up up up ok ok expect:screen=aprs-station expect:count=10 "
+-		  "down expect:shows=14.5_km_NE down expect:shows=EM83at down expect:shows=1m down expect:shows=Direct "
++		{ "position", "wait:600000 ok 6 8 up up up ok ok expect:screen=aprs-station expect:count=12 "
++		  "down expect:shows=14.5_km_NE down expect:shows=EM83at down expect:shows=33.800000_N "
++		  "down expect:shows=84.000000_W down expect:shows=1m down expect:shows=Direct "
+ 		  "down expect:shows=10m down expect:shows=19_km/h down expect:shows=40 "
+ 		  "down expect:shows=/> expect:shows=Comment:_On_the_road down expect:focus=Packets expect:shows=3 "
+ 		  "ok expect:screen=aprs-station" },
+-		{ "no local position", "aprs:nopos ok 6 8 up up up ok ok expect:count=8 down expect:shows=EM83at down expect:shows=Heard" },
+-		{ "altitude and telemetry", "wait:600000 aprs:details ok 6 8 up up up ok ok expect:count=13 "
+-		  "down down expect:shows=EM83at down expect:shows=310_m "
++		{ "no local position", "aprs:nopos ok 6 8 up up up ok ok expect:count=10 down expect:shows=EM83at down down down expect:shows=Heard" },
++		{ "altitude and telemetry", "wait:600000 aprs:details ok 6 8 up up up ok ok expect:count=15 "
++		  "down down expect:shows=EM83at down expect:shows=33.800000_N down expect:shows=84.000000_W "
++		  "down expect:shows=310_m "
+ 		  "down down down down down down down expect:shows=199_0_255_73_123 "
+ 		  "down expect:shows=01100001 down expect:focus=Packets" },
+-		{ "no speed", "aprs:nospeed ok 6 8 up up up ok ok expect:count=7 down down down down down expect:shows=/>" },
++		{ "no speed", "aprs:nospeed ok 6 8 up up up ok ok expect:count=9 down down down down down down down expect:shows=/>" },
+ 		{ "no station position", "ok 6 8 up up up ok down ok expect:count=4 down down "
+ 		  "expect:shows=Via_digipeater expect:shows=At_home down expect:shows=Packets" },
+-		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up ok ok expect:count=8 "
+-		  "down down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
+-		{ "course unknown", "aprs:courseunknown ok 6 8 up up up ok ok expect:count=8 "
+-		  "down down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
+-		{ "known zero motion", "aprs:zero ok 6 8 up up up ok ok expect:count=9 "
+-		  "down down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
+-		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up ok ok expect:count=9 "
+-		  "down down down expect:focus=Heard expect:shows=1m down expect:focus=Path down expect:focus=Speed" },
++		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up ok ok expect:count=10 "
++		  "down down down down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
++		{ "course unknown", "aprs:courseunknown ok 6 8 up up up ok ok expect:count=10 "
++		  "down down down down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
++		{ "known zero motion", "aprs:zero ok 6 8 up up up ok ok expect:count=11 "
++		  "down down down down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
++		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up ok ok expect:count=11 "
++		  "down down down down down expect:focus=Heard expect:shows=1m down expect:focus=Path down expect:focus=Speed" },
+ 		{ "position lost while open", "wait:600000 ok 6 8 up up up ok ok aprs:stationnopos down "
+-		  "expect:count=5 expect:shows=Q4WABC-15 expect:focus=Heard expect:hides=km "
+-		  "down expect:focus=Path down expect:focus=Symbol" },
+-		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up ok ok expect:count=8 "
++		  "expect:count=12 expect:shows=Q4WABC-15 expect:hides=14.5_km_NE" },
++		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up ok ok expect:count=10 "
+ 		  "up expect:focus=Packets up expect:focus=Course" },
+ 		{ "retained text", "aprs:longtext ok 6 8 up up up ok ok expect:shows=Comment: expect:shows=1234567890" },
+-		{ "reordered detail", "ok 6 8 up up up ok ok aprs:reorder down expect:count=9 "
++		{ "reordered detail", "ok 6 8 up up up ok ok aprs:reorder down expect:count=11 "
+ 		  "expect:shows=Q4WABC-15 expect:shows=14.5_km_NE up ok expect:screen=compose expect:shows=Q4WABC-15" },
+ 		{ "evicted", "ok 6 8 up up up ok ok aprs:evict down expect:count=2 expect:shows=No_longer_in_list "
+ 		  "up ok expect:screen=compose expect:shows=Q4WABC-15" },

@@ -1,0 +1,74 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 8b41976..7904705 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -316,8 +316,8 @@ typedef struct {
+ 	char text[24];		// comment / status (truncated)
+ } aprs_station_t;
+ 
+-// The digipeater's log (docs/spec/aprs.md 9.2): the last APRS_DIGI_LOG stations heard on RF, newest first, and whether
+-// the digipeater repeated each packet (aprs_digi_log, RX builds)
++// The digipeater's log (docs/spec/aprs.md 9.2): the last APRS_DIGI_LOG different stations heard on RF, newest first,
++// each once with its latest packet, and whether the digipeater repeated that packet (aprs_digi_log, RX builds)
+ #define APRS_DIGI_LOG	6
+ typedef struct {
+ 	uint32_t ms;		// when it was heard
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index e7ca4ce..911a00b 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1864,17 +1864,27 @@ static void third_party_in(const ax25_frame_t *f)
+ 	}
+ }
+ 
+-// The digipeater's log (lock held): each APRS packet heard on RF, our own aside, newest in dlog_head - 1
++// The digipeater's log (lock held): the last stations heard on RF, our own aside, newest in dlog_head - 1. One entry
++// for each station (call and SSID): a packet from one already in it replaces that entry, at the head, with its own time
++// and whether it was repeated (user, 2026-12-15: three beacons from one station were three lines)
+ static void digi_log_note(const ax25_addr_t *src, bool repeated, uint32_t now_ms)
+ {
+-	aprs_digi_log_t *e = &aprs_s.dlog[aprs_s.dlog_head];
+-	addr_text(src, e->call);
+-	e->ms = now_ms;
+-	e->repeated = repeated;
+-	aprs_s.dlog_head = (uint8_t)((aprs_s.dlog_head + 1u) % APRS_DIGI_LOG);
+-	if (aprs_s.dlog_n < APRS_DIGI_LOG) {
+-		aprs_s.dlog_n++;
++	aprs_digi_log_t fresh[APRS_DIGI_LOG];	// newest first
++	uint8_t n = 1;
++	addr_text(src, fresh[0].call);
++	fresh[0].ms = now_ms;
++	fresh[0].repeated = repeated;
++	for (uint8_t i = 0; i < aprs_s.dlog_n && n < APRS_DIGI_LOG; i++) {
++		const aprs_digi_log_t *e = &aprs_s.dlog[(aprs_s.dlog_head + APRS_DIGI_LOG - 1u - i) % APRS_DIGI_LOG];
++		if (strcmp(e->call, fresh[0].call) != 0) {
++			fresh[n++] = *e;
++		}
++	}
++	for (uint8_t i = 0; i < n; i++) {
++		aprs_s.dlog[i] = fresh[n - 1u - i];	// oldest first: the newest ends at dlog_head - 1
+ 	}
++	aprs_s.dlog_head = (uint8_t)(n % APRS_DIGI_LOG);
++	aprs_s.dlog_n = n;
+ }
+ 
+ uint8_t aprs_digi_log(aprs_digi_log_t *out, uint8_t max)
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 23ac603..69db302 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -3691,6 +3691,14 @@ static void test_digi_mode(void)
+ 	rx_line("Q2DEF>APZTST,WIDE2-2:>status");
+ 	CHECK(aprs_digi_log(lg, APRS_DIGI_LOG) == 2 && strcmp(lg[0].call, "Q2DEF") == 0 && !lg[0].repeated &&
+ 	      lg[1].repeated);
++	// the same station again: still one line, newest first, with that packet's flag (not a line for each packet)
++	rx_line("Q1ABC-9>APZTST,WIDE2-2:>status again");
++	CHECK(aprs_digi_log(lg, APRS_DIGI_LOG) == 2 && strcmp(lg[0].call, "Q1ABC-9") == 0 && !lg[0].repeated &&
++	      strcmp(lg[1].call, "Q2DEF") == 0);
++	rx_line("Q1ABC-9>APZTST,WIDE2-2:>and again");
++	rx_line("Q2DEF>APZTST,WIDE2-2:>and once more");
++	CHECK(aprs_digi_log(lg, APRS_DIGI_LOG) == 2 && strcmp(lg[0].call, "Q2DEF") == 0 &&
++	      strcmp(lg[1].call, "Q1ABC-9") == 0);
+ #if CONFIG_PKT
+ 	// The width follows APRS's modem: 19200 C4FSK is wide, AFSK 1200 narrow again (the narrow setting is not used)
+ 	c.modem = PKT_MODE_C4FSK19200;

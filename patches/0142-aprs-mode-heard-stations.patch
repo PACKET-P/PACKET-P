@@ -1,0 +1,31 @@
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 4046317..8791786 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -1018,10 +1018,11 @@ void ui_aprs_mode_draw(void)
+ 	unread = (uint16_t)(unread + av.chat_unread);
+ #endif
+ 	y = mode_line(L->small, y, end, buf, unread != 0 ? ui_col.warn : ui_col.fg);
+-	// Packets heard and, with the digipeater, repeated; the arrow is the one the stations below carry
++	// Stations heard (each once, not a count of packets: the list's length, at most APRS_STATIONS) and, with the
++	// digipeater, packets repeated; the arrow is the one the stations below carry
+ 	sb_init(&b, buf, sizeof buf);
+ 	sb_str(&b, TR(APRS_DIGI_BODY_HEARD, "Heard "));
+-	sb_u32(&b, av.rx_frames, 1);
++	sb_u32(&b, av.stations, 1);
+ 	if (digi) {
+ 		sb_str(&b, "  " GLYPH_ARROW);
+ 		sb_str(&b, TR(APRS_DIGI_BODY_REPEATED, "Repeated "));
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index b8aa42e..7770e2c 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -863,7 +863,7 @@ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bri
+ SIDEKEY_STEPS := termkey expect:screen=packet-terminal termkey back expect:screen=home \
+ 	mailkey expect:screen=packet-mail back msgskey expect:screen=messages back \
+ 	pmonkey expect:screen=packet-monitor back frameskey expect:screen=wps-settings back \
+-	beaconkey expect:screen=home aprskey quick expect:shows=Hold back \
++	beaconkey expect:screen=home aprskey quick expect:shows=Hold back expect:shows=Heard_2 expect:hides=Heard_12 \
+ 	ctx expect:screen=aprs-heard expect:shows=Q4WABC-15 ok expect:screen=aprs-station expect:shows=Message \
+ 	back back expect:screen=aprs-mode \
+ 	aprskey quick expect:shows=Off back \

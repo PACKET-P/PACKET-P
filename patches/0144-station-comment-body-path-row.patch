@@ -1,0 +1,208 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index a285546..8dda718 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1237,6 +1237,11 @@ msgctxt "LABEL_SPEED"
+ msgid "Speed"
+ msgstr "Velocidad"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_COMMENT"
++msgid "Comment"
++msgstr "Comentario"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_ALTITUDE"
+ msgid "Altitude"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 8b5b8d0..60e61c0 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1237,6 +1237,11 @@ msgctxt "LABEL_SPEED"
+ msgid "Speed"
+ msgstr "Vitesse"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_COMMENT"
++msgid "Comment"
++msgstr "Commentaire"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_ALTITUDE"
+ msgid "Altitude"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 3b3ebc1..e999417 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1237,6 +1237,11 @@ msgctxt "LABEL_SPEED"
+ msgid "Speed"
+ msgstr "Velocità"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_COMMENT"
++msgid "Comment"
++msgstr "Commento"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_ALTITUDE"
+ msgid "Altitude"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 148242f..caa7676 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1239,6 +1239,11 @@ msgctxt "LABEL_SPEED"
+ msgid "Speed"
+ msgstr "速度"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_COMMENT"
++msgid "Comment"
++msgstr "备注"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_ALTITUDE"
+ msgid "Altitude"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 8791786..f9e783e 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -759,8 +759,8 @@ const ui_scr_def_t ui_aprs_heard_screen = {
+ };
+ 
+ #if CONFIG_APRS_RX
+-enum { ST_MESSAGE, ST_RANGE, ST_LOCATOR, ST_ALT, ST_HEARD, ST_PATH, ST_POS_AGE, ST_SPEED, ST_COURSE, ST_SYMBOL, ST_TEXT,
+-       ST_TELEM_A, ST_TELEM_D, ST_PACKETS, ST_COUNT };
++enum { ST_MESSAGE, ST_RANGE, ST_LOCATOR, ST_ALT, ST_HEARD, ST_PATH, ST_POS_AGE, ST_SPEED, ST_COURSE, ST_SYMBOL,
++       ST_TELEM_A, ST_TELEM_D, ST_PACKETS, ST_COUNT };	// the comment is the page's body, wrapped (station_body)
+ 
+ // Resolve the rows to show from one station copy in one pass. Each row draw looks the station up again, so no copy
+ // of the engine's station table lives in the UI between draws.
+@@ -776,8 +776,7 @@ static uint8_t station_rows(const aprs_station_t *s, uint8_t shown[ST_COUNT], ui
+ 		    (row == ST_POS_AGE && (!s->has_pos || s->pos_ms == s->heard_ms)) ||
+ 		    (row == ST_SPEED && (!s->has_pos || s->speed_kn == 0xFFFFu)) ||
+ 		    (row == ST_COURSE && (!s->has_pos || s->course == 0xFFFFu)) ||
+-		    (row == ST_SYMBOL && (!s->sym_table || !s->sym_code)) ||
+-		    (row == ST_TEXT && !s->text[0])) {
++		    (row == ST_SYMBOL && (!s->sym_table || !s->sym_code))) {
+ 			continue;
+ 		}
+ 		shown[n++] = row;
+@@ -853,8 +852,10 @@ static void station_item(uint16_t i, ui_item_t *it)
+ 		label = TR(APRS_TITLE_HEARD, "Heard");
+ 		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - s.heard_ms);
+ 		break;
+-	case ST_PATH: label = s.direct ? TR(APRS_VALUE_DIRECT, "Direct") :
+-		TR(APRS_VALUE_VIA_DIGIPEATER, "Via digipeater"); break;
++	case ST_PATH:
++		label = TR(APRS_LABEL_PATH, "Path");
++		sb_str(&b, s.direct ? TR(APRS_VALUE_DIRECT, "Direct") : TR(APRS_VALUE_VIA_DIGIPEATER, "Via digipeater"));
++		break;
+ 	case ST_POS_AGE:
+ 		label = TR(APRS_LABEL_POSITION_AGE, TEXT_ALT_OPEN "Position age"
+ 			TEXT_ALT_NEXT "Pos age" TEXT_ALT_CLOSE);
+@@ -876,10 +877,6 @@ static void station_item(uint16_t i, ui_item_t *it)
+ 		sb_chr(&b, s.sym_table);
+ 		sb_chr(&b, s.sym_code);
+ 		break;
+-	case ST_TEXT:
+-		label = s.text;
+-		it->flags |= UI_ITEM_PREVIEW;
+-		break;
+ 	case ST_PACKETS:
+ 		label = TR(APRS_LABEL_PACKETS, "Packets");
+ 		sb_u32(&b, s.count, 1);
+@@ -890,6 +887,21 @@ static void station_item(uint16_t i, ui_item_t *it)
+ }
+ 
+ static const char *station_title(void) { return station_call; }
++
++// The beacon's comment above the rows, as "Comment: ..." and word-wrapped like a message's text
++static const char *station_body(void)
++{
++	static char text[sizeof(((aprs_station_t *)0)->text) + 16];
++	aprs_station_t s;
++	if (!ui_svc_aprs_station_find(station_call, &s) || !s.text[0])
++		return NULL;
++	sbuf_t b;
++	sb_init(&b, text, sizeof text);
++	sb_str(&b, TR(APRS_LABEL_COMMENT, "Comment"));
++	sb_str(&b, ": ");
++	sb_str(&b, s.text);
++	return text;
++}
+ static void station_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
+@@ -898,6 +910,7 @@ static void station_select(uint16_t i, bool hold)
+ 	}
+ }
+ #else
++static const char *station_body(void) { return NULL; }
+ static uint16_t station_count(void) { return 1; }
+ static void station_item(uint16_t i, ui_item_t *it)
+ {
+@@ -925,6 +938,7 @@ const ui_scr_def_t ui_aprs_station_screen = {
+ 	.name = "aprs-station", .flags = SF_LIST | SF_FIELD, .prefix = TRN(APRS_TITLE_HEARD, "Heard"),
+ 	.hint = TRN(HINT_OK_CHOOSE_BACK, "OK choose  Back"),
+ 	.count = station_count, .item = station_item, .select = station_select, .title = station_title,
++	.body = station_body,
+ };
+ 
+ // The Heard list, newest first (OK opens a station: its beacon, and Message): # on Home in APRS mode or APRS Scan. An
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 051add5..77d0693 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2229,35 +2229,34 @@ static void heard_checks(void)
+ static void station_checks(void)
+ {
+ 	static const struct { const char *name, *script; } cases[] = {
+-		{ "position", "wait:600000 ok 6 8 up up up ok ok expect:screen=aprs-station expect:count=11 "
++		{ "position", "wait:600000 ok 6 8 up up up ok ok expect:screen=aprs-station expect:count=10 "
+ 		  "down expect:shows=14.5_km_NE down expect:shows=EM83at down expect:shows=1m down expect:shows=Direct "
+ 		  "down expect:shows=10m down expect:shows=19_km/h down expect:shows=40 "
+-		  "down expect:shows=/> down expect:shows=On_the_road down expect:focus=Packets expect:shows=3 "
++		  "down expect:shows=/> expect:shows=Comment:_On_the_road down expect:focus=Packets expect:shows=3 "
+ 		  "ok expect:screen=aprs-station" },
+-		{ "no local position", "aprs:nopos ok 6 8 up up up ok ok expect:count=9 down expect:shows=EM83at down expect:shows=Heard" },
+-		{ "altitude and telemetry", "wait:600000 aprs:details ok 6 8 up up up ok ok expect:count=14 "
++		{ "no local position", "aprs:nopos ok 6 8 up up up ok ok expect:count=8 down expect:shows=EM83at down expect:shows=Heard" },
++		{ "altitude and telemetry", "wait:600000 aprs:details ok 6 8 up up up ok ok expect:count=13 "
+ 		  "down down expect:shows=EM83at down expect:shows=310_m "
+-		  "down down down down down down down down expect:shows=199_0_255_73_123 "
++		  "down down down down down down down expect:shows=199_0_255_73_123 "
+ 		  "down expect:shows=01100001 down expect:focus=Packets" },
+-		{ "no speed", "aprs:nospeed ok 6 8 up up up ok ok expect:count=8 down down down down down expect:shows=/>" },
+-		{ "no station position", "ok 6 8 up up up ok down ok expect:count=5 down down "
+-		  "expect:shows=Via_digipeater down expect:shows=At_home down expect:shows=Packets" },
+-		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up ok ok expect:count=9 "
++		{ "no speed", "aprs:nospeed ok 6 8 up up up ok ok expect:count=7 down down down down down expect:shows=/>" },
++		{ "no station position", "ok 6 8 up up up ok down ok expect:count=4 down down "
++		  "expect:shows=Via_digipeater expect:shows=At_home down expect:shows=Packets" },
++		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up ok ok expect:count=8 "
+ 		  "down down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
+-		{ "course unknown", "aprs:courseunknown ok 6 8 up up up ok ok expect:count=9 "
++		{ "course unknown", "aprs:courseunknown ok 6 8 up up up ok ok expect:count=8 "
+ 		  "down down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
+-		{ "known zero motion", "aprs:zero ok 6 8 up up up ok ok expect:count=10 "
++		{ "known zero motion", "aprs:zero ok 6 8 up up up ok ok expect:count=9 "
+ 		  "down down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
+-		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up ok ok expect:count=10 "
+-		  "down down down expect:focus=Heard expect:shows=1m down expect:focus=Direct down expect:focus=Speed" },
++		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up ok ok expect:count=9 "
++		  "down down down expect:focus=Heard expect:shows=1m down expect:focus=Path down expect:focus=Speed" },
+ 		{ "position lost while open", "wait:600000 ok 6 8 up up up ok ok aprs:stationnopos down "
+-		  "expect:count=6 expect:shows=Q4WABC-15 expect:focus=Heard expect:hides=km "
+-		  "down expect:focus=Direct down expect:focus=Symbol" },
++		  "expect:count=5 expect:shows=Q4WABC-15 expect:focus=Heard expect:hides=km "
++		  "down expect:focus=Path down expect:focus=Symbol" },
+ 		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up ok ok expect:count=8 "
+ 		  "up expect:focus=Packets up expect:focus=Course" },
+-		{ "retained text", "aprs:longtext ok 6 8 up up up ok ok up up "
+-		  "expect:focus=12345678901234567890123" },
+-		{ "reordered detail", "ok 6 8 up up up ok ok aprs:reorder down expect:count=10 "
++		{ "retained text", "aprs:longtext ok 6 8 up up up ok ok expect:shows=Comment: expect:shows=1234567890" },
++		{ "reordered detail", "ok 6 8 up up up ok ok aprs:reorder down expect:count=9 "
+ 		  "expect:shows=Q4WABC-15 expect:shows=14.5_km_NE up ok expect:screen=compose expect:shows=Q4WABC-15" },
+ 		{ "evicted", "ok 6 8 up up up ok ok aprs:evict down expect:count=2 expect:shows=No_longer_in_list "
+ 		  "up ok expect:screen=compose expect:shows=Q4WABC-15" },
