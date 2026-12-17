@@ -8,11 +8,8 @@ Status: notes only, not scheduled (user, 2026-12-09: "I'd still like to pursue t
 
 Verdict: feasible. Supersedes the A/B/C options at the end of this file; the study below stays as background.
 
-**Source.** uAX25's `core/src/netrom/` (4,001 lines: NODES, routing, L3 forwarding, L4 circuits, INP3) has no SDL
-dependency (only `nc_alloc` and `nc_text`), no floating point, and has run on air and against LinBPQ. Port it rather
-than rewrite: it carries the INP3 interop answers (L3RTT text, alias TLV vs EOP). Cost: the image becomes AGPL-3.0
-(uAX25 derives from pico-node); undecided. The radio keeps its own `ax25_link` (MIT, about 2.2 KB per link), not
-uAX25's SDL tables.
+**Source (superseded, see Licence decision below).** The first idea was to port uAX25's `core/src/netrom/` (4,001
+lines, measured at about 21 KB of flash and the RAM figures below). Those numbers still size our own implementation.
 
 **Radio-side gaps.** `ax25_link` is already per-instance: add a pool and demux by address; add PID 0xCF (it hard-codes
 0xF0 and `deliver` gives no PID); the RAM and flash figures below predate the soft modulator, adaptive EQ and screen
@@ -68,6 +65,13 @@ feature; the node's `nc_alloc` needs a heap there (the task heap is only 33 KB),
 NODES receive (gives the pick list). 2: NODES transmit, forwarding, L4 circuits, the tiny node's commands. 3: radio B
 as a KISS port. 4: INP3.
 
+## Licence decision (user, 2026-12-17)
+
+Not uAX25: a new MIT implementation, `src/pkt/netrom_*.c`, written from the protocol documents and checked against
+LinBPQ, with its own host tests. The image stays MIT (docs/BORROWED.md). This supersedes "port `netrom/` from uAX25"
+in the scope and order above; uAX25 stays a reference for scope and behaviour only, and its code is not read while
+writing ours. Cost: the INP3 interop quirks uAX25 already learned must be found again on the bench (tests/bpq).
+
 ## Progress
 
 **2026-12-17, step 1a: the link pool (branch `netrom`).** `src/pkt/ax25_pool.c` (new): N links from one address, demux
@@ -84,8 +88,17 @@ so keep the defaults until the radio's other users of `ax25_link` are decided (R
 **Frame size.** `paclen` and the slots are bytes, so a link sends at most 255 information bytes; a NET/ROM datagram
 is 20 + up to 236 = 256. Set the circuit fragment size to 235 or less (receiving up to 256 works). Peers take any size.
 
-**Next:** port `core/src/netrom/` and a radio-side shim (NODES receive into the table, port 0 = the radio); then
-forwarding, circuits and the tiny node's commands.
+**2026-12-17, step 1b: wire codecs and routing table, our own (MIT).** `src/pkt/netrom_wire.c`: addresses and aliases,
+the NODES broadcast, layer 3 and 4 headers, the connect request. `src/pkt/netrom_route.c`: neighbours per (port, call),
+destinations with 3 routes, quality `(adv x link + 128) / 256`, routes back through us refused, obsolescence (6 on
+hearing, down one per NODES interval, not advertised under 4, gone at 0), best-route lookup by call or alias, our NODES
+broadcast in frames of 11. Host tests `tests/test_netrom.c` (107 checks: hand-worked byte vectors, 30,000 random inputs
+and every prefix of a valid frame under ASan/UBSan, quality arithmetic, ageing, a three-node chain, capacity). ARM
+`-Os`: `netrom_wire.o` 0.7 KB, `netrom_route.o` 1.6 KB; `nr_table_t` 1,044 B (32 destinations, 8 neighbours).
+Not yet: checked against LinBPQ on the bench (tests/bpq); the INP3 parts.
+
+**Next:** the radio-side shim (port 0 = the radio, UI frames to `NODES` into `nr_route_hear`, our broadcast on a timer),
+which gives the Nodes pick list; then layer 3 forwarding, layer 4 circuits and the tiny node's commands.
 
 ## Original notes (2026-12-09)
 

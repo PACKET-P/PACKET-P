@@ -14,6 +14,13 @@ on the QPSK bench's audio (`tools/qpsk_pdn.sh`).
 Used as test data only, not code: pdn-soundmodem's recorded samples (`ref/pdn-soundmodem/samples`, through
 `tools/corpus_check.py`).
 
+NET/ROM and INP3 (src/pkt/netrom_*.c, docs/NETROM-PLAN.md) are our own, written from the protocols' documentation:
+the NET/ROM packet formats and routing behaviour as published and as seen on air and in LinBPQ's behaviour, and the INP3
+specification (DB7KG's "internode protocol" paper). packet.net's design and wire-spec documents (AGPL) were read for
+facts (byte layouts, timers, interop quirks), and uAX25's and pico-node's headers, sizes and test names were looked at
+for scope, but none of their code was opened while writing ours and none is copied. Byte-level test vectors are
+protocol facts, and are checked against LinBPQ on the interop bench (tests/bpq).
+
 # Permissively licensed code in the tree
 
 - **tinf 1.2.1** (Jørgen Ibsen, github.com/jibsen/tinf at 57ffa1f, zlib licence: `src/pkt/tinf_LICENSE`): the WhatsPac

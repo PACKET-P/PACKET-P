@@ -17,12 +17,13 @@ PKT_H = $(wildcard ../src/pkt/*.h)
 T = $(B)/tree
 
 .PHONY: test clean
-test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_pool $(B)/test_term $(B)/test_mail \
+test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_pool $(B)/test_netrom $(B)/test_term $(B)/test_mail \
 		$(B)/test_g3ruh $(B)/test_qpsk_channel $(B)/test_wps $(B)/test_wpschat $(B)/test_emoji $(B)/test_cterm
 	$(RUN) $(B)/test_qpsk_channel
 	$(RUN) $(B)/test_g3ruh
 	$(RUN) $(B)/test_link
 	$(RUN) $(B)/test_pool
+	$(RUN) $(B)/test_netrom
 	$(RUN) $(B)/test_term
 	$(RUN) $(B)/test_mail
 	$(RUN) $(B)/test_wps
@@ -118,6 +119,12 @@ $(B)/test_link: test_link.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
 $(B)/test_pool: test_pool.c ../src/pkt/ax25_pool.c ../src/pkt/ax25_pool.h ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_pool.c ../src/pkt/ax25_pool.c ../src/pkt/ax25_link.c
+
+# NET/ROM wire codecs and routing table (src/pkt/netrom_*.c)
+$(B)/test_netrom: test_netrom.c ../src/pkt/netrom_wire.c ../src/pkt/netrom_route.c ../src/pkt/netrom_wire.h \
+		../src/pkt/netrom_route.h ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_netrom.c ../src/pkt/netrom_wire.c ../src/pkt/netrom_route.c ../src/pkt/ax25_link.c
 
 # The TNC2-like terminal (src/pkt/pkt_term.c): portable
 $(B)/test_term: test_term.c ../src/pkt/pkt_term.c ../src/pkt/pkt_term.h
