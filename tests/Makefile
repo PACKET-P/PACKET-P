@@ -11,13 +11,14 @@ RUN ?= setarch -R
 
 # The pin's hal/ and core/, unpatched (tools/prepare.sh)
 RF ?= ../build/rf-pin
-PKT = ../src/pkt/il2p.c
-PKT_H = $(wildcard ../src/pkt/*.h)
-# A RadioFoundry-shaped tree: src/pkt as core/pkt beside RadioFoundry's own core/air, core/dsp and hal
+# libil2p (the deps/libil2p submodule): IL2P and its bit-stream receiver, with their own tests there
+IL2P = ../deps/libil2p/src
+PKT_H = $(wildcard ../src/pkt/*.h) $(wildcard $(IL2P)/*.h)
+# A RadioFoundry-shaped tree: src/pkt and libil2p as core/pkt beside RadioFoundry's own core/air, core/dsp and hal
 T = $(B)/tree
 
 .PHONY: test clean
-test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail \
+test: $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail \
 		$(B)/test_g3ruh $(B)/test_qpsk_channel $(B)/test_wps $(B)/test_wpschat $(B)/test_emoji $(B)/test_cterm
 	$(RUN) $(B)/test_qpsk_channel
 	$(RUN) $(B)/test_g3ruh
@@ -29,7 +30,6 @@ test: $(B)/test_il2p $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link
 	$(RUN) $(B)/test_cterm
 	$(RUN) $(B)/test_emoji
 	$(RUN) $(B)/test_mode
-	$(RUN) $(B)/test_il2p
 	$(RUN) $(B)/test_air
 	$(RUN) $(B)/test_audio
 	$(MAKE) caps
@@ -57,8 +57,8 @@ $(T)/core/aprs/.patched: $(APRS_PATCHES) $(T)/.linked
 	touch $@
 
 # Copied, not linked: "../air/..." from a linked directory would resolve beside its real path
-$(T)/core/pkt/.copied: $(wildcard ../src/pkt/*) $(T)/.linked
-	rm -rf $(T)/core/pkt && mkdir -p $(T)/core/pkt && cp ../src/pkt/* $(T)/core/pkt/
+$(T)/core/pkt/.copied: $(wildcard ../src/pkt/*) $(wildcard $(IL2P)/*) $(T)/.linked
+	rm -rf $(T)/core/pkt && mkdir -p $(T)/core/pkt && cp ../src/pkt/* $(IL2P)/*.c $(IL2P)/*.h $(T)/core/pkt/
 	touch $@
 
 $(B)/test_air: test_air.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
@@ -86,14 +86,14 @@ $(B)/test_audio: test_audio.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 # QPSK 3600's receiver on simulated FM channels (flat, mic to speaker, the HR_C7000 capture's measured response) and
 # on real captures (tests/qpsk/). `make qpsk-sweep` prints frames decoded against CNR (N=50 a point; WAVDIR=dir also
 # writes each point's audio, for pdn-soundmodem's decoder: tools/qpsk_pdn.sh)
-QPSK_SRC = ../src/pkt/pkt_qpsk.c ../src/pkt/pkt_il2p_rx.c ../src/pkt/il2p.c
+QPSK_SRC = ../src/pkt/pkt_qpsk.c $(IL2P)/pkt_il2p_rx.c $(IL2P)/il2p.c
 $(B)/test_qpsk_channel: test_qpsk_channel.c qpsk/cap_bad_fir.h $(QPSK_SRC) $(PKT_H)
 	mkdir -p $(B)
-	$(CC) $(CFLAGS) -I../src/pkt -I. -o $@ test_qpsk_channel.c $(QPSK_SRC) -lm
+	$(CC) $(CFLAGS) -I../src/pkt -I$(IL2P) -I. -o $@ test_qpsk_channel.c $(QPSK_SRC) -lm
 
 $(B)/qpsk_sweep: test_qpsk_channel.c qpsk/cap_bad_fir.h $(QPSK_SRC) $(PKT_H)
 	mkdir -p $(B)
-	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I../src/pkt -I. -o $@ test_qpsk_channel.c $(QPSK_SRC) -lm
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I../src/pkt -I$(IL2P) -I. -o $@ test_qpsk_channel.c $(QPSK_SRC) -lm
 
 N ?= 50
 .PHONY: qpsk-sweep
@@ -217,10 +217,6 @@ interop-wps: $(B)/wps_bpq
 $(B)/test_mode: test_mode.c ../src/pkt/pkt_mode.c ../src/pkt/pkt_mode.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -o $@ test_mode.c ../src/pkt/pkt_mode.c
-
-$(B)/test_il2p: test_il2p.c $(PKT) ../src/pkt/il2p.h
-	mkdir -p $(B)
-	$(CC) $(CFLAGS) -o $@ test_il2p.c $(PKT)
 
 clean:
 	rm -rf $(B)

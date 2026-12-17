@@ -25,6 +25,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      # libil2p only (deps/libil2p): prepare.sh and the tests copy it in. RadioFoundry's submodule stays out (fetched at
+      # the pin by prepare.sh)
+      - run: git submodule update --init --depth 1 deps/libil2p
 
       - name: Build dependencies
         run: |

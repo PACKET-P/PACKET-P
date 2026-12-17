@@ -23,14 +23,18 @@ and the browser flasher), is built from its own repository,
     mode as transmitted, measured with an RTL-SDR;
   - `APRS-CHAT-PLAN.md`, `DMR-TDD-PLAN.md`, `NETROM-PLAN.md`, `SITE-PLAN.md`: feature plans and notes;
   - `RT3S-PORT-PLAN.md`: PACKET/P on the Retevis RT3S (TYT MD-UV380), branch `rt3s`.
-- `src/pkt/`: the mode-neutral packet code (IL2P codec, the modems' receivers, G3RUH framing, the AX.25 link, the
-  mail client), built into RadioFoundry as `core/pkt/`.
+- `src/pkt/`: the mode-neutral packet code (the modems' receivers, G3RUH framing, the AX.25 link, the mail client),
+  built into RadioFoundry as `core/pkt/`.
+- `deps/libil2p`: [libil2p](https://github.com/PACKET-P/libil2p), IL2P and its bit-stream receiver, a submodule shared
+  with the MMDVM_HS hat firmware. Its `src/` goes into `core/pkt/` beside `src/pkt/`; its own tests (the codec, the
+  receiver, and a cross-check against Nino Carrillo's il2p-test) run there. A clone needs
+  `git submodule update --init deps/libil2p`; IL2P changes are made in libil2p, then the submodule moves.
 - `upstream/RadioFoundry`: the pinned RadioFoundry (352a320e), a submodule. It needn't be checked out (no
   `--recursive` clone): `tools/prepare.sh` reads its commit and fetches what it uses.
 - `patches/`: the RadioFoundry patch series on that pin.
-- `tests/`: host tests (`make -C tests test`): IL2P against the IL2P draft v0.6 vectors and Nino's pymodem, the
-  modes through RadioFoundry's soft modem and framer, interop with pdn-soundmodem's samples, the AX.25 link and the
-  mail client against LinBPQ (`tests/bpq`), and CPU counts on the CK803S in QEMU (`tests/csky/run.sh`).
+- `tests/`: host tests (`make -C tests test`): the modes through RadioFoundry's soft modem and framer, interop with
+  pdn-soundmodem's samples, the AX.25 link and the mail client against LinBPQ (`tests/bpq`), and CPU counts on the
+  CK803S in QEMU (`tests/csky/run.sh`).
 - `splash/`: the boot screen logo; `tools/gen_logo.py` makes `core/ui/splash_logo.h` (patches 0015 and 0068).
 - `test.sh`, `build.sh`, `test-image.sh`, `get-image.sh` and `flash.sh`: the round from a change to a radio ([BUILDING.md](BUILDING.md)).
 - `tools/`: `prepare.sh`, `build-image.sh`, `mkpatch.sh`, `ci.sh`, `docker-run.sh`, `package-release.py` (below);
