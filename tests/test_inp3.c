@@ -51,8 +51,9 @@ static void test_l3rtt(void)
 	g[7] ^= 2;	// another destination
 	CHECK(!nr_l3rtt_is(g, 28, &h), "another destination isn't L3RTT");
 	memcpy(g, V_L3RTT, 28);
-	g[19] = 0x05;	// another opcode
-	CHECK(!nr_l3rtt_is(g, 28, &h), "another opcode isn't");
+	g[19] = 0x05;	// LinBPQ's opcode, and its destination SSID byte with the high bits set (captured on the bench)
+	g[13] = 0xE0;
+	CHECK(nr_l3rtt_is(g, 28, &h), "LinBPQ's variant is");
 	CHECK(!nr_l3rtt_is(V_L3RTT, 19, &h), "clipped isn't");
 	CHECK(nr_l3rtt_build(b, &me, 0) == NR_L3_LEN + NR_L4_LEN + 2 && nr_l3rtt_build(b, &me, 500) == NR_L3_LEN + NR_L4_LEN + 64,
 	      "text width is kept between 2 and 64");

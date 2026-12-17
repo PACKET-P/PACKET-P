@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The PACKET/P Authors
 // The tiny NET/ROM node (src/pkt/pkt_node.c) behind a KISS-over-TCP server in real time (LinBPQ's KISS TCP client
 // connects to it), for tests/node_bpq.py. One line of status per second on stdout; "dump" on stdin prints the table.
-//   node_kiss PORT CALL[-n] ALIAS [nodes_interval_s]
+//   node_kiss PORT CALL[-n] ALIAS [nodes_interval_s [inp3]]
 #define _POSIX_C_SOURCE 200809L
 #include <netinet/in.h>
 #include <poll.h>
@@ -56,6 +56,34 @@ static void dump(void)
 	printf("TABLE neighbours=%zu destinations=%zu heard=%u sent=%u fwd=%u dropped=%u noroute=%u\n",
 	       nr_route_nnbrs(&node.rt), nr_route_ndests(&node.rt), node.nodes_heard, node.nodes_sent, node.fwd, node.dropped,
 	       node.no_route);
+#ifdef PKT_NODE_DEBUG
+	printf("LAST-NOROUTE");
+	for (unsigned i = 0; i < node.dbg_nr_n; i++)
+		printf(" %02X", node.dbg_nr[i]);
+	printf("\nLAST-BADRIF");
+	for (unsigned i = 0; i < node.dbg_rif_n; i++)
+		printf(" %02X", node.dbg_rif[i]);
+	printf("\n");
+#endif
+	printf("INP3 probes_sent=%u probes_back=%u rifs_in=%u rifs_out=%u\n", node.probes_sent, node.probes_back, node.rifs_in,
+	       node.rifs_out);
+	for (size_t i = 0; i < NR_MAX_NBRS; i++) {
+		const nr_nbr_t *b = &node.rt.nbr[i];
+		char c[10];
+		if (!b->used)
+			continue;
+		ax25l_addr_text(&b->call, c);
+		printf("NBR %s inp=%d up=%d sntt_ms=%u\n", c, b->inp, b->inp_up, b->sntt_ms);
+	}
+	for (size_t i = 0; i < NR_I3_ROUTES; i++) {
+		const nr_i3route_t *r = &node.rt.i3[i];
+		char c[10], v[10];
+		if (!r->used)
+			continue;
+		ax25l_addr_text(&node.rt.dest[r->dest].call, c);
+		ax25l_addr_text(&node.rt.nbr[r->nbr].call, v);
+		printf("I3 %s:%s tt=%u hops=%u via %s\n", node.rt.dest[r->dest].alias.s, c, nr_route_tt(&node.rt, r), r->hops, v);
+	}
 	for (size_t i = 0; i < NR_MAX_DESTS; i++) {
 		const nr_dest_t *d = &node.rt.dest[i];
 		if (!d->used || !d->r[0].used)
@@ -81,6 +109,10 @@ int main(int argc, char **argv)
 	node.nodes_at = (ms() + node.nodes_first_ms) | 1u;
 	node.nodes_interval_ms = (argc > 4 ? (uint32_t)atoi(argv[4]) : 60u) * 1000u;
 	node.circs.t1_ms = 15000;
+	if (argc > 5 && strcmp(argv[5], "inp3") == 0) {
+		node.inp3 = true;
+		node.l3rtt_interval_ms = 20000;
+	}
 	int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;
 	setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
 	struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)atoi(argv[1])),

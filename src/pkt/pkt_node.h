@@ -97,6 +97,10 @@ typedef struct {
 	uint32_t now;
 	uint32_t nodes_at;
 	// Counters
+#ifdef PKT_NODE_DEBUG
+	uint8_t dbg_nr[64], dbg_rif[96];	// the last datagram dropped for want of a route, the last RIF that didn't parse
+	uint8_t dbg_nr_n, dbg_rif_n;
+#endif
 	uint32_t fwd, dropped, ttl_expired, no_route, nodes_heard, nodes_sent, probes_sent, probes_back, rifs_in, rifs_out;
 } pkt_node_t;
 

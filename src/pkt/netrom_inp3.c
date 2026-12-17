@@ -27,8 +27,8 @@ size_t nr_l3rtt_build(uint8_t *out, const ax25l_addr_t *me, size_t width)
 bool nr_l3rtt_is(const uint8_t *pkt, size_t n, nr_l3_t *h)
 {
 	static const uint8_t L3RTT[6] = { 'L' << 1, '3' << 1, 'R' << 1, 'T' << 1, 'T' << 1, ' ' << 1 };
-	if (n < NR_L3_LEN + NR_L4_LEN || memcmp(pkt + 7, L3RTT, 6) != 0 || (pkt[NR_L3_LEN + 4] & 0x0Fu) != NR_L3RTT_OP)
-		return false;
+	if (n < NR_L3_LEN + NR_L4_LEN || memcmp(pkt + 7, L3RTT, 6) != 0)
+		return false;	// the destination says what it is; the opcode varies (ours is 2, LinBPQ's is 5)
 	return nr_l3_read(pkt, n, h);
 }
 

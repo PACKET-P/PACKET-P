@@ -33,7 +33,8 @@ extern "C" {
 // The datagram a node sends to measure a neighbour: text of `width` bytes ("$N", then spaces); width at least 2 and
 // at most 64. Returns the length
 size_t nr_l3rtt_build(uint8_t *out, const ax25l_addr_t *me, size_t width);
-// Whether a layer 3 datagram (header already read) is an L3RTT frame
+// Whether a layer 3 datagram is an L3RTT frame: its destination is L3RTT (whatever the opcode and the SSID bits; LinBPQ
+// sends opcode 5 and sets bits in the destination's SSID byte, found on the bench)
 bool nr_l3rtt_is(const uint8_t *pkt, size_t n, nr_l3_t *h);
 // The flags in an L3RTT text
 typedef struct {

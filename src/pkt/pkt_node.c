@@ -341,8 +341,15 @@ static void rif_in(pkt_node_t *n, uint8_t li, const uint8_t *d, size_t len)
 	if (!n->inp3 || idx < 0 || !n->rt.nbr[idx].inp_up)
 		return;
 	void *c[2] = { n, (void *)(uintptr_t)idx };
-	if (nr_rif_parse(d, len, rip_in, c))
+	if (nr_rif_parse(d, len, rip_in, c)) {
 		n->rifs_in++;
+	}
+#ifdef PKT_NODE_DEBUG
+	else {
+		n->dbg_rif_n = (uint8_t)(len < sizeof n->dbg_rif ? len : sizeof n->dbg_rif);
+		memcpy(n->dbg_rif, d, n->dbg_rif_n);
+	}
+#endif
 }
 
 static void l3_in(pkt_node_t *n, uint8_t li, const uint8_t *pkt, size_t len)
@@ -369,6 +376,10 @@ static void l3_in(pkt_node_t *n, uint8_t li, const uint8_t *pkt, size_t len)
 	nr_next_t nx;
 	if (!nr_route_next_hop(&n->rt, &h.dest, &nx)) {
 		n->no_route++;
+#ifdef PKT_NODE_DEBUG
+		n->dbg_nr_n = (uint8_t)(len < sizeof n->dbg_nr ? len : sizeof n->dbg_nr);
+		memcpy(n->dbg_nr, pkt, n->dbg_nr_n);
+#endif
 		return;
 	}
 	n->fwd++;

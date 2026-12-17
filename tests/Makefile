@@ -230,16 +230,18 @@ $(B)/sdl_driver: sdl_driver.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
 sdl-traces: $(B)/sdl_driver
 	python3 sdl_traces.py $(B)/sdl_driver $(AX25SDL)/traces
 
-.PHONY: interop-bpq interop-node interop-mail interop-wps sdl-traces
+.PHONY: interop-bpq interop-node interop-inp3 interop-mail interop-wps sdl-traces
 interop-bpq: $(B)/link_kiss_peer
 	python3 link_bpq.py $(B)/link_kiss_peer
 
 # The tiny NET/ROM node against LinBPQ (tests/node_bpq.py)
 $(B)/node_kiss: node_kiss.c $(NODE_SRC) $(wildcard ../src/pkt/pkt_node.h ../src/pkt/netrom_*.h ../src/pkt/ax25_*.h)
 	mkdir -p $(B)
-	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I../src/pkt -o $@ node_kiss.c $(NODE_SRC)
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -DPKT_NODE_DEBUG -I../src/pkt -o $@ node_kiss.c $(NODE_SRC)
 interop-node: $(B)/node_kiss
 	python3 node_bpq.py $(B)/node_kiss
+interop-inp3: $(B)/node_kiss
+	python3 node_bpq_inp3.py $(B)/node_kiss
 
 # The mail client against LinBPQ's BBS (tests/mail_bpq.py)
 $(B)/mail_bpq: mail_bpq.c ../src/pkt/ax25_link.c ../src/pkt/pkt_mail.c ../src/pkt/ax25_link.h ../src/pkt/pkt_mail.h
