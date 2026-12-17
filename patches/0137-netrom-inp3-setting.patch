@@ -1,0 +1,174 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index 0643353..46a6cd3 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -54,7 +54,7 @@ void aprs_cfg_default(aprs_cfg_t *c)
+ 	c->pkt_hold_s = APRS_PKT_HOLD_DEFAULT;
+ 	c->pkt_ssid = 0;
+ 	c->pkt_bbs[0] = 0;
+-	c->pkt_node = false;
++	c->pkt_node = 0;
+ 	c->pkt_alias[0] = 0;
+ 	c->pkt_frack_s = APRS_PKT_FRACK_DEFAULT;
+ 	c->pkt_retry = APRS_PKT_RETRY_DEFAULT;
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 8b29191..c4f5ba4 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -108,7 +108,7 @@ typedef struct {
+ 	// A NET/ROM node (DM32-packet patch 0136, docs/NETROM-PLAN.md): the radio answers NODES broadcasts and the users and
+ 	// neighbours that connect to its address (the callsign and pkt_ssid), and forwards for them. Off by default. While
+ 	// it is on, the Terminal and the Mail client don't connect (they would share the address)
+-	bool pkt_node;
++	uint8_t pkt_node;	// 0 off, 1 the node, 2 the node speaking INP3 to neighbours that do
+ 	char pkt_alias[7];	// the node's alias, up to 6 characters; "" = the callsign
+ #endif
+ #if CONFIG_APRS_CHAT
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 7b530d2..d2abb3a 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -813,6 +813,7 @@ static bool node_ready(uint32_t now_ms)
+ 		node_ssid = ssid;
+ 		node_live = true;
+ 	}
++	node.inp3 = aprs_s.cfg.pkt_node == 2;
+ 	return true;
+ }
+ 
+diff --git a/core/codeplug/codeplug_kv.h b/core/codeplug/codeplug_kv.h
+index 4c7097a..38bf3f0 100644
+--- a/core/codeplug/codeplug_kv.h
++++ b/core/codeplug/codeplug_kv.h
+@@ -42,7 +42,7 @@
+ #define CODEPLUG_KEY_PKT_PACLEN		0x700Au	// uint bytes
+ #define CODEPLUG_KEY_PKT_BUSY		0x700Bu	// enum: 0 decoder, 1 decoder and carrier
+ #define CODEPLUG_KEY_PKT_MAIL_BBS	0x700Cu	// string: "CALL-n", "" none
+-#define CODEPLUG_KEY_PKT_NODE		0x700Du	// bool: the NET/ROM node is on
++#define CODEPLUG_KEY_PKT_NODE		0x700Du	// enum: 0 off, 1 the NET/ROM node, 2 the node with INP3
+ #define CODEPLUG_KEY_PKT_NODE_ALIAS	0x700Eu	// string: the node's alias, "" = the callsign
+ // Settings > APRS (those the codeplug's APRS record doesn't hold)
+ #define CODEPLUG_KEY_APRS_MODE		0x7010u	// enum: 0 Off, 1 Hold, 2 Scan
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index ba7bab7..655cb17 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -5057,6 +5057,11 @@ msgctxt "PACKET_LABEL_NODE"
+ msgid "Node"
+ msgstr "Nodo"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NODE_INP3"
++msgid "On + INP3"
++msgstr "Activado + INP3"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_BUSY_BOTH"
+ msgid "Decoder + carrier"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index a8e64c0..87055aa 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -5057,6 +5057,11 @@ msgctxt "PACKET_LABEL_NODE"
+ msgid "Node"
+ msgstr "Nœud"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NODE_INP3"
++msgid "On + INP3"
++msgstr "Activé + INP3"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_BUSY_BOTH"
+ msgid "Decoder + carrier"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index b2b5fe0..c6bfc13 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -5057,6 +5057,11 @@ msgctxt "PACKET_LABEL_NODE"
+ msgid "Node"
+ msgstr "Nodo"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NODE_INP3"
++msgid "On + INP3"
++msgstr "Attivo + INP3"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_BUSY_BOTH"
+ msgid "Decoder + carrier"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index ae2709a..29c00cd 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -5059,6 +5059,11 @@ msgctxt "PACKET_LABEL_NODE"
+ msgid "Node"
+ msgstr "节点"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_VALUE_NODE_INP3"
++msgid "On + INP3"
++msgstr "开启 + INP3"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_VALUE_BUSY_BOTH"
+ msgid "Decoder + carrier"
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 9305d4f..dd23647 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -136,7 +136,9 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 		sb_str(&b, " s");
+ 		break;
+ 	case PK_SSID: sb_u32(&b, c.pkt_ssid, 1); break;
+-	case PK_NODE: sb_str(&b, c.pkt_node ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
++	case PK_NODE:
++		sb_str(&b, c.pkt_node == 2 ? TR(PACKET_VALUE_NODE_INP3, "On + INP3") : c.pkt_node ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
++		break;
+ 	case PK_FRACK:
+ 		sb_u32(&b, c.pkt_frack_s, 1);
+ 		sb_str(&b, " s");
+@@ -244,7 +246,7 @@ static void row_select(uint16_t i, bool hold)
+ 	case PK_MAXFRAME: c.pkt_maxframe = step(maxframes, sizeof maxframes, c.pkt_maxframe, hold); break;
+ 	case PK_PACLEN: c.pkt_paclen = step(paclens, sizeof paclens, c.pkt_paclen, hold); break;
+ 	case PK_BUSY: c.pkt_busy_carrier = !c.pkt_busy_carrier; break;
+-	case PK_NODE: c.pkt_node = !c.pkt_node; break;
++	case PK_NODE: c.pkt_node = (uint8_t)((c.pkt_node + (hold ? 2u : 1u)) % 3u); break;
+ 	default: return;
+ 	}
+ 	ui_svc_aprs_set_cfg(&c);
+diff --git a/core/ui/ui_pkt_keys.h b/core/ui/ui_pkt_keys.h
+index 180c69c..c86ddad 100644
+--- a/core/ui/ui_pkt_keys.h
++++ b/core/ui/ui_pkt_keys.h
+@@ -23,7 +23,7 @@ typedef struct {
+ 	uint8_t pkt_frack_s, pkt_retry, pkt_maxframe, pkt_paclen;
+ 	uint8_t pkt_busy;		// 0 decoder, 1 decoder and carrier
+ 	char pkt_bbs[12];
+-	bool pkt_node;
++	uint8_t pkt_node;
+ 	char pkt_alias[8];
+ 	// Settings > APRS
+ 	uint8_t aprs_mode;
+@@ -58,7 +58,7 @@ static const codeplug_key_row_t ui_pkt_rows[] = {
+ 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_PACLEN, CODEPLUG_T_UINT, CONFIG_PKT, ui_pkt_keys_t, pkt_paclen, 1, 128),
+ 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_BUSY, CODEPLUG_T_ENUM, CONFIG_PKT, ui_pkt_keys_t, pkt_busy, 0, 1),
+ 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_MAIL_BBS, CODEPLUG_T_STRING, CONFIG_PKT, ui_pkt_keys_t, pkt_bbs, 0, 11),
+-	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_NODE, CODEPLUG_T_BOOL, CONFIG_PKT, ui_pkt_keys_t, pkt_node, 0, 1),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_NODE, CODEPLUG_T_ENUM, CONFIG_PKT, ui_pkt_keys_t, pkt_node, 0, 2),
+ 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_PKT_NODE_ALIAS, CODEPLUG_T_STRING, CONFIG_PKT, ui_pkt_keys_t, pkt_alias, 0, 6),
+ };
+ 
+diff --git a/docs/spec/codeplug-settings.md b/docs/spec/codeplug-settings.md
+index e59fa3c..f653ac6 100644
+--- a/docs/spec/codeplug-settings.md
++++ b/docs/spec/codeplug-settings.md
+@@ -116,7 +116,7 @@ continuation keeps the reserved bytes and the header length as it found them.
+ | 0x700A | PACLEN | uint | 1-128 bytes | `pkt_paclen` | PACKET/P (`CONFIG_PKT`) |
+ | 0x700B | Busy detect | enum | 0 decoder, 1 decoder and carrier | `pkt_flags` `SETTINGS_PKT_BUSY_CARRIER` | PACKET/P (`CONFIG_PKT`) |
+ | 0x700C | Mail BBS | string | 0-11 characters: "CALL-n", empty for none | `pkt_bbs` | PACKET/P (`CONFIG_PKT`) |
+-| 0x700D | Node | bool | the NET/ROM node answers NODES and connections to the radio's address (callsign and SSID); off by default | `pkt_node` | PACKET/P (`CONFIG_PKT`) |
++| 0x700D | Node | enum | 0 off (default), 1 the NET/ROM node answers NODES and connections to the radio's address (callsign and SSID), 2 the node also speaks INP3 to neighbours that do | `pkt_node` | PACKET/P (`CONFIG_PKT`) |
+ | 0x700E | Node alias | string | 0-6 characters; empty = the callsign | `pkt_alias` | PACKET/P (`CONFIG_PKT`) |
+ | 0x7010 | APRS mode | enum | 0 Off, 1 Hold, 2 Scan ([aprs.md](aprs.md) 9.2) | `aprs_flags2`, `aprs_flags3` | PACKET/P (`CONFIG_PKT`) |
+ | 0x7011 | Automatic beacons | bool | On: beacons at the interval | `aprs_flags` `SETTINGS_APRS_TX` | PACKET/P (`CONFIG_PKT`) |
