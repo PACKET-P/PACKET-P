@@ -1,0 +1,1978 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index ec9ac2f..fb5a2e1 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -717,6 +717,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
+ msgid "Talk target: DMR channels only"
+ msgstr "Destino: solo canales DMR"
+ 
++#: core/ui/ui_app.c core/ui/ui_aprs.c
++msgctxt "WHY_APRS_NOT_IN_BUILD"
++msgid "APRS: not in this build"
++msgstr "APRS: no disponible"
++
+ #: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "SET_LABEL_TG_NAME_FIRST"
+ msgid "Talkgroup name first"
+@@ -952,11 +957,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
+ msgid "Not listening: APRS mode off"
+ msgstr "Sin escucha: modo APRS off"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "WHY_APRS_NOT_IN_BUILD"
+-msgid "APRS: not in this build"
+-msgstr "APRS: no disponible"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_BODY_NO_CALLSIGN"
+ msgid "No callsign"
+@@ -1072,7 +1072,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+ msgid "Chat group"
+ msgstr "Grupo de chat"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "APRS_LABEL_APRS_MODE"
+ msgid "APRS mode"
+ msgstr "Modo APRS"
+@@ -1082,6 +1082,11 @@ msgctxt "APRS_LABEL_SYMBOL"
+ msgid "Symbol"
+ msgstr "Símbolo"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_ANSWER_QUERIES"
++msgid "Answer queries"
++msgstr "Responder consultas"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1097,17 +1102,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+ msgid "As channel"
+ msgstr "Como canal"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "Terminal"
+-
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WORD_SCAN"
+ msgid "Scan"
+ msgstr "Escanear"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_screens.c
+ msgctxt "APRS_VALUE_HOLD"
+ msgid "Hold"
+ msgstr "Fijo"
+@@ -1118,9 +1118,9 @@ msgid " new"
+ msgstr " nuevos"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_SENDING_POSITION"
+-msgid "Sending position"
+-msgstr "Enviando posición"
++msgctxt "APRS_TOAST_MODE_OFF"
++msgid "APRS mode off"
++msgstr "Modo APRS off"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_SET_CALLSIGN_FIRST"
+@@ -1132,26 +1132,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
+ msgid "Can't send now"
+ msgstr "No se puede enviar"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_BEACONS_ON"
+-msgid "Beacons on"
+-msgstr "Balizas on"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_BEACONS_OFF"
+-msgid "Beacons off"
+-msgstr "Balizas off"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_KISS_HOLD"
+-msgid "KISS on: APRS mode is Hold"
+-msgstr "KISS on: modo APRS Fijo"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_MODE_OFF"
+-msgid "APRS mode off"
+-msgstr "Modo APRS off"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_NO_SCAN_KISS"
+ msgid "No Scan while KISS is on"
+@@ -1172,6 +1152,26 @@ msgctxt "APRS_TOAST_MODE_ON"
+ msgid "APRS mode on: Home shows it"
+ msgstr "Modo APRS on: lo ves en Inicio"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_SENDING_POSITION"
++msgid "Sending position"
++msgstr "Enviando posición"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_BEACONS_ON"
++msgid "Beacons on"
++msgstr "Balizas on"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_BEACONS_OFF"
++msgid "Beacons off"
++msgstr "Balizas off"
++
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "APRS_TOAST_KISS_HOLD"
++msgid "KISS on: APRS mode is Hold"
++msgstr "KISS on: modo APRS Fijo"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGIPEATER_ON"
+ msgid "Digipeater on: Home shows it"
+@@ -1192,71 +1192,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
+ msgid "Last Heard"
+ msgstr "Últimos oídos"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_HEARD"
+-msgid "Heard"
+-msgstr "Oídas"
+-
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+-msgctxt "HINT_BACK"
+-msgid "Back"
+-msgstr "Atrás"
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "HINT_OK_CHOOSE_BACK"
++msgid "OK choose  Back"
++msgstr "OK elegir  Atrás"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+ msgstr "Aún nada oído"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_WAITING"
++msgid "Waiting"
++msgstr "Esperando"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_NO_REPLY"
++msgid "No reply"
++msgstr "Sin respuesta"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_REPLIED"
++msgid "Replied"
++msgstr "Respondido"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_QUERYING"
++msgid "Querying"
++msgstr "Consultando"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "WORD_MESSAGE"
+ msgid "Message"
+ msgstr "Mensaje"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_BODY_STATION_NOT_HEARD"
++msgid "Not heard yet"
++msgstr "Aún no oída"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_BODY_STATION_GONE"
+ msgid "No longer in list"
+ msgstr "Ya no está en lista"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_DISTANCE"
+-msgid "{Distance|Dist|}"
+-msgstr "{Distancia|Dist|}"
++msgctxt "APRS_LABEL_QUERY_POSITION"
++msgid "Query position"
++msgstr "Consultar posición"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_VALUE_DIRECT"
+-msgid "Direct"
+-msgstr "Directo"
++msgctxt "APRS_LABEL_QUERY_PATH"
++msgid "Query path"
++msgstr "Consultar ruta"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_VALUE_VIA_DIGIPEATER"
+-msgid "Via digipeater"
+-msgstr "Vía repetidor"
++msgctxt "APRS_LABEL_DISTANCE"
++msgid "{Distance|Dist|}"
++msgstr "{Distancia|Dist|}"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_POSITION_AGE"
+-msgid "{Position age|Pos age}"
+-msgstr "{Edad posición|Edad pos}"
++msgctxt "APRS_LABEL_LOCATOR"
++msgid "Locator"
++msgstr "Localizador"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_gps.c
+-msgctxt "LABEL_SPEED"
+-msgid "Speed"
+-msgstr "Velocidad"
++#: core/ui/ui_aprs.c core/ui/ui_position.c
++msgctxt "POS_LABEL_LATITUDE"
++msgid "Latitude"
++msgstr "Latitud"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_COMMENT"
+-msgid "Comment"
+-msgstr "Comentario"
++#: core/ui/ui_aprs.c core/ui/ui_position.c
++msgctxt "POS_LABEL_LONGITUDE"
++msgid "Longitude"
++msgstr "Longitud"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_ALTITUDE"
+ msgid "Altitude"
+ msgstr "Altitud"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_LOCATOR"
+-msgid "Locator"
+-msgstr "Localizador"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_TELEM_ANALOG"
+ msgid "Analog"
+@@ -1267,6 +1282,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
+ msgid "Digital"
+ msgstr "Digital"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_HEARD"
++msgid "Heard"
++msgstr "Oídas"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_DIRECT"
++msgid "Direct"
++msgstr "Directo"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_VIA_DIGIPEATER"
++msgid "Via digipeater"
++msgstr "Vía repetidor"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_POSITION_AGE"
++msgid "{Position age|Pos age}"
++msgstr "{Edad posición|Edad pos}"
++
++#: core/ui/ui_aprs.c core/ui/ui_gps.c
++msgctxt "LABEL_SPEED"
++msgid "Speed"
++msgstr "Velocidad"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+@@ -1277,10 +1317,10 @@ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+ msgstr "Paquetes"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
+-msgctxt "HINT_OK_CHOOSE_BACK"
+-msgid "OK choose  Back"
+-msgstr "OK elegir  Atrás"
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_COMMENT"
++msgid "Comment"
++msgstr "Comentario"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGI_ON"
+@@ -2167,6 +2207,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
+ msgid "No contacts: add them in qdmr"
+ msgstr "Sin contactos: añádelos en qdmr"
+ 
++#: core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
++msgctxt "HINT_BACK"
++msgid "Back"
++msgstr "Atrás"
++
+ #: core/ui/ui_menus.c
+ msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
+ msgid "Contacts: not in this build"
+@@ -3972,15 +4017,20 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "Diagnóstico"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
++msgid "Send APRS Beacon"
++msgstr "Enviar baliza APRS"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_APRS_HEARD"
+ msgid "APRS Heard"
+ msgstr "APRS oídos"
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
+-msgid "Send APRS Beacon"
+-msgstr "Enviar baliza APRS"
++msgctxt "TOOLS_ROW_APRS_QUERY"
++msgid "APRS Query"
++msgstr "APRS Consulta"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_PACKET_MONITOR"
+@@ -5037,6 +5087,11 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Codeplug anterior"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminal"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MONITOR"
+ msgid "Monitor"
+@@ -5212,16 +5267,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
+ msgid "# again deletes it"
+ msgstr "# otra vez lo borra"
+ 
+-#: core/ui/ui_position.c
+-msgctxt "POS_LABEL_LATITUDE"
+-msgid "Latitude"
+-msgstr "Latitud"
+-
+-#: core/ui/ui_position.c
+-msgctxt "POS_LABEL_LONGITUDE"
+-msgid "Longitude"
+-msgstr "Longitud"
+-
+ #: core/ui/ui_position.c
+ msgctxt "POS_TOAST_RANGE"
+ msgid "Up to 90 N/S, 180 E/W"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 792112b..b5251f5 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -717,6 +717,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
+ msgid "Talk target: DMR channels only"
+ msgstr "Cible : DMR seul"
+ 
++#: core/ui/ui_app.c core/ui/ui_aprs.c
++msgctxt "WHY_APRS_NOT_IN_BUILD"
++msgid "APRS: not in this build"
++msgstr "APRS non supporté"
++
+ #: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "SET_LABEL_TG_NAME_FIRST"
+ msgid "Talkgroup name first"
+@@ -952,11 +957,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
+ msgid "Not listening: APRS mode off"
+ msgstr "Pas d'écoute : mode APRS off"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "WHY_APRS_NOT_IN_BUILD"
+-msgid "APRS: not in this build"
+-msgstr "APRS non supporté"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_BODY_NO_CALLSIGN"
+ msgid "No callsign"
+@@ -1072,7 +1072,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+ msgid "Chat group"
+ msgstr "Groupe chat"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "APRS_LABEL_APRS_MODE"
+ msgid "APRS mode"
+ msgstr "Mode APRS"
+@@ -1082,6 +1082,11 @@ msgctxt "APRS_LABEL_SYMBOL"
+ msgid "Symbol"
+ msgstr "Symbole"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_ANSWER_QUERIES"
++msgid "Answer queries"
++msgstr "Répondre requêtes"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1097,17 +1102,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+ msgid "As channel"
+ msgstr "Selon canal"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "Terminal"
+-
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WORD_SCAN"
+ msgid "Scan"
+ msgstr "Balayage"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_screens.c
+ msgctxt "APRS_VALUE_HOLD"
+ msgid "Hold"
+ msgstr "Fixe"
+@@ -1118,9 +1118,9 @@ msgid " new"
+ msgstr " nouv."
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_SENDING_POSITION"
+-msgid "Sending position"
+-msgstr "Envoi de la position"
++msgctxt "APRS_TOAST_MODE_OFF"
++msgid "APRS mode off"
++msgstr "Mode APRS off"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_SET_CALLSIGN_FIRST"
+@@ -1132,26 +1132,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
+ msgid "Can't send now"
+ msgstr "Envoi impossible"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_BEACONS_ON"
+-msgid "Beacons on"
+-msgstr "Balises activées"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_BEACONS_OFF"
+-msgid "Beacons off"
+-msgstr "Balises désactivées"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_KISS_HOLD"
+-msgid "KISS on: APRS mode is Hold"
+-msgstr "KISS ON : mode APRS Fixe"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_MODE_OFF"
+-msgid "APRS mode off"
+-msgstr "Mode APRS off"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_NO_SCAN_KISS"
+ msgid "No Scan while KISS is on"
+@@ -1172,6 +1152,26 @@ msgctxt "APRS_TOAST_MODE_ON"
+ msgid "APRS mode on: Home shows it"
+ msgstr "Mode APRS ON: voir Accueil"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_SENDING_POSITION"
++msgid "Sending position"
++msgstr "Envoi de la position"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_BEACONS_ON"
++msgid "Beacons on"
++msgstr "Balises activées"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_BEACONS_OFF"
++msgid "Beacons off"
++msgstr "Balises désactivées"
++
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "APRS_TOAST_KISS_HOLD"
++msgid "KISS on: APRS mode is Hold"
++msgstr "KISS ON : mode APRS Fixe"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGIPEATER_ON"
+ msgid "Digipeater on: Home shows it"
+@@ -1192,71 +1192,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
+ msgid "Last Heard"
+ msgstr "Derniers reçus"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_HEARD"
+-msgid "Heard"
+-msgstr "Entendu"
+-
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+-msgctxt "HINT_BACK"
+-msgid "Back"
+-msgstr "Retour"
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "HINT_OK_CHOOSE_BACK"
++msgid "OK choose  Back"
++msgstr "OK choisir  Retour"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+ msgstr "Rien entendu"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_WAITING"
++msgid "Waiting"
++msgstr "Attente"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_NO_REPLY"
++msgid "No reply"
++msgstr "Sans réponse"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_REPLIED"
++msgid "Replied"
++msgstr "Répondu"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_QUERYING"
++msgid "Querying"
++msgstr "Interrogation"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "WORD_MESSAGE"
+ msgid "Message"
+ msgstr "Message"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_BODY_STATION_NOT_HEARD"
++msgid "Not heard yet"
++msgstr "Pas encore reçu"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_BODY_STATION_GONE"
+ msgid "No longer in list"
+ msgstr "Plus dans la liste"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_DISTANCE"
+-msgid "{Distance|Dist|}"
+-msgstr "{Distance|Dist|}"
++msgctxt "APRS_LABEL_QUERY_POSITION"
++msgid "Query position"
++msgstr "Interroger position"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_VALUE_DIRECT"
+-msgid "Direct"
+-msgstr "Direct"
++msgctxt "APRS_LABEL_QUERY_PATH"
++msgid "Query path"
++msgstr "Interroger chemin"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_VALUE_VIA_DIGIPEATER"
+-msgid "Via digipeater"
+-msgstr "Via digipeater"
++msgctxt "APRS_LABEL_DISTANCE"
++msgid "{Distance|Dist|}"
++msgstr "{Distance|Dist|}"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_POSITION_AGE"
+-msgid "{Position age|Pos age}"
+-msgstr "{Âge position|Âge pos}"
++msgctxt "APRS_LABEL_LOCATOR"
++msgid "Locator"
++msgstr "Locator"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_gps.c
+-msgctxt "LABEL_SPEED"
+-msgid "Speed"
+-msgstr "Vitesse"
++#: core/ui/ui_aprs.c core/ui/ui_position.c
++msgctxt "POS_LABEL_LATITUDE"
++msgid "Latitude"
++msgstr "Latitude"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_COMMENT"
+-msgid "Comment"
+-msgstr "Commentaire"
++#: core/ui/ui_aprs.c core/ui/ui_position.c
++msgctxt "POS_LABEL_LONGITUDE"
++msgid "Longitude"
++msgstr "Longitude"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_ALTITUDE"
+ msgid "Altitude"
+ msgstr "Altitude"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_LOCATOR"
+-msgid "Locator"
+-msgstr "Locator"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_TELEM_ANALOG"
+ msgid "Analog"
+@@ -1267,6 +1282,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
+ msgid "Digital"
+ msgstr "Numérique"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_HEARD"
++msgid "Heard"
++msgstr "Entendu"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_DIRECT"
++msgid "Direct"
++msgstr "Direct"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_VIA_DIGIPEATER"
++msgid "Via digipeater"
++msgstr "Via digipeater"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_POSITION_AGE"
++msgid "{Position age|Pos age}"
++msgstr "{Âge position|Âge pos}"
++
++#: core/ui/ui_aprs.c core/ui/ui_gps.c
++msgctxt "LABEL_SPEED"
++msgid "Speed"
++msgstr "Vitesse"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+@@ -1277,10 +1317,10 @@ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+ msgstr "Paquets"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
+-msgctxt "HINT_OK_CHOOSE_BACK"
+-msgid "OK choose  Back"
+-msgstr "OK choisir  Retour"
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_COMMENT"
++msgid "Comment"
++msgstr "Commentaire"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGI_ON"
+@@ -2167,6 +2207,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
+ msgid "No contacts: add them in qdmr"
+ msgstr "Pas contact: qdmr"
+ 
++#: core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
++msgctxt "HINT_BACK"
++msgid "Back"
++msgstr "Retour"
++
+ #: core/ui/ui_menus.c
+ msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
+ msgid "Contacts: not in this build"
+@@ -3972,15 +4017,20 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "Diagnostics"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
++msgid "Send APRS Beacon"
++msgstr "Envoyer balise APRS"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_APRS_HEARD"
+ msgid "APRS Heard"
+ msgstr "APRS reçus"
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
+-msgid "Send APRS Beacon"
+-msgstr "Envoyer balise APRS"
++msgctxt "TOOLS_ROW_APRS_QUERY"
++msgid "APRS Query"
++msgstr "APRS Requête"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_PACKET_MONITOR"
+@@ -5037,6 +5087,11 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Ancien codeplug"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminal"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MONITOR"
+ msgid "Monitor"
+@@ -5212,16 +5267,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
+ msgid "# again deletes it"
+ msgstr "# encore pour supprimer"
+ 
+-#: core/ui/ui_position.c
+-msgctxt "POS_LABEL_LATITUDE"
+-msgid "Latitude"
+-msgstr "Latitude"
+-
+-#: core/ui/ui_position.c
+-msgctxt "POS_LABEL_LONGITUDE"
+-msgid "Longitude"
+-msgstr "Longitude"
+-
+ #: core/ui/ui_position.c
+ msgctxt "POS_TOAST_RANGE"
+ msgid "Up to 90 N/S, 180 E/W"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index cb2886a..3db4498 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -717,6 +717,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
+ msgid "Talk target: DMR channels only"
+ msgstr "Destinaz.: solo canali DMR"
+ 
++#: core/ui/ui_app.c core/ui/ui_aprs.c
++msgctxt "WHY_APRS_NOT_IN_BUILD"
++msgid "APRS: not in this build"
++msgstr "APRS: non in questa build"
++
+ #: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "SET_LABEL_TG_NAME_FIRST"
+ msgid "Talkgroup name first"
+@@ -952,11 +957,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
+ msgid "Not listening: APRS mode off"
+ msgstr "Non in ascolto: modo APRS off"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "WHY_APRS_NOT_IN_BUILD"
+-msgid "APRS: not in this build"
+-msgstr "APRS: non in questa build"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_BODY_NO_CALLSIGN"
+ msgid "No callsign"
+@@ -1072,7 +1072,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+ msgid "Chat group"
+ msgstr "Gruppo chat"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "APRS_LABEL_APRS_MODE"
+ msgid "APRS mode"
+ msgstr "Modo APRS"
+@@ -1082,6 +1082,11 @@ msgctxt "APRS_LABEL_SYMBOL"
+ msgid "Symbol"
+ msgstr "Simbolo"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_ANSWER_QUERIES"
++msgid "Answer queries"
++msgstr "Rispondi a query"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1097,17 +1102,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+ msgid "As channel"
+ msgstr "Come canale"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "Terminale"
+-
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WORD_SCAN"
+ msgid "Scan"
+ msgstr "Scansione"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_screens.c
+ msgctxt "APRS_VALUE_HOLD"
+ msgid "Hold"
+ msgstr "Fisso"
+@@ -1118,9 +1118,9 @@ msgid " new"
+ msgstr " nuovi"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_SENDING_POSITION"
+-msgid "Sending position"
+-msgstr "Invio posizione"
++msgctxt "APRS_TOAST_MODE_OFF"
++msgid "APRS mode off"
++msgstr "Modo APRS off"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_SET_CALLSIGN_FIRST"
+@@ -1132,26 +1132,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
+ msgid "Can't send now"
+ msgstr "Invio non possibile ora"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_BEACONS_ON"
+-msgid "Beacons on"
+-msgstr "Beacon on"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_BEACONS_OFF"
+-msgid "Beacons off"
+-msgstr "Beacon off"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_KISS_HOLD"
+-msgid "KISS on: APRS mode is Hold"
+-msgstr "KISS on: modo APRS Fisso"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_MODE_OFF"
+-msgid "APRS mode off"
+-msgstr "Modo APRS off"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_NO_SCAN_KISS"
+ msgid "No Scan while KISS is on"
+@@ -1172,6 +1152,26 @@ msgctxt "APRS_TOAST_MODE_ON"
+ msgid "APRS mode on: Home shows it"
+ msgstr "Modo APRS on: lo vedi in Home"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_SENDING_POSITION"
++msgid "Sending position"
++msgstr "Invio posizione"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_BEACONS_ON"
++msgid "Beacons on"
++msgstr "Beacon on"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_BEACONS_OFF"
++msgid "Beacons off"
++msgstr "Beacon off"
++
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "APRS_TOAST_KISS_HOLD"
++msgid "KISS on: APRS mode is Hold"
++msgstr "KISS on: modo APRS Fisso"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGIPEATER_ON"
+ msgid "Digipeater on: Home shows it"
+@@ -1192,71 +1192,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
+ msgid "Last Heard"
+ msgstr "Ultimi ascoltati"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_HEARD"
+-msgid "Heard"
+-msgstr "Sentite"
+-
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+-msgctxt "HINT_BACK"
+-msgid "Back"
+-msgstr "Indietro"
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "HINT_OK_CHOOSE_BACK"
++msgid "OK choose  Back"
++msgstr "OK scegli  Indietro"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+ msgstr "Ancora niente sentito"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_WAITING"
++msgid "Waiting"
++msgstr "In attesa"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_NO_REPLY"
++msgid "No reply"
++msgstr "Nessuna risposta"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_REPLIED"
++msgid "Replied"
++msgstr "Risposto"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_QUERYING"
++msgid "Querying"
++msgstr "Interrogazione"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "WORD_MESSAGE"
+ msgid "Message"
+ msgstr "Messaggio"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_BODY_STATION_NOT_HEARD"
++msgid "Not heard yet"
++msgstr "Non ancora sentita"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_BODY_STATION_GONE"
+ msgid "No longer in list"
+ msgstr "Non più in elenco"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_DISTANCE"
+-msgid "{Distance|Dist|}"
+-msgstr "{Distanza|Dist|}"
++msgctxt "APRS_LABEL_QUERY_POSITION"
++msgid "Query position"
++msgstr "Interroga posizione"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_VALUE_DIRECT"
+-msgid "Direct"
+-msgstr "Diretto"
++msgctxt "APRS_LABEL_QUERY_PATH"
++msgid "Query path"
++msgstr "Interroga percorso"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_VALUE_VIA_DIGIPEATER"
+-msgid "Via digipeater"
+-msgstr "Via digipeater"
++msgctxt "APRS_LABEL_DISTANCE"
++msgid "{Distance|Dist|}"
++msgstr "{Distanza|Dist|}"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_POSITION_AGE"
+-msgid "{Position age|Pos age}"
+-msgstr "{Età posizione|Età pos}"
++msgctxt "APRS_LABEL_LOCATOR"
++msgid "Locator"
++msgstr "Locatore"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_gps.c
+-msgctxt "LABEL_SPEED"
+-msgid "Speed"
+-msgstr "Velocità"
++#: core/ui/ui_aprs.c core/ui/ui_position.c
++msgctxt "POS_LABEL_LATITUDE"
++msgid "Latitude"
++msgstr "Latitudine"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_COMMENT"
+-msgid "Comment"
+-msgstr "Commento"
++#: core/ui/ui_aprs.c core/ui/ui_position.c
++msgctxt "POS_LABEL_LONGITUDE"
++msgid "Longitude"
++msgstr "Longitudine"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_ALTITUDE"
+ msgid "Altitude"
+ msgstr "Altitudine"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_LOCATOR"
+-msgid "Locator"
+-msgstr "Locatore"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_TELEM_ANALOG"
+ msgid "Analog"
+@@ -1267,6 +1282,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
+ msgid "Digital"
+ msgstr "Digitale"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_HEARD"
++msgid "Heard"
++msgstr "Sentite"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_DIRECT"
++msgid "Direct"
++msgstr "Diretto"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_VIA_DIGIPEATER"
++msgid "Via digipeater"
++msgstr "Via digipeater"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_POSITION_AGE"
++msgid "{Position age|Pos age}"
++msgstr "{Età posizione|Età pos}"
++
++#: core/ui/ui_aprs.c core/ui/ui_gps.c
++msgctxt "LABEL_SPEED"
++msgid "Speed"
++msgstr "Velocità"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+@@ -1277,10 +1317,10 @@ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+ msgstr "Pacchetti"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
+-msgctxt "HINT_OK_CHOOSE_BACK"
+-msgid "OK choose  Back"
+-msgstr "OK scegli  Indietro"
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_COMMENT"
++msgid "Comment"
++msgstr "Commento"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGI_ON"
+@@ -2167,6 +2207,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
+ msgid "No contacts: add them in qdmr"
+ msgstr "Nessun contatto: aggiungili in qdmr"
+ 
++#: core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
++msgctxt "HINT_BACK"
++msgid "Back"
++msgstr "Indietro"
++
+ #: core/ui/ui_menus.c
+ msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
+ msgid "Contacts: not in this build"
+@@ -3972,15 +4017,20 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "Diagnostica"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
++msgid "Send APRS Beacon"
++msgstr "Invia beacon APRS"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_APRS_HEARD"
+ msgid "APRS Heard"
+ msgstr "APRS ascoltati"
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
+-msgid "Send APRS Beacon"
+-msgstr "Invia beacon APRS"
++msgctxt "TOOLS_ROW_APRS_QUERY"
++msgid "APRS Query"
++msgstr "APRS Query"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_PACKET_MONITOR"
+@@ -5037,6 +5087,11 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Codeplug precedente"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "Terminale"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MONITOR"
+ msgid "Monitor"
+@@ -5212,16 +5267,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
+ msgid "# again deletes it"
+ msgstr "# di nuovo per eliminarlo"
+ 
+-#: core/ui/ui_position.c
+-msgctxt "POS_LABEL_LATITUDE"
+-msgid "Latitude"
+-msgstr "Latitudine"
+-
+-#: core/ui/ui_position.c
+-msgctxt "POS_LABEL_LONGITUDE"
+-msgid "Longitude"
+-msgstr "Longitudine"
+-
+ #: core/ui/ui_position.c
+ msgctxt "POS_TOAST_RANGE"
+ msgid "Up to 90 N/S, 180 E/W"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 826b0db..1eeb320 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -719,6 +719,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
+ msgid "Talk target: DMR channels only"
+ msgstr "通话目标：仅 DMR 信道"
+ 
++#: core/ui/ui_app.c core/ui/ui_aprs.c
++msgctxt "WHY_APRS_NOT_IN_BUILD"
++msgid "APRS: not in this build"
++msgstr "APRS：本版本无"
++
+ #: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "SET_LABEL_TG_NAME_FIRST"
+ msgid "Talkgroup name first"
+@@ -954,11 +959,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
+ msgid "Not listening: APRS mode off"
+ msgstr "未监听：APRS模式关"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "WHY_APRS_NOT_IN_BUILD"
+-msgid "APRS: not in this build"
+-msgstr "APRS：本版本无"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_BODY_NO_CALLSIGN"
+ msgid "No callsign"
+@@ -1074,7 +1074,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+ msgid "Chat group"
+ msgstr "聊天组"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "APRS_LABEL_APRS_MODE"
+ msgid "APRS mode"
+ msgstr "APRS模式"
+@@ -1084,6 +1084,11 @@ msgctxt "APRS_LABEL_SYMBOL"
+ msgid "Symbol"
+ msgstr "标志"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_ANSWER_QUERIES"
++msgid "Answer queries"
++msgstr "应答查询"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_NMEA_ON_USB"
+ msgid "NMEA on USB"
+@@ -1099,17 +1104,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+ msgid "As channel"
+ msgstr "按信道"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
+-msgctxt "PACKET_LABEL_TERMINAL"
+-msgid "Terminal"
+-msgstr "终端"
+-
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WORD_SCAN"
+ msgid "Scan"
+ msgstr "扫描"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_screens.c
+ msgctxt "APRS_VALUE_HOLD"
+ msgid "Hold"
+ msgstr "保持"
+@@ -1120,9 +1120,9 @@ msgid " new"
+ msgstr " 新"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_SENDING_POSITION"
+-msgid "Sending position"
+-msgstr "正在发送位置"
++msgctxt "APRS_TOAST_MODE_OFF"
++msgid "APRS mode off"
++msgstr "APRS模式关"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_SET_CALLSIGN_FIRST"
+@@ -1134,26 +1134,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
+ msgid "Can't send now"
+ msgstr "现在无法发送"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_BEACONS_ON"
+-msgid "Beacons on"
+-msgstr "信标开"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_BEACONS_OFF"
+-msgid "Beacons off"
+-msgstr "信标关"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_KISS_HOLD"
+-msgid "KISS on: APRS mode is Hold"
+-msgstr "KISS开：APRS模式保持"
+-
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TOAST_MODE_OFF"
+-msgid "APRS mode off"
+-msgstr "APRS模式关"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_NO_SCAN_KISS"
+ msgid "No Scan while KISS is on"
+@@ -1174,6 +1154,26 @@ msgctxt "APRS_TOAST_MODE_ON"
+ msgid "APRS mode on: Home shows it"
+ msgstr "APRS模式开：主屏显示"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_SENDING_POSITION"
++msgid "Sending position"
++msgstr "正在发送位置"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_BEACONS_ON"
++msgid "Beacons on"
++msgstr "信标开"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_BEACONS_OFF"
++msgid "Beacons off"
++msgstr "信标关"
++
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "APRS_TOAST_KISS_HOLD"
++msgid "KISS on: APRS mode is Hold"
++msgstr "KISS开：APRS模式保持"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGIPEATER_ON"
+ msgid "Digipeater on: Home shows it"
+@@ -1194,71 +1194,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
+ msgid "Last Heard"
+ msgstr "最近收到"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_HEARD"
+-msgid "Heard"
+-msgstr "收到"
+-
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
+-msgctxt "HINT_BACK"
+-msgid "Back"
+-msgstr "返回"
++#: core/ui/ui_aprs.c core/ui/ui_packet.c
++msgctxt "HINT_OK_CHOOSE_BACK"
++msgid "OK choose  Back"
++msgstr "OK 选  返回"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+ msgstr "尚未收到"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_WAITING"
++msgid "Waiting"
++msgstr "等待中"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_NO_REPLY"
++msgid "No reply"
++msgstr "无应答"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_REPLIED"
++msgid "Replied"
++msgstr "已应答"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TOAST_QUERYING"
++msgid "Querying"
++msgstr "查询中"
++
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "WORD_MESSAGE"
+ msgid "Message"
+ msgstr "消息"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_BODY_STATION_NOT_HEARD"
++msgid "Not heard yet"
++msgstr "尚未收到"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_BODY_STATION_GONE"
+ msgid "No longer in list"
+ msgstr "已不在列表"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_DISTANCE"
+-msgid "{Distance|Dist|}"
+-msgstr "{距离|距离|}"
++msgctxt "APRS_LABEL_QUERY_POSITION"
++msgid "Query position"
++msgstr "查询位置"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_VALUE_DIRECT"
+-msgid "Direct"
+-msgstr "直接"
++msgctxt "APRS_LABEL_QUERY_PATH"
++msgid "Query path"
++msgstr "查询路径"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_VALUE_VIA_DIGIPEATER"
+-msgid "Via digipeater"
+-msgstr "经中继"
++msgctxt "APRS_LABEL_DISTANCE"
++msgid "{Distance|Dist|}"
++msgstr "{距离|距离|}"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_POSITION_AGE"
+-msgid "{Position age|Pos age}"
+-msgstr "{位置时间|位置时间}"
++msgctxt "APRS_LABEL_LOCATOR"
++msgid "Locator"
++msgstr "网格定位"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_gps.c
+-msgctxt "LABEL_SPEED"
+-msgid "Speed"
+-msgstr "速度"
++#: core/ui/ui_aprs.c core/ui/ui_position.c
++msgctxt "POS_LABEL_LATITUDE"
++msgid "Latitude"
++msgstr "纬度"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_COMMENT"
+-msgid "Comment"
+-msgstr "备注"
++#: core/ui/ui_aprs.c core/ui/ui_position.c
++msgctxt "POS_LABEL_LONGITUDE"
++msgid "Longitude"
++msgstr "经度"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_ALTITUDE"
+ msgid "Altitude"
+ msgstr "海拔"
+ 
+-#: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_LOCATOR"
+-msgid "Locator"
+-msgstr "网格定位"
+-
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_TELEM_ANALOG"
+ msgid "Analog"
+@@ -1269,6 +1284,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
+ msgid "Digital"
+ msgstr "数字量"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_HEARD"
++msgid "Heard"
++msgstr "收到"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_DIRECT"
++msgid "Direct"
++msgstr "直接"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_VALUE_VIA_DIGIPEATER"
++msgid "Via digipeater"
++msgstr "经中继"
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_POSITION_AGE"
++msgid "{Position age|Pos age}"
++msgstr "{位置时间|位置时间}"
++
++#: core/ui/ui_aprs.c core/ui/ui_gps.c
++msgctxt "LABEL_SPEED"
++msgid "Speed"
++msgstr "速度"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_LABEL_COURSE"
+ msgid "Course"
+@@ -1279,10 +1319,10 @@ msgctxt "APRS_LABEL_PACKETS"
+ msgid "Packets"
+ msgstr "数据包"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_packet.c
+-msgctxt "HINT_OK_CHOOSE_BACK"
+-msgid "OK choose  Back"
+-msgstr "OK 选  返回"
++#: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_COMMENT"
++msgid "Comment"
++msgstr "备注"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_DIGI_ON"
+@@ -2169,6 +2209,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
+ msgid "No contacts: add them in qdmr"
+ msgstr "无联系人：请在 qdmr 添加"
+ 
++#: core/ui/ui_menus.c core/ui/ui_packet.c core/ui/ui_screens.c core/ui/ui_whatspac.c
++msgctxt "HINT_BACK"
++msgid "Back"
++msgstr "返回"
++
+ #: core/ui/ui_menus.c
+ msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
+ msgid "Contacts: not in this build"
+@@ -3974,15 +4019,20 @@ msgctxt "TITLE_DIAGNOSTICS"
+ msgid "Diagnostics"
+ msgstr "诊断"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
++msgid "Send APRS Beacon"
++msgstr "发送 APRS 信标"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_APRS_HEARD"
+ msgid "APRS Heard"
+ msgstr "APRS 已收站点"
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
+-msgid "Send APRS Beacon"
+-msgstr "发送 APRS 信标"
++msgctxt "TOOLS_ROW_APRS_QUERY"
++msgid "APRS Query"
++msgstr "APRS 查询"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_ROW_PACKET_MONITOR"
+@@ -5039,6 +5089,11 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "旧电台频率"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_LABEL_TERMINAL"
++msgid "Terminal"
++msgstr "终端"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_LABEL_MONITOR"
+ msgid "Monitor"
+@@ -5214,16 +5269,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
+ msgid "# again deletes it"
+ msgstr "再按 # 删除"
+ 
+-#: core/ui/ui_position.c
+-msgctxt "POS_LABEL_LATITUDE"
+-msgid "Latitude"
+-msgstr "纬度"
+-
+-#: core/ui/ui_position.c
+-msgctxt "POS_LABEL_LONGITUDE"
+-msgid "Longitude"
+-msgstr "经度"
+-
+ #: core/ui/ui_position.c
+ msgctxt "POS_TOAST_RANGE"
+ msgid "Up to 90 N/S, 180 E/W"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 99a4f13..4db3d51 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -11,6 +11,7 @@
+ #include "ui_nav.h"
+ #include "ui_svc_aprs.h"
+ #include "aprs/aprs_igate.h"	// aprs_digi_mode_t
++#include "aprs/aprs_fmt.h"	// aprs_query_t
+ #include "fmt.h"
+ #include "i18n.h"
+ #include "config.h"
+@@ -38,6 +39,8 @@ WEAK bool ui_svc_aprs_msg(uint8_t i, aprs_msg_t *out, bool read)
+ 	(void)i; (void)out; (void)read; return false;
+ }
+ WEAK bool ui_svc_aprs_msg_delete(uint8_t i) { (void)i; return false; }
++WEAK bool ui_svc_aprs_send_query(const char *to, uint8_t kind) { (void)to; (void)kind; return false; }
++WEAK bool ui_svc_aprs_query_view(aprs_query_view_t *v) { memset(v, 0, sizeof(*v)); return false; }
+ WEAK uint8_t ui_svc_aprs_station_count(void) { return 0; }
+ WEAK bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out) { (void)i; (void)out; return false; }
+ WEAK bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out) { (void)call; (void)out; return false; }
+@@ -64,7 +67,7 @@ WEAK void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon) { *l2 = 0; *mon = 0; }
+ #endif
+ 
+ enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD, AP_MUTE,
+-       AP_MODEM, AP_DIGI, AP_CHAT, AP_GROUP, AP_MODE, AP_TXDELAY, AP_SYMBOL, AP_COUNT };
++       AP_MODEM, AP_DIGI, AP_CHAT, AP_GROUP, AP_MODE, AP_TXDELAY, AP_SYMBOL, AP_QUERIES, AP_COUNT };
+ 
+ // The rows this build shows, in order: the packet rows (SSID too) only with the AX.25 backend (CONFIG_APRS_AFSK),
+ // "Send via" only when there is a choice (both backends built)
+@@ -93,6 +96,9 @@ static const uint8_t rows[] = {
+ #endif
+ 	AP_SYMBOL,	// with the beacon settings, past the rows with digits: the rows above keep theirs, those below
+ 			// their place from the end
++#if CONFIG_APRS_RX
++	AP_QUERIES,	// before the rows counted from the end (Up from the top): they keep their places (aprs.md 9.4)
++#endif
+ #if !CONFIG_PKT
+ 	AP_KISS,	// with the packet modes: Settings > Packet > USB serial, the port's one setting (KISS, Terminal, Off)
+ #endif
+@@ -341,7 +347,8 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
+ 		TRN(APRS_LABEL_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_MODEM, "Modem"),
+ 		TRN(APRS_LABEL_DIGIPEATER, "Digipeater"), TRN(APRS_TITLE_CHAT, "Chat"), TRN(APRS_LABEL_CHAT_GROUP, "Chat group"),
+-		TRN(APRS_LABEL_APRS_MODE, "APRS mode"), TRX(APRS_LABEL_TXDELAY, "TXDELAY"), TRN(APRS_LABEL_SYMBOL, "Symbol") };
++		TRN(APRS_LABEL_APRS_MODE, "APRS mode"), TRX(APRS_LABEL_TXDELAY, "TXDELAY"), TRN(APRS_LABEL_SYMBOL, "Symbol"),
++		TRN(APRS_LABEL_ANSWER_QUERIES, "Answer queries") };
+ 	aprs_view_t v;
+ 	aprs_cfg_t c;
+ 	bool built = ui_svc_aprs_view(&v);
+@@ -437,6 +444,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		break;
+ 	}
+ 	case AP_MUTE: sb_str(&b, c.mute ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
++	case AP_QUERIES: sb_str(&b, c.answer_queries ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
+ 	case AP_MODE:
+ 		if (!rf_send()) {
+ 			it->flags |= UI_ITEM_DIM;	// it hears and sends APRS: the RF transmit path too
+@@ -631,6 +639,7 @@ static void aprs_select(uint16_t i, bool hold)
+ 		}
+ 		break;
+ 	case AP_MUTE: c.mute = !c.mute; break;
++	case AP_QUERIES: c.answer_queries = !c.answer_queries; break;
+ 	case AP_SYMBOL: {
+ 		// The next choice (hold: the one before); from a symbol not in the list, the first
+ 		uint8_t k = symbol_index(&c);
+@@ -710,9 +719,38 @@ const ui_scr_def_t ui_aprs_screen = {
+ #if CONFIG_APRS_RX
+ static char station_call[AX25_CALL_LEN + 4];
+ static char mask_call[AX25_CALL_LEN + 4];	// the station the page's rows (station_mask) were decided for
+-static uint16_t station_mask;
++static uint32_t station_mask;
++#endif
++
++// Tools > APRS Query: a callsign typed, for a station not heard (its page has the query rows). It needs the text entry
++// the Packet terminal and Chat use
++#define QUERY_ENTRY	(CONFIG_APRS_RX && CONFIG_APRS_AFSK && (CONFIG_PKT || CONFIG_APRS_CHAT))
++#if QUERY_ENTRY
++void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)(void));	// ui_menus.c
++static char query_typed[AX25_CALL_LEN + 4];
++static bool station_typed;	// the station page's callsign was typed: when it isn't heard, it has not been yet
++
++static void query_typed_done(void)
++{
++	if (query_typed[0] == '\0')
++		return;
++	for (char *c = query_typed; *c != '\0'; c++)
++		*c = (char)(*c >= 'a' && *c <= 'z' ? *c - 'a' + 'A' : *c);
++	str_copy(station_call, sizeof station_call, query_typed);
++	mask_call[0] = '\0';
++	station_typed = true;
++	ui_push(SCR_APRS_STATION, 0);
++}
+ #endif
+ 
++void ui_aprs_query_callsign(void)
++{
++#if QUERY_ENTRY
++	query_typed[0] = '\0';
++	ui_menus_packet_text(query_typed, sizeof query_typed - 1u, true, query_typed_done);
++#endif
++}
++
+ static uint16_t heard_count(void) { return ui_svc_aprs_station_count(); }
+ 
+ static void heard_select(uint16_t i, bool hold)
+@@ -723,6 +761,9 @@ static void heard_select(uint16_t i, bool hold)
+ 	if (ui_svc_aprs_station((uint8_t)i, &s)) {
+ 		str_copy(station_call, sizeof station_call, s.call);
+ 		mask_call[0] = '\0';	// the page's rows are decided again on this visit
++#if QUERY_ENTRY
++		station_typed = false;
++#endif
+ 		ui_push(SCR_APRS_STATION, 0);
+ 	}
+ #else
+@@ -756,7 +797,7 @@ const ui_scr_def_t ui_aprs_heard_screen = {
+ 
+ #if CONFIG_APRS_RX
+ enum { ST_MESSAGE, ST_RANGE, ST_LOCATOR, ST_LAT, ST_LON, ST_ALT, ST_HEARD, ST_PATH, ST_POS_AGE, ST_SPEED, ST_COURSE, ST_SYMBOL,
+-       ST_TELEM_A, ST_TELEM_D, ST_PACKETS, ST_COUNT };	// the comment is the page's body, wrapped (station_body)
++       ST_TELEM_A, ST_TELEM_D, ST_PACKETS, ST_QUERY_POS, ST_QUERY_TRACE, ST_COUNT };	// the comment is the page's body, wrapped (station_body)
+ 
+ // Which rows the page has is decided once, when it opens, from the station as it is then, and kept while it is open:
+ // rows that came and went with each packet (the position's age, our own GPS fix for the distance) made the page jump
+@@ -779,7 +820,7 @@ static uint8_t station_rows(const aprs_station_t *s, uint8_t shown[ST_COUNT], ui
+ 			      (row == ST_SPEED && (!s->has_pos || s->speed_kn == 0xFFFFu)) ||
+ 			      (row == ST_COURSE && (!s->has_pos || s->course == 0xFFFFu)) ||
+ 			      (row == ST_SYMBOL && (!s->sym_table || !s->sym_code))))
+-				station_mask = (uint16_t)(station_mask | (1u << row));
++				station_mask |= 1u << row;
+ 		}
+ 		str_copy(mask_call, sizeof mask_call, station_call);
+ 	}
+@@ -791,11 +832,37 @@ static uint8_t station_rows(const aprs_station_t *s, uint8_t shown[ST_COUNT], ui
+ 	return n;
+ }
+ 
++// What became of the last query we sent this station, on the row that sends it: nothing until one is sent, then
++// Waiting, and Replied (a trace shows the answer) or No reply once APRS_QUERY_WAIT_S is over
++static void query_state(sbuf_t *b, const char *call, uint8_t kind)
++{
++	aprs_query_view_t q;
++	if (!ui_svc_aprs_query_view(&q) || q.kind != kind || strcmp(q.call, call) != 0)
++		return;
++	if (q.state == APRS_QS_WAITING)
++		sb_str(b, TR(APRS_VALUE_WAITING, "Waiting"));
++	else if (q.state == APRS_QS_TIMEOUT)
++		sb_str(b, TR(APRS_VALUE_NO_REPLY, "No reply"));
++	else
++		sb_str(b, q.reply[0] ? q.reply : TR(APRS_VALUE_REPLIED, "Replied"));
++}
++
++static void query(const char *call, uint8_t kind)
++{
++	aprs_view_t v;
++	(void)ui_svc_aprs_view(&v);
++	if (ui_svc_aprs_send_query(call, kind))
++		ui_toast(TR(APRS_TOAST_QUERYING, "Querying"));
++	else
++		ui_toast(v.block == APRS_NO_CALL ? TR(APRS_TOAST_SET_CALLSIGN_FIRST, "Set your callsign first") :
++						   TR(APRS_TOAST_CANT_SEND_NOW, "Can't send now"));
++}
++
+ static uint16_t station_count(void)
+ {
+ 	aprs_station_t s;
+ 	if (!ui_svc_aprs_station_find(station_call, &s)) {
+-		return 2;
++		return 4;	// Message, a line saying why there is no more, and the two queries
+ 	}
+ 	uint8_t shown[ST_COUNT];
+ 	uint32_t m;
+@@ -812,7 +879,22 @@ static void station_item(uint16_t i, ui_item_t *it)
+ 		return;
+ 	}
+ 	if (!found) {
+-		str_copy(it->label, sizeof it->label, TR(APRS_BODY_STATION_GONE, "No longer in list"));
++		// A station not in the list: gone from it, or a callsign typed to query. It can still be queried
++		if (i == 1) {
++#if QUERY_ENTRY
++			if (station_typed) {
++				str_copy(it->label, sizeof it->label, TR(APRS_BODY_STATION_NOT_HEARD, "Not heard yet"));
++				return;
++			}
++#endif
++			str_copy(it->label, sizeof it->label, TR(APRS_BODY_STATION_GONE, "No longer in list"));
++			return;
++		}
++		sbuf_t q;
++		sb_init(&q, it->value, sizeof it->value);
++		str_copy(it->label, sizeof it->label, i == 2 ? TR(APRS_LABEL_QUERY_POSITION, "Query position") :
++							      TR(APRS_LABEL_QUERY_PATH, "Query path"));
++		query_state(&q, station_call, i == 2 ? APRS_Q_POSITION : APRS_Q_TRACE);
+ 		return;
+ 	}
+ 	sbuf_t b;
+@@ -911,6 +993,12 @@ static void station_item(uint16_t i, ui_item_t *it)
+ 		label = TR(APRS_LABEL_PACKETS, "Packets");
+ 		sb_u32(&b, s.count, 1);
+ 		break;
++	case ST_QUERY_POS:
++	case ST_QUERY_TRACE:
++		label = shown[i] == ST_QUERY_POS ? TR(APRS_LABEL_QUERY_POSITION, "Query position") :
++						 TR(APRS_LABEL_QUERY_PATH, "Query path");
++		query_state(&b, s.call, shown[i] == ST_QUERY_POS ? APRS_Q_POSITION : APRS_Q_TRACE);
++		break;
+ 	default: break;
+ 	}
+ 	str_copy(it->label, sizeof it->label, label);
+@@ -937,7 +1025,23 @@ static void station_select(uint16_t i, bool hold)
+ 	(void)hold;
+ 	if (i == 0) {
+ 		ui_aprs_compose(station_call);
++		return;
+ 	}
++	aprs_station_t s;
++	uint8_t shown[ST_COUNT];
++	uint32_t m;
++	uint16_t deg;
++	if (!ui_svc_aprs_station_find(station_call, &s)) {
++		if (i == 2 || i == 3)
++			query(station_call, i == 2 ? APRS_Q_POSITION : APRS_Q_TRACE);
++		return;
++	}
++	if (i >= station_rows(&s, shown, &m, &deg))
++		return;
++	if (shown[i] == ST_QUERY_POS)
++		query(station_call, APRS_Q_POSITION);
++	else if (shown[i] == ST_QUERY_TRACE)
++		query(station_call, APRS_Q_TRACE);
+ }
+ #else
+ static const char *station_body(void) { return NULL; }
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index e7a0abd..be88b29 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6789,13 +6789,13 @@ void ui_crash_tick(uint32_t now_ms)
+ #if CONFIG_PKT
+ // DM32-packet (user, 2026-12-11): Send APRS Beacon 3 and Packet Monitor (the APRS page's Send position now and
+ // Packet's Monitor, those pages being settings now), APRS Heard between them (user, 2026-12-15: Stations heard moved
+-// out of the settings page), then what this build has: USB network, Diagnostics, Satellite, Hotspot, Single-freq
++// out of the settings page) and APRS Query after it (a callsign typed, to query a station not heard), then what this build has: USB network, Diagnostics, Satellite, Hotspot, Single-freq
+ // repeater, Zones received 0. Roaming and APRS (the hub's) never show
+-enum { T_SCAN, T_POSITION, T_BEACON, T_HEARD, T_PKT_MON, T_USB_NET, T_DIAG, T_SATELLITE, T_HOTSPOT, T_SFR, T_ZONE_OFFER, T_ROAM,
++enum { T_SCAN, T_POSITION, T_BEACON, T_HEARD, T_QUERY, T_PKT_MON, T_USB_NET, T_DIAG, T_SATELLITE, T_HOTSPOT, T_SFR, T_ZONE_OFFER, T_ROAM,
+        T_APRS, T_COUNT, T_PACKET = T_COUNT };
+ #else
+ enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_BEACON,
+-       T_PKT_MON, T_HEARD, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON, T_HEARD: the packet build's only
++       T_PKT_MON, T_HEARD, T_QUERY, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON, T_HEARD, T_QUERY: the packet build's only
+ #endif
+ 
+ // A tool this build doesn't have is left out of the list
+@@ -6807,7 +6807,7 @@ static bool tool_shown(uint16_t i)
+ #endif
+ 	if (i == T_BEACON || i == T_PKT_MON)
+ 		return CONFIG_PKT;
+-	if (i == T_HEARD)
++	if (i == T_HEARD || i == T_QUERY)
+ 		return CONFIG_PKT && CONFIG_APRS_RX;
+ 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
+ 	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR) && i != T_APRS &&
+@@ -6861,6 +6861,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
+ 		[T_APRS] = TRX(WORD_APRS, "APRS"), [T_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
+ 		[T_BEACON] = TRN(TOOLS_ROW_SEND_APRS_BEACON, "Send APRS Beacon"),
+ 		[T_HEARD] = TRN(TOOLS_ROW_APRS_HEARD, "APRS Heard"),
++		[T_QUERY] = TRN(TOOLS_ROW_APRS_QUERY, "APRS Query"),
+ 		[T_PKT_MON] = TRN(TOOLS_ROW_PACKET_MONITOR, "Packet Monitor"),
+ 		[T_ZONE_OFFER] = TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
+ 	};
+@@ -6959,6 +6960,7 @@ static void tools_select(uint16_t row, bool hold)
+ #if CONFIG_PKT
+ 	case T_BEACON: ui_aprs_send_position(); break;
+ 	case T_HEARD: ui_push(SCR_APRS_HEARD, 0); break;
++	case T_QUERY: ui_aprs_query_callsign(); break;
+ 	case T_PKT_MON: ui_push(SCR_PKT_MON, 0); break;
+ #endif
+ 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 54175c7..fb72872 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -195,6 +195,7 @@ void ui_focus_changed(void);
+ // Open the actions for a target (SCR_ACTIONS)
+ void ui_open_actions(const ui_target_t *t);
+ void ui_aprs_compose(const char *call);
++void ui_aprs_query_callsign(void);	// Tools > APRS Query: a callsign typed, then its page (ui_aprs.c)
+ #if CONFIG_CONTACT_EDIT
+ // The contact editor on a new contact for t: its ID, type and name (a talkgroup or ID as its name when it has none)
+ void ui_new_contact(const ui_target_t *t);
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index 781064d..08996a4 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -46,6 +46,16 @@ bool ui_svc_aprs_send_now(void)
+ 	return aprs_send_now();
+ }
+ 
++bool ui_svc_aprs_send_query(const char *to, uint8_t kind)
++{
++	return aprs_send_query(to, kind);
++}
++
++bool ui_svc_aprs_query_view(aprs_query_view_t *v)
++{
++	return aprs_query_view(v);
++}
++
+ #if CONFIG_PKT
+ void *ui_svc_pkt_scratch(uint32_t *size, void (*revoke)(void))
+ {
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index 27d3f45..9ffc5b8 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -14,6 +14,9 @@ bool ui_svc_aprs_view(aprs_view_t *v);
+ void ui_svc_aprs_cfg(aprs_cfg_t *c);
+ void ui_svc_aprs_set_cfg(const aprs_cfg_t *c);
+ bool ui_svc_aprs_send_now(void);
++// A directed query to a station (aprs_send_query; false: no callsign or can't send now) and the last one's state
++bool ui_svc_aprs_send_query(const char *to, uint8_t kind);
++bool ui_svc_aprs_query_view(aprs_query_view_t *v);
+ bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags);
+ uint8_t ui_svc_aprs_msg_count(void);
+ bool ui_svc_aprs_msg(uint8_t i, aprs_msg_t *out, bool read);
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 7861986..77cdb04 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -46,6 +46,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | Chat group | The group Chat sends to and shows: CQ by default. Press **OK**, type 1 to 9 letters and digits (ALL and QST are other common groups), press **OK** |
+ | Digipeater | Pass on other stations' packets (radios that can receive APRS): Off (the default), Fill-in (only packets asking for WIDE1-1, for filling a gap near you) or Wide (WIDE1-1 and WIDE2-1 or WIDE2-2). Fill-in or Wide sets APRS mode to Hold too, from Scan as well: the digipeater runs inside Hold (see Digipeater mode below). Off leaves APRS mode on. It adds its callsign to the path and sends each packet once. **OK** steps on, holding **OK** steps back. Dimmed on radios that can't send APRS over the air |
+ | Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign. On the message screen, start typing with the digit keys to write the callsign (while there is none) or the text. Below an empty callsign it lists the stations you messaged last, then those whose messages are in Messages, then those heard in Chat, to pick one |
++| Answer queries | Reply to messages that ask this radio for something: `?APRSP` (send my position now) and `?APRST` or `?PING?` (a short message with the path the query took). Off by default: with it off they are ordinary messages. |
+ | SSID | The number after your callsign (`N0ABC-9`): 0 to 15, 7 by default. **OK** steps up, holding **OK** steps down; 0 sends the callsign alone. See SSID below. Dimmed on radios that can't send APRS over the air |
+ 
+ A firmware built with only one way to send APRS shows only the rows for it. With APRS over DMR only there is no
+@@ -66,6 +67,14 @@ course appear only when known for the retained position. The remaining rows show
+ the retained comment or status, and the packet count. The radio retains at most 23 text characters plus the end
+ marker; longer comments are incomplete. No digipeater name is retained.
+ 
++The last two rows query the station. **Query position** sends it `?APRSP` and **Query path** sends `?APRST`; the radio
++needs your callsign and sends once, to that station only. The row then reads **Waiting**, and **Replied** (a path's reply
++is shown on the row) once the answer arrives, or **No reply** after two minutes. Up from **Message** goes to the last row.
++Stations answer only when they are set to.
++
++To query a station that isn't in the list, open **Tools > APRS Query** (packet builds), type its callsign and press **OK**. Its page says
++**Not heard yet** and has Message and the two queries.
++
+ If the station leaves the heard list, the page says **No longer in list**. You can still choose Message to address
+ that callsign.
+ 
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 75633bb..f9d0f55 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -846,8 +846,11 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
+ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail expect:shows=Packet_Terminal \
+ 	expect:shows=APRS_Messages expect:shows=APRS_Chat 2 expect:screen=packet-mail back 3 expect:screen=packet-terminal \
+ 	back 4 expect:screen=messages back 5 expect:screen=chat back \
+-	8 expect:screen=tools expect:shows=Send_APRS_Beacon expect:shows=APRS_Heard expect:shows=Packet_Monitor \
+-	4 expect:screen=aprs-heard expect:shows=Last_Heard expect:shows=Q4WABC-15 expect:shows=OK_choose back 5 expect:screen=packet-monitor \
++	8 expect:screen=tools expect:shows=Send_APRS_Beacon expect:shows=APRS_Heard expect:shows=APRS_Query expect:shows=Packet_Monitor \
++	4 expect:screen=aprs-heard expect:shows=Last_Heard expect:shows=Q4WABC-15 expect:shows=OK_choose back \
++	5 expect:screen=aprs-to 4 ok expect:screen=aprs-station expect:shows=Not_heard_yet expect:shows=Query_position \
++	up ok expect:toast=Querying expect:shows=Waiting back expect:screen=tools \
++	6 expect:screen=packet-monitor \
+ 	back back 9 expect:screen=settings expect:shows=Sound 1 expect:screen=aprs expect:hides=Send_position_now \
+ 	expect:hides=Stations_heard back \
+ 	2 expect:screen=packet expect:shows=Default_mode expect:hides=Monitor
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 451a68e..1e78c3e 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -97,6 +97,7 @@
+ #include "hotspot/hotspot.h"
+ #include "stubentry/stub_entry.h"
+ #include "ui/ui_svc_aprs.h"
++#include "aprs/aprs_fmt.h"
+ #include "codeplug/codeplug_tag.h"
+ #if CONFIG_P25
+ #include "p25/p25_codeplug.h"
+@@ -535,6 +536,7 @@ static struct {
+ 	bool on_aprs;		// "aprs:onaprs": APRS mode's Scan has the receiver on its APRS leg (kept)
+ 	aprs_cfg_t cfg;
+ 	uint32_t sent;
++	aprs_query_view_t query;	// the last query sent (ui_svc_aprs_send_query); kind APRS_Q_NONE: none
+ #if CONFIG_APRS_CHAT
+ 	// APRS Chat (core/ui/ui_aprs_chat.c): the engine's ring as a list, the last line sent
+ 	aprs_chat_t chat[24];
+@@ -908,6 +910,21 @@ bool ui_svc_aprs_send_now(void)
+ 	aprs_sim.sent++;
+ 	return true;
+ }
++bool ui_svc_aprs_send_query(const char *to, uint8_t kind)
++{
++	if (aprs_sim.off || aprs_sim.no_call)
++		return false;
++	memset(&aprs_sim.query, 0, sizeof aprs_sim.query);
++	aprs_sim.query.kind = kind;
++	aprs_sim.query.state = APRS_QS_WAITING;
++	strcpy(aprs_sim.query.call, to);
++	return true;
++}
++bool ui_svc_aprs_query_view(aprs_query_view_t *v)
++{
++	*v = aprs_sim.query;
++	return aprs_sim.query.kind != APRS_Q_NONE;
++}
+ uint8_t ui_svc_aprs_station_count(void) { return aprs_sim.off || aprs_sim.evicted ? 0 : 2; }
+ bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out)
+ {
+@@ -3874,6 +3891,9 @@ static bool check(const char *kv, char *err, size_t len)
+ 	else if (strcmp(key, "pos_source") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_SOURCE));
+ 	else if (strcmp(key, "aprs_power") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.power);
+ 	else if (strcmp(key, "aprs_path") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.path);
++	else if (strcmp(key, "aprs_query") == 0)	// the last query sent: its kind (0 none, 1 position, 2 trace) and station
++		snprintf(got, sizeof got, "%u,%s", aprs_sim.query.kind, aprs_sim.query.call);
++	else if (strcmp(key, "aprs_answer") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.answer_queries);
+ 	else if (strcmp(key, "aprs_ssid") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.ssid);
+ 	else if (strcmp(key, "pos_lat") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LAT));
+ 	else if (strcmp(key, "pos_lon") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LON));
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 1de777a..647b64d 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1148,9 +1148,9 @@ static const flow_t flows[] = {
+ 	// Digipeater: above Stations heard; OK steps off, fill-in, wide and wraps, a long OK steps back
+ 	{ "A digipeater shows Off", "ok 6 8", "up up up up", "focus=Digipeater shows=Off aprs_digi=0", 4, false },
+ 	// The Symbol row (aprs.md 10): the person by default, OK steps through the common symbols, long OK back
+-	{ "A symbol: the person by default", "ok 6 8 up up up up up up up", "", "focus=Symbol shows=Person_/[", 0, false },
+-	{ "A symbol: OK steps to the car", "ok 6 8 up up up up up up up", "ok", "focus=Symbol shows=Car_/>", 1, false },
+-	{ "A symbol: long OK wraps back", "ok 6 8 up up up up up up up", "long:ok", "focus=Symbol shows=Portable_/;", 1,
++	{ "A symbol: the person by default", "ok 6 8 up up up up up up up up", "", "focus=Symbol shows=Person_/[", 0, false },
++	{ "A symbol: OK steps to the car", "ok 6 8 up up up up up up up up", "ok", "focus=Symbol shows=Car_/>", 1, false },
++	{ "A symbol: long OK wraps back", "ok 6 8 up up up up up up up up", "long:ok", "focus=Symbol shows=Portable_/;", 1,
+ 	  false },
+ 	{ "A digipeater: fill-in", "ok 6 8 up up up up", "ok", "shows=Fill-in aprs_digi=1 aprs_mode=1", 1, false },
+ 	{ "A digipeater: wide", "ok 6 8 up up up up ok", "ok", "shows=Wide aprs_digi=2", 1, false },
+@@ -1314,6 +1314,12 @@ static const flow_t flows[] = {
+ 	{ "A station message survives a newer packet", "ok 6 8 up up up ok ok aprs:reorder", "ok",
+ 	  "screen=compose shows=Q4WABC-15", 1, false },
+ 	{ "A station opens its Message action", "ok 6 8 up up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
++	// The page's last rows query the station: Up from Message wraps to them (Query path, then Query position)
++	{ "A station queries its path", "ok 6 8 up up up ok ok", "up ok", "aprs_query=2,Q4WABC-15 toast=Querying shows=Waiting", 2, false },
++	{ "A station queries its position", "ok 6 8 up up up ok ok", "up up ok", "aprs_query=1,Q4WABC-15 toast=Querying shows=Waiting", 3, false },
++	{ "A station queries nothing until OK", "ok 6 8 up up up ok ok", "up", "shows=Query_path aprs_query=0,", 1, false },
++	{ "A station can't be asked without a callsign", "aprs:nocall ok 6 8 up up up ok ok", "up ok",
++	  "aprs_query=0, toast=Set_your_callsign", 2, false },
+ 	{ "A station Message fills its callsign", "ok 6 8 up up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
+ 	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
+ 	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },
+@@ -2227,37 +2233,37 @@ static void heard_checks(void)
+ static void station_checks(void)
+ {
+ 	static const struct { const char *name, *script; } cases[] = {
+-		{ "position", "wait:600000 ok 6 8 up up up ok ok expect:screen=aprs-station expect:count=12 "
++		{ "position", "wait:600000 ok 6 8 up up up ok ok expect:screen=aprs-station expect:count=14 "
+ 		  "down expect:shows=14.5_km_NE down expect:shows=EM83at down expect:shows=33.800000_N "
+ 		  "down expect:shows=84.000000_W down expect:shows=1m down expect:shows=Direct "
+ 		  "down expect:shows=10m down expect:shows=19_km/h down expect:shows=40 "
+ 		  "down expect:shows=/> expect:shows=Comment:_On_the_road down expect:focus=Packets expect:shows=3 "
+ 		  "ok expect:screen=aprs-station" },
+-		{ "no local position", "aprs:nopos ok 6 8 up up up ok ok expect:count=10 down expect:shows=EM83at down down down expect:shows=Heard" },
+-		{ "altitude and telemetry", "wait:600000 aprs:details ok 6 8 up up up ok ok expect:count=15 "
++		{ "no local position", "aprs:nopos ok 6 8 up up up ok ok expect:count=12 down expect:shows=EM83at down down down expect:shows=Heard" },
++		{ "altitude and telemetry", "wait:600000 aprs:details ok 6 8 up up up ok ok expect:count=17 "
+ 		  "down down expect:shows=EM83at down expect:shows=33.800000_N down expect:shows=84.000000_W "
+ 		  "down expect:shows=310_m "
+ 		  "down down down down down down down expect:shows=199_0_255_73_123 "
+ 		  "down expect:shows=01100001 down expect:focus=Packets" },
+-		{ "no speed", "aprs:nospeed ok 6 8 up up up ok ok expect:count=9 down down down down down down down expect:shows=/>" },
+-		{ "no station position", "ok 6 8 up up up ok down ok expect:count=4 down down "
++		{ "no speed", "aprs:nospeed ok 6 8 up up up ok ok expect:count=11 down down down down down down down expect:shows=/>" },
++		{ "no station position", "ok 6 8 up up up ok down ok expect:count=6 down down "
+ 		  "expect:shows=Via_digipeater expect:shows=At_home down expect:shows=Packets" },
+-		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up ok ok expect:count=10 "
++		{ "speed unknown", "aprs:speedunknown ok 6 8 up up up ok ok expect:count=12 "
+ 		  "down down down down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
+-		{ "course unknown", "aprs:courseunknown ok 6 8 up up up ok ok expect:count=10 "
++		{ "course unknown", "aprs:courseunknown ok 6 8 up up up ok ok expect:count=12 "
+ 		  "down down down down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
+-		{ "known zero motion", "aprs:zero ok 6 8 up up up ok ok expect:count=11 "
++		{ "known zero motion", "aprs:zero ok 6 8 up up up ok ok expect:count=13 "
+ 		  "down down down down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
+-		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up ok ok expect:count=11 "
++		{ "equal ages", "wait:600000 aprs:sameage ok 6 8 up up up ok ok expect:count=13 "
+ 		  "down down down down down expect:focus=Heard expect:shows=1m down expect:focus=Path down expect:focus=Speed" },
+ 		{ "position lost while open", "wait:600000 ok 6 8 up up up ok ok aprs:stationnopos down "
+-		  "expect:count=12 expect:shows=Q4WABC-15 expect:hides=14.5_km_NE" },
+-		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up ok ok expect:count=10 "
+-		  "up expect:focus=Packets up expect:focus=Course" },
++		  "expect:count=14 expect:shows=Q4WABC-15 expect:hides=14.5_km_NE" },
++		{ "empty text and symbol", "aprs:emptytext ok 6 8 up up up ok ok expect:count=12 "
++		  "up up up expect:focus=Packets up expect:focus=Course" },
+ 		{ "retained text", "aprs:longtext ok 6 8 up up up ok ok expect:shows=Comment: expect:shows=1234567890" },
+-		{ "reordered detail", "ok 6 8 up up up ok ok aprs:reorder down expect:count=11 "
++		{ "reordered detail", "ok 6 8 up up up ok ok aprs:reorder down expect:count=13 "
+ 		  "expect:shows=Q4WABC-15 expect:shows=14.5_km_NE up ok expect:screen=compose expect:shows=Q4WABC-15" },
+-		{ "evicted", "ok 6 8 up up up ok ok aprs:evict down expect:count=2 expect:shows=No_longer_in_list "
++		{ "evicted", "ok 6 8 up up up ok ok aprs:evict down expect:count=4 expect:shows=No_longer_in_list "
+ 		  "up ok expect:screen=compose expect:shows=Q4WABC-15" },
+ 	};
+ 	char err[300];
