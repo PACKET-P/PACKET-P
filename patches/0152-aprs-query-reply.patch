@@ -1,0 +1,528 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index a65b192..3a75bb6 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -289,6 +289,7 @@ typedef struct {
+ 	uint32_t serial;	// bumped on every change worth a redraw
+ #if CONFIG_APRS_RX
+ 	uint32_t msg_serial;		// bumped on each new (non-dup) inbound message addressed to us
++	uint32_t query_serial;		// bumped when the query we sent is answered (position or path)
+ 	uint32_t last_msg_ms;		// hal_millis() when the newest such message arrived (0 = none yet)
+ 	char last_msg_from[AX25_CALL_LEN + 4];	// who sent it
+ #endif
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 776b6e0..60d1f29 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1634,6 +1634,7 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
+ 	if (p->has_pos && aprs_s.query.kind == APRS_Q_POSITION && !aprs_s.query.replied &&
+ 	    strcmp(aprs_s.query.call, call) == 0 && aprs_s.now - aprs_s.query.sent_ms < APRS_QUERY_WAIT_S * 1000u) {
+ 		aprs_s.query.replied = true;	// the position we asked for: in the stations list
++		aprs_s.v.query_serial++;
+ 		aprs_changed();
+ 	}
+ 	if (p->text != NULL && p->type != APRS_T_MESSAGE) {
+@@ -1903,6 +1904,25 @@ static bool query_in(const ax25_frame_t *f, const aprs_parsed_t *p, const char *
+ 	return true;
+ }
+ 
++// The trace query's answer: "CALL>DEST" and any ",DIGI" after it, no spaces (trace_text). Another station's own text
++// after a query is a message for the inbox
++static bool looks_like_path(const char *t, size_t n)
++{
++	size_t i = 0;
++	while (i < n && ((t[i] >= '0' && t[i] <= '9') || (t[i] >= 'A' && t[i] <= 'Z') || t[i] == '-')) {
++		i++;
++	}
++	if (i == 0 || i >= n || t[i] != '>') {
++		return false;
++	}
++	for (i++; i < n; i++) {
++		if (t[i] == ' ' || (uint8_t)t[i] < 0x21u || (uint8_t)t[i] > 0x7eu) {
++			return false;
++		}
++	}
++	return true;
++}
++
+ static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
+ {
+ 	char from[AX25_CALL_LEN + 4], me[AX25_CALL_LEN + 4];
+@@ -1930,15 +1950,19 @@ static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
+ 	if (query_in(f, p, from)) {
+ 		return;
+ 	}
++	// The answer to a path query we are waiting for: kept for the station's page, not put in the inbox
++	bool answer = false;
+ 	if (aprs_s.query.kind == APRS_Q_TRACE && !aprs_s.query.replied && strcmp(aprs_s.query.call, from) == 0 &&
+-	    aprs_s.now - aprs_s.query.sent_ms < APRS_QUERY_WAIT_S * 1000u) {
++	    aprs_s.now - aprs_s.query.sent_ms < APRS_QUERY_WAIT_S * 1000u && looks_like_path(p->text, p->text_len)) {
+ 		size_t k = p->text_len < sizeof(aprs_s.query.reply) - 1u ? p->text_len : sizeof(aprs_s.query.reply) - 1u;
+-		memcpy(aprs_s.query.reply, p->text, k);	// the trace's answer, kept for the query's page (and in Messages)
++		memcpy(aprs_s.query.reply, p->text, k);
+ 		aprs_s.query.reply[k] = '\0';
+ 		aprs_s.query.replied = true;
++		aprs_s.v.query_serial++;
+ 		aprs_changed();
++		answer = true;
+ 	}
+-	bool dup = false;
++	bool dup = answer;
+ 	for (uint8_t i = 0; i < aprs_s.nmsg; i++) {
+ 		if (strcmp(aprs_s.msgs[i].from, from) == 0 && p->msgno[0] != '\0' && strcmp(aprs_s.msgs[i].msgno, p->msgno) == 0 &&
+ 		    aprs_s.now - aprs_s.msgs[i].ms < MSG_DUP_MS * 20u) {
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index fb5a2e1..f7670db 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -217,6 +217,26 @@ msgctxt "APRS_BANNER_CHAT_FROM"
+ msgid "Chat: "
+ msgstr "Chat: "
+ 
++#: core/ui/ui_app.c
++msgctxt "APRS_TOAST_REPLY_RECEIVED"
++msgid "Reply received"
++msgstr "Respuesta recibida"
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_REPLY_FROM"
++msgid "Reply: "
++msgstr "Respuesta: "
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_POSITION_RECEIVED"
++msgid "Position received"
++msgstr "Posición recibida"
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_PATH_RECEIVED"
++msgid "Path received"
++msgstr "Ruta recibida"
++
+ #: core/ui/ui_app.c
+ msgctxt "APRS_BANNER_MSG_FROM"
+ msgid "APRS message from "
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index b5251f5..393f0a4 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -217,6 +217,26 @@ msgctxt "APRS_BANNER_CHAT_FROM"
+ msgid "Chat: "
+ msgstr "Chat : "
+ 
++#: core/ui/ui_app.c
++msgctxt "APRS_TOAST_REPLY_RECEIVED"
++msgid "Reply received"
++msgstr "Réponse reçue"
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_REPLY_FROM"
++msgid "Reply: "
++msgstr "Réponse : "
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_POSITION_RECEIVED"
++msgid "Position received"
++msgstr "Position reçue"
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_PATH_RECEIVED"
++msgid "Path received"
++msgstr "Chemin reçu"
++
+ #: core/ui/ui_app.c
+ msgctxt "APRS_BANNER_MSG_FROM"
+ msgid "APRS message from "
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 3db4498..3c6e7e9 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -217,6 +217,26 @@ msgctxt "APRS_BANNER_CHAT_FROM"
+ msgid "Chat: "
+ msgstr "Chat: "
+ 
++#: core/ui/ui_app.c
++msgctxt "APRS_TOAST_REPLY_RECEIVED"
++msgid "Reply received"
++msgstr "Risposta ricevuta"
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_REPLY_FROM"
++msgid "Reply: "
++msgstr "Risposta: "
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_POSITION_RECEIVED"
++msgid "Position received"
++msgstr "Posizione ricevuta"
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_PATH_RECEIVED"
++msgid "Path received"
++msgstr "Percorso ricevuto"
++
+ #: core/ui/ui_app.c
+ msgctxt "APRS_BANNER_MSG_FROM"
+ msgid "APRS message from "
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 1eeb320..d702813 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -219,6 +219,26 @@ msgctxt "APRS_BANNER_CHAT_FROM"
+ msgid "Chat: "
+ msgstr "聊天："
+ 
++#: core/ui/ui_app.c
++msgctxt "APRS_TOAST_REPLY_RECEIVED"
++msgid "Reply received"
++msgstr "已收到应答"
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_REPLY_FROM"
++msgid "Reply: "
++msgstr "应答: "
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_POSITION_RECEIVED"
++msgid "Position received"
++msgstr "已收到位置"
++
++#: core/ui/ui_app.c
++msgctxt "APRS_BANNER_PATH_RECEIVED"
++msgid "Path received"
++msgstr "已收到路径"
++
+ #: core/ui/ui_app.c
+ msgctxt "APRS_BANNER_MSG_FROM"
+ msgid "APRS message from "
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 633ab6f..0529b75 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -18,6 +18,7 @@
+ #include "ui_nav.h"
+ #include "ui_svc.h"
+ #include "ui_svc_aprs.h"
++#include "aprs/aprs_fmt.h"	// aprs_query_t
+ #if CONFIG_PKT_WPS
+ #include "ui_wps.h"		// a WhatsPac banner opens its chat
+ #endif
+@@ -789,6 +790,20 @@ static void handle_event(const ui_event_t *ev)
+ 		break;
+ #endif
+ #if CONFIG_APRS_RX
++	case UI_EV_APRS_QUERY:
++		if (stack[sp].scr == SCR_APRS_STATION && ui_aprs_station_is(ev->name)) {
++			dirty = true;	// its page is on screen: the rows show it
++			ui_toast(TR(APRS_TOAST_REPLY_RECEIVED, "Reply received"));
++			break;
++		}
++		sb_str(&b, TR(APRS_BANNER_REPLY_FROM, "Reply: "));
++		sb_str(&b, ev->name);
++		banner(UI_BANNER_APRS_QUERY, false, 0, title, ev->index == APRS_Q_POSITION ?
++		       TR(APRS_BANNER_POSITION_RECEIVED, "Position received") : TR(APRS_BANNER_PATH_RECEIVED, "Path received"));
++		if (ui_st.message_tone)
++			ui_svc_beep(UI_BEEP_MESSAGE);
++		vibrate(UI_VIBE_MESSAGE);
++		break;
+ 	case UI_EV_APRS_MESSAGE:
+ 		sb_str(&b, TR(APRS_BANNER_MSG_FROM, "APRS message from "));
+ 		sb_str(&b, ev->name);
+@@ -901,6 +916,10 @@ static void banner_open(void)
+ 	else if (kind == UI_BANNER_APRS_CHAT)
+ 		ui_push(SCR_APRS_CHAT, 0);
+ #endif
++#if CONFIG_APRS_RX
++	else if (kind == UI_BANNER_APRS_QUERY)
++		ui_aprs_query_open();
++#endif
+ #if CONFIG_PKT_WPS
+ 	else if (kind == UI_BANNER_WPS)
+ 		ui_whatspac_open_chat((uint8_t)msg);
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 4db3d51..4447414 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -833,7 +833,7 @@ static uint8_t station_rows(const aprs_station_t *s, uint8_t shown[ST_COUNT], ui
+ }
+ 
+ // What became of the last query we sent this station, on the row that sends it: nothing until one is sent, then
+-// Waiting, and Replied (a trace shows the answer) or No reply once APRS_QUERY_WAIT_S is over
++// Waiting, and Replied or No reply once APRS_QUERY_WAIT_S is over (a path's answer is in the page's text, station_body)
+ static void query_state(sbuf_t *b, const char *call, uint8_t kind)
+ {
+ 	aprs_query_view_t q;
+@@ -844,7 +844,7 @@ static void query_state(sbuf_t *b, const char *call, uint8_t kind)
+ 	else if (q.state == APRS_QS_TIMEOUT)
+ 		sb_str(b, TR(APRS_VALUE_NO_REPLY, "No reply"));
+ 	else
+-		sb_str(b, q.reply[0] ? q.reply : TR(APRS_VALUE_REPLIED, "Replied"));
++		sb_str(b, TR(APRS_VALUE_REPLIED, "Replied"));
+ }
+ 
+ static void query(const char *call, uint8_t kind)
+@@ -1007,19 +1007,59 @@ static void station_item(uint16_t i, ui_item_t *it)
+ static const char *station_title(void) { return station_call; }
+ 
+ // The beacon's comment above the rows, as "Comment: ..." and word-wrapped like a message's text
++// and, after a path query this station answered, "Path: " and the path it took: a space after each comma, so the
++// text wraps where a hop ends, onto the next line when it doesn't fit
+ static const char *station_body(void)
+ {
+-	static char text[sizeof(((aprs_station_t *)0)->text) + 16];
++	static char text[sizeof(((aprs_station_t *)0)->text) + APRS_MSG_TEXT_MAX * 2 + 24];
+ 	aprs_station_t s;
+-	if (!ui_svc_aprs_station_find(station_call, &s) || !s.text[0])
++	aprs_query_view_t q;
++	bool found = ui_svc_aprs_station_find(station_call, &s);
++	bool trace = ui_svc_aprs_query_view(&q) && q.kind == APRS_Q_TRACE && q.state == APRS_QS_REPLIED &&
++		     strcmp(q.call, station_call) == 0 && q.reply[0];
++	if (!(found && s.text[0]) && !trace)
+ 		return NULL;
+ 	sbuf_t b;
+ 	sb_init(&b, text, sizeof text);
+-	sb_str(&b, TR(APRS_LABEL_COMMENT, "Comment"));
+-	sb_str(&b, ": ");
+-	sb_str(&b, s.text);
++	if (found && s.text[0]) {
++		sb_str(&b, TR(APRS_LABEL_COMMENT, "Comment"));
++		sb_str(&b, ": ");
++		sb_str(&b, s.text);
++	}
++	if (trace) {
++		if (found && s.text[0])
++			sb_chr(&b, '\n');
++		sb_str(&b, TR(APRS_LABEL_PATH, "Path"));
++		sb_str(&b, ": ");
++		for (const char *c = q.reply; *c; c++) {
++			sb_chr(&b, *c);
++			if (*c == ',')
++				sb_chr(&b, ' ');
++		}
++	}
+ 	return text;
+ }
++
++// The station page of the last query's station, from a reply's banner (the station may be gone from the list: the page
++// still has its queries)
++void ui_aprs_query_open(void)
++{
++	aprs_query_view_t q;
++	if (!ui_svc_aprs_query_view(&q))
++		return;
++	str_copy(station_call, sizeof station_call, q.call);
++	mask_call[0] = '\0';
++#if QUERY_ENTRY
++	aprs_station_t s;
++	station_typed = !ui_svc_aprs_station_find(station_call, &s);
++#endif
++	ui_push(SCR_APRS_STATION, 0);
++}
++
++bool ui_aprs_station_is(const char *call)
++{
++	return strcmp(station_call, call) == 0;
++}
+ static void station_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index fb72872..447c5d4 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -195,6 +195,8 @@ void ui_focus_changed(void);
+ // Open the actions for a target (SCR_ACTIONS)
+ void ui_open_actions(const ui_target_t *t);
+ void ui_aprs_compose(const char *call);
++void ui_aprs_query_open(void);	// the page of the station the last query went to (a reply's banner)
++bool ui_aprs_station_is(const char *call);	// the station page is on screen for call
+ void ui_aprs_query_callsign(void);	// Tools > APRS Query: a callsign typed, then its page (ui_aprs.c)
+ #if CONFIG_CONTACT_EDIT
+ // The contact editor on a new contact for t: its ID, type and name (a talkgroup or ID as its name when it has none)
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 0c31a99..0c98947 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -3360,6 +3360,7 @@ void ui_draw_banner(const ui_state_t *s)
+ 	case UI_BANNER_MESSAGE: break;
+ 	case UI_BANNER_APRS_MESSAGE: band = RGB565(255, 160, 64); band_fg = RGB565(0, 0, 0); break;	// orange
+ 	case UI_BANNER_APRS_CHAT: band = RGB565(64, 216, 128); band_fg = RGB565(0, 0, 0); break;	// green
++	case UI_BANNER_APRS_QUERY: band = RGB565(64, 200, 232); band_fg = RGB565(0, 0, 0); break;	// cyan
+ 	case UI_BANNER_WPS: band = RGB565(184, 150, 255); band_fg = RGB565(0, 0, 0); break;		// violet
+ 	default: loud = false; break;
+ 	}
+@@ -3381,7 +3382,7 @@ void ui_draw_banner(const ui_state_t *s)
+ 	for (int i = 0; i < nx; i++, ty += f->h)
+ 		gfx_text(f, 2, ty, text[i], fg);
+ 	const char *act = (bn->kind == UI_BANNER_MESSAGE || bn->kind == UI_BANNER_ZONE_OFFER || bn->kind == UI_BANNER_APRS_MESSAGE ||
+-			   bn->kind == UI_BANNER_APRS_CHAT || bn->kind == UI_BANNER_WPS) ?
++			   bn->kind == UI_BANNER_APRS_CHAT || bn->kind == UI_BANNER_APRS_QUERY || bn->kind == UI_BANNER_WPS) ?
+ 		TR(BANNER_HINT_OPEN, "# Open") :
+ 		(bn->kind == UI_BANNER_CALL_ALERT || bn->kind == UI_BANNER_PRIVATE) ?
+ 			TR(BANNER_HINT_ACTIONS, "# Actions") : TR(BANNER_HINT_HIDE, "Back hide");
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+index 1461e3a..709cba2 100644
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -33,6 +33,7 @@ typedef enum {
+ 	UI_BANNER_ZONE_OFFER,	// another radio offers a zone or channel: CONTEXT opens the offer
+ 	UI_BANNER_APRS_MESSAGE,	// APRS message addressed to us: CONTEXT opens the APRS messages screen
+ 	UI_BANNER_APRS_CHAT,	// APRS Chat message to the group: CONTEXT opens Chat
++	UI_BANNER_APRS_QUERY,	// the query we sent was answered: CONTEXT opens the station's page
+ 	UI_BANNER_WPS,		// WhatsPac message or channel post: CONTEXT opens its chat (msg: the chat)
+ } ui_banner_kind_t;
+ 
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+index 7a06381..7f229db 100644
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -286,7 +286,8 @@ bool ui_svc_emergency_active(void);
+ // dmr-ext: a new emergency alert heard becomes UI_EV_EMERGENCY (ok: an alarm, else a call); run from ui_svc_poll
+ void ui_svc_emergency_poll(void);
+ // Every UI pass: fire UI_EV_APRS_MESSAGE when a new message addressed to us arrives (CONFIG_APRS_RX; weak no-op without it),
+-// and UI_EV_APRS_CHAT for a new Chat message from another station (CONFIG_APRS_CHAT)
++// and UI_EV_APRS_CHAT for a new Chat message from another station (CONFIG_APRS_CHAT), UI_EV_APRS_QUERY when a query we
++// sent is answered
+ void ui_svc_aprs_msg_poll(void);
+ // The emergency screen was acknowledged: the received alert is dismissed (weak no-op without dmr-ext)
+ void ui_svc_emergency_dismiss(void);
+@@ -523,6 +524,7 @@ typedef enum {
+ 	UI_EV_CODEPLUG_FOREIGN,	// a codeplug write is held: ask what to do with another firmware's codeplug
+ 	UI_EV_APRS_MESSAGE,	// an APRS message addressed to us: name = sender callsign, text = message text
+ 	UI_EV_APRS_CHAT,	// an APRS Chat message to the group (CONFIG_APRS_CHAT): name = sender, text = its text
++	UI_EV_APRS_QUERY,	// the query we sent was answered: name = the station, index = aprs_query_t (position or path)
+ } ui_event_kind_t;
+ 
+ typedef struct {
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index 08996a4..23b56e7 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -184,6 +184,24 @@ static void chat_poll(const aprs_view_t *v)
+ #endif
+ 
+ #if CONFIG_APRS_RX
++// The query we sent was answered: its banner (or, on the station's page, a toast)
++static void query_poll(const aprs_view_t *v)
++{
++	static uint32_t seen;
++	if (v->query_serial == seen)
++		return;
++	seen = v->query_serial;
++	aprs_query_view_t q;
++	if (!aprs_query_view(&q) || q.state != APRS_QS_REPLIED)
++		return;
++	ui_event_t ev;
++	memset(&ev, 0, sizeof ev);
++	ev.kind = UI_EV_APRS_QUERY;
++	ev.index = q.kind;
++	strncpy(ev.name, q.call, sizeof ev.name - 1);
++	ui_notify(&ev);
++}
++
+ void ui_svc_aprs_msg_poll(void)
+ {
+ 	static uint32_t seen;
+@@ -192,6 +210,7 @@ void ui_svc_aprs_msg_poll(void)
+ #if CONFIG_APRS_CHAT
+ 	chat_poll(&v);
+ #endif
++	query_poll(&v);
+ 	if (v.msg_serial == seen)
+ 		return;
+ 	seen = v.msg_serial;
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 77cdb04..41feca4 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -68,8 +68,10 @@ the retained comment or status, and the packet count. The radio retains at most
+ marker; longer comments are incomplete. No digipeater name is retained.
+ 
+ The last two rows query the station. **Query position** sends it `?APRSP` and **Query path** sends `?APRST`; the radio
+-needs your callsign and sends once, to that station only. The row then reads **Waiting**, and **Replied** (a path's reply
+-is shown on the row) once the answer arrives, or **No reply** after two minutes. Up from **Message** goes to the last row.
++needs your callsign and sends once, to that station only. The row then reads **Waiting**, and **Replied** once the answer
++arrives, or **No reply** after two minutes. A path's answer is not put in Messages: the page shows it above the rows as
++**Path: CALL>DEST, DIGI*, ...**, on its own lines. Away from the page, an answer raises a banner (**Reply: CALL**,
++**#** opens the page); on the page a toast says **Reply received**. The page keeps the last query's answer only. Up from **Message** goes to the last row.
+ Stations answer only when they are set to.
+ 
+ To query a station that isn't in the list, open **Tools > APRS Query** (packet builds), type its callsign and press **OK**. Its page says
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 1d5d0be..424423a 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1284,6 +1284,22 @@ static void test_queries(void)
+ 	rx_line("Q5MNO-3>APZTST::Q1TST-7  :Q1TST-7>APZTST,WIDE2-1");
+ 	CHECK(aprs_query_view(&qv) && qv.kind == APRS_Q_TRACE && qv.state == APRS_QS_REPLIED &&
+ 	      strcmp(qv.reply, "Q1TST-7>APZTST,WIDE2-1") == 0);
++	CHECK(aprs_msg_count() == 3);	// the path's answer is not a message for the inbox
++	// not a path: from a station we are waiting on, it is an ordinary message and the query stays waiting
++	CHECK(aprs_send_query("Q5MNO-3", APRS_Q_TRACE));
++	run(3000);
++	aprs_view_t qview;
++	aprs_get_view(&qview);
++	uint32_t qserial = qview.query_serial;
++	rx_line("Q5MNO-3>APZTST::Q1TST-7  :hello there");
++	CHECK(aprs_msg_count() == 4 && aprs_query_view(&qv) && qv.state == APRS_QS_WAITING);
++	aprs_get_view(&qview);
++	CHECK(qview.query_serial == qserial);
++	rx_line("Q5MNO-3>APZTST::Q1TST-7  :Q1TST-7>APZTST,WIDE1-1*,WIDE2-1");
++	CHECK(aprs_msg_count() == 4 && aprs_query_view(&qv) && qv.state == APRS_QS_REPLIED &&
++	      strcmp(qv.reply, "Q1TST-7>APZTST,WIDE1-1*,WIDE2-1") == 0);
++	aprs_get_view(&qview);
++	CHECK(qview.query_serial == qserial + 1u);
+ 	// no answer: it times out
+ 	CHECK(aprs_send_query("Q6PQR", APRS_Q_TRACE));
+ 	run(APRS_QUERY_WAIT_S * 1000u + 1000u);
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 1e78c3e..587a44f 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -4536,6 +4536,27 @@ static bool run_token(char *t, char *err, size_t len)
+ 	}
+ #endif
+ #if CONFIG_APRS_RX
++	if (strcmp(t, "aprsreply") == 0 && arg != NULL) {	// aprsreply:position,<call> or :path,<call>: the query we sent
++								// to that station is answered (path: with a trace), with its event
++		const char *comma = strchr(arg, ',');
++		if (comma == NULL)
++			return false;
++		bool path = strncmp(arg, "path", (size_t)(comma - arg)) == 0;
++		memset(&aprs_sim.query, 0, sizeof aprs_sim.query);
++		aprs_sim.query.kind = path ? APRS_Q_TRACE : APRS_Q_POSITION;
++		aprs_sim.query.state = APRS_QS_REPLIED;
++		snprintf(aprs_sim.query.call, sizeof aprs_sim.query.call, "%s", comma + 1);
++		if (path)
++			strcpy(aprs_sim.query.reply, "Q0SIM-7>APRS,WIDE1-1*,WIDE2-1");
++		ui_event_t ev;
++		memset(&ev, 0, sizeof ev);
++		ev.kind = UI_EV_APRS_QUERY;
++		ev.index = aprs_sim.query.kind;
++		snprintf(ev.name, sizeof ev.name, "%s", comma + 1);
++		ui_notify(&ev);
++		advance(200);
++		return true;
++	}
+ 	if (strcmp(t, "aprsmsg") == 0 && arg != NULL) {	// aprsmsg:<from>,<text> (_ = space): an APRS message to us
+ 							// arrives, with its banner (aprs:message: the inbox only)
+ 		char from[16], text[68];
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 647b64d..941408c 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1320,6 +1320,14 @@ static const flow_t flows[] = {
+ 	{ "A station queries nothing until OK", "ok 6 8 up up up ok ok", "up", "shows=Query_path aprs_query=0,", 1, false },
+ 	{ "A station can't be asked without a callsign", "aprs:nocall ok 6 8 up up up ok ok", "up ok",
+ 	  "aprs_query=0, toast=Set_your_callsign", 2, false },
++	// An answer to our query: a banner (# opens the station's page) away from the page, a toast on it; the path goes in
++	// the page's text, the Query path row says Replied
++	{ "A path answer raises a banner", "", "aprsreply:path,Q4WABC-15", "shows=Reply:_Q4WABC-15 shows=Path_received", 0, false },
++	{ "A path answer's banner opens the station page", "aprsreply:path,Q4WABC-15", "ctx",
++	  "screen=aprs-station shows=Path:_Q0SIM-7>APRS,", 1, false },
++	{ "A path answer on the page is a toast", "ok 6 8 up up up ok ok up ok", "aprsreply:path,Q4WABC-15",
++	  "screen=aprs-station toast=Reply_received shows=Replied shows=WIDE2-1", 0, false },
++	{ "A position answer raises a banner", "", "aprsreply:position,Q4WABC-15", "shows=Position_received", 0, false },
+ 	{ "A station Message fills its callsign", "ok 6 8 up up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
+ 	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
+ 	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },
