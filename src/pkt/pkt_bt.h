@@ -58,6 +58,7 @@ typedef struct {
 	uint16_t n;			// the line's bytes so far (counts past PKT_BT_LINE_KEEP)
 	uint16_t payload;		// tunnel bytes still to come (0: lines)
 	char chan[3];			// the tunnel's channel, as the last +DATA had it ("00")
+	bool started;			// io->start done (once)
 	bool present;			// a line came since the supply went on
 	bool connected;
 	bool send_wait;			// a send waits for its OK

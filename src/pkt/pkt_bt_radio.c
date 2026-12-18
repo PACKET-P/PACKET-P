@@ -8,6 +8,9 @@
 #include "aprs/aprs.h"
 #include "aprs/aprs_host.h"
 #include "settings/settings.h"
+#if CONFIG_NET_TCP
+#include "net/net.h"
+#endif
 
 static pkt_bt_t bt;
 static bool inited;
@@ -24,6 +27,11 @@ void pkt_bt_kiss_end(void)
 
 size_t pkt_bt_frame_take(uint8_t *out, size_t max)
 {
+#if CONFIG_NET_TCP
+	if (net_tnc_taken()) {
+		return 0;	// KISS over TCP or APRS-IS has the output (core/net); the central waits
+	}
+#endif
 	return aprs_host_frame_take(out, max);
 }
 
@@ -44,6 +52,11 @@ void pkt_bt_service(uint32_t now_ms)
 bool pkt_bt_service_taken(void)
 {
 	return pkt_bt_taken(&bt);
+}
+
+bool pkt_bt_service_present(void)
+{
+	return bt.state != PKT_BT_ABSENT;
 }
 
 void pkt_bt_view(dl_text_t *t)

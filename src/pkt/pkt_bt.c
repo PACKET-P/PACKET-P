@@ -233,7 +233,6 @@ static void go(pkt_bt_t *b, pkt_bt_state_t st, uint32_t now_ms)
 
 void pkt_bt_poll(pkt_bt_t *b, bool want, uint32_t now_ms)
 {
-	static bool started;
 	uint8_t buf[64];
 	size_t n;
 
@@ -249,9 +248,12 @@ void pkt_bt_poll(pkt_bt_t *b, bool want, uint32_t now_ms)
 		return;
 	}
 	if (b->state == PKT_BT_OFF) {
-		if (!started) {
+		if (!b->started) {
 			b->io->start();
-			started = true;
+			b->started = true;
+		}
+		while (b->io->read(buf, sizeof(buf)) > 0) {
+			// what came before the supply went off: not this module start's
 		}
 		b->present = false;
 		b->n = 0;
@@ -268,10 +270,12 @@ void pkt_bt_poll(pkt_bt_t *b, bool want, uint32_t now_ms)
 			go(b, PKT_BT_ON, now_ms);
 			send(b, "AT+VER?\r\n", 9);
 		} else if (now_ms - b->t >= PKT_BT_BOOT_MS) {
-			go(b, PKT_BT_PROBE, now_ms - PKT_BT_PROBE_MS);
+			go(b, PKT_BT_PROBE, now_ms - PKT_BT_PROBE_MS);	// the first probe at once
+			goto probe;
 		}
 		break;
 	case PKT_BT_PROBE:
+	probe:
 		if (b->present) {
 			go(b, PKT_BT_ON, now_ms);
 		} else if (now_ms - b->t >= PKT_BT_PROBE_MS) {

@@ -19,7 +19,7 @@ T = $(B)/tree
 
 .PHONY: test clean
 test: $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail \
-		$(B)/test_g3ruh $(B)/test_qpsk_channel $(B)/test_wps $(B)/test_wpschat $(B)/test_emoji $(B)/test_cterm
+		$(B)/test_g3ruh $(B)/test_qpsk_channel $(B)/test_wps $(B)/test_wpschat $(B)/test_emoji $(B)/test_cterm $(B)/test_bt
 	$(RUN) $(B)/test_qpsk_channel
 	$(RUN) $(B)/test_g3ruh
 	$(RUN) $(B)/test_link
@@ -28,6 +28,7 @@ test: $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term
 	$(RUN) $(B)/test_wps
 	$(RUN) $(B)/test_wpschat
 	$(RUN) $(B)/test_cterm
+	$(RUN) $(B)/test_bt
 	$(RUN) $(B)/test_emoji
 	$(RUN) $(B)/test_mode
 	$(RUN) $(B)/test_air
@@ -136,6 +137,11 @@ $(B)/test_wps: test_wps.c $(WPS_SRC) $(PKT_H) $(wildcard wps/fixtures/*.bin)
 $(B)/test_cterm: test_cterm.c ../src/pkt/pkt_cterm.c ../src/pkt/pkt_cterm.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_cterm.c ../src/pkt/pkt_cterm.c
+
+# KISS over Bluetooth (src/pkt/pkt_bt.c) on a fake module
+$(B)/test_bt: test_bt.c ../src/pkt/pkt_bt.c ../src/pkt/pkt_bt.h bt/config.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -DCONFIG_PKT_BT=1 -Ibt -I../src/pkt -o $@ test_bt.c ../src/pkt/pkt_bt.c
 
 # The chats on top of a session (src/pkt/pkt_wpschat.c), on the same fixtures
 $(B)/test_wpschat: test_wpschat.c ../src/pkt/pkt_wpschat.c ../src/pkt/pkt_wpschat.h ../src/pkt/pkt_emoji.c $(WPS_SRC) \
