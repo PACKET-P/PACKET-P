@@ -95,18 +95,20 @@ index 0000000..e443676
 +
 +INCLUDE common.ld
 diff --git a/boards/dm36/pins.h b/boards/dm36/pins.h
-index 6082449..42d69c9 100644
+index 6082449..b61967d 100644
 --- a/boards/dm36/pins.h
 +++ b/boards/dm36/pins.h
-@@ -27,6 +27,11 @@
+@@ -27,6 +27,13 @@
  #define SPK_SOURCE_FD6818        0
  #define BOARD_PATH_PIN_BY_MODE   1
  #define BOARD_AFSK_AMP_PER_LEVEL 55u // retain the DM-36 level with its mode-selected microphone path
 +// DM32-packet: AFSK and PCM packet modes drawn in the soft modulator's bias, as 9600CI is (2026-12-18, 438.800 against a
 +// DM-32): through the codec and the microphone path, and through the modem's own FM transmitter (hrc_afsk_modem_tx),
 +// they went out as a silent carrier with the programming cable in; the modem's 1750 Hz burst and the bias were heard.
-+// 64 Hz a step: level 50, 3.2 kHz peak
-+#define BOARD_AFSK_BIAS_HZ_PER_LEVEL 64u
++// 96 a step at the DM-32's bias calibration (c4_hz_x10): this DM-36's bias moves the carrier less. 1200A, 20 frames
++// against the DM-32 at 64 a step: level 40 12/20, 50 17/20, 65 20/20, 85 20/20 with no FCS errors; 96 puts level 50
++// between the last two
++#define BOARD_AFSK_BIAS_HZ_PER_LEVEL 96u
  #define BOARD_FM_AF_GATED        1
  
  // DMR key-up: the PA comes up from its own drive without a boost, from one drive write (hardware-dm36.md 8.3).
@@ -125,10 +127,10 @@ index 3a9f8d4..4ffd22e 100644
 +	.bw_data_wide = FD6818_BW_DATA_WIDE
  };
 diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
-index 26d7035..1095f06 100644
+index 26d7035..3798447 100644
 --- a/platform/hrc7000/air_softtx.c
 +++ b/platform/hrc7000/air_softtx.c
-@@ -75,12 +75,44 @@ static struct {
+@@ -75,12 +75,61 @@ static struct {
  	bool end_masked, end_ours;
  	// FM: the job's symbols, how many, and RF_MOD_BIAS as it was
  	bool fm;
@@ -142,38 +144,55 @@ index 26d7035..1095f06 100644
 +
 +// An FM PCM job (hrc_air_soft_fm_pcm_start): the source, its samples in hand, the two the tick interpolates between
 +#define PCM_K		409045u		// samples a clock tick, Q32: 8000 x 2^32 / 84 MHz
-+#define PCM_CHUNK	8u		// refilled in the tick: 64 held the bias about 160 us every 8 ms (bit errors at 1200 baud)
++// The samples wait in a ring the tick tops up one at a time (about 15 ticks a sample): refilled in bursts, 64 at a time
++// held the bias about 160 us every 8 ms, and 8 at a time up to 55 us every millisecond (phase glitches at 1200 baud,
++// and in QPSK)
++#define PCM_RING	32u
 +static struct {
 +	size_t (*gen)(int16_t *out, size_t max, int16_t amp);
 +	int16_t amp;
-+	int16_t buf[PCM_CHUNK];
-+	uint16_t n, i;
++	int16_t ring[PCM_RING];
++	uint16_t head, tail;		// head: the generator's; tail: the drawing's
 +	int32_t prev, cur;		// Hz of deviation
 +	int32_t steps_q16;		// bias steps per Hz, Q16
-+	bool ended;			// gen gave none: zeros from here
++	bool gen_done;			// gen gave none: no more samples come
++	bool ended;			// and the ring ran dry: zeros from here
 +	uint32_t end_idx;
++	uint32_t underruns;		// samples due with the ring empty before the end
 +} pcm;
++
++// One sample into the ring when there is room (the tick, or the start's prefill)
++static HRC_RAMFUNC void pcm_fill1(void)
++{
++	if (pcm.gen_done || (uint16_t)(pcm.head - pcm.tail) >= PCM_RING) {
++		return;
++	}
++	int16_t x;
++	if (pcm.gen(&x, 1, pcm.amp) == 0) {
++		pcm.gen_done = true;
++		return;
++	}
++	pcm.ring[pcm.head % PCM_RING] = x;
++	pcm.head++;
++}
 +
 +static HRC_RAMFUNC int32_t pcm_next(void)
 +{
-+	if (pcm.i >= pcm.n) {
-+		if (pcm.ended) {
-+			return 0;
-+		}
-+		pcm.n = (uint16_t)pcm.gen(pcm.buf, PCM_CHUNK, pcm.amp);
-+		pcm.i = 0;
-+		if (pcm.n == 0) {
++	if (pcm.tail == pcm.head) {
++		if (pcm.gen_done && !pcm.ended) {
 +			pcm.ended = true;
 +			pcm.end_idx = s.idx;
-+			return 0;
++		} else if (!pcm.ended) {
++			pcm.underruns++;
 +		}
++		return 0;
 +	}
-+	return pcm.buf[pcm.i++];
++	return pcm.ring[pcm.tail++ % PCM_RING];
 +}
  static void (*fm_done)(void);	// hrc_air_soft_fm_done: called from the tick at an FM transmission's own end
  
  #if CONFIG_PKT_BENCH
-@@ -161,6 +193,34 @@ static HRC_RAMFUNC void tick(void)
+@@ -161,6 +210,36 @@ static HRC_RAMFUNC void tick(void)
  	}
  #endif
  	s.c_last = c0;
@@ -186,6 +205,8 @@ index 26d7035..1095f06 100644
 +			pcm.prev = pcm.cur;
 +			pcm.cur = pcm_next();
 +		}
++		pcm_fill1();
++		s.underruns = pcm.underruns;
 +		uint32_t fr = (uint32_t)(pp >> 16) & 0xFFFFu;
 +		int32_t hz = pcm.prev + (int32_t)(((int64_t)(pcm.cur - pcm.prev) * fr) >> 16);
 +		int32_t b = s.c + ((hz * pcm.steps_q16 + (1 << 15)) >> 16);
@@ -208,7 +229,7 @@ index 26d7035..1095f06 100644
  	uint64_t pos = (uint64_t)(c0 - s.t0) * s.sym_k;	// symbols since the start, Q32
  	uint32_t sym = (uint32_t)(pos >> 32);
  	for (int n = 0; s.idx < sym && n < 8; n++) {	// one a tick, more after a lost tick
-@@ -324,9 +384,44 @@ static HRC_RAMFUNC void fm_end(void)
+@@ -324,9 +403,47 @@ static HRC_RAMFUNC void fm_end(void)
  	REG32(MOD_BIAS) = s.mod_bias;
  	s.t_end = hrc_cycles();
  	s.fm = false;
@@ -226,6 +247,9 @@ index 26d7035..1095f06 100644
 +	pcm.gen = gen;
 +	pcm.amp = amp;
 +	pcm.steps_q16 = (int32_t)((10u << 16) / hz_x10);	// a Hz is a tenth of hz_x10's steps
++	for (unsigned k = 0; k < PCM_RING; k++) {
++		pcm_fill1();	// the ring full before the first tick
++	}
 +	s.shift = shift;
 +	s.hz_x10 = hz_x10;
 +	s.base = REG32(SIG_CENTER);
@@ -254,7 +278,7 @@ index 26d7035..1095f06 100644
  			   uint8_t shift, uint16_t hz_x10)
  {
 diff --git a/platform/hrc7000/air_softtx.h b/platform/hrc7000/air_softtx.h
-index 6acf110..eca1b44 100644
+index 6acf110..900bd62 100644
 --- a/platform/hrc7000/air_softtx.h
 +++ b/platform/hrc7000/air_softtx.h
 @@ -6,6 +6,7 @@
@@ -270,7 +294,7 @@ index 6acf110..eca1b44 100644
  bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100,
  			   uint8_t shift, uint16_t hz_x10);
 +// The same way for audio (DM32-packet's AFSK and PCM jobs on a board with hrc_afsk_board_t.bias_hz_per_level): gen
-+// gives 8 kHz samples in Hz of deviation (it is called from the timer interrupt, 8 at a time; 0 at the end), each
++// gives 8 kHz samples in Hz of deviation (it is called from the timer interrupt, one at a time; 0 at the end), each
 +// interpolated over the ticks it spans. Ends by itself after the last sample
 +bool hrc_air_soft_fm_pcm_start(size_t (*gen)(int16_t *out, size_t max, int16_t amp), int16_t amp, uint8_t shift,
 +			       uint16_t hz_x10);
