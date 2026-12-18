@@ -1,3 +1,248 @@
+diff --git a/boards/dm36/bt_dm36.c b/boards/dm36/bt_dm36.c
+new file mode 100644
+index 0000000..f2b37bb
+--- /dev/null
++++ b/boards/dm36/bt_dm36.c
+@@ -0,0 +1,42 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The PACKET/P Authors
++// DM-36 Bluetooth module for KISS over Bluetooth (DM32-packet, CONFIG_PKT_BT, core/pkt/pkt_bt.c): UART3 on PTA13 (RXD)
++// / PTA14 (TXD) at 115200 8N1, the supply on PIN_BT_ENABLE (PTB16, high on), held off by board init. Found in the stock
++// firmware NRFB.01.020 (its UART3 set-up clears IO_DIPLEX0's uart3 selects; its receive handler takes the module's
++// '+' / OK lines) and measured on a DM-36 (2026-12-18: +READY at supply on, "+VER:ET25_BFDZ"). The UART is
++// platform/hrc7000/link_uart.c's: receive by interrupt into a ring, transmit through the FIFO
++#include "config.h"
++#if CONFIG_PKT_BT	// the whole file
++#include "platform.h"
++#include "pins.h"
++#include "pkt/pkt_bt_radio.h"
++
++#define BT_BAUD			115200u
++// IO_DIPLEX0 uart3_rxd_sel (bits 14:13) and uart3_txd_sel (16:15): 0 puts UART3 on its pins (HR_C7000 user guide
++// 4.4.4.4); the board's init leaves them GPIO
++#define DIPLEX0_UART3_SEL	(0xFu << 13)
++
++static void bt_start(void)
++{
++	IO_DIPLEX0 &= ~DIPLEX0_UART3_SEL;
++	hrc_link_uart_init(UART3_BASE, IRQ_UART3, BT_BAUD);
++}
++
++static void bt_supply(bool on)
++{
++	hrc_pin_out(PIN_BT_ENABLE, on);
++}
++
++static size_t bt_read(uint8_t *buf, size_t max)
++{
++	return hrc_link_uart_read(buf, max);
++}
++
++static size_t bt_write(const uint8_t *buf, size_t len)
++{
++	return hrc_link_uart_write(buf, len);
++}
++
++const pkt_bt_io_t pkt_bt_board_io = { bt_start, bt_supply, bt_read, bt_write };
++
++#endif	// CONFIG_PKT_BT
+diff --git a/config/features.mk b/config/features.mk
+index 3a13b7d..0d07f84 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -322,6 +322,9 @@ CONFIG_PKT_WPS ?= n
+ # The serial chat client (DM32-packet, docs/WHATSPAC-PLAN.md, src/pkt/pkt_cterm.c, core/ui/ui_chatterm.c): WhatsPac and
+ # APRS Chat from a terminal program on the USB serial port (CHAT at the TNC prompt). Needs PKT (the serial terminal)
+ CONFIG_PKT_CHAT_TERM ?= n
++# KISS over Bluetooth (DM32-packet, src/pkt/pkt_bt.c, docs/BLUETOOTH.md): the board's Bluetooth module carries the KISS TNC
++# to a phone or computer. Needs PKT and a board with the module wired for it (pkt_bt_board_io: the DM-36)
++CONFIG_PKT_BT ?= n
+ # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
+ # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
+ # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
+@@ -413,7 +416,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_WPS PKT_CHAT_TERM PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP PKT_FAST PKT_WPS_SCRATCH SCREEN_STREAM APRS_REGION_EU GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
++	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_WPS PKT_CHAT_TERM PKT_BT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP PKT_FAST PKT_WPS_SCRATCH SCREEN_STREAM APRS_REGION_EU GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+@@ -512,6 +515,7 @@ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,AIR),,x)),$(er
+ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,SUBTONE),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_SUBTONE=y (the standard tone and code lists, core/radio/tones.c)))
+ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_CHAT_TERM),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_CHAT_TERM=y needs CONFIG_PKT=y))
++$(if $(and $(call feature_on,PKT_BT),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BT=y needs CONFIG_PKT=y))
+ $(if $(and $(call feature_on,PKT_WPS),$(if $(and $(call feature_on,PKT),$(call feature_on,CLOCK)),,x)),$(error CONFIG_PKT_WPS=y needs CONFIG_PKT=y and CONFIG_CLOCK=y))
+ $(if $(and $(call feature_on,PKT_WPS_SCRATCH),$(if $(and $(call feature_on,PKT_WPS),$(call feature_on,STUB_ENTRY)),,x)),$(error CONFIG_PKT_WPS_SCRATCH=y needs CONFIG_PKT_WPS=y and CONFIG_STUB_ENTRY=y))
+ $(if $(and $(call feature_on,PKT_DIAG),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_DIAG=y needs CONFIG_PKT=y))
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index a76118f..5ef8d94 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -193,6 +193,9 @@ void aprs_kiss_hold(bool on);
+ // frame, a restart or a change to USB serial
+ void aprs_kiss_session(bool on);
+ bool aprs_kiss_session_on(void);
++// A Bluetooth central is connected as a KISS host (CONFIG_PKT_BT, core/pkt/pkt_bt.c): KISS live while it is, whatever
++// the setting, and the serial terminal's hold doesn't keep its frames from it
++void aprs_kiss_bt(bool on);
+ // Its monitor: frames heard on the PACKET channel, a TNC2-style line each ("SRC>DST,DIGI*: text" or "<I R1 S2>")
+ void aprs_mon(bool on);
+ bool aprs_mon_on(void);
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 7809c22..5ec92cd 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -508,8 +508,8 @@ static void ring_skip(size_t n)
+ static void host_emit(uint8_t type, const uint8_t *data, size_t n)
+ {
+ #if CONFIG_PKT
+-	if (aprs_s.kiss_held) {
+-		return;		// the serial terminal has the port
++	if (aprs_s.kiss_held && !aprs_s.kiss_bt) {
++		return;		// the serial terminal has the port (a Bluetooth central takes the frames instead)
+ 	}
+ #endif
+ 	if (!APRS_KISS_LIVE()) {
+@@ -974,7 +974,7 @@ static void l2_me(void)
+ 	aprs_s.l2.k = aprs_s.cfg.pkt_maxframe;
+ 	aprs_s.l2.paclen = aprs_s.cfg.pkt_paclen;
+ 	// Incoming links when asked for, and not while a host's KISS is the TNC (it may answer to the same call)
+-	aprs_s.l2.accept = aprs_s.l2_accept && (!APRS_KISS_LIVE() || aprs_s.kiss_held);
++	aprs_s.l2.accept = aprs_s.l2_accept && (!APRS_KISS_LIVE() || (aprs_s.kiss_held && !aprs_s.kiss_bt));
+ }
+ 
+ // A frame for the radio's own link: one for its address while the link is up or incoming links are taken
+@@ -1202,6 +1202,14 @@ bool aprs_kiss_session_on(void)
+ 	return aprs_s.kiss_session;
+ }
+ 
++void aprs_kiss_bt(bool on)
++{
++	LOCK();
++	aprs_s.kiss_bt = on;
++	l2_me();
++	UNLOCK();
++}
++
+ void aprs_kiss_hold(bool on)
+ {
+ 	LOCK();
+diff --git a/core/aprs/aprs_host.h b/core/aprs/aprs_host.h
+index b21a409..2d6bd15 100644
+--- a/core/aprs/aprs_host.h
++++ b/core/aprs/aprs_host.h
+@@ -34,13 +34,14 @@ size_t aprs_host_chat_input(uint8_t *out, size_t max);	// what was typed (UI tas
+ size_t aprs_host_chat_write(const char *s, size_t n);	// the client's text: what fitted (UI task)
+ size_t aprs_host_chat_room(void);
+ #endif
+-// One decoded KISS frame (type byte first) from any transport: the serial / UDP port, or KISS over TCP (core/net)
++// One decoded KISS frame (type byte first) from any transport: the serial / UDP port, KISS over TCP (core/net) or over
++// Bluetooth (core/pkt/pkt_bt.c)
+ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms);
+ 
+ // KISS byte streams share one decoder (host task only). The source in the middle of a frame owns it; another
+ // source's bytes are dropped meanwhile, and a source that takes it over starts at its next FEND, so no frame is
+ // passed on in part. An owner silent for APRS_KISS_STALE_MS loses it
+-typedef enum { APRS_KISS_SERIAL, APRS_KISS_TCP } aprs_kiss_src_t;
++typedef enum { APRS_KISS_SERIAL, APRS_KISS_TCP, APRS_KISS_BT } aprs_kiss_src_t;	// BT: KISS over Bluetooth (CONFIG_PKT_BT)
+ #define APRS_KISS_STALE_MS	1000u
+ // Returns the frames passed on
+ size_t aprs_host_kiss_bytes(aprs_kiss_src_t src, const uint8_t *buf, size_t len, uint32_t now_ms);
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index e290605..e2fccc4 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -122,6 +122,7 @@ typedef struct {
+ 	// KISS ON typed at the serial terminal with USB serial on Terminal: KISS for this session only (RAM: the setting
+ 	// stays Terminal); Ctrl-C or KISS's return frame ends it
+ 	bool kiss_session;
++	bool kiss_bt;	// a Bluetooth central is the KISS host (aprs_kiss_bt)
+ 	uint32_t rxs_opens, rxs_fails, rxs_gap_last, rxs_gap_max;
+ 	uint32_t csma[6];	// aprs_pkt_csma_note: held, opened, FM, keyups, DCD age at the last / closest keyup
+ 	uint32_t dec[5];	// syncs, bad headers, frames, bad frames, symbols fixed (accumulated over sessions)
+@@ -241,9 +242,9 @@ static inline bool aprs_ax25_can_send(void) { return false; }
+ static inline void aprs_ax25_view(aprs_view_t *v) { (void)v; }
+ #endif
+ 
+-// KISS on the serial port now: the setting, or a terminal's KISS ON session
++// KISS on the serial port now: the setting, or a terminal's KISS ON session; or a Bluetooth central (CONFIG_PKT_BT)
+ #if CONFIG_PKT
+-#define APRS_KISS_LIVE()	(aprs_s.cfg.kiss || aprs_s.kiss_session)
++#define APRS_KISS_LIVE()	(aprs_s.cfg.kiss || aprs_s.kiss_session || aprs_s.kiss_bt)
+ #else
+ #define APRS_KISS_LIVE()	(aprs_s.cfg.kiss)
+ #endif
+diff --git a/core/config.h b/core/config.h
+index 8fbc339..41e40b7 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -371,6 +371,14 @@
+ #if CONFIG_PKT_WPS && !(CONFIG_PKT && CONFIG_CLOCK)
+ #error "CONFIG_PKT_WPS needs CONFIG_PKT and CONFIG_CLOCK"
+ #endif
++// KISS over Bluetooth: the board's Bluetooth module carries the KISS TNC (core/pkt/pkt_bt.c; needs PKT and a board
++// module, pkt_bt_board_io)
++#ifndef CONFIG_PKT_BT
++#define CONFIG_PKT_BT			0
++#endif
++#if CONFIG_PKT_BT && !CONFIG_PKT
++#error "CONFIG_PKT_BT needs CONFIG_PKT"
++#endif
+ // The serial chat client: WhatsPac and APRS Chat from a terminal program (core/ui/ui_chatterm.c; needs PKT)
+ #ifndef CONFIG_PKT_CHAT_TERM
+ #define CONFIG_PKT_CHAT_TERM		0
+diff --git a/core/debuglink/debuglink_view.c b/core/debuglink/debuglink_view.c
+index cf50816..45b2880 100644
+--- a/core/debuglink/debuglink_view.c
++++ b/core/debuglink/debuglink_view.c
+@@ -54,6 +54,9 @@
+ #include "net/ppp.h"
+ #endif
+ #endif
++#if CONFIG_PKT_BT
++#include "pkt/pkt_bt_radio.h"
++#endif
+ 
+ static const char *state_key(uint8_t s)
+ {
+@@ -850,6 +853,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
+ 		break;
+ 	case DL_VIEW_PKT_DIAG:
+ 		debuglink_view_aprs(3, t);
++#if CONFIG_PKT_BT
++		pkt_bt_view(t);		// KISS over Bluetooth: the module, the link, the frames (bt.*)
++#endif
+ 		break;
+ 	case DL_VIEW_NXDN:
+ 		debuglink_view_nxdn(v, t);
+diff --git a/core/hostlink/hostlink.c b/core/hostlink/hostlink.c
+index 5300c94..b477e48 100644
+--- a/core/hostlink/hostlink.c
++++ b/core/hostlink/hostlink.c
+@@ -46,6 +46,9 @@
+ #endif
+ #include "debuglink/dlog.h"
+ #include "settings/settings.h"
++#if CONFIG_PKT_BT
++#include "pkt/pkt_bt_radio.h"
++#endif
+ #include "app/watchdog.h"
+ #include "FreeRTOS.h"
+ #include "task.h"
+@@ -851,6 +854,10 @@ static void hostlink_task(void *arg)
+ 		bool tnc_out = !net_tnc_taken();	// else KISS over TCP or APRS-IS takes it (core/net)
+ #else
+ 		bool tnc_out = true;
++#endif
++#if CONFIG_PKT_BT
++		pkt_bt_service(now);			// KISS over Bluetooth: the module's bytes, the link, frames to a central
++		tnc_out = tnc_out && !pkt_bt_service_taken();	// a connected central takes the TNC's output
+ #endif
+ 		if ((tnc != NULL) && tnc_out && ((mode == HOSTLINK_IDLE) || (mode == HOSTLINK_TNC))) {
+ 			size_t n;
 diff --git a/platform/hrc7000/mem_window.h b/platform/hrc7000/mem_window.h
 index b789714..0ca2479 100644
 --- a/platform/hrc7000/mem_window.h
