@@ -16,6 +16,53 @@ index 2123817..9e789b3 100644
 +LDSCRIPT := boards/$(BOARD)/memory_nocodec.ld
  MCU_DEFS += -DHRC_STUB_BASE=0x00056000u -DHRC_STUB_SIZE=0x00002000u
  endif
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+index 944b42d..526a470 100644
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -482,9 +482,15 @@ static uint8_t afsk_rx_regs(uint32_t *out, uint8_t max)
+ #ifndef BOARD_AFSK_AMP_PER_LEVEL
+ #define BOARD_AFSK_AMP_PER_LEVEL 9
+ #endif
++// DM32-packet: Hz of peak deviation per level step for tones and PCM drawn in the soft modulator's bias instead
++// (hrc_afsk_board_t.bias_hz_per_level); 0, the default, keeps them on the prompt FIFO
++#ifndef BOARD_AFSK_BIAS_HZ_PER_LEVEL
++#define BOARD_AFSK_BIAS_HZ_PER_LEVEL 0
++#endif
+ static const hrc_afsk_board_t afsk_board = {
+ 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = BOARD_AFSK_AMP_PER_LEVEL,
+ 	.c4_shift = 16, .c4_hz_x10 = 287,	// as the air interface's (air_softtx.c)
++	.bias_hz_per_level = BOARD_AFSK_BIAS_HZ_PER_LEVEL,
+ #if CONFIG_PKT_DIAG
+ 	.rx_regs = afsk_rx_regs,
+ #endif
+@@ -926,8 +932,18 @@ static bool tx_dtmf(char digit)
+ }
+ #endif
+ 
++// DM32-packet: the readings as they were before a tones, PCM or software modulator job keyed (afsk_tx). Each FD6818
++// read frame holds interrupts off for 150-190 us (rfbus.h), and three a poll stopped the software modulator's 125 kHz
++// tick that long every 25 ms: phase glitches that broke 1200 baud frames drawn in the bias (DM-36, 2026-12-18). A
++// receiver's readings say nothing while the radio transmits
++static radio_status_t held_st;
++
+ static void status(radio_status_t *st)
+ {
++	if (afsk_tx) {
++		*st = held_st;
++		return;
++	}
+ 	uint16_t r67 = fd6818_read(&fd, FD_REG_RSSI);
+ 	uint16_t r65 = fd6818_read(&fd, FD_REG_NOISE);
+ 	uint16_t r0c = fd6818_read(&fd, FD6818_REG_CSS_STATUS);
+@@ -943,6 +959,7 @@ static void status(radio_status_t *st)
+ #if CONFIG_SYNTH_LOCK
+ 	st->unlocked = fd.state == FD6818_STATE_RX && (r0c & FD6818_CSS_PLL_LOCK) == 0u;	// idle or TX: says nothing
+ #endif
++	held_st = *st;
+ }
+ 
+ // The speaker hears one of two sources (PTB15, checked on the radio): 1 = the FD6818's audio output directly (FM
 diff --git a/boards/dm36/memory_nocodec.ld b/boards/dm36/memory_nocodec.ld
 new file mode 100644
 index 0000000..e443676
@@ -47,3 +94,254 @@ index 0000000..e443676
 +REGION_ALIAS("MODEM_BSS", RAM);
 +
 +INCLUDE common.ld
+diff --git a/boards/dm36/pins.h b/boards/dm36/pins.h
+index 6082449..42d69c9 100644
+--- a/boards/dm36/pins.h
++++ b/boards/dm36/pins.h
+@@ -27,6 +27,11 @@
+ #define SPK_SOURCE_FD6818        0
+ #define BOARD_PATH_PIN_BY_MODE   1
+ #define BOARD_AFSK_AMP_PER_LEVEL 55u // retain the DM-36 level with its mode-selected microphone path
++// DM32-packet: AFSK and PCM packet modes drawn in the soft modulator's bias, as 9600CI is (2026-12-18, 438.800 against a
++// DM-32): through the codec and the microphone path, and through the modem's own FM transmitter (hrc_afsk_modem_tx),
++// they went out as a silent carrier with the programming cable in; the modem's 1750 Hz burst and the bias were heard.
++// 64 Hz a step: level 50, 3.2 kHz peak
++#define BOARD_AFSK_BIAS_HZ_PER_LEVEL 64u
+ #define BOARD_FM_AF_GATED        1
+ 
+ // DMR key-up: the PA comes up from its own drive without a boost, from one drive write (hardware-dm36.md 8.3).
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index 26d7035..1095f06 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -75,12 +75,44 @@ static struct {
+ 	bool end_masked, end_ours;
+ 	// FM: the job's symbols, how many, and RF_MOD_BIAS as it was
+ 	bool fm;
++	bool pcm;			// an FM job of 8 kHz samples (hrc_air_soft_fm_pcm_start), not symbols
+ 	const uint8_t *src;
+ 	uint16_t n;
+ 	uint32_t mod_bias;
+ } s = { .pulse = gauss, .mode = HAL_AIR_SOFT_FM };
+ 
+ static HRC_RAMFUNC void fm_end(void);
++
++// An FM PCM job (hrc_air_soft_fm_pcm_start): the source, its samples in hand, the two the tick interpolates between
++#define PCM_K		409045u		// samples a clock tick, Q32: 8000 x 2^32 / 84 MHz
++#define PCM_CHUNK	8u		// refilled in the tick: 64 held the bias about 160 us every 8 ms (bit errors at 1200 baud)
++static struct {
++	size_t (*gen)(int16_t *out, size_t max, int16_t amp);
++	int16_t amp;
++	int16_t buf[PCM_CHUNK];
++	uint16_t n, i;
++	int32_t prev, cur;		// Hz of deviation
++	int32_t steps_q16;		// bias steps per Hz, Q16
++	bool ended;			// gen gave none: zeros from here
++	uint32_t end_idx;
++} pcm;
++
++static HRC_RAMFUNC int32_t pcm_next(void)
++{
++	if (pcm.i >= pcm.n) {
++		if (pcm.ended) {
++			return 0;
++		}
++		pcm.n = (uint16_t)pcm.gen(pcm.buf, PCM_CHUNK, pcm.amp);
++		pcm.i = 0;
++		if (pcm.n == 0) {
++			pcm.ended = true;
++			pcm.end_idx = s.idx;
++			return 0;
++		}
++	}
++	return pcm.buf[pcm.i++];
++}
+ static void (*fm_done)(void);	// hrc_air_soft_fm_done: called from the tick at an FM transmission's own end
+ 
+ #if CONFIG_PKT_BENCH
+@@ -161,6 +193,34 @@ static HRC_RAMFUNC void tick(void)
+ 	}
+ #endif
+ 	s.c_last = c0;
++	if (s.pcm) {
++		// Samples since the start from the clock, as the symbols; each interpolated over the ticks it spans
++		uint64_t pp = (uint64_t)(c0 - s.t0) * PCM_K;
++		uint32_t si = (uint32_t)(pp >> 32);
++		for (int n = 0; s.idx < si && n < 8; n++) {
++			s.idx++;
++			pcm.prev = pcm.cur;
++			pcm.cur = pcm_next();
++		}
++		uint32_t fr = (uint32_t)(pp >> 16) & 0xFFFFu;
++		int32_t hz = pcm.prev + (int32_t)(((int64_t)(pcm.cur - pcm.prev) * fr) >> 16);
++		int32_t b = s.c + ((hz * pcm.steps_q16 + (1 << 15)) >> 16);
++		b = b < 0 ? 0 : b > 255 ? 255 : b;
++		REG32(SIG_CENTER) = (s.base & ~(0xFFu << s.shift)) | ((uint32_t)b << s.shift);
++		s.ticks++;
++		uint32_t d = hrc_cycles() - c0;
++		s.isr_sum += d;
++		if (d > s.isr_max) {
++			s.isr_max = d;
++		}
++		if (pcm.ended && s.idx >= pcm.end_idx + 2u) {
++			fm_end();
++			if (fm_done != NULL) {
++				fm_done();
++			}
++		}
++		return;
++	}
+ 	uint64_t pos = (uint64_t)(c0 - s.t0) * s.sym_k;	// symbols since the start, Q32
+ 	uint32_t sym = (uint32_t)(pos >> 32);
+ 	for (int n = 0; s.idx < sym && n < 8; n++) {	// one a tick, more after a lost tick
+@@ -324,9 +384,44 @@ static HRC_RAMFUNC void fm_end(void)
+ 	REG32(MOD_BIAS) = s.mod_bias;
+ 	s.t_end = hrc_cycles();
+ 	s.fm = false;
++	s.pcm = false;
+ 	s.running = false;
+ }
+ 
++bool hrc_air_soft_fm_pcm_start(size_t (*gen)(int16_t *out, size_t max, int16_t amp), int16_t amp, uint8_t shift,
++			       uint16_t hz_x10)
++{
++	if (s.mode != HAL_AIR_SOFT_FM || s.running || gen == NULL || hz_x10 == 0 || shift > 24 || (shift & 7u) != 0) {
++		return false;
++	}
++	memset(&pcm, 0, sizeof pcm);
++	pcm.gen = gen;
++	pcm.amp = amp;
++	pcm.steps_q16 = (int32_t)((10u << 16) / hz_x10);	// a Hz is a tenth of hz_x10's steps
++	s.shift = shift;
++	s.hz_x10 = hz_x10;
++	s.base = REG32(SIG_CENTER);
++	s.c = (int32_t)((s.base >> s.shift) & 0xFFu);
++	s.mod_bias = REG32(MOD_BIAS);
++	REG32(MOD_BIAS) = s.mod_bias & 0xFFFF0000u;	// the chip's own modulation and the microphone off, as for symbols
++	s.idx = 0;
++	s.ticks = s.isr_sum = s.isr_max = s.underruns = s.symbols = 0;
++	s.gap_max = s.end_age = 0;
++	s.kicks = 0;
++	s.t_begin = hrc_cycles();
++	s.t0 = s.t_begin;
++	s.fm = true;
++	s.pcm = true;
++	s.running = true;
++#if CONFIG_PKT_BENCH
++	prof_start();
++#endif
++	hrc_irq_register(IRQ_TIMER4, tick);
++	hrc_irq_enable(IRQ_TIMER4, true);
++	hrc_timer_periodic(TIMER_AFSK, TICK_US);
++	return true;
++}
++
+ bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100,
+ 			   uint8_t shift, uint16_t hz_x10)
+ {
+diff --git a/platform/hrc7000/air_softtx.h b/platform/hrc7000/air_softtx.h
+index 6acf110..eca1b44 100644
+--- a/platform/hrc7000/air_softtx.h
++++ b/platform/hrc7000/air_softtx.h
+@@ -6,6 +6,7 @@
+ 
+ #include <stdbool.h>
+ #include <stdint.h>
++#include <stddef.h>
+ #include "hal_system.h"
+ #include "modem/hrc7000/hrc7000_air.h"
+ 
+@@ -19,6 +20,11 @@ bool hrc_air_soft(uint8_t set, hal_air_soft_stats_t *st);
+ // sym_rate: 4800 or 9600 symbols/s. bt_x100: the Gaussian pulse, 60 (BT 0.6, C4FSK) or 50 (BT 0.5, GFSK 4800 and 9600)
+ bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100,
+ 			   uint8_t shift, uint16_t hz_x10);
++// The same way for audio (DM32-packet's AFSK and PCM jobs on a board with hrc_afsk_board_t.bias_hz_per_level): gen
++// gives 8 kHz samples in Hz of deviation (it is called from the timer interrupt, 8 at a time; 0 at the end), each
++// interpolated over the ticks it spans. Ends by itself after the last sample
++bool hrc_air_soft_fm_pcm_start(size_t (*gen)(int16_t *out, size_t max, int16_t amp), int16_t amp, uint8_t shift,
++			       uint16_t hz_x10);
+ bool hrc_air_soft_fm_busy(void);
+ // cb (NULL: none) called from the timer interrupt when an FM transmission ends by itself, as busy goes false (not after
+ // hrc_air_soft_fm_stop): hal_afsk_t.tx_done_cb through hrc_afsk.c
+diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
+index fd717dc..83ce017 100644
+--- a/platform/hrc7000/hrc_afsk.c
++++ b/platform/hrc7000/hrc_afsk.c
+@@ -143,11 +143,49 @@ static bool route(bool on)
+ 	return true;
+ }
+ 
++#if CONFIG_PKT && CONFIG_AIR
++// The tones as a PCM source, for the bias (bias_start)
++static size_t tones_gen(int16_t *out, size_t max, int16_t a)
++{
++	return afsk_mod(&mod, tones, nbits, a, out, max);
++}
++
++// DM32-packet: a tones or PCM job drawn in the software modulator's bias (hrc_afsk_board_t.bias_hz_per_level), the
++// transmitter keyed in FM and routed as for the FIFO (microphone muted, speaker PCM held off); c4 marks it as the
++// software modulator's job for busy and stop
++static bool bias_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_t level)
++{
++	hal_air_soft_stats_t st;
++	if (c4 || hooks->c4_hz_x10 == 0 || !hrc_air_soft(0xFFu, &st) || st.on != HAL_AIR_SOFT_FM || !route(true)) {
++		return false;
++	}
++	int32_t a = (int32_t)level * hooks->bias_hz_per_level;
++	if (!hrc_air_soft_fm_pcm_start(g, (int16_t)(a > 8000 ? 8000 : a), hooks->c4_shift, hooks->c4_hz_x10)) {
++		route(false);
++		return false;
++	}
++	c4 = true;
++	return true;
++}
++#endif
++
+ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
+ {
+ 	if (modem == NULL || busy || n == 0 || baud != AFSK_BAUD || mark != AFSK_MARK_HZ || space != AFSK_SPACE_HZ) {
+ 		return false;	// afsk_mod makes Bell 202 only
+ 	}
++#if CONFIG_PKT && CONFIG_AIR
++	if (hooks->bias_hz_per_level != 0) {
++		if (c4) {
++			return false;
++		}
++		tones = t;
++		nbits = n;
++		gen = NULL;
++		afsk_mod_init(&mod, 8000u);
++		return bias_start(tones_gen, level);
++	}
++#endif
+ 	if (!route(true)) {
+ 		return false;
+ 	}
+@@ -176,6 +214,12 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
+ 
+ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_t level, bool fl)
+ {
++#if CONFIG_AIR
++	if (modem != NULL && !busy && g != NULL && hooks->bias_hz_per_level != 0) {
++		(void)fl;	// the bias is flat already: no band-pass or pre-emphasis on the way
++		return bias_start(g, level);
++	}
++#endif
+ 	if (modem == NULL || busy || g == NULL || !route(true)) {
+ 		return false;
+ 	}
+diff --git a/platform/hrc7000/hrc_afsk.h b/platform/hrc7000/hrc_afsk.h
+index 1f19b56..49e981d 100644
+--- a/platform/hrc7000/hrc_afsk.h
++++ b/platform/hrc7000/hrc_afsk.h
+@@ -26,6 +26,10 @@ typedef struct {
+ 	// 0 = none
+ 	uint8_t c4_shift;
+ 	uint16_t c4_hz_x10;
++	// DM32-packet: the tones and PCM jobs drawn in that bias as well (hrc_air_soft_fm_pcm_start), not through the prompt
++	// FIFO and the board's audio path, at this many Hz of peak deviation per level step (level 50 nominal); 0 = the FIFO.
++	// For a board whose path from the codec to the modulator is lost (the DM-36 with its programming cable in)
++	uint16_t bias_hz_per_level;
+ 	// DM32-packet's receive diagnostics (CONFIG_PKT_DIAG; hal_afsk_t.rx_diag): the board's own receive settings (its RF
+ 	// chip's registers) into out, up to max, returning how many; after the HR_C7000's three. May be NULL
+ 	uint8_t (*rx_regs)(uint32_t *out, uint8_t max);
