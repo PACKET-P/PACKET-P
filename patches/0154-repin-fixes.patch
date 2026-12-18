@@ -57,3 +57,35 @@ index fe888a1..c5d21d9 100644
  	}
  	if (heard) {
  		pkt_led_ms = now_ms != 0 ? now_ms : 1u;
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index aa00b78..b917b1b 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -550,9 +550,9 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
+ #define SETTINGS_APRS2_TO_IS		0x10u	// our own beacons to APRS-IS through the host helper
+ #define SETTINGS_APRS2_DMR_GPS		0x20u	// our position in DMR voice calls (ETSI GPS Info LC, CONFIG_DMR_GPS)
+ #define SETTINGS_APRS2_MUTE		0x40u	// the speaker stays off on the APRS frequency (decoding goes on)
+-#if CONFIG_PKT
+-// DM32-packet: bit 7 is APRS mode, since before YSF_GPS took it upstream. A packet build has no YSF (config.h), so the
+-// YSF position bit is none: the position service neither reads nor writes bit 7
++#if !CONFIG_YSF
++// DM32-packet: bit 7 is APRS mode, since before YSF_GPS took it upstream. A packet build has no YSF (config.h), and
++// without YSF the YSF position bit is none: the position service neither reads nor writes bit 7
+ #define SETTINGS_APRS2_YSF_GPS		0x00u
+ #else
+ #define SETTINGS_APRS2_YSF_GPS		0x80u	// our position in YSF DN calls (CONFIG_YSF)
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 415f949..ff5bb09 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -3522,6 +3522,10 @@ static void hold_case(bool ungated)
+ 	chan.rx_hz = chan.tx_hz = APRS_HZ;
+ 	settings_init();
+ 	radio_sm_init(&sm, now);
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	c.mute = false;		// DM32-packet mutes the APRS frequency by default (patch 0074): this is the speaker's case
++	aprs_set_cfg(&c, now);
+ 	hw.noise_on_aprs = 30;	// a carrier on 144.390
+ 	run(200);
+ 	CHECK(spk_on && aprs_rx_listening());
