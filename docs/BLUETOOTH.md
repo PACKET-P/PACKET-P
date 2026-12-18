@@ -103,6 +103,24 @@ escaped, under the 999 the length allows); terminal text goes in sends of up to 
 family RadioFoundry drives on the AnyTone AT-D578UV (`AT+AGHF`, `AT+MICGAIN`, `AT+SPKGAIN`, `AT+CONN=`, `+PTTKEY`,
 `+PTTBATT`, `+HFREQ`); PACKET/P doesn't use them. The stock firmware's only `AT+ADATA=01` sends one CR.
 
+## The module's commands
+
+`AT+HELP?` lists them (2026-12-18; each line `+NAME.` with descriptions between, which the driver's line filter
+mostly drops): VER, URATE, SCAN, DISC, CONN, LESCAN, LEDISC, LENAME, DNAME, AGHF, AUDIO, SPKGAIN, MICGAIN, SPKEN,
+MICEN, PIN, AUTOCONN, Z, HELP, ADATA, DATA, TALK, HFDISCOVER, LANG, TONE, NSAGGRESS, NSSUPPRESS, PTTBATT, PTTNAME,
+UPGRADE, LASTNO, HFHANGUP, HFANSWER, HFMICGAIN, HFBVRA, HFVGSM, HFPLAY, HFSTOP, HFPAUSE, HFNEXT, HFPREV, HFFAST,
+HFREWIND, HFVOLUP. An unknown command answers `+ERR:7`. None sets a UUID, a service or a characteristic:
+`AT+UUID?`, `AT+SUUID?`, `AT+LEUUID?`, `AT+SERVICE?`, `AT+GATT?` and the like all gave `+ERR:7`. Not tried, as they
+may change the module for good: `URATE` (its baud rate), `Z` (perhaps a reset to defaults), `UPGRADE` (its firmware).
+
+### The BLE KISS API (aprs.fi, Mobilinkd)
+
+The open BLE KISS API ([hessu/aprs-specs BLE-KISS-API.md](https://github.com/hessu/aprs-specs/blob/master/BLE-KISS-API.md))
+has the TNC advertise service `00000001-ba2a-46c9-ae49-01b0961f68bb` (write `...0002`, notify `...0003`); aprs.fi on
+iOS finds TNCs by it. The ET25's services are fixed in its own firmware (`ffe1`, `d92cdaa6-...`, `ae00`) and no
+command changes them, so the DM-36 can't offer it: such apps won't list the radio. KISS over its `ffe1` service is
+the same KISS, so an app that takes a custom BLE serial service works.
+
 ## The code
 
 - `src/pkt/pkt_bt.c`: the module (start-up, probe, the scan), the peers, the sessions (KISS, terminal), the sends.
@@ -120,7 +138,8 @@ family RadioFoundry drives on the AnyTone AT-D578UV (`AT+AGHF`, `AT+MICGAIN`, `A
 
 ## Not done
 
-- A phone app: BLE serial apps (service `ffe1`) and SPP apps should both find it.
+- A phone app: BLE serial apps (service `ffe1`) and SPP apps should both find it. Apps that look only for the BLE
+  KISS API's service (aprs.fi on iOS) won't (above).
 - SPP from Windows past its first seconds (above).
 - A connection indicator on the screen.
 - The module's names: `AT+LENAME=` / `AT+DNAME=` would rename it (perhaps for good, in the module's own flash); not
