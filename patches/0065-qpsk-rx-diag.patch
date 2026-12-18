@@ -39,7 +39,7 @@ index 98b51d7..944b42d 100644
  #endif
  
 diff --git a/config/features.mk b/config/features.mk
-index b6c0374..01c404c 100644
+index e79eb61..a1ad92d 100644
 --- a/config/features.mk
 +++ b/config/features.mk
 @@ -350,6 +350,11 @@ endif
@@ -63,7 +63,7 @@ index b6c0374..01c404c 100644
  
  # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
  # first). Empty when it names none, which counts as a narrow panel
-@@ -473,6 +478,7 @@ $(if $(and $(call feature_on,APRS_RX),,x)),$(error CONFIG_APRS_CHAT=y feature_on
+@@ -474,6 +479,7 @@ $(if $(and $(call feature_on,APRS_CHAT),$(if $(call feature_on,APRS_RX),,x)),$(e
  $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_P25=y, CONFIG_NXDN=y or CONFIG_YSF=y (an air-framed mode)))
  $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,SUBTONE),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_SUBTONE=y (the standard tone and code lists, core/radio/tones.c)))
  $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))

@@ -1,5 +1,5 @@
 diff --git a/config/features.mk b/config/features.mk
-index ef2cf68..d5c5e11 100644
+index 639b22b..0b2759b 100644
 --- a/config/features.mk
 +++ b/config/features.mk
 @@ -378,6 +378,10 @@ CONFIG_PKT_RX_WIDE ?= y

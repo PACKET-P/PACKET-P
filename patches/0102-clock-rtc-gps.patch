@@ -27,7 +27,7 @@ index f4bf7c2..57d0415 100644
  	.system = &hrc_system,
  	.chip_reg = dm32_chip_reg,
 diff --git a/config/features.mk b/config/features.mk
-index 1304964..4950f1d 100644
+index 2037422..7d1f17e 100644
 --- a/config/features.mk
 +++ b/config/features.mk
 @@ -311,6 +311,9 @@ CONFIG_APRS_CHAT ?= n

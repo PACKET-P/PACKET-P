@@ -1,5 +1,5 @@
 diff --git a/config/features.mk b/config/features.mk
-index 01c404c..370ad69 100644
+index a1ad92d..7385c79 100644
 --- a/config/features.mk
 +++ b/config/features.mk
 @@ -362,6 +362,10 @@ CONFIG_PKT_GFSK_SOFT ?= n
@@ -22,7 +22,7 @@ index 01c404c..370ad69 100644
  
  # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
  # first). Empty when it names none, which counts as a narrow panel
-@@ -480,6 +484,7 @@ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,SUBTONE),,x)),
+@@ -481,6 +485,7 @@ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,SUBTONE),,x)),
  $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
  $(if $(and $(call feature_on,PKT_DIAG),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_DIAG=y needs CONFIG_PKT=y))
  $(if $(and $(call feature_on,PKT_GFSK_SOFT),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_GFSK_SOFT=y needs CONFIG_PKT=y))

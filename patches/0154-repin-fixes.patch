@@ -1,0 +1,59 @@
+diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
+index 1571db8..d1276d4 100644
+--- a/core/debuglink/debuglink_chipreg.c
++++ b/core/debuglink/debuglink_chipreg.c
+@@ -132,6 +132,9 @@ static size_t mem(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+ 		dlog("debuglink: pin %u action %u", req[2], req[3]);
+ 	}
+ 	return n;
++}
++#endif
++
+ #if CONFIG_PKT
+ static void put32(uint8_t *p, uint32_t v)
+ {
+diff --git a/core/debuglink/debuglink_view.c b/core/debuglink/debuglink_view.c
+index 557e948..cf50816 100644
+--- a/core/debuglink/debuglink_view.c
++++ b/core/debuglink/debuglink_view.c
+@@ -75,9 +75,9 @@ static const char *deny_key(uint8_t d)
+ 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
+ 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
+ 					     "data_encrypted", "modem_fault", "modem_version", "no_pa_cal",
+-					     "unlocked", "no_callsign", "digi", "chat" };
++					     "unlocked", "no_callsign", "digi", "aprs" };
+ 	// A reason added to tx_deny_t (radio.h) needs its name here, at its place: a merge of two new ones keeps both
+-	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_CHAT + 1, "a name for each tx_deny_t");
++	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_APRS + 1, "a name for each tx_deny_t");
+ 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
+ }
+ 
+diff --git a/core/dmr/ambe/ambeVoice.c b/core/dmr/ambe/ambeVoice.c
+index 6ff549c..f24de55 100644
+--- a/core/dmr/ambe/ambeVoice.c
++++ b/core/dmr/ambe/ambeVoice.c
+@@ -829,6 +829,11 @@ void ambeVoiceStop(void)
+ {
+ }
+ 
++void ambeVoiceSetSpkGainQ8(uint16_t q8)
++{
++	(void)q8;
++}
++
+ void ambeVoiceStart(void)
+ {
+ }
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index fe888a1..c5d21d9 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -6847,7 +6847,7 @@ static void pkt_led_poll(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
+ 	}
+ 	bool heard = false;
+ 	if (sm->aprs_phase == APRS_RF_LISTEN) {
+-		heard = st->noise < radio_sm_squelch_open_below(sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT);
++		heard = st->noise < radio_squelch_open_below(sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT);
+ 	}
+ 	if (heard) {
+ 		pkt_led_ms = now_ms != 0 ? now_ms : 1u;

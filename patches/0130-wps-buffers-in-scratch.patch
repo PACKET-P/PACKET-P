@@ -1,5 +1,5 @@
 diff --git a/config/features.mk b/config/features.mk
-index 376bf4a..7e608e3 100644
+index ce93d77..3a13b7d 100644
 --- a/config/features.mk
 +++ b/config/features.mk
 @@ -384,6 +384,10 @@ CONFIG_PKT_C4_TAP ?= n
@@ -22,7 +22,7 @@ index 376bf4a..7e608e3 100644
  
  # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
  # first). Empty when it names none, which counts as a narrow panel
-@@ -508,6 +512,7 @@ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,SUBTONE),,x)),
+@@ -509,6 +513,7 @@ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,SUBTONE),,x)),
  $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
  $(if $(and $(call feature_on,PKT_CHAT_TERM),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_CHAT_TERM=y needs CONFIG_PKT=y))
  $(if $(and $(call feature_on,PKT_WPS),$(if $(and $(call feature_on,PKT),$(call feature_on,CLOCK)),,x)),$(error CONFIG_PKT_WPS=y needs CONFIG_PKT=y and CONFIG_CLOCK=y))

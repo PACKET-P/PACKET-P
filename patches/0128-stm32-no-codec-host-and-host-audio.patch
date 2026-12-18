@@ -59,7 +59,7 @@ index 7884f1f..1835033 100644
  	.audio_tap = &uvf_audio_tap,
  #endif
 diff --git a/config/features.mk b/config/features.mk
-index d5c5e11..376bf4a 100644
+index 0b2759b..ce93d77 100644
 --- a/config/features.mk
 +++ b/config/features.mk
 @@ -19,8 +19,10 @@ CONFIG_FM ?= y

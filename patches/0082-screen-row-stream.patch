@@ -1,5 +1,5 @@
 diff --git a/config/features.mk b/config/features.mk
-index 232bad2..2e0ae74 100644
+index d4acd22..031c1f7 100644
 --- a/config/features.mk
 +++ b/config/features.mk
 @@ -372,6 +372,9 @@ CONFIG_PKT_C4_TAP ?= n
@@ -21,7 +21,7 @@ index 232bad2..2e0ae74 100644
  
  # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
  # first). Empty when it names none, which counts as a narrow panel
-@@ -493,6 +496,7 @@ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,CODEC_HOST),,x)),
+@@ -494,6 +497,7 @@ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,CODEC_HOST),,x)),
  $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_NXDN=y needs CONFIG_CODEC_HOST=y (its voice is the DMR vocoder's)))
  $(if $(and $(call feature_on,PKT_GFSK_SOFT),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_GFSK_SOFT=y needs CONFIG_PKT=y))
  $(if $(and $(call feature_on,PKT_C4_TAP),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_C4_TAP=y needs CONFIG_PKT=y))
