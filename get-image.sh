@@ -4,12 +4,12 @@
 # Download the image ./build.sh made from the docker host (the packetp-out volume) to build/: rfoundry_dm32_packet.bin,
 # .elf (symbols, for crash records) and .map, and build.txt (its build log). ./flash.sh flashes it from there.
 # docs/BUILDING.md step 4. tools/get-github-image.sh fetches one GitHub built instead (CI's, or a release).
-#   ./get-image.sh [dm32|mduv380]
+#   ./get-image.sh [dm32|dm36|mduv380]
 set -eu
 cd "$(dirname "$0")"
-[ $# -le 1 ] || { echo "usage: ./get-image.sh [dm32|mduv380]" >&2; exit 2; }
+[ $# -le 1 ] || { echo "usage: ./get-image.sh [dm32|dm36|mduv380]" >&2; exit 2; }
 B=${1:-dm32}
-case $B in dm32 | mduv380) ;; *) echo "get-image: $B: dm32 or mduv380" >&2; exit 2 ;; esac
+case $B in dm32 | dm36 | mduv380) ;; *) echo "get-image: $B: dm32, dm36 or mduv380" >&2; exit 2 ;; esac
 shift $#
 I=build/rfoundry_${B}_packet
 F="$I.bin $I.elf $I.map build/build.txt"

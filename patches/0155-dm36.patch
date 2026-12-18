@@ -1,0 +1,49 @@
+diff --git a/boards/dm32/config.mk b/boards/dm32/config.mk
+index 2123817..9e789b3 100644
+--- a/boards/dm32/config.mk
++++ b/boards/dm32/config.mk
+@@ -55,10 +55,11 @@ MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
+ # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
+ BOARD_SYNTH_LOCK := y
+ 
+-# Without the codec host (CONFIG_CODEC_HOST=n, DM32-packet) the codec's RAM window is the image's: memory_nocodec.ld runs
++# Without the codec host (CONFIG_CODEC_HOST=n, DM32-packet) the codec's RAM window is the image's: the board's own
++# memory_nocodec.ld (the DM-36 includes this file) runs
+ # RAM to 0x56000 (75,264 B more) and the runtime stub's load span takes the top 8 KB, 0x56000..0x58000 (the universal
+ # stub is 7,784 B and runs at 0x30000; stubtool loads it where stub_region says)
+ ifeq ($(CONFIG_CODEC_HOST),n)
+-LDSCRIPT := boards/dm32/memory_nocodec.ld
++LDSCRIPT := boards/$(BOARD)/memory_nocodec.ld
+ MCU_DEFS += -DHRC_STUB_BASE=0x00056000u -DHRC_STUB_SIZE=0x00002000u
+ endif
+diff --git a/boards/dm36/memory_nocodec.ld b/boards/dm36/memory_nocodec.ld
+new file mode 100644
+index 0000000..e443676
+--- /dev/null
++++ b/boards/dm36/memory_nocodec.ld
+@@ -0,0 +1,25 @@
++/* SPDX-License-Identifier: MIT */
++/* Copyright (c) 2026 The RadioFoundry Authors */
++/* Baofeng DM-36 without the codec host (CONFIG_CODEC_HOST=n, DM32-packet): memory.ld with the codec's RAM window given
++ * to the image, as the DM-32's memory_nocodec.ld. RAM runs to __nocodec_ram_end (0x56000); the top 8 KB,
++ * 0x56000..0x58000, is the runtime stub's load span (HRC_STUB_BASE, boards/dm32/config.mk) and DM32-packet's capture
++ * scratch (system.c). The codec symbols keep memory.ld's values (tools/boards.py wants every script's equal); nothing
++ * loads the codec. The cold state stays in main RAM, as memory.ld keeps it until the modem SRAM is checked on this
++ * radio. APP_BASE is 0x0300C000; the 48 KiB stock bootloader stays outside FLASH. */
++__codec_slot = 0x030E8000;
++__codec_slot_end = 0x03100000;
++__codec_run_lo = 0x00043A00;
++__codec_run_hi = 0x00058000;
++__codec_tab_lo = 0x18000E48;
++__codec_tab_hi = 0x18003F04;
++__nocodec_ram_end = 0x00056000;
++
++MEMORY
++{
++	FLASH  (rx)  : ORIGIN = __app_start, LENGTH = __codec_slot - __app_start
++	RAM    (rwx) : ORIGIN = 0x00010000, LENGTH = __nocodec_ram_end - 0x00010000	/* up to the stub's load span */
++}
++
++REGION_ALIAS("MODEM_BSS", RAM);
++
++INCLUDE common.ld
