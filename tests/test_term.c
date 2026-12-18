@@ -199,6 +199,29 @@ int main(void)
 	outn = 0;
 	pkt_term_command(&t, "disp");
 	CHECK(strstr(outbuf, "MYCALL G0ABC-7\r\n") != NULL && strstr(outbuf, "cmd:") == NULL, "DISPLAY, no prompt");
+	{
+		// ECHO: on as init leaves it; OFF for an app that shows its own lines (no characters or rubouts sent back,
+		// the line's end and the replies still are)
+		pkt_term_t te;
+		pkt_term_init(&te, &ops, NULL);
+		type(&te, "\x03");
+		outn = 0;
+		type(&te, "echo\r");
+		CHECK(strstr(outbuf, "echo\r\nECHO ON\r\ncmd:") != NULL, "ECHO: on ('%s')", outbuf);
+		type(&te, "echo off\r");
+		outn = 0;
+		type(&te, "dix\bsp\r");
+		CHECK(strncmp(outbuf, "\r\nMYCALL G0ABC-7\r\n", 18) == 0, "ECHO OFF: the line's end, then DISPLAY ('%s')",
+		      outbuf);
+		CHECK(strchr(outbuf, '\b') == NULL && strstr(outbuf, "dix") == NULL, "ECHO OFF: nothing typed back");
+		outn = 0;
+		type(&te, "echo maybe\r");
+		CHECK(strstr(outbuf, "?ECHO ON|OFF\r\nECHO OFF\r\n") != NULL, "ECHO: a bad value ('%s')", outbuf);
+		type(&te, "echo on\r");
+		outn = 0;
+		type(&te, "x");
+		CHECK(strcmp(outbuf, "x") == 0, "ECHO ON: echo again ('%s')", outbuf);
+	}
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
 	return fails != 0;
 }
