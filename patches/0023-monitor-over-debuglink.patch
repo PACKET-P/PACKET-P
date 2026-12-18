@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index cbe824f..5593daa 100644
+index 840e98b..08a555c 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -114,6 +114,8 @@ typedef struct {
@@ -24,10 +24,10 @@ index cbe824f..5593daa 100644
  #endif
  
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index fb08299..31ce7d2 100644
+index 72e1eb9..49bef8b 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -1000,6 +1000,37 @@ static void mon_frame(const ax25_frame_t *f)
+@@ -1010,6 +1010,37 @@ static void mon_frame(const ax25_frame_t *f)
  	mon_put(line, n);
  }
  
@@ -65,7 +65,7 @@ index fb08299..31ce7d2 100644
  bool aprs_pkt_mode_override(uint8_t mode)
  {
  	LOCK();
-@@ -1030,6 +1061,11 @@ void aprs_l2_view(aprs_l2_view_t *v)
+@@ -1040,6 +1071,11 @@ void aprs_l2_view(aprs_l2_view_t *v)
  	v->i_out = aprs_s.l2.i_out;
  	v->retries = aprs_s.l2.retries;
  	v->lost = aprs_s.l2_lost;
@@ -78,10 +78,10 @@ index fb08299..31ce7d2 100644
  }
  #endif
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index 6fbfc2d..266f7bf 100644
+index 2d24926..9b43f98 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
-@@ -99,6 +99,9 @@ typedef struct {
+@@ -100,6 +100,9 @@ typedef struct {
  	uint32_t l2_lost;
  	// The serial terminal (phase 5): KISS held while it is open (RAM only), and its monitor of frames heard
  	bool kiss_held;
@@ -92,7 +92,7 @@ index 6fbfc2d..266f7bf 100644
  	uint8_t mon_ring[1024];
  	uint16_t mon_head, mon_len;
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index 622239a..9c90fda 100644
+index 4c5721a..c716419 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
 @@ -94,6 +94,10 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
@@ -106,7 +106,7 @@ index 622239a..9c90fda 100644
  	}
  #endif
  	dl_text_kv_str(t, "aprs.last_info", v.last_info);
-@@ -326,6 +330,20 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+@@ -331,6 +335,20 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
  		out[2] = (uint8_t)(k >> 8);
  		return 3u + k;
  	}
@@ -128,10 +128,10 @@ index 622239a..9c90fda 100644
  		if (n != 1) {
  			st = DL_ST_BAD_ARG;
 diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
-index 2fdc486..43c9ecc 100644
+index a2523a0..555b785 100644
 --- a/core/debuglink/debuglink_proto.h
 +++ b/core/debuglink/debuglink_proto.h
-@@ -228,6 +228,8 @@ enum {
+@@ -260,6 +260,8 @@ enum {
  	DL_APRS_OP_L2_DISC,
  	DL_APRS_OP_L2_READ,		// -> n u16, n bytes received (and "*** " event lines)
  	DL_APRS_OP_L2_ACCEPT,		// u8: incoming links on / off (RAM only)
@@ -141,10 +141,10 @@ index 2fdc486..43c9ecc 100644
  
  // DL_APRS_OP_SET fields
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 9078f5b..83a3a90 100644
+index ed64da1..a35269b 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -6212,6 +6212,9 @@ static bool pkt_air_close(void)
+@@ -6569,6 +6569,9 @@ static bool pkt_air_close(void)
  static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
  {
  	pkt_now = now_ms;
@@ -154,7 +154,7 @@ index 9078f5b..83a3a90 100644
  	uint8_t modem = aprs_modem();
  	const pkt_mode_info_t *mi = pkt_mode_info(modem);
  	bool want = CONFIG_APRS_RX && mi != NULL && mi->path == PKT_PATH_BASEBAND && aprs_rx_freq() != 0 &&
-@@ -6227,6 +6230,7 @@ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
+@@ -6584,6 +6587,7 @@ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
  	}
  	if (want && !pkt_air_held() && (!retry_wait || (int32_t)(now_ms - retry_ms) >= 0)) {
  		retry_wait = !(tap ? pkt_tap_open(sm, sm->view.ch.rx_hz) : pkt_air_open(sm, sm->view.ch.rx_hz, modem));
@@ -163,10 +163,10 @@ index 9078f5b..83a3a90 100644
  			retry_ms = now_ms + 1000u;	// refused: the channel as it was, and try again a second later
  			tune(sm, now_ms);
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index a073004..47afd90 100644
+index 892437c..c294f4d 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -100,7 +100,7 @@ SPLIT_OP_VARIANT, SPLIT_OP_VIEW = 1, 2
+@@ -115,7 +115,7 @@ SPLIT_OP_VARIANT, SPLIT_OP_VIEW = 1, 2
  APRS = 0x11
  APRS_OP_SEND_NOW, APRS_OP_STATUS, APRS_OP_MESSAGE, APRS_OP_TEST_CALL, APRS_OP_SET, APRS_OP_NMEA, APRS_OP_TAP, \
      APRS_OP_TAP_READ, APRS_OP_L2_CONNECT, APRS_OP_L2_SEND, APRS_OP_L2_DISC, APRS_OP_L2_READ, \
@@ -175,7 +175,7 @@ index a073004..47afd90 100644
  CRASH = 0x1B                        # the crash log (CONFIG_CRASH_LOG; docs/spec/debuglink.md 3.19)
  CRASH_OP_CLEAR, CRASH_OP_TEST = range(2)
  HWOPT = 0x21                        # the board's hardware options (docs/spec/debuglink.md 3.25)
-@@ -1792,6 +1792,14 @@ class DebugLink:
+@@ -1955,6 +1955,14 @@ class DebugLink:
          n = struct.unpack_from("<H", r)[0]
          return bytes(r[2:2 + n])
  

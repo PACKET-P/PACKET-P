@@ -53,10 +53,10 @@ index 1d8fe87..b6f259c 100644
  		if (!term.open) {
  			aprs_kiss_hold(true);
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 2f6edb8..c11632c 100644
+index 6845e7d..e49d408 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -2080,6 +2080,36 @@ static void test_serial_terminal_mode(void)
+@@ -2159,6 +2159,36 @@ static void test_serial_terminal_mode(void)
  // The radio's Terminal, disconnected: a typed line runs the serial terminal's commands, the line and its replies in the
  // link's log. MYCALL is for the session only (the saved Packet SSID stays); the serial port's own commands and the
  // monitor are refused; a serial terminal that had read everything doesn't get these lines
@@ -93,7 +93,7 @@ index 2f6edb8..c11632c 100644
  static bool l2_log_has(uint32_t *pos, const char *needle)
  {
  	static uint8_t buf[2048];
-@@ -4344,6 +4374,7 @@ int main(void)
+@@ -4470,6 +4500,7 @@ int main(void)
  	test_msg_recent();
  	test_serial_terminal_mode();
  	test_radio_terminal_commands();

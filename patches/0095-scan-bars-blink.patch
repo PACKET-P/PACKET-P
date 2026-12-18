@@ -1,8 +1,8 @@
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index c3a0e10..399b907 100644
+index 5e1c7e9..1d51c03 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -107,10 +107,13 @@ void ui_app_view_fix(radio_view_t *v)
+@@ -110,10 +110,13 @@ void ui_app_view_fix(radio_view_t *v)
  	static bool fm_step_auto;
  	static uint16_t fm_zone, fm_pos, fm_number;
  	static uint8_t fm_vfo, fm_vfo_index;
@@ -16,7 +16,7 @@ index c3a0e10..399b907 100644
  		if (same) {
  			v->ch = fm_ch;	// the hop's tuning stays out of sight
  			v->vfo_step_hz = fm_step_hz;
-@@ -118,6 +121,7 @@ void ui_app_view_fix(radio_view_t *v)
+@@ -121,6 +124,7 @@ void ui_app_view_fix(radio_view_t *v)
  		}
  	} else if (v->aprs_scan == RADIO_ASCAN_FM || v->aprs_scan == RADIO_ASCAN_PAUSED) {
  		fm_ch = v->ch;
@@ -25,10 +25,10 @@ index c3a0e10..399b907 100644
  		fm_step_auto = v->vfo_step_auto;
  		fm_vfo = v->vfo;
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index e4bcf0e..687b4a7 100644
+index 59e265a..f795819 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -510,7 +510,11 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+@@ -512,7 +512,11 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
  		}
  		int sw = bh + 4;
  		rx -= sw + f->w / 2;
@@ -42,10 +42,10 @@ index e4bcf0e..687b4a7 100644
  		if (s->gps != UI_GPS_NONE) {
  			const gps_glyph_t *g = gps_glyph(bh + 1);
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index 346fa68..47812a2 100644
+index afdc9bc..16585fe 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
-@@ -689,7 +689,9 @@ APRS messages and Chat); else one line, "APRS scan 144.390 Msg N Chat N", or the
+@@ -700,7 +700,9 @@ APRS messages and Chat); else one line, "APRS scan 144.390 Msg N Chat N", or the
  N" and "APRS Msg N Chat N" that fits; on a one-row area the line takes the row while the radio is idle. The lines look
  the same on both legs (a color change on every hop flickers): the frequency in fg and the counts in the warning color
  when anything is unread (one line: the counts' color). On the APRS leg the screens keep the selected channel's

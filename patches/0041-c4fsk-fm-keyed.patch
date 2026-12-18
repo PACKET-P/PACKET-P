@@ -1,20 +1,20 @@
 diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
-index 5f47bd1..c028775 100644
+index abbf924..9d1f708 100644
 --- a/boards/dm32/radio_dm32.c
 +++ b/boards/dm32/radio_dm32.c
-@@ -386,6 +386,7 @@ static void aprs_listen_route(bool on);
- // under space. Bench, 25 kHz: 435 gave 3.1 kHz peak, 725 4.7 kHz; 1450 and up are limited near 5.2 kHz
+@@ -465,6 +465,7 @@ static void aprs_listen_route(bool on);
+ #endif
  static const hrc_afsk_board_t afsk_board = {
- 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = 9,
+ 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = BOARD_AFSK_AMP_PER_LEVEL,
 +	.c4_shift = 16, .c4_hz_x10 = 287,	// as the air interface's (air_softtx.c)
  };
  #endif
  
 diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
-index 8a85146..e01492e 100644
+index 548d6ba..45716b8 100644
 --- a/core/debuglink/debuglink_chipreg.c
 +++ b/core/debuglink/debuglink_chipreg.c
-@@ -255,7 +255,7 @@ static size_t soft_c4(const uint8_t *req, uint16_t len, uint8_t *out)
+@@ -324,7 +324,7 @@ static size_t soft_c4(const uint8_t *req, uint16_t len, uint8_t *out)
  #endif
  
  #if CONFIG_PKT
@@ -23,7 +23,7 @@ index 8a85146..e01492e 100644
  // busy per mille u32, underruns u32, symbols u32: the software pulse shaping of 9600 C4FSK (hal_system_t.air_soft) and
  // its last transmission's figures
  static size_t air_soft(const uint8_t *req, uint16_t len, uint8_t *out)
-@@ -266,7 +266,7 @@ static size_t air_soft(const uint8_t *req, uint16_t len, uint8_t *out)
+@@ -335,7 +335,7 @@ static size_t air_soft(const uint8_t *req, uint16_t len, uint8_t *out)
  		return answer(out, DL_ST_UNAVAILABLE, 0);
  	}
  	out[0] = DL_ST_OK;
@@ -33,10 +33,10 @@ index 8a85146..e01492e 100644
  	put32(out + 6, st.isr_avg);
  	put32(out + 10, st.isr_max);
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index dec53d0..64d9b61 100644
+index 28b98d5..8b198d0 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -6116,6 +6116,17 @@ static bool pkt_tap_on;			// GFSK receive: the tap is open
+@@ -6473,6 +6473,17 @@ static bool pkt_tap_on;			// GFSK receive: the tap is open
  static uint32_t pkt_dcd_ms;		// the packet receivers' last sign of traffic: a frame or a preamble (CSMA)
  static uint32_t pkt_pre_seen;
  static uint32_t pkt_led_ms;		// the green LED's last sign of a station: a carrier or the decoders' DCD
@@ -54,7 +54,7 @@ index dec53d0..64d9b61 100644
  static pkt_gfsk_rx_t pkt_grx;
  
  static const air_mode_t *pkt_air_mode(uint8_t modem)
-@@ -6317,11 +6328,13 @@ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
+@@ -6674,11 +6685,13 @@ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
  	if (phase == APRS_RF_OFF) {
  		return;
  	}
@@ -70,7 +70,7 @@ index dec53d0..64d9b61 100644
  		board.afsk->tx_stop();
  	}
  	if (phase >= APRS_RF_KEYUP) {
-@@ -6435,6 +6448,24 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+@@ -6792,6 +6805,24 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
  		outputs(sm);
  		changed(sm);
  #if CONFIG_PKT
@@ -95,7 +95,7 @@ index dec53d0..64d9b61 100644
  		if (sm->aprs_job.nsyms != 0) {
  			// C4FSK and GFSK: the session primed before the key goes down, started after it (air_session.h)
  			pkt_tx_syms = sm->aprs_job.tones;
-@@ -6490,6 +6521,14 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+@@ -6847,6 +6878,14 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
  		break;
  	case APRS_RF_SEND:
  #if CONFIG_PKT
@@ -111,10 +111,10 @@ index dec53d0..64d9b61 100644
  			if (air_session_tx_state(&pkt_ses) == AIR_TX_DONE) {
  				aprs_rf_end(sm, APRS_RF_SENT, now_ms);
 diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
-index eee64ab..99f8572 100644
+index 0cc65cb..eacdd2c 100644
 --- a/hal/hal_afsk.h
 +++ b/hal/hal_afsk.h
-@@ -47,6 +47,11 @@ typedef struct {
+@@ -50,6 +50,11 @@ typedef struct {
  	// with amp = the counts level gives a full tone; it fills up to max samples). flat: the transmitter's band-pass and
  	// pre-emphasis off for it (a baseband mode, DM32-packet core/pkt). tx_busy and tx_stop as for tones
  	bool (*pcm_start)(size_t (*gen)(int16_t *out, size_t max, int16_t amp), uint8_t level, bool flat);
@@ -127,12 +127,12 @@ index eee64ab..99f8572 100644
  	uint32_t rx_rate_hz;
  	bool (*rx_start)(void);
 diff --git a/hal/hal_system.h b/hal/hal_system.h
-index 48ef728..9fdbaec 100644
+index 419095c..5496bed 100644
 --- a/hal/hal_system.h
 +++ b/hal/hal_system.h
 @@ -13,9 +13,15 @@
- // the UID and leave the rest 0
- enum { HAL_CHIP_STM32F4 = 0, HAL_CHIP_HRC7000 = 1 };
+ // the UID (and the GD32F30x and AT32F43x their flash size) and leave the rest 0
+ enum { HAL_CHIP_STM32F4 = 0, HAL_CHIP_HRC7000 = 1, HAL_CHIP_GD32F30X = 2, HAL_CHIP_AT32F43X = 3 };
  
 +// 9600 C4FSK's transmit method (hal_system_t.air_soft; DM32-packet): the chip's own DMR pulse through the physical
 +// layer; the software Gaussian with the radio keyed in plain FM (hal_afsk_t.c4_start: no physical layer, no slot
@@ -357,7 +357,7 @@ index 7ffe6b7..21db7a3 100644
 +
  #endif
 diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
-index 13510b7..944d425 100644
+index 2f13ed8..f2edad8 100644
 --- a/platform/hrc7000/hrc_afsk.c
 +++ b/platform/hrc7000/hrc_afsk.c
 @@ -19,6 +19,9 @@
@@ -378,7 +378,7 @@ index 13510b7..944d425 100644
  
  // Generate and push chunks while the FIFO has room (interrupt context, or task level before the timer starts). A chunk
  // the full FIFO refused waits in chunk[] for the next tick: the modulator's phase has moved past it
-@@ -160,13 +164,45 @@ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_
+@@ -192,13 +196,45 @@ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_
  }
  #endif
  
@@ -424,24 +424,24 @@ index 13510b7..944d425 100644
  	uint32_t s = hrc_irq_save();
  	hrc_timer_stop(TIMER_AFSK);
  	busy = false;
-@@ -225,6 +261,9 @@ const hal_afsk_t hrc_afsk = {
+@@ -232,6 +268,9 @@ const hal_afsk_t hrc_afsk = {
+ 	.tx_stop = tx_stop,
  #if CONFIG_PKT
  	.pcm_start = pcm_start,
- #endif
++#endif
 +#if CONFIG_PKT && CONFIG_AIR
 +	.c4_start = c4_start,
-+#endif
- #if CONFIG_APRS_RX && CONFIG_DMR
- 	.rx_rate_hz = HAL_AFSK_RX_RATE(HRC7000_FM_RX_RATE),
- 	.rx_start = rx_start,
+ #endif
+ 	HRC_FM_RX_AFSK,
+ #if CONFIG_PKT && CONFIG_APRS_RX && CONFIG_DMR
 diff --git a/platform/hrc7000/hrc_afsk.h b/platform/hrc7000/hrc_afsk.h
-index bb07118..432c19c 100644
+index 3187804..c37d88b 100644
 --- a/platform/hrc7000/hrc_afsk.h
 +++ b/platform/hrc7000/hrc_afsk.h
-@@ -19,6 +19,10 @@ typedef struct {
- 	void (*listen)(bool on);
- 	// PCM amplitude per level step (level 50 is the nominal 3 kHz peak; the modulator gain differs per board)
- 	int16_t amp_per_level;
+@@ -22,6 +22,10 @@ typedef struct {
+ 	// The tones go out on the modem's own FM transmitter (MOD1, on the reference) because the RF chip modulates only its
+ 	// microphone: hrc_afsk_attach() opens the modem's FM limiter, and tx_route uses hrc_afsk_modem_tx()
+ 	bool modem_tx;
 +	// DM32-packet: the software modulator's bias byte in SIG_CENTER (its shift) and its step in 0.1 Hz, for c4_start;
 +	// 0 = none
 +	uint8_t c4_shift;
@@ -450,7 +450,7 @@ index bb07118..432c19c 100644
  
  #if CONFIG_APRS_AFSK
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index c9298d6..81d5fbf 100644
+index 028259e..e861575 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -70,7 +70,8 @@ static char frames[8][AX25_TNC2_MAX];	// what went out, decoded from the tones
@@ -522,7 +522,7 @@ index c9298d6..81d5fbf 100644
  	.audio = &fake_audio,
  	.audio_tap = &fake_tap,
  	.bcast = &fake_bcast,
-@@ -1305,6 +1349,52 @@ static void test_packet_carrier_led(void)
+@@ -1384,6 +1428,52 @@ static void test_packet_carrier_led(void)
  
  // The stations offered for a connect (aprs_pkt_stations): heard on the PACKET channel (RAM), connected to (saved with
  // the settings, newest first), each once
@@ -575,7 +575,7 @@ index c9298d6..81d5fbf 100644
  static void test_packet_stations(void)
  {
  	reset();
-@@ -2544,6 +2634,7 @@ int main(void)
+@@ -2670,6 +2760,7 @@ int main(void)
  	// The packet build (aprsRadioTestPkt): its own tests only. The APRS ones above assume no packet session, and a
  	// KISS frame from the host opens one, which holds beacons and the digipeater
  	test_packet_carrier_led();
@@ -584,10 +584,10 @@ index c9298d6..81d5fbf 100644
  	printf("# aprsRadioTestPkt: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
  	return failures != 0;
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index e2712b7..76529f1 100644
+index 512f0ff..3e1cd67 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -1099,13 +1099,23 @@ class DebugLink:
+@@ -1234,13 +1234,23 @@ class DebugLink:
          w, n, e = struct.unpack_from("<III", r)
          return {"writes": w, "symbols": n, "elapsed_ms": e}
  

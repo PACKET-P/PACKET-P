@@ -665,7 +665,7 @@ index 0000000..21ac9d0
 +	0xEE, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 +};
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index d27d379..fcee486 100644
+index 989eadb..4e8361c 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
 @@ -5,6 +5,7 @@
@@ -676,7 +676,7 @@ index d27d379..fcee486 100644
  #include "fmt.h"
  #include "i18n.h"
  #include "ui_svc.h"
-@@ -902,6 +903,27 @@ static void draw_mark(int cx, int cy, int r)
+@@ -904,6 +905,27 @@ static void draw_mark(int cx, int cy, int r)
  	}
  }
  
@@ -704,7 +704,7 @@ index d27d379..fcee486 100644
  // The wordmark: "Radio" in the accent color, "Foundry" in the text color, centered; returns its height
  static int draw_wordmark(const font_t *f, int y)
  {
-@@ -916,7 +938,11 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
+@@ -918,7 +940,11 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
  {
  	int w = gfx_width(), h = gfx_height();
  	const ui_layout_t *L = &ui_layout;
@@ -717,7 +717,7 @@ index d27d379..fcee486 100644
  
  	const char *word = "RadioFoundry";
  	const font_t *wf = gfx_text_width(L->large, word) <= w - 4 ? L->large :
-@@ -950,17 +976,19 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
+@@ -952,17 +978,19 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
  	// Stack: mark, wordmark, rule, lines; centered in the space above the footer. The mark takes what is left
  	int gap = h >= 200 ? 8 : h >= 100 ? 4 : 2;
  	int text_h = wf->h + gap + (n_lines > 0 ? gap + n_lines * lf->h : 0);
@@ -739,7 +739,7 @@ index d27d379..fcee486 100644
  		// The largest mark (14 px radius down to 10) whose row, with the name beside it, fits above the footer
  		for (int sr = 14; sr >= 10 && side_r == 0; sr--) {
  			int sw = sr * 173 / 100 + 4;
-@@ -984,7 +1012,10 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
+@@ -986,7 +1014,10 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
  		draw_mark(w / 2, y + r, r);
  		y += mark_h + gap;
  	}
@@ -751,7 +751,7 @@ index d27d379..fcee486 100644
  		int sw = side_w, ww = gfx_text_width(wf, word);
  		int x0 = (w - sw - ww) / 2, row_h = 2 * side_r > wf->h ? 2 * side_r : wf->h;
  		draw_mark(x0 + (sw - 4) / 2, y + row_h / 2, side_r);
-@@ -993,18 +1024,18 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
+@@ -995,18 +1026,18 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
  		y += row_h;
  	} else
  		y += draw_wordmark(wf, y);

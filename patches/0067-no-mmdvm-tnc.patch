@@ -1,8 +1,8 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 901be15..24d45b4 100644
+index 0bd08ce..31920be 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
-@@ -509,8 +509,8 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
+@@ -512,8 +512,8 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
  // An APRS-IS line from the host helper (KISS SetHardware 'G')
  void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms);
  #if CONFIG_PKT
@@ -14,10 +14,10 @@ index 901be15..24d45b4 100644
  #endif
  // KISS-encoded bytes for the host: copies up to max, returns the count (0 = nothing waiting)
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index ab545cc..016fccd 100644
+index 7adee26..77f432f 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -638,14 +638,6 @@ bool aprs_pkt_sethw(const uint8_t *p, size_t n, uint32_t now_ms)
+@@ -648,14 +648,6 @@ bool aprs_pkt_sethw(const uint8_t *p, size_t n, uint32_t now_ms)
  				aprs_set_cfg(&c, now_ms);
  			}
  		}
@@ -46,11 +46,11 @@ index ac56b3f..0c43ac3 100644
  #endif
  		if (n >= 2 && f[1] == KISS_TAG_IS_LINE) {
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 4c001e1..1b9cdf7 100644
+index c1265d3..38f7d3a 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -6720,7 +6720,7 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
- 		bool busy = st->noise < radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);	// a carrier
+@@ -7077,7 +7077,7 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 		bool busy = st->noise < radio_squelch_open_below(RADIO_SQUELCH_DEFAULT);	// a carrier
  #if CONFIG_PKT
  		if (sm->aprs_job.nsyms != 0) {
 -			// A baseband mode (C4FSK, GFSK): busy by the decoder, as packet TNCs judge it (NinoTNC, MMDVM-TNC): a
@@ -59,10 +59,10 @@ index 4c001e1..1b9cdf7 100644
  			// carrier only when the Packet settings ask (it reacts to anything on the channel)
  			bool dcd = pkt_dcd_ms != 0 && now_ms - pkt_dcd_ms < slot;
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index c4cb237..c429029 100644
+index 2e67c43..51e1cdd 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -1835,6 +1835,33 @@ static void test_packet_g3ruh(void)
+@@ -1914,6 +1914,33 @@ static void test_packet_g3ruh(void)
  	CHECK(aprs_pkt_sethw(&b, 1, now));
  	aprs_get_view(&av);
  	CHECK(av.pkt_mode == PKT_MODE_G3RUH && !av.pkt_override);

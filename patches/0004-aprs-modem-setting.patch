@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index 3636393..5d7bc02 100644
+index 9019fd6..c65e028 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -9,6 +9,9 @@
@@ -56,7 +56,7 @@ index 3636393..5d7bc02 100644
  	cfg_to_settings(&v, s);
  	settings_end(now_ms);
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 78aa752..1567ff7 100644
+index 5d64c79..cefbcf2 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -76,7 +76,10 @@ typedef struct {
@@ -72,25 +72,28 @@ index 78aa752..1567ff7 100644
  void aprs_cfg_default(aprs_cfg_t *c);
  // The APRS frequency c selects (0 = none)
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index 68909c9..5c53ed0 100644
+index b688e45..a254209 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -256,7 +256,9 @@ typedef struct {
+@@ -256,9 +256,10 @@ typedef struct {
  	// copy 60 bytes
  	uint8_t sig_dmr[3];
  	uint8_t sig_fm[3];
--	uint8_t reserved11[2];		// 0
+-	uint8_t bt_off;			// Settings > Connections > Bluetooth off (board_bt_enable; was reserved11[0]: an
+-					// older record reads 0, on, as before)
+-	uint8_t reserved11;		// 0
 +	// The APRS modem (aprs_cfg_t.modem, a NinoTNC mode number; core/pkt), 0 = AFSK 1200 AX.25 as an older record reads
 +	uint8_t aprs_modem;
-+	uint8_t reserved11;		// 0
++	uint8_t bt_off;			// Settings > Connections > Bluetooth off (board_bt_enable; upstream's was reserved11[0],
++					// which PACKET/P's aprs_modem holds: an older record reads 0, on, as before)
  	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
  	// record reads 0, no position yet). A restart starts here, past every position sent
  	uint32_t aes_mi_res;
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 982e400..1a723ee 100644
+index 935d0f7..b681f1a 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -972,6 +972,11 @@ msgctxt "APRS_LABEL_MUTE"
+@@ -987,6 +987,11 @@ msgctxt "APRS_LABEL_MUTE"
  msgid "Mute APRS audio"
  msgstr "Silenciar APRS"
  
@@ -103,10 +106,10 @@ index 982e400..1a723ee 100644
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index cca72f8..c67bcc5 100644
+index d88d974..a2ecda8 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -972,6 +972,11 @@ msgctxt "APRS_LABEL_MUTE"
+@@ -987,6 +987,11 @@ msgctxt "APRS_LABEL_MUTE"
  msgid "Mute APRS audio"
  msgstr "Couper son APRS"
  
@@ -119,10 +122,10 @@ index cca72f8..c67bcc5 100644
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index ad617e2..8dc0677 100644
+index b2e0f23..d5ff65a 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -972,6 +972,11 @@ msgctxt "APRS_LABEL_MUTE"
+@@ -987,6 +987,11 @@ msgctxt "APRS_LABEL_MUTE"
  msgid "Mute APRS audio"
  msgstr "Silenzia APRS"
  
@@ -135,10 +138,10 @@ index ad617e2..8dc0677 100644
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index b5ab4a2..8ca49d0 100644
+index ea620df..b4a5cd0 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -974,6 +974,11 @@ msgctxt "APRS_LABEL_MUTE"
+@@ -989,6 +989,11 @@ msgctxt "APRS_LABEL_MUTE"
  msgid "Mute APRS audio"
  msgstr "APRS静音"
  
@@ -151,7 +154,7 @@ index b5ab4a2..8ca49d0 100644
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 25aaa47..7f93b24 100644
+index c29fe9d..d1458fc 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -13,6 +13,9 @@
@@ -184,7 +187,7 @@ index 25aaa47..7f93b24 100644
 +	AP_POWER, AP_PATH,
  #endif
  	AP_INTERVAL, AP_SMART,
- #if CONFIG_APRS_AFSK && CONFIG_APRS_DMR
+ #if CONFIG_APRS_AFSK && CONFIG_DMR
 @@ -243,7 +250,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
  		TRN(APRS_LABEL_INTERVAL, "Interval"),
  		TRN(APRS_LABEL_SMARTBEACONING, "SmartBeaconing"), TRN(APRS_LABEL_SEND_VIA, "Send via"),

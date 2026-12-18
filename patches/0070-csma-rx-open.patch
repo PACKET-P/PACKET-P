@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 24d45b4..2cc8f5f 100644
+index 31920be..40cc76b 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -144,6 +144,8 @@ typedef struct {
@@ -22,10 +22,10 @@ index 24d45b4..2cc8f5f 100644
  // (saved with the settings), then those heard on the PACKET channel, newest first, each once; up to max, how many
  #define APRS_PKT_RECENT	5
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 016fccd..37a4e85 100644
+index 77f432f..b4b7e1e 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -1207,6 +1207,25 @@ void aprs_pkt_rx_note(bool ok, uint32_t since_tx_ms)
+@@ -1217,6 +1217,25 @@ void aprs_pkt_rx_note(bool ok, uint32_t since_tx_ms)
  	UNLOCK();
  }
  
@@ -51,7 +51,7 @@ index 016fccd..37a4e85 100644
  bool aprs_pkt_mode_override(uint8_t mode)
  {
  	LOCK();
-@@ -1242,6 +1261,12 @@ void aprs_l2_view(aprs_l2_view_t *v)
+@@ -1252,6 +1271,12 @@ void aprs_l2_view(aprs_l2_view_t *v)
  	v->rx_fails = aprs_s.rxs_fails;
  	v->rx_gap_last = aprs_s.rxs_gap_last;
  	v->rx_gap_max = aprs_s.rxs_gap_max;
@@ -65,10 +65,10 @@ index 016fccd..37a4e85 100644
  	memcpy(v->ses, aprs_s.ses, sizeof v->ses);
  	UNLOCK();
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index cf1bbfe..8ca62d9 100644
+index ec06de8..44b1637 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
-@@ -102,6 +102,7 @@ typedef struct {
+@@ -103,6 +103,7 @@ typedef struct {
  	// The serial terminal (phase 5): KISS held while it is open (RAM only), and its monitor of frames heard
  	bool kiss_held;
  	uint32_t rxs_opens, rxs_fails, rxs_gap_last, rxs_gap_max;
@@ -77,7 +77,7 @@ index cf1bbfe..8ca62d9 100644
  	uint32_t dec_seen[5];	// the open session's counts already added
  	uint32_t ses[4];	// the open session's halves, overruns, chunks, copy restarts
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index 10ea3bf..c500ad2 100644
+index 54fa7a6..73bf33c 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
 @@ -123,6 +123,9 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
@@ -91,10 +91,10 @@ index 10ea3bf..c500ad2 100644
  			(unsigned)l2.dec[0], (unsigned)l2.dec[1], (unsigned)l2.dec[2], (unsigned)l2.dec[3], (unsigned)l2.dec[4]);
  		dl_text(t, "pkt.ses_halves=%u\npkt.ses_overruns=%u\npkt.ses_chunks=%u\npkt.ses_copy_restarts=%u\n",
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 1b9cdf7..83b6df3 100644
+index 38f7d3a..f389d03 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -6632,8 +6632,22 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
+@@ -6989,8 +6989,22 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
  	// A baseband job (C4FSK, GFSK) on the channel the baseband receiver already listens to waits for a clear channel
  	// with that receiver still open: the decoders' busy detect (a frame, a preamble) keeps working through the wait.
  	// The board changes over only at keyup (aprs_rf_service). Otherwise, as before: the receiver closed, CSMA in FM
@@ -117,7 +117,7 @@ index 1b9cdf7..83b6df3 100644
  	if (pkt_listen_held) {
  #if CONFIG_SCAN && CONFIG_DUAL_WATCH
  		if (dual_running(sm)) {
-@@ -6737,6 +6751,11 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+@@ -7094,6 +7108,11 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
  		if ((sm->aprs_rand >> 24) > persist) {
  			return;		// clear, but not our turn this slot
  		}

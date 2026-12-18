@@ -1,8 +1,8 @@
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 0a22dc6..16ebda0 100644
+index 5f271db..14816d7 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -6103,7 +6103,7 @@ static bool aprs_can_start(const radio_sm_t *sm)
+@@ -6460,7 +6460,7 @@ static bool aprs_can_start(const radio_sm_t *sm)
  // it, since the soft modem needs the copy's gain to find 2-level syncs and this board doesn't know it. tune() closes
  // either first thing, so every way off the channel (a retune, a mode change, the end of a transmission) puts the
  // board back
@@ -11,7 +11,7 @@ index 0a22dc6..16ebda0 100644
  #define PKT_LED_HOLD_MS		250u	// the green LED held after the last sign of a station
  #define PKT_C4FSK_BUF_SYMS	(PKT_C4FSK_SYNC_SYMS + 4u * PKT_IL2P_ENC_MAX)
  static air_session_t pkt_ses;
-@@ -6117,6 +6117,7 @@ static uint32_t pkt_dcd_ms;		// the packet receivers' last sign of traffic: a fr
+@@ -6474,6 +6474,7 @@ static uint32_t pkt_dcd_ms;		// the packet receivers' last sign of traffic: a fr
  static uint32_t pkt_pre_seen;
  static uint32_t pkt_led_ms;		// the green LED's last sign of a station: a carrier or the decoders' DCD
  static bool pkt_fm_tx;			// the job's C4FSK goes out keyed in FM by the software modulator (afsk c4_start)
@@ -19,7 +19,7 @@ index 0a22dc6..16ebda0 100644
  
  // 9600 C4FSK keyed in plain FM by the board's software modulator (the default where the board has it), rather than
  // through an air interface session (the chip's pulse, or the software one inside the physical layer)
-@@ -6251,7 +6252,7 @@ static void pkt_led_poll(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
+@@ -6608,7 +6609,7 @@ static void pkt_led_poll(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
  	}
  	bool heard = false;
  	if (pkt_air_held()) {
@@ -28,7 +28,7 @@ index 0a22dc6..16ebda0 100644
  	} else if (sm->aprs_phase == APRS_RF_LISTEN) {
  		heard = st->noise < radio_sm_squelch_open_below(sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT);
  	}
-@@ -6333,6 +6334,7 @@ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
+@@ -6690,6 +6691,7 @@ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
  	air_job = sm->aprs_job.nsyms != 0;
  	fm_c4 = pkt_fm_tx;
  	pkt_fm_tx = false;
@@ -36,7 +36,7 @@ index 0a22dc6..16ebda0 100644
  #endif
  	if (phase == APRS_RF_SEND && (!air_job || fm_c4)) {
  		board.afsk->tx_stop();
-@@ -6376,6 +6378,25 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
+@@ -6733,6 +6735,25 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
  		return;
  	}
  #if CONFIG_PKT
@@ -62,7 +62,7 @@ index 0a22dc6..16ebda0 100644
  	// A C4FSK receive session holds the chip in its DMR set-up: closed before the board goes to FM for CSMA below, so
  	// a C4FSK job opens its own session at keyup (found in DM32EMU: the open session made pkt_air_open return at
  	// once, the board stayed in FM and the provider refused the burst)
-@@ -6428,6 +6449,9 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+@@ -6785,6 +6806,9 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
  			// frame or a preamble within the last slot, so a whole slot clear before each draw; the FM receiver's
  			// carrier only when the Packet settings ask (it reacts to anything on the channel)
  			bool dcd = pkt_dcd_ms != 0 && now_ms - pkt_dcd_ms < slot;
@@ -72,7 +72,7 @@ index 0a22dc6..16ebda0 100644
  			busy = dcd || (sm->aprs_job.busy_carrier && busy);
  		}
  #endif
-@@ -6449,8 +6473,12 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+@@ -6806,8 +6830,12 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
  		changed(sm);
  #if CONFIG_PKT
  		if (sm->aprs_job.nsyms != 0 && pkt_fm_c4(sm->aprs_job.modem)) {
@@ -87,7 +87,7 @@ index 0a22dc6..16ebda0 100644
  			if (!key_tx(sm, sm->aprs_job.hz, RADIO_BW_12K5, aprs_tx_power(sm->view.power), &none)) {
  				aprs_rf_end(sm, APRS_RF_NO_KEY, now_ms);
  				return;
-@@ -6471,6 +6499,9 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+@@ -6828,6 +6856,9 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
  			pkt_tx_syms = sm->aprs_job.tones;
  			pkt_tx_n = sm->aprs_job.nsyms;
  			pkt_tx_at = 0;

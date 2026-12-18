@@ -845,10 +845,10 @@ index 0eda44a..8d76305 100644
  		[[1, "TG 9", 9, "group", 0], [2, "Echo Test", 9990, "private", 2], [3, "201", 201, "group", 0], [4, "All Call", 0xFFFFFF, "all", 0]]);
  	assert.deepEqual(m.dtmfContacts.map((d) => [d.name, d.code]), [["Gate", "123*#A"]]);
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 134c9b6..b116371 100644
+index 688b17c..6c2bca0 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -811,10 +811,10 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
+@@ -1002,10 +1002,10 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
  # ... with WhatsPac (CONFIG_PKT_WPS: ui_whatspac.c's screens on a real chat session, sim/ui_sim.c's WPS stand-in)
  WPS_UI_SRC := $(CORE)/ui/ui_whatspac.c $(CORE)/pkt/pkt_wpschat.c $(CORE)/pkt/pkt_wps.c $(CORE)/pkt/pkt_json.c \
  	$(CORE)/pkt/pkt_emoji.c $(CORE)/pkt/pkt_deflate.c $(CORE)/pkt/pkt_inflate.c $(CORE)/pkt/tinfzlib.c $(CORE)/pkt/tinf_adler32.c
@@ -861,7 +861,7 @@ index 134c9b6..b116371 100644
  
  # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
  # commit's beeps for a before and after comparison. We copy that beep.h into out/beep/radio/ and put out/beep first on
-@@ -1684,6 +1684,19 @@ run-cpkv: codeplugKvTest
+@@ -2033,6 +2033,19 @@ run-cpkv: codeplugKvTest
  	./codeplugKvTest
  .PHONY: run-cpkv
  

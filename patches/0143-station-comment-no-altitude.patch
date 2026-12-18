@@ -1,8 +1,8 @@
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 911a00b..e942466 100644
+index e0dc135..2e3ba5e 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -1632,8 +1632,22 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
+@@ -1649,8 +1649,22 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
  		s->telem = p->telem;
  	}
  	if (p->text != NULL && p->type != APRS_T_MESSAGE) {
@@ -28,10 +28,10 @@ index 911a00b..e942466 100644
  	}
  }
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 69db302..b5cdeaf 100644
+index fa613ac..f9ad442 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -2389,6 +2389,7 @@ static void test_station_details(void)
+@@ -2468,6 +2468,7 @@ static void test_station_details(void)
  	aprs_station_t s;
  	rx_line("Q1ABC-9>APZTST:=4903.50N/07201.75W>088/036/A=003281Mobile");
  	CHECK(aprs_station_find("Q1ABC-9", &s) && s.has_pos && s.has_alt && s.alt_m == 1000 && !s.has_telem);

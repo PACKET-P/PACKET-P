@@ -1,8 +1,8 @@
 diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
-index 6e8efe6..5f47bd1 100644
+index 91842c6..abbf924 100644
 --- a/boards/dm32/radio_dm32.c
 +++ b/boards/dm32/radio_dm32.c
-@@ -361,7 +361,10 @@ static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_
+@@ -437,7 +437,10 @@ static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_
  	// The copy's gain: a C4FSK capture off air (DM32-packet tests/caps/c4copy_frames.s8, a station at 2.5 kHz outer
  	// deviation) decodes through the soft modem with 3500-8000 (4/4) and none outside; unknown (0) decoded it too, but
  	// re-acquired slowly after each session opened, losing headers right after our own transmissions
@@ -15,10 +15,10 @@ index 6e8efe6..5f47bd1 100644
  // Per-burst keying off (task level): waits for the RF task to finish the burst it is in and leave the RF receiving
  static void dmr_disarm(void)
 diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
-index 0acd4ad..d7072d2 100644
+index 0855d47..810ae58 100644
 --- a/core/debuglink/debuglink_chipreg.c
 +++ b/core/debuglink/debuglink_chipreg.c
-@@ -253,6 +253,42 @@ static size_t soft_c4(const uint8_t *req, uint16_t len, uint8_t *out)
+@@ -322,6 +322,42 @@ static size_t soft_c4(const uint8_t *req, uint16_t len, uint8_t *out)
  	(void)t0;
  	return 13;
  }
@@ -61,7 +61,7 @@ index 0acd4ad..d7072d2 100644
  #endif
  
  size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
-@@ -267,6 +303,9 @@ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, si
+@@ -349,6 +385,9 @@ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, si
  	if (len >= 1u && req[0] == DL_CHIP_SOC_WAVE) {
  		return cap >= 25u ? soc_wave(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
  	}
@@ -72,22 +72,22 @@ index 0acd4ad..d7072d2 100644
  		return cap >= 13u ? soft_c4(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
  	}
 diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
-index 7282383..84380ab 100644
+index d02a842..305f65a 100644
 --- a/core/debuglink/debuglink_proto.h
 +++ b/core/debuglink/debuglink_proto.h
-@@ -133,6 +133,7 @@ enum {
- #define DL_CHIP_SOC		0xFFu
- #define DL_CHIP_SOC_WAVE	0xFEu	// CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
+@@ -163,6 +163,7 @@ enum {
+ #define DL_CHIP_MEM		0xFEu
+ #define DL_CHIP_SOC_WAVE	0xFCu	// CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
  #define DL_CHIP_SOFT_C4		0xFDu	// CHIP_REG: a C4FSK burst by the HR_C7000's modulator bias (DM32-packet bench)
 +#define DL_CHIP_AIR_SOFT	0xFCu	// CHIP_REG: the air interface's software pulse shaping switch and figures
  
  // DL_CMD_AUDIO_PROBE's first operations (the rest in debuglink_audio_probe.c): the ones the air may ask (7.3)
  #define DL_PROBE_OP_STATUS	0u
 diff --git a/drivers/modem/hrc7000/hrc7000_air.c b/drivers/modem/hrc7000/hrc7000_air.c
-index cebb69d..eb588fe 100644
+index 1366ea4..244bbe7 100644
 --- a/drivers/modem/hrc7000/hrc7000_air.c
 +++ b/drivers/modem/hrc7000/hrc7000_air.c
-@@ -267,6 +267,10 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
+@@ -273,6 +273,10 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
  	a->txq_tail = a->txq_head;
  	a->end_req = false;
  	a->last_due = false;
@@ -98,7 +98,7 @@ index cebb69d..eb588fe 100644
  	if (chip) {
  		if (a->mod_saved) {
  			w(a, C7_RF_MOD_BIAS, a->mod_bias);
-@@ -316,6 +320,9 @@ static AIR_ISR void boundary(hrc7000_air_t *a, uint32_t t)
+@@ -324,6 +328,9 @@ static AIR_ISR void boundary(hrc7000_air_t *a, uint32_t t)
  		air_tx_chunk_t *c = &a->buf->txq[a->txq_tail % HRC7000_AIR_TXQ];
  		bool last = (c->flags & AIR_TX_LAST) != 0;
  		write_half(a, c);
@@ -108,7 +108,7 @@ index cebb69d..eb588fe 100644
  		__atomic_thread_fence(__ATOMIC_RELEASE);
  		a->txq_tail++;
  		a->underrun = false;
-@@ -632,7 +639,13 @@ bool hrc7000_air_tx_begin(hrc7000_air_t *a)
+@@ -648,7 +655,13 @@ bool hrc7000_air_tx_begin(hrc7000_air_t *a)
  		// The modulation bytes the board wrote at hal_radio_t.tx() for this channel, scaled to the profile; back after
  		a->mod_bias = r(a, C7_RF_MOD_BIAS);
  		a->mod_saved = true;
@@ -120,11 +120,11 @@ index cebb69d..eb588fe 100644
 +		// Zeroed means 1, the least: a byte of 0 here is full scale (about 6 kHz outer on air: measured), 1 leaves the
 +		// chip's pulses about 25 Hz
 +		w(a, C7_RF_MOD_BIAS, a->soft ? ((a->mod_bias & 0xFFFF0000u) | 0x0101u) : hrc7000_air_mod_bias(a->p, a->mod_bias));
- 		w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
- 		w(a, C7_LAYER2_SLOTON, 0);
- 		w(a, C7_WORK_MODE, C7_WORK_MODE_FM);	// through FM: resets the state machine
+ 		// The chip's own TX data advance: with a board's larger one (for its DMR bursts) the RF TX interrupt came for
+ 		// the session's first transmission only, and every later one ended unkeyed (modem-hrc7000.md 10.2)
+ 		hrc7000_air_tx_pre_on(a->dev, true, true);
 diff --git a/drivers/modem/hrc7000/hrc7000_air.h b/drivers/modem/hrc7000/hrc7000_air.h
-index 1340f15..6646903 100644
+index 089726a..6ae5a74 100644
 --- a/drivers/modem/hrc7000/hrc7000_air.h
 +++ b/drivers/modem/hrc7000/hrc7000_air.h
 @@ -45,6 +45,18 @@
@@ -146,7 +146,7 @@ index 1340f15..6646903 100644
  // The large buffers. The board hands over memory the DMR slot engine leaves unused while the chip is held (its event
  // queue), so a session costs no RAM of its own: hence may_alias
  typedef struct {
-@@ -91,6 +103,8 @@ typedef struct hrc7000_air {
+@@ -93,6 +105,8 @@ typedef struct hrc7000_air {
  	bool chip_saved;
  	uint32_t saved_mask, saved_bw, saved_coef;	// SYS_INTERP_MASK, FM_BANDWIDTH, FM_DEV_COEF before the copy set-up
  	uint16_t rx_counts_per_khz;	// the copy's gain (the board's; 0 = unknown), for the soft modem
@@ -156,12 +156,12 @@ index 1340f15..6646903 100644
  	uint32_t t_half[2];	// the time of each ring half's first sample
  	bool gap;		// the next half taken does not follow the ring's last (lost or a new set-up)
 diff --git a/hal/hal_system.h b/hal/hal_system.h
-index e4c2e1a..360cb62 100644
+index 8c70bea..031ea29 100644
 --- a/hal/hal_system.h
 +++ b/hal/hal_system.h
 @@ -13,6 +13,29 @@
- // the UID and leave the rest 0
- enum { HAL_CHIP_STM32F4 = 0, HAL_CHIP_HRC7000 = 1 };
+ // the UID (and the GD32F30x and AT32F43x their flash size) and leave the rest 0
+ enum { HAL_CHIP_STM32F4 = 0, HAL_CHIP_HRC7000 = 1, HAL_CHIP_GD32F30X = 2, HAL_CHIP_AT32F43X = 3 };
  
 +// The software modulator's figures (hal_system_t.air_soft; DM32-packet)
 +typedef struct {
@@ -189,7 +189,7 @@ index e4c2e1a..360cb62 100644
  typedef struct {
  	uint32_t idcode;	// DBGMCU IDCODE (may read 0 without a debugger on some STM32F40x revisions)
  	uint16_t flash_kb;	// flash size register
-@@ -67,6 +90,9 @@ typedef struct {
+@@ -70,6 +93,9 @@ typedef struct {
  	// puts back. For a timed register sequence of a few hundred ms that no interrupt may pause
  	uint32_t (*irq_save)(void);
  	void (*irq_restore)(uint32_t state);
@@ -476,10 +476,10 @@ index 0000000..7ffe6b7
 +
 +#endif
 diff --git a/platform/hrc7000/dmr_glue.c b/platform/hrc7000/dmr_glue.c
-index e2c6cb4..5b5c5f1 100644
+index 36785cc..baef78d 100644
 --- a/platform/hrc7000/dmr_glue.c
 +++ b/platform/hrc7000/dmr_glue.c
-@@ -538,6 +538,9 @@ const hal_dmr_modem_t hrc_dmr = {
+@@ -542,6 +542,9 @@ const hal_dmr_modem_t hrc_dmr = {
  	SPLIT_OPS
  };
  
@@ -489,7 +489,7 @@ index e2c6cb4..5b5c5f1 100644
  #if CONFIG_AIR
  // --- hal_air_t and hal_baseband_t: the receive copy and the physical layer (hrc7000_air.c) ---
  // Task level, so in flash; only the interrupts above and hrc7000_air.c's handlers run from RAM
-@@ -595,6 +598,10 @@ HRC_FLASHFUNC static bool air_open(const air_profile_t *p, air_event_cb_t cb, vo
+@@ -605,6 +608,10 @@ HRC_FLASHFUNC static bool air_open(const air_profile_t *p, air_event_cb_t cb, vo
  	air_cb = cb;
  	air_ctx = ctx;
  	AIR->rx_counts_per_khz = brd != NULL ? brd->air_counts_per_khz : 0;
@@ -501,10 +501,10 @@ index e2c6cb4..5b5c5f1 100644
  	if (!ok) {
  		air_cb = NULL;
 diff --git a/platform/hrc7000/dmr_glue.h b/platform/hrc7000/dmr_glue.h
-index 719bf90..c5d88dc 100644
+index 0f1691e..2d2b25b 100644
 --- a/platform/hrc7000/dmr_glue.h
 +++ b/platform/hrc7000/dmr_glue.h
-@@ -39,6 +39,10 @@ typedef struct {
+@@ -46,6 +46,10 @@ typedef struct {
  	// the soft modem (air_softmodem_rx_open) and the receive tap; 0 = unknown (the soft modem tracks the level, which
  	// re-acquires slowly after a session opens: C4FSK headers were lost on the DM-32 right after its own transmissions)
  	uint16_t air_counts_per_khz;
@@ -516,7 +516,7 @@ index 719bf90..c5d88dc 100644
  
  #if CONFIG_DMR
 diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
-index 74639a4..13510b7 100644
+index 6f128ab..2f13ed8 100644
 --- a/platform/hrc7000/hrc_afsk.c
 +++ b/platform/hrc7000/hrc_afsk.c
 @@ -33,7 +33,6 @@ static volatile bool busy;
@@ -527,7 +527,7 @@ index 74639a4..13510b7 100644
  static size_t (*gen)(int16_t *out, size_t max, int16_t amp);	// a PCM job's source (pcm_start), else tones
  static bool flat;
  static uint32_t saved_bw;	// FM_BANDWIDTH before a flat job
-@@ -121,11 +120,9 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
+@@ -153,11 +152,9 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
  	done = false;
  	pending = false;
  	drain = 0;
@@ -542,7 +542,7 @@ index 74639a4..13510b7 100644
  	fill();
  	busy = true;
  	hrc_timer_periodic(TIMER_AFSK, TICK_US);
-@@ -153,11 +150,9 @@ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_
+@@ -185,11 +182,9 @@ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_
  	done = false;
  	pending = false;
  	drain = 0;
@@ -558,7 +558,7 @@ index 74639a4..13510b7 100644
  	busy = true;
  	hrc_timer_periodic(TIMER_AFSK, TICK_US);
 diff --git a/platform/hrc7000/system.c b/platform/hrc7000/system.c
-index 70794c2..862ecf0 100644
+index f309f10..d6ffc27 100644
 --- a/platform/hrc7000/system.c
 +++ b/platform/hrc7000/system.c
 @@ -8,6 +8,9 @@
@@ -570,8 +570,8 @@ index 70794c2..862ecf0 100644
 +#endif
  #include "mem_window.h"
  #include "modem/hrc7000/hrc7000.h"
- 
-@@ -217,6 +220,9 @@ const hal_system_t hrc_system = {
+ #if CONFIG_DEBUG_MEM
+@@ -237,6 +240,9 @@ const hal_system_t hrc_system = {
  	.reg = reg,
  	.irq_save = irq_off,
  	.irq_restore = irq_on,
@@ -582,18 +582,18 @@ index 70794c2..862ecf0 100644
  	.image = image,
  #endif
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index 4d58911..4224a4c 100644
+index 1a89b2d..1c98680 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -158,6 +158,7 @@ T3_SYS_STUN = 0x0400                        # a Tier III system's option: accept
- CHIP_SOC = 0xFF                     # CHIP_REG's chip number for the SoC's own registers
- CHIP_SOC_WAVE = 0xFE                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
+@@ -187,6 +187,7 @@ CHIP_REG_WRITE_MAX = 60
+ CHIP_MEM = 0xFE                     # and for peek, poke and pins (CONFIG_DEBUG_MEM; debuglink.md 3.24)
+ CHIP_SOC_WAVE = 0xFC                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
  CHIP_SOFT_C4 = 0xFD                 # CHIP_REG: a C4FSK burst by the modulator bias, transmitter keyed (DM32-packet)
 +CHIP_AIR_SOFT = 0xFC                # CHIP_REG: 9600 C4FSK's software pulse shaping switch and figures (DM32-packet)
  REG_SETTLE_MS = 300                 # a detour's reg step after a radio step: the radio core's change applied first
  SNMP = 0x19                         # the SNMP agent (CONFIG_SNMP; docs/spec/debuglink.md 3.17, docs/spec/snmp.md)
  SNMP_OP_SET, SNMP_OP_COMMUNITY, SNMP_OP_TEST_TRAP = range(3)
-@@ -1098,6 +1099,26 @@ class DebugLink:
+@@ -1233,6 +1234,26 @@ class DebugLink:
          w, n, e = struct.unpack_from("<III", r)
          return {"writes": w, "symbols": n, "elapsed_ms": e}
  

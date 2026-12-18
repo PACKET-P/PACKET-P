@@ -1,9 +1,9 @@
 diff --git a/boards/dm1701/board.c b/boards/dm1701/board.c
-index 2d725d9..f427ef8 100644
+index 8aae66c..37fa093 100644
 --- a/boards/dm1701/board.c
 +++ b/boards/dm1701/board.c
-@@ -177,7 +177,9 @@ const board_t board = {
- 	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+@@ -176,7 +176,9 @@ const board_t board = {
+ 	.baseband = &uvf_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
  #endif
  	.audio = &uvf_audio,
 -	.vocoder = &stm32_vocoder,
@@ -14,7 +14,7 @@ index 2d725d9..f427ef8 100644
  	.audio_tap = &uvf_audio_tap,
  #endif
 diff --git a/boards/md380/board.c b/boards/md380/board.c
-index 01d3db1..3c2a8f5 100644
+index 8a73b33..d788023 100644
 --- a/boards/md380/board.c
 +++ b/boards/md380/board.c
 @@ -128,7 +128,9 @@ const board_t board = {
@@ -29,11 +29,11 @@ index 01d3db1..3c2a8f5 100644
  #if CONFIG_USB
  	.host_port = &usb_cdc_stream,
 diff --git a/boards/md9600/board.c b/boards/md9600/board.c
-index 6fd5ea1..b110c18 100644
+index 4736b6b..7706ae0 100644
 --- a/boards/md9600/board.c
 +++ b/boards/md9600/board.c
-@@ -145,7 +145,9 @@ const board_t board = {
- 	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+@@ -153,7 +153,9 @@ const board_t board = {
+ 	.baseband = &md9600_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
  #endif
  	.audio = &md9600_audio,
 -	.vocoder = &stm32_vocoder,
@@ -44,11 +44,11 @@ index 6fd5ea1..b110c18 100644
  	.audio_tap = &md9600_audio_tap,
  #endif
 diff --git a/boards/mduv380/board.c b/boards/mduv380/board.c
-index 936fb3d..e145cbd 100644
+index 7884f1f..1835033 100644
 --- a/boards/mduv380/board.c
 +++ b/boards/mduv380/board.c
 @@ -218,7 +218,9 @@ const board_t board = {
- 	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+ 	.baseband = &uvf_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
  #endif
  	.audio = &uvf_audio,
 -	.vocoder = &stm32_vocoder,
@@ -59,7 +59,7 @@ index 936fb3d..e145cbd 100644
  	.audio_tap = &uvf_audio_tap,
  #endif
 diff --git a/config/features.mk b/config/features.mk
-index f77c29d..22cecc1 100644
+index d5c5e11..376bf4a 100644
 --- a/config/features.mk
 +++ b/config/features.mk
 @@ -19,8 +19,10 @@ CONFIG_FM ?= y
@@ -246,7 +246,7 @@ index d413ca3..309e6b6 100644
  	aprs_on = false;
  	aprs_wr = aprs_rd = 0;
 diff --git a/platform/stm32f4/hrc/vocoder.c b/platform/stm32f4/hrc/vocoder.c
-index 2f04e0b..b877af6 100644
+index 84ebaf2..2da51d3 100644
 --- a/platform/stm32f4/hrc/vocoder.c
 +++ b/platform/stm32f4/hrc/vocoder.c
 @@ -8,7 +8,7 @@
@@ -258,8 +258,8 @@ index 2f04e0b..b877af6 100644
  #include <string.h>
  #include "codec_call.h"
  #include "vocoder/ambe2_flags.h"
-@@ -197,4 +197,4 @@ const hal_vocoder_t stm32_vocoder = {
- 	.options = options, .set_options = set_options, .encode_flags = encode_flags,
+@@ -207,4 +207,4 @@ const hal_vocoder_t stm32_vocoder = {
+ 	.options = options, .set_options = set_options, .encode_flags = encode_flags, .lend = lend,
  };
  
 -#endif	// CONFIG_DMR

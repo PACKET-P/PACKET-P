@@ -1,8 +1,8 @@
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 64d9b61..0a22dc6 100644
+index 8b198d0..5f271db 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -10477,6 +10477,18 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+@@ -11197,6 +11197,18 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
  	if (sm->view.bcast && own_rx)
  		bcast_status(sm, &st);
  	else

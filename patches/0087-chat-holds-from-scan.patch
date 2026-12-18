@@ -23,10 +23,10 @@ index 7839d39..001648f 100644
  		ui_svc_aprs_set_cfg(&c);
  		ui_toast(TR(APRS_TOAST_MODE_ON_CHAT, "APRS mode on"));
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index 1b434af..84f03e4 100644
+index b3c8b77..ac4ebbb 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
-@@ -591,7 +591,7 @@ A voice call on the FM leg holds it (and its wait) for as long as it lasts: fram
+@@ -602,7 +602,7 @@ A voice call on the FM leg holds it (and its wait) for as long as it lasts: fram
  
  **The UI** (section 10): Home stays the channel's, with a line for Scan; the status strip's pill reads `SCAN` while
  idle, `RX APRS` while receiving on the APRS leg; the APRS page's "APRS mode" row steps Off, Scan, Hold. Chat opened in
@@ -35,7 +35,7 @@ index 1b434af..84f03e4 100644
  
  Host tests: `aprsRadioTest`, `aprsRadioTestPkt*` and `aprsRadioTestPktNoDual` (built without `CONFIG_DUAL_WATCH`)
  `test_aprs_scan`: the hops and their timing, receive started and let go once a hop and never with the board off the
-@@ -695,7 +695,7 @@ hard exit). The APRS page's KISS row turned on in Scan toasts "KISS on: APRS mod
+@@ -706,7 +706,7 @@ hard exit). The APRS page's KISS row turned on in Scan toasts "KISS on: APRS mod
  row Off to Scan, Scan to Hold, Hold to Off, long OK back to Hold, KISS on skipping Scan, KISS and the digipeater moving
  Scan to Hold; Home in Scan with its line and the `SCAN` pill, on the APRS leg, its unread counts, paused on a DMR
  channel, a channel change allowed, back on an FM channel resuming, long Back keeping it, after a restart, the row
@@ -44,7 +44,7 @@ index 1b434af..84f03e4 100644
  and the APRS page in Scan. Gallery: `aprs_scan` (Home in Scan, unread counts), `aprs_scan_paused`.
  
  **Not listening.** `ui_aprs_listen_warning` gives "Not listening: APRS mode off" while APRS mode is off (never in Hold
-@@ -848,8 +848,8 @@ drew, `aprs_chat_seen`), `chat_serial` (bumped on every record, ours too) are in
+@@ -860,8 +860,8 @@ drew, `aprs_chat_seen`), `chat_serial` (bumped on every record, ours too) are in
  oldest; a locked copy, `aprs_chat_t`).
  
  **Listening.** APRS receive runs only on the APRS frequency in FM. Opening the Chat screen turns APRS mode to Hold
@@ -71,10 +71,10 @@ index 6d56f61..3304510 100644
  keeps collecting. To end it, hold **Back** in Chat and press **OK** at "Stop APRS mode?": APRS mode and the
  digipeater go off and the radio is back on your channel as it was. **Back** at the question keeps it on.
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 551f5c1..e790fcf 100644
+index 5e654cc..3bc2bcc 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -1229,9 +1229,10 @@ static const flow_t flows[] = {
+@@ -1387,9 +1387,10 @@ static const flow_t flows[] = {
  	  "screen=chat chat_sent=HI chat_count=1 shows=Q0SIM-7 shows=HI aprs_mode=1", 7, false },
  	{ "A chat: a digit opens the editor typed", "ok 6 8 1", "4", "screen=message-text showsraw=G_", 1, false },
  	// Chat opened in Scan stays in Scan; its hard exit turns the mode off

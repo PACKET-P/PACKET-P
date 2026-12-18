@@ -1,8 +1,8 @@
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 3549f1d..b9ca140 100644
+index c47a632..fe888a1 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -598,6 +598,13 @@ static void set_temporary(radio_sm_t *sm)
+@@ -614,6 +614,13 @@ static void set_temporary(radio_sm_t *sm)
  				t |= RADIO_TEMP_TS;
  			}
  		}
@@ -16,7 +16,7 @@ index 3549f1d..b9ca140 100644
  	}
  	sm->view.temp = t;
  	sm->view.temporary = t != 0 || sm->view.split != RADIO_SPLIT_OFF;
-@@ -10147,8 +10154,10 @@ static void vfo_sfr_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
+@@ -10729,8 +10736,10 @@ static void vfo_sfr_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
  	tune(sm, now_ms);
  }
  #endif
@@ -28,7 +28,7 @@ index 3549f1d..b9ca140 100644
  static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
  {
  	if (sm->view.ch.kind != CODEPLUG_KIND_NONE || mode == sm->view.ch.mode) {
-@@ -10180,12 +10189,19 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
+@@ -10764,12 +10773,19 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
  		sm->view.ch.timeslot = 1;
  	}
  #if CONFIG_PKT
@@ -49,7 +49,7 @@ index 3549f1d..b9ca140 100644
  	if (sm->view.vfo) {
  		sm->vfo_ch.bw = sm->view.ch.bw;
  		sm->vfo_ch.mode = sm->view.ch.mode;	// the VFO's own mode, not a temporary change
-@@ -10196,6 +10212,7 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
+@@ -10780,6 +10796,7 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
  	tune(sm, now_ms);	// the call stack starts or stops with the mode
  }
  
@@ -57,7 +57,7 @@ index 3549f1d..b9ca140 100644
  static void dmr_focus_request(radio_sm_t *sm, const radio_req_t *req)
  {
  	uint32_t id = (uint32_t)req->arg & DMR_ID_MAX;
-@@ -10482,6 +10499,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+@@ -11126,6 +11143,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
  	case RREQ_PKT_MODE: pkt_mode_request(sm, req, busy, now_ms); break;	// FM-only builds too: outside CONFIG_DMR
  #endif
  	case RREQ_TONE: tone_request(sm, req, busy, now_ms); break;
@@ -66,7 +66,7 @@ index 3549f1d..b9ca140 100644
  #if CONFIG_DMR
  	case RREQ_REPLY_CANCEL:
  		dmr_call_reply_cancel();
-@@ -10498,7 +10517,6 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+@@ -11156,7 +11175,6 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
  #if CONFIG_SFR
  	case RREQ_VFO_SFR: vfo_sfr_request(sm, req, busy, now_ms); break;
  #endif
@@ -75,10 +75,10 @@ index 3549f1d..b9ca140 100644
  	case RREQ_DMR_FOCUS: dmr_focus_request(sm, req); break;
  #if CONFIG_DMR_PRIVACY
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index e5274f0..1503f6b 100644
+index 7f05ec2..2d33d78 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -1559,9 +1559,18 @@ static void test_packet_bw_follows_mode(void)
+@@ -1638,9 +1638,18 @@ static void test_packet_bw_follows_mode(void)
  	aprs_l2_disconnect(now);
  	run(3000);
  	// The Packet mode's quick tile (a temporary change): 1200 to 9600CI, wide
@@ -97,7 +97,7 @@ index e5274f0..1503f6b 100644
  	// A record saying narrow for a wide mode
  	chan.color_code = PKT_MODE_C4FSK19200;
  	chan.bw = RADIO_BW_12K5;
-@@ -1573,6 +1582,17 @@ static void test_packet_bw_follows_mode(void)
+@@ -1652,6 +1661,17 @@ static void test_packet_bw_follows_mode(void)
  	radio_sm_init(&sm, now);
  	run(500);
  	CHECK(sm.view.ch.bw == RADIO_BW_12K5);

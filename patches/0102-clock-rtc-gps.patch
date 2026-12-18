@@ -1,8 +1,8 @@
 diff --git a/Makefile b/Makefile
-index 7e8b8bf..8089ef3 100644
+index c5eeb63..0f3c2f2 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -126,6 +126,9 @@ endif
+@@ -160,6 +160,9 @@ endif
  ifeq ($(CONFIG_PKT),y)
  CORE_DIRS += core/pkt
  endif
@@ -12,11 +12,11 @@ index 7e8b8bf..8089ef3 100644
  ifeq ($(CONFIG_AIR),y)
  CORE_DIRS += core/air core/fec
  endif
-diff --git a/boards/dm32/board.c b/boards/dm32/board.c
-index 9c6ccf1..d86e846 100644
---- a/boards/dm32/board.c
-+++ b/boards/dm32/board.c
-@@ -154,6 +154,9 @@ const board_t board = {
+diff --git a/boards/dm32/board_fields.h b/boards/dm32/board_fields.h
+index f4bf7c2..57d0415 100644
+--- a/boards/dm32/board_fields.h
++++ b/boards/dm32/board_fields.h
+@@ -49,6 +49,9 @@
  #endif
  #if CONFIG_GPS
  	.gps = &hrc_gps,	// CAP_GPS: the module is fitted, but say so only once it has been heard
@@ -27,10 +27,10 @@ index 9c6ccf1..d86e846 100644
  	.system = &hrc_system,
  	.chip_reg = dm32_chip_reg,
 diff --git a/config/features.mk b/config/features.mk
-index b715b72..0ece7b5 100644
+index 1304964..4950f1d 100644
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -326,6 +326,9 @@ CONFIG_APRS_CHAT ?= n
+@@ -311,6 +311,9 @@ CONFIG_APRS_CHAT ?= n
  # the modem's 4FSK), GFSK 4800 and QPSK 3600 (FM audio), AFSK 1200 IL2P; the APRS setting "Modem" and KISS SETHW pick
  # one. Needs APRS_RX; brings the air interface
  CONFIG_PKT ?= n
@@ -40,17 +40,17 @@ index b715b72..0ece7b5 100644
  # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
  # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
  # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
-@@ -391,7 +394,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+@@ -394,7 +397,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
  
- FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
- 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
--	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
-+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
++	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
  
  # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
  # first). Empty when it names none, which counts as a narrow panel
 diff --git a/core/app/app.c b/core/app/app.c
-index 28e7d83..d9fddaf 100644
+index 7aa7f4e..5956804 100644
 --- a/core/app/app.c
 +++ b/core/app/app.c
 @@ -29,6 +29,9 @@
@@ -63,7 +63,7 @@ index 28e7d83..d9fddaf 100644
  #if CONFIG_HOSTLINK
  #include "hostlink/hostlink.h"
  #endif
-@@ -120,6 +123,12 @@ static void startup_task(void *arg)
+@@ -133,6 +136,12 @@ static void startup_task(void *arg)
  	board.radio->init();
  	radio_core_start();
  	input_start();
@@ -76,7 +76,7 @@ index 28e7d83..d9fddaf 100644
  	ui_start();
  #if CONFIG_HOSTLINK
  	// The two fields read in place: a settings copy here would stay on this task's stack under the radio core's
-@@ -143,6 +152,9 @@ static void startup_task(void *arg)
+@@ -156,6 +165,9 @@ static void startup_task(void *arg)
  	for (;;) {
  		hal_delay_ms(HOUSEKEEPING_MS);
  		settings_poll(hal_millis());	// saves here, so no other task waits for the flash
@@ -87,10 +87,10 @@ index 28e7d83..d9fddaf 100644
  		accept_sync();
  		if (!board.power->switch_on() || radio_power_off_wanted()) {
 diff --git a/core/config.h b/core/config.h
-index 46c6cfa..f8d6084 100644
+index 5df60b7..c9d0502 100644
 --- a/core/config.h
 +++ b/core/config.h
-@@ -346,6 +346,10 @@
+@@ -360,6 +360,10 @@
  #ifndef CONFIG_PKT
  #define CONFIG_PKT			0
  #endif
@@ -102,10 +102,10 @@ index 46c6cfa..f8d6084 100644
  #ifndef CONFIG_PKT_BENCH
  #define CONFIG_PKT_BENCH		0
 diff --git a/core/cps/cps_openfw.c b/core/cps/cps_openfw.c
-index 2e97781..7abe3f7 100644
+index b367781..d65f31c 100644
 --- a/core/cps/cps_openfw.c
 +++ b/core/cps/cps_openfw.c
-@@ -13,6 +13,10 @@
+@@ -14,6 +14,10 @@
  #include "codeplug/codeplug_kv.h"
  #include "settings/settings.h"
  #include "storage/storage.h"
@@ -116,7 +116,7 @@ index 2e97781..7abe3f7 100644
  
  #ifndef RFOUNDRY_GIT
  #define RFOUNDRY_GIT "unknown"
-@@ -496,6 +500,12 @@ static void cmd_control(void)
+@@ -497,6 +501,12 @@ static void cmd_control(void)
  		case 2:		// save the settings and the VFOs (the image shows the live VFO anyway)
  			settings_flush();
  			break;
@@ -130,10 +130,10 @@ index 2e97781..7abe3f7 100644
  			break;
  		}
 diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
-index 744635a..1102f08 100644
+index 89d744b..e0b83b8 100644
 --- a/core/debuglink/debuglink.c
 +++ b/core/debuglink/debuglink.c
-@@ -941,6 +941,12 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
+@@ -977,6 +977,12 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
  		return debuglink_cmd_chip_reg(req, len, out, cap);
  	case DL_CMD_HWOPT:
  		return debuglink_cmd_hwopt(req, len, out, cap);
@@ -147,10 +147,10 @@ index 744635a..1102f08 100644
  		return debuglink_cmd_satellite(req, len, out, cap);
  #if CONFIG_AIR_RAW
 diff --git a/core/debuglink/debuglink.h b/core/debuglink/debuglink.h
-index 40b1550..5a045c5 100644
+index 551d51b..0bff0bd 100644
 --- a/core/debuglink/debuglink.h
 +++ b/core/debuglink/debuglink.h
-@@ -254,6 +254,8 @@ size_t debuglink_cmd_watchdog(const uint8_t *req, uint16_t len, uint8_t *out, si
+@@ -279,6 +279,8 @@ size_t debuglink_cmd_watchdog(const uint8_t *req, uint16_t len, uint8_t *out, si
  void debuglink_watchdog_service(void);
  // The board's hardware options (debuglink_hwopt.c, docs/spec/debuglink.md 3.25, hal_hwopt.h): DL_CMD_HWOPT
  size_t debuglink_cmd_hwopt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
@@ -243,14 +243,14 @@ index 0000000..4943d08
 +}
 +#endif
 diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
-index 9f25d53..fcdc760 100644
+index 3551654..e62fed3 100644
 --- a/core/debuglink/debuglink_proto.h
 +++ b/core/debuglink/debuglink_proto.h
-@@ -42,6 +42,15 @@ enum {
- 	DL_CMD_SATELLITE	= 0x26,	// selected satellite TLE records (debuglink_satellite.c; CONFIG_SATELLITE_TLE, 3.30)
+@@ -43,6 +43,15 @@ enum {
  	DL_CMD_DETOUR		= 0x27,	// temporary settings a deadline reverts (CONFIG_DEBUGLINK_DMRIP; dl_dmrip.h, 7.4)
  	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
-+	DL_CMD_CLOCK		= 0x29,	// the wall clock and its RTC: get, set, clear, raw (CONFIG_CLOCK; debuglink_clock.c)
+ 	DL_CMD_LINK_HOLD	= 0x29,	// hold the host port for this client, or let go (docs/spec/debuglink.md 3.31)
++	DL_CMD_CLOCK		= 0x60,	// the wall clock and its RTC: get, set, clear, raw (CONFIG_CLOCK; debuglink_clock.c). DM32-packet's, out of upstream's run of numbers
 +};
 +
 +// DL_CMD_CLOCK operations (first payload byte; DM32-packet docs/CLOCK-PLAN.md 7). Little endian
@@ -263,7 +263,7 @@ index 9f25d53..fcdc760 100644
  
  // DL_CMD_DMRIP operations (first payload byte; docs/spec/debuglink.md 7.5)
 diff --git a/core/position/position.c b/core/position/position.c
-index 7764942..15bc6a2 100644
+index 96bb1bc..b6c17a3 100644
 --- a/core/position/position.c
 +++ b/core/position/position.c
 @@ -5,6 +5,9 @@
@@ -276,7 +276,7 @@ index 7764942..15bc6a2 100644
  #include "board.h"
  
  typedef struct {
-@@ -378,6 +381,18 @@ void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
+@@ -380,6 +383,18 @@ void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)
  		UNLOCK();
  		return;
  	}
@@ -296,10 +296,10 @@ index 7764942..15bc6a2 100644
  	fix_t *f = gps ? &p.gps : &p.host;
  #elif CONFIG_GPS
 diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
-index b205084..2e6dcc4 100644
+index fd4c656..260a116 100644
 --- a/core/radio/radio_task.c
 +++ b/core/radio/radio_task.c
-@@ -29,6 +29,9 @@
+@@ -30,6 +30,9 @@
  #if CONFIG_POSITION
  #include "position/position.h"
  #endif
@@ -309,7 +309,7 @@ index b205084..2e6dcc4 100644
  #if CONFIG_SATELLITE_TLE
  #include "satellite/service.h"
  #endif
-@@ -400,6 +403,9 @@ void radio_core_start(void)
+@@ -478,6 +481,9 @@ void radio_core_start(void)
  #if CONFIG_POSITION
  	position_set_lock(copy_lock, copy_unlock);
  #endif
@@ -320,7 +320,7 @@ index b205084..2e6dcc4 100644
  	dmrDataServiceSetLock(data_lock, data_unlock);
  #endif
 diff --git a/core/settings/settings.c b/core/settings/settings.c
-index 4dc774c..e75e392 100644
+index 2ebf51a..5817b09 100644
 --- a/core/settings/settings.c
 +++ b/core/settings/settings.c
 @@ -30,7 +30,7 @@ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
@@ -333,10 +333,10 @@ index 4dc774c..e75e392 100644
  static settings_t live;			// under the quick lock
  static settings_t saved;		// what the newest record holds (or the defaults)
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index 2f22e97..a51810a 100644
+index 3e14a06..ec2e52e 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -290,6 +290,10 @@ typedef struct {
+@@ -292,6 +292,10 @@ typedef struct {
  	// callsign 6 characters NUL padded then the SSID; an empty callsign ends the list (appended: an older record has
  	// none)
  	uint8_t aprs_msg_recent[8][7];
@@ -347,7 +347,7 @@ index 2f22e97..a51810a 100644
  } settings_t;
  
  // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
-@@ -301,6 +305,7 @@ typedef struct {
+@@ -303,6 +307,7 @@ typedef struct {
  #define SETTINGS_PAGE_SHIFT	12	// a record's layout field: the page in bits 12-15, the layout in bits 0-11
  // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
  // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
@@ -1065,10 +1065,10 @@ index 0000000..f6ec28c
 +
 +#endif
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 5af9fb7..e9e3f12 100644
+index 9aa6f59..f0aefef 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -1337,6 +1337,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
+@@ -1352,6 +1352,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
  msgid "A group: letters and digits"
  msgstr "Un grupo: letras y dígitos"
  
@@ -1155,7 +1155,7 @@ index 5af9fb7..e9e3f12 100644
  #: core/ui/ui_dual.c core/ui/ui_screens.c
  msgctxt "HOME_CHIP_AIR_BAND_AM"
  msgid "Air Band AM"
-@@ -3317,11 +3397,6 @@ msgctxt "MYID_LABEL_DMR_ID"
+@@ -3342,11 +3422,6 @@ msgctxt "MYID_LABEL_DMR_ID"
  msgid "DMR ID"
  msgstr "ID DMR"
  
@@ -1165,9 +1165,9 @@ index 5af9fb7..e9e3f12 100644
 -msgstr "Sin definir"
 -
  #: core/ui/ui_menus.c
- msgctxt "SET_ROW_CALLSIGN_AND_NAME"
- msgid "Callsign & name"
-@@ -4507,6 +4582,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
+ msgctxt "MYID_LABEL_YSF_CALLSIGN"
+ msgid "YSF callsign"
+@@ -4572,6 +4647,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
  msgid "Freq trim"
  msgstr "Ajuste frec"
  
@@ -1189,7 +1189,7 @@ index 5af9fb7..e9e3f12 100644
  #: core/ui/ui_menus.c
  msgctxt "SET_ROW_SOUND"
  msgid "Sound"
-@@ -4747,11 +4837,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
+@@ -4817,11 +4907,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
  msgid "Settings are saved as you change them"
  msgstr "Los ajustes se guardan al cambiarlos"
  
@@ -1202,10 +1202,10 @@ index 5af9fb7..e9e3f12 100644
  msgctxt "RESET_ROW_KEEP"
  msgid "No, keep settings"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index d4fcbee..ec03c69 100644
+index 531ffe9..5e18be2 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -1337,6 +1337,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
+@@ -1352,6 +1352,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
  msgid "A group: letters and digits"
  msgstr "Un groupe : lettres et chiffres"
  
@@ -1292,7 +1292,7 @@ index d4fcbee..ec03c69 100644
  #: core/ui/ui_dual.c core/ui/ui_screens.c
  msgctxt "HOME_CHIP_AIR_BAND_AM"
  msgid "Air Band AM"
-@@ -3317,11 +3397,6 @@ msgctxt "MYID_LABEL_DMR_ID"
+@@ -3342,11 +3422,6 @@ msgctxt "MYID_LABEL_DMR_ID"
  msgid "DMR ID"
  msgstr "ID DMR"
  
@@ -1302,9 +1302,9 @@ index d4fcbee..ec03c69 100644
 -msgstr "Non défini"
 -
  #: core/ui/ui_menus.c
- msgctxt "SET_ROW_CALLSIGN_AND_NAME"
- msgid "Callsign & name"
-@@ -4507,6 +4582,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
+ msgctxt "MYID_LABEL_YSF_CALLSIGN"
+ msgid "YSF callsign"
+@@ -4572,6 +4647,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
  msgid "Freq trim"
  msgstr "Ajustement fréq."
  
@@ -1326,7 +1326,7 @@ index d4fcbee..ec03c69 100644
  #: core/ui/ui_menus.c
  msgctxt "SET_ROW_SOUND"
  msgid "Sound"
-@@ -4747,11 +4837,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
+@@ -4817,11 +4907,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
  msgid "Settings are saved as you change them"
  msgstr "Sauvegarde auto param"
  
@@ -1339,10 +1339,10 @@ index d4fcbee..ec03c69 100644
  msgctxt "RESET_ROW_KEEP"
  msgid "No, keep settings"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 6ba981f..5a31d2d 100644
+index 23cebfc..0f420ae 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -1337,6 +1337,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
+@@ -1352,6 +1352,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
  msgid "A group: letters and digits"
  msgstr "Un gruppo: lettere e cifre"
  
@@ -1429,7 +1429,7 @@ index 6ba981f..5a31d2d 100644
  #: core/ui/ui_dual.c core/ui/ui_screens.c
  msgctxt "HOME_CHIP_AIR_BAND_AM"
  msgid "Air Band AM"
-@@ -3317,11 +3397,6 @@ msgctxt "MYID_LABEL_DMR_ID"
+@@ -3342,11 +3422,6 @@ msgctxt "MYID_LABEL_DMR_ID"
  msgid "DMR ID"
  msgstr "ID DMR"
  
@@ -1439,9 +1439,9 @@ index 6ba981f..5a31d2d 100644
 -msgstr "Non impostato"
 -
  #: core/ui/ui_menus.c
- msgctxt "SET_ROW_CALLSIGN_AND_NAME"
- msgid "Callsign & name"
-@@ -4507,6 +4582,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
+ msgctxt "MYID_LABEL_YSF_CALLSIGN"
+ msgid "YSF callsign"
+@@ -4572,6 +4647,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
  msgid "Freq trim"
  msgstr "Trim freq."
  
@@ -1463,7 +1463,7 @@ index 6ba981f..5a31d2d 100644
  #: core/ui/ui_menus.c
  msgctxt "SET_ROW_SOUND"
  msgid "Sound"
-@@ -4747,11 +4837,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
+@@ -4817,11 +4907,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
  msgid "Settings are saved as you change them"
  msgstr "Le impostazioni si salvano al cambio"
  
@@ -1476,10 +1476,10 @@ index 6ba981f..5a31d2d 100644
  msgctxt "RESET_ROW_KEEP"
  msgid "No, keep settings"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 9296805..d2ff360 100644
+index 2a327a9..6205164 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -1339,6 +1339,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
+@@ -1354,6 +1354,86 @@ msgctxt "APRS_TOAST_BAD_GROUP"
  msgid "A group: letters and digits"
  msgstr "组名：ABC和数字"
  
@@ -1566,7 +1566,7 @@ index 9296805..d2ff360 100644
  #: core/ui/ui_dual.c core/ui/ui_screens.c
  msgctxt "HOME_CHIP_AIR_BAND_AM"
  msgid "Air Band AM"
-@@ -3319,11 +3399,6 @@ msgctxt "MYID_LABEL_DMR_ID"
+@@ -3344,11 +3424,6 @@ msgctxt "MYID_LABEL_DMR_ID"
  msgid "DMR ID"
  msgstr "DMR ID"
  
@@ -1576,9 +1576,9 @@ index 9296805..d2ff360 100644
 -msgstr "未设置"
 -
  #: core/ui/ui_menus.c
- msgctxt "SET_ROW_CALLSIGN_AND_NAME"
- msgid "Callsign & name"
-@@ -4509,6 +4584,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
+ msgctxt "MYID_LABEL_YSF_CALLSIGN"
+ msgid "YSF callsign"
+@@ -4574,6 +4649,21 @@ msgctxt "SET_ROW_FREQ_TRIM"
  msgid "Freq trim"
  msgstr "频率微调"
  
@@ -1600,7 +1600,7 @@ index 9296805..d2ff360 100644
  #: core/ui/ui_menus.c
  msgctxt "SET_ROW_SOUND"
  msgid "Sound"
-@@ -4749,11 +4839,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
+@@ -4819,11 +4909,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
  msgid "Settings are saved as you change them"
  msgstr "设置更改即保存"
  
@@ -1831,7 +1831,7 @@ index 0000000..62052b0
 +};
 +#endif
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 612270f..8734e55 100644
+index ecdca9a..54c780c 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
 @@ -72,6 +72,7 @@ extern const ui_scr_def_t ui_pkt_mail_screen, ui_pkt_mail_read_screen, ui_pkt_li
@@ -1842,7 +1842,7 @@ index 612270f..8734e55 100644
  #endif
  extern const ui_scr_def_t ui_gps_screen;	// ui_gps.c
  #if CONFIG_SATELLITE_TLE
-@@ -6932,7 +6933,7 @@ static const ui_scr_def_t tools_screen = {
+@@ -7149,7 +7150,7 @@ static const ui_scr_def_t tools_screen = {
  
  typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
  enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
@@ -1851,7 +1851,7 @@ index 612270f..8734e55 100644
  
  typedef struct {
  	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
-@@ -7440,6 +7441,19 @@ static const set_item_t s_advanced[] = {
+@@ -7679,6 +7680,19 @@ static const set_item_t s_advanced[] = {
  #endif
  };
  
@@ -1871,7 +1871,7 @@ index 612270f..8734e55 100644
  #define GROUP(nm, a)		{ nm, nm, a, sizeof a / sizeof a[0] }
  #define GROUP_T(nm, t, a)	{ nm, t, a, sizeof a / sizeof a[0] }
  static const set_group_t groups[] = {
-@@ -7458,6 +7472,10 @@ static const set_group_t groups[] = {
+@@ -7697,6 +7711,10 @@ static const set_group_t groups[] = {
  	GROUP_T(TRN(SET_ROW_POWER_SAVING, "Power saving"), TRN(SET_TITLE_POWER_SAVING, "Power Saving"), s_power),
  	GROUP(TRN(SET_ROW_KEYS, "Keys"), s_keys), GROUP(TRN(WORD_KEY_LOCK, "Key lock"), s_lock),
  	GROUP_T(TRN(SET_ROW_MY_RADIO, "My radio"), TRN(SET_TITLE_MY_RADIO, "My Radio"), s_my_radio),
@@ -1882,7 +1882,7 @@ index 612270f..8734e55 100644
  #if CONFIG_SIG_TONES
  	GROUP_T(TRN(SET_ROW_SIGNALING_TONES, "Signaling tones"), TRN(SET_TITLE_SIGNALING_TONES, "Signaling Tones"),
  		s_sigtones),
-@@ -7878,6 +7896,18 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
+@@ -8134,6 +8152,18 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
  			sb_ppm(&b, v);
  			break;
  		}
@@ -1901,7 +1901,7 @@ index 612270f..8734e55 100644
  #endif
  		sb_i32(&b, v);
  		if (s->unit != NULL)
-@@ -8001,6 +8031,28 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
+@@ -8259,6 +8289,28 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
  	}
  }
  
@@ -1930,7 +1930,7 @@ index 612270f..8734e55 100644
  static void group_item(uint16_t i, ui_item_t *it)
  {
  	const set_item_t *s = set_item_at(i);
-@@ -8012,6 +8064,10 @@ static void group_item(uint16_t i, ui_item_t *it)
+@@ -8270,6 +8322,10 @@ static void group_item(uint16_t i, ui_item_t *it)
  		set_value_text(s, edit ? set_value : ui_svc_setting_get(s->id), it->value, sizeof it->value);
  	else if (s->id == SA_LANGUAGE)
  		str_copy(it->value, sizeof it->value, lang_name(lang_current()));
@@ -1941,7 +1941,7 @@ index 612270f..8734e55 100644
  #if CONFIG_SIG_TONES
  	else if (s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE)
  		sc_summary(it->value, sizeof it->value, (uint8_t)(s->id - SA_SIG_BEGIN));
-@@ -8114,6 +8170,9 @@ static void group_select(uint16_t i, bool hold)
+@@ -8372,6 +8428,9 @@ static void group_select(uint16_t i, bool hold)
  #if CONFIG_POSITION
  		case SA_FIXED_POS: ui_push(SCR_FIXED_POS, 0); break;
  #endif
@@ -1951,7 +1951,7 @@ index 612270f..8734e55 100644
  #if CONFIG_POSITION && CONFIG_GPS && CONFIG_SATELLITE_TLE
  		case SA_SAVE_GPS_POS:
  			ui_toast(ui_svc_position_save_gps() ? TR(GPS_POSITION_SAVED, "GPS position saved") : TR(NO_CURRENT_GPS_FIX, "No current GPS fix"));
-@@ -8680,6 +8739,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+@@ -8938,6 +8997,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
  	[SCR_APRS_CHAT] = &ui_aprs_chat_screen,
  #endif
  	[SCR_ABOUT] = &about_screen,
@@ -1962,10 +1962,10 @@ index 612270f..8734e55 100644
  	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
  #endif
 diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
-index d135e8f..508915d 100644
+index 588d455..0fc8383 100644
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
-@@ -57,6 +57,9 @@ typedef enum {
+@@ -58,6 +58,9 @@ typedef enum {
  	SCR_PKT_LINK,			// its Link settings: FRACK, RETRY, MAXFRAME, PACLEN
  	SCR_PKT_PICK,			// a station to connect to (arg 0) or for the Mail BBS (arg 1): typed, recent, heard
  #endif
@@ -1976,13 +1976,13 @@ index d135e8f..508915d 100644
  	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
  #endif
 diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
-index 9af4cd9..7a06381 100644
+index 58a25d4..7550a02 100644
 --- a/core/ui/ui_svc.h
 +++ b/core/ui/ui_svc.h
-@@ -465,9 +465,23 @@ typedef enum {
- 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
- 	// UI_SIG_STEP(event, step, Hz, ms). Write only
- 	UI_SET_SIG_STEP,
+@@ -504,9 +504,23 @@ typedef enum {
+ 	// Our position sent in YSF DN calls 0 / 1 (Settings > Location and quick settings, CONFIG_YSF; the position
+ 	// service's, as UI_SET_POS_DMR_CALLS)
+ 	UI_SET_POS_YSF_CALLS,
 +	// The clock (Settings > Clock, CONFIG_CLOCK; settings_t.clock_*): the time zone in minutes east of UTC (standard
 +	// time, -720..840 in 15s), the daylight saving rule (0 off, 1 EU, 2 US), GPS sets the clock 1 / 0
 +	UI_SET_CLOCK_TZ, UI_SET_CLOCK_DST, UI_SET_CLOCK_GPS,
@@ -2043,10 +2043,10 @@ index 0000000..c1372f0
 +}
 +#endif
 diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
-index 8eb4f1a..62c2013 100644
+index fc975c6..258bc05 100644
 --- a/core/ui/ui_svc_storage.c
 +++ b/core/ui/ui_svc_storage.c
-@@ -26,6 +26,9 @@
+@@ -27,6 +27,9 @@
  #include "dmr/dmr_emergency.h"	// the emergency tone (Settings > Sound); stubs without CONFIG_DMR_EMERGENCY
  #include "hal_time.h"
  #include "config.h"
@@ -2056,7 +2056,7 @@ index 8eb4f1a..62c2013 100644
  #if CONFIG_HOSTLINK
  #include "hostlink/hostlink.h"
  #endif
-@@ -295,6 +298,18 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
+@@ -302,6 +305,18 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
  		uint16_t ms = SETTINGS_FIELD(repeat_ms);
  		return ms != 0 ? ms : ui_svc_ram_get(id);
  	}
@@ -2074,8 +2074,8 @@ index 8eb4f1a..62c2013 100644
 +#endif
  	case UI_SET_GPS:
  		return SETTINGS_FIELD(gps) != 0;
- 	case UI_SET_POS_FORMAT: {
-@@ -564,6 +579,27 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+ 	case UI_SET_BLUETOOTH:
+@@ -580,6 +595,27 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
  		}
  		settings_end(hal_millis());
  		return true;
@@ -2104,10 +2104,10 @@ index 8eb4f1a..62c2013 100644
  		if (value < 0 || value > 0xFFFF)
  			return false;
 diff --git a/core/ui/ui_svc_stub.c b/core/ui/ui_svc_stub.c
-index d1619f6..8b0d22e 100644
+index ad5d834..4200a70 100644
 --- a/core/ui/ui_svc_stub.c
 +++ b/core/ui/ui_svc_stub.c
-@@ -106,6 +106,8 @@ WEAK uint8_t ui_svc_ars_state(void) { return UI_ARS_OFF; }
+@@ -124,6 +124,8 @@ WEAK uint8_t ui_svc_ars_state(void) { return UI_ARS_OFF; }
  WEAK bool ui_svc_position(ui_position_t *out) { (void)out; return false; }
  #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
  WEAK bool ui_svc_position_save_gps(void) { return false; }
@@ -2117,7 +2117,7 @@ index d1619f6..8b0d22e 100644
  #if CONFIG_SATELLITE_TLE
  WEAK uint8_t ui_svc_satellite_count(void) { return 0; }
 diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
-index 5a3482a..a6d588f 100644
+index a102937..6ee7437 100644
 --- a/docs/spec/settings-store.md
 +++ b/docs/spec/settings-store.md
 @@ -76,7 +76,7 @@ so with three pages a sector is erased about once every 42 saves.
@@ -2129,8 +2129,8 @@ index 5a3482a..a6d588f 100644
  a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
  
  | Rule | Why |
-@@ -177,6 +177,7 @@ callsign. The own DMR ID is always the codeplug's.
- | signaling tones | Page 1, offsets 400-405: `sig_dmr[3]` and `sig_fm[3]`, where the start, end and idle tone sound in DMR and in FM (0 default, 1 off, 2 speaker, 3 on air, 4 speaker + air). Older records read these as 0, the radio's own tone. Offset 399 is `aprs_cp_freq` ([aprs.md](aprs.md) 11); offset 406 is `aprs_modem` ([aprs.md](aprs.md) 11) and 407 `aprs_flags3` (was `reserved11`, so an older record reads 0): bit 0 `SETTINGS_APRS3_SCAN`, APRS mode's Scan with `aprs_flags2` bit 7 (Hold without it; [aprs.md](aprs.md) 9.3), the other bits 0. The chains of steps are not here: each event's is its codeplug record (`CODEPLUG_KEY_SIG_BEGIN` + event, [codeplug-settings.md](codeplug-settings.md) 3.3), read at start and on every change, so `settings_t` copies on task stacks stay small. `radio_settings_t.sig_dmr`, `sig_fm`, `sig_hz`, `sig_ms` ([radio-features.md](radio-features.md) 4.3) |
+@@ -178,6 +178,7 @@ callsign. The own DMR ID is always the codeplug's.
+ | Bluetooth | Page 2, offset 482, `bt_off` (upstream's `reserved11[0]` at 406 is PACKET/P's `aprs_modem`, 407 its `aprs_flags3`): Settings > Connections > Bluetooth off (`board_bt_enable`, [radio-features.md](radio-features.md) 3.8). 0 = on, as an older record reads. Offset 407 is `reserved11` (0) |
  | APRS Chat group | Page 2, offset 472: `aprs_chat_group[10]`, the group APRS Chat sends to and shows (upper case letters and digits, NUL-terminated; [aprs.md](aprs.md) 14), then `reserved13[2]` (0). An older record has no page 2 and reads "": the default, `CQ` |
  | APRS message recipients | Page 2, offset 484: `aprs_msg_recent[8][7]`, the stations APRS messages went to last, newest first (the APRS message screen offers them), each the callsign as 6 characters NUL padded then the SSID; an empty callsign ends the list. An older record reads none |
 +| Clock | Page 2, offsets 540-543 (DM32-packet): `clock_tz_min` (s16, the time zone in minutes east of UTC in standard time, -720..840 in 15-minute steps), `clock_dst` (the daylight saving rule: 0 off, 1 EU, 2 US), `clock_flags` (bit 0 `SETTINGS_CLOCK_NO_GPS`: GPS doesn't set the clock). An older record reads UTC, no daylight saving, GPS sync on. The time itself is in the RTC, never here |
@@ -2138,7 +2138,7 @@ index 5a3482a..a6d588f 100644
  | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
  
 diff --git a/hal/board.h b/hal/board.h
-index 684010e..78ce235 100644
+index aff539a..2a4f3bc 100644
 --- a/hal/board.h
 +++ b/hal/board.h
 @@ -22,6 +22,7 @@
@@ -2149,7 +2149,7 @@ index 684010e..78ce235 100644
  #include "hal_afsk.h"
  #include "hal_air.h"
  #include "hal_baseband.h"
-@@ -154,6 +155,8 @@ typedef struct {
+@@ -203,6 +204,8 @@ typedef struct {
  	const hal_baseband_t *baseband;
  	// Optional, with CAP_GPS: the GPS receiver (hal_gps.h); NULL when not built
  	const hal_gps_t *gps;
@@ -2157,7 +2157,7 @@ index 684010e..78ce235 100644
 +	const hal_rtc_t *rtc;
  	// Optional: a second receiver, so dual watch hears both channels at once (hal_rx2.h); NULL on one-receiver radios
  	const hal_rx2_t *rx2;
- 	// Optional: bench access to the radio's RF chip registers (the debug link's CHIP_REG, docs/spec/debuglink.md
+ 	// Optional: the temperature sensors and the fan (hal_temp.h); NULL on a radio with none the firmware reads
 diff --git a/hal/hal_rtc.h b/hal/hal_rtc.h
 new file mode 100644
 index 0000000..0b867a8
@@ -2191,10 +2191,10 @@ index 0000000..0b867a8
 +
 +#endif
 diff --git a/platform/hrc7000/platform.h b/platform/hrc7000/platform.h
-index cd440dc..1a98e4d 100644
+index c17b23d..d8f4222 100644
 --- a/platform/hrc7000/platform.h
 +++ b/platform/hrc7000/platform.h
-@@ -12,6 +12,7 @@
+@@ -13,6 +13,7 @@
  #include "hal_flash.h"
  #include "hal_input.h"
  #include "hal_gps.h"
@@ -2202,7 +2202,7 @@ index cd440dc..1a98e4d 100644
  
  #define REG32(a)		(*(volatile uint32_t *)(uintptr_t)(a))
  
-@@ -405,5 +406,6 @@ typedef struct {
+@@ -447,5 +448,6 @@ typedef struct {
  } hrc_gps_cfg_t;
  void hrc_gps_init(const hrc_gps_cfg_t *cfg);
  extern const hal_gps_t hrc_gps;	// board_t.gps: once heard, the module's power follows the setting
@@ -2514,11 +2514,11 @@ index 0000000..2294954
 +
 +#endif
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index e70b5dc..43b3d06 100644
+index 60dcf86..53c07e0 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -773,7 +773,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
- UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_aprs_chat.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
+@@ -964,7 +964,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
+ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_aprs_chat.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
             $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
             $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
 -           $(CORE)/support/support_info.c sim/ui_sim.c sim/ui_png.c
@@ -2526,16 +2526,16 @@ index e70b5dc..43b3d06 100644
  # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
  ABOUT_H := out/gen/rfoundry_about.h
  $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
-@@ -784,7 +784,7 @@ TESTS   += uiFlowTest uiFlowTestNoColor uiSim
+@@ -975,7 +975,7 @@ TESTS   += uiFlowTest uiFlowTestNoColor uiSim
  TESTS   += uiFlowTestSatellite
  
  uiFlowTest: uiFlowTest.c $(UIDEPS)
--	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_APRS_CHAT=1 -o $@ uiFlowTest.c $(UIAPP) -lz
-+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_APRS_CHAT=1 -DCONFIG_CLOCK=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_APRS_CHAT=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) -lz
++	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_APRS_CHAT=1 -DCONFIG_CLOCK=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) -lz
  
  # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
  # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
-@@ -809,7 +809,7 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
+@@ -1000,7 +1000,7 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
  # DM32-packet: the simulator with the packet modes (PACKET channels and VFO, their quick tiles and editor rows) for the
  # screenshots in DM32-packet docs/screens
  uiSimPkt: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c
@@ -2544,7 +2544,7 @@ index e70b5dc..43b3d06 100644
  		$(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c -lz
  
  # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
-@@ -1534,6 +1534,14 @@ endif
+@@ -1852,6 +1852,14 @@ endif
  STORE   := $(CORE)/storage/storage.c $(CORE)/settings/settings.c sim/sim_flash.c
  TESTS   += settingsTest
  
@@ -2961,10 +2961,10 @@ index 0000000..e0fa9a7
 +	return 0;
 +}
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
-index aedb864..f8ae09b 100644
+index 788d6de..edad49e 100644
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
+@@ -7202,7 +7202,7 @@ static void test_factory_reset(void)
  	CHECK(settings_flush());
  	n_ev = 0;
  	CHECK(ui_svc_factory_reset());
@@ -2974,11 +2974,11 @@ index aedb864..f8ae09b 100644
  	sim_flash_power_on();
  	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
 diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
-index 173d7aa..154ec7f 100644
+index 9cd1b9f..33e47a0 100644
 --- a/tests/host/settingsTest.c
 +++ b/tests/host/settingsTest.c
-@@ -990,8 +990,12 @@ static void test_settings_layout(void)
- 		{ offsetof(settings_t, reserved13), 482 },
+@@ -1065,8 +1065,12 @@ static void test_settings_layout(void)
+ 		{ offsetof(settings_t, reserved13), 483 },
  		// The stations APRS messages went to (DM32-packet), appended: an older record has none
  		{ offsetof(settings_t, aprs_msg_recent), 484 },
 +		// The clock (DM32-packet), appended: an older record reads UTC, no daylight saving, GPS sync on
@@ -2992,10 +2992,10 @@ index 173d7aa..154ec7f 100644
  		if (offs[i].got != offs[i].want) {
  			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 0d39ff9..05a0577 100644
+index ec14376..fc92d5a 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -2791,6 +2791,42 @@ enum { SIM_GPS_NONE, SIM_GPS_SEARCH, SIM_GPS_FIX };
+@@ -2918,6 +2918,42 @@ enum { SIM_GPS_NONE, SIM_GPS_SEARCH, SIM_GPS_FIX };
  static uint8_t sim_gps;
  static const hal_gps_t sim_gps_hal;	// every hook NULL: fitted, always on
  
@@ -3038,7 +3038,7 @@ index 0d39ff9..05a0577 100644
  bool ui_svc_position(ui_position_t *out)
  {
  	memset(out, 0, sizeof(*out));
-@@ -3162,6 +3198,9 @@ void ui_svc_next_aes_key(channel_t *c)
+@@ -3292,6 +3328,9 @@ void ui_svc_next_aes_key(channel_t *c)
  void sim_reset(const sim_geom_t *g, sim_map_t map)
  {
  	emergency_on = false;
@@ -3048,7 +3048,7 @@ index 0d39ff9..05a0577 100644
  	sim_foreign = sim_held = false;
  	disp.width = g->w;
  	disp.height = g->h;
-@@ -3280,6 +3319,11 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
+@@ -3425,6 +3464,11 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
  	vol_held = false;
  	ui_svc_setting_set(UI_SET_KNOB_WHEN_LOCKED, 1);
  	board.hwopts = NULL;
@@ -3060,7 +3060,7 @@ index 0d39ff9..05a0577 100644
  	board.hwopt_count = 0;
  	hwopt_val[0] = HWOPT_NONE;
  	hwopt_val[1] = 0;
-@@ -4492,6 +4536,28 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4744,6 +4788,28 @@ static bool run_token(char *t, char *err, size_t len)
  		}
  		return true;
  	}
@@ -3090,7 +3090,7 @@ index 0d39ff9..05a0577 100644
  		// Settings > Location > GPS: flows share the store
  		ui_svc_setting_set(UI_SET_GPS, strcmp(arg, "off") != 0);
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 342aa93..3360ece 100644
+index 588d7b6..80fe78c 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -41,6 +41,13 @@ typedef struct {
@@ -3107,7 +3107,7 @@ index 342aa93..3360ece 100644
  #define CALLER	"call:9991234,91,g wait:11000 "
  // 143 characters (UI_MSG_TEXT_MAX), the last word LAST
  #define LONG_TEXT	"Your_Special_Configuration_is:_Active_SMS:_LONG_SMS_Delay:_2.5_s_Retries:_3_Language:_English_" \
-@@ -1109,6 +1116,28 @@ static const flow_t flows[] = {
+@@ -1267,6 +1274,28 @@ static const flow_t flows[] = {
  	{ "L latitude after a refused digit", "ok 7 5 down down ok", "1 9 5 ok", "pos_lat=900000000", 4, false },
  	{ "L latitude BACK takes a digit back", "ok 7 5 down down ok", "1 3 9 back 3 ok", "pos_lat=330000000", 6, false },
  	{ "L latitude BACK leaves unchanged", "ok 7 5 down down ok", "1 1 back back", "pos_lat=0 screen=fixed-pos", 4, false },
@@ -3136,7 +3136,7 @@ index 342aa93..3360ece 100644
  	// Tools > Position's pages (CONFIG_GPS_SKY, ui_gps.c): Up / Down or the digits turn them
  	{ "G GPS status page", "", "ok 6 2", "shows=3D_Fix", 3, false },
  	{ "G GPS sky page", "ok 6 2", "down", "screen=gps shows=Sky", 1, false },
-@@ -1769,7 +1798,7 @@ static const flow_t flows_f[] = {
+@@ -1951,7 +1980,7 @@ static const flow_t flows_f[] = {
  	  "writes=1 toast=Saved_channel_3", 1, true },
  #endif
  	// No programmable keys: the Keys group ends at its three general rows (ui.md 3.1)
@@ -3146,19 +3146,19 @@ index 342aa93..3360ece 100644
  	// No CONTEXT: long OK opens a zone's list in Zones and Channel actions in the list (information-architecture 7.5)
  	{ "F 23 move the channel in use down", "", "ok down down down down ok long:ok long:ok down ok",
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index ecc036c..978228e 100644
+index 8d28dd9..9bded76 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -109,6 +109,8 @@ HWOPT_OP_LIST, HWOPT_OP_SET = range(2)
+@@ -124,6 +124,8 @@ HWOPT_OP_LIST, HWOPT_OP_SET = range(2)
  AIR = 0x24                          # the air interface on the bench (CONFIG_AIR_RAW; docs/spec/debuglink.md 3.28)
  AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, AIR_OP_CLOSE, AIR_OP_RX_READ, \
      AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
-+CLOCK = 0x29                        # the wall clock and its RTC (CONFIG_CLOCK; DM32-packet docs/CLOCK-PLAN.md 7)
++CLOCK = 0x60                        # the wall clock and its RTC (CONFIG_CLOCK; DM32-packet docs/CLOCK-PLAN.md 7)
 +CLOCK_OP_GET, CLOCK_OP_SET, CLOCK_OP_CLEAR, CLOCK_OP_RAW = range(4)
  SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
  SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
  AIR_OPEN_SOFT = 0x01
-@@ -379,7 +381,7 @@ def find_cables():
+@@ -411,7 +413,7 @@ def find_cables():
  
  
  # Commands (and their ops) that only read: everything else restarts the radio or changes it
@@ -3167,7 +3167,7 @@ index ecc036c..978228e 100644
               "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
               "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
               "aprobe": ("status", "reg", "samples", "ram", "watch")}
-@@ -3090,6 +3092,35 @@ def cmd_hwopt(link, a):
+@@ -3343,6 +3345,35 @@ def cmd_hwopt(link, a):
      return 0
  
  
@@ -3203,7 +3203,7 @@ index ecc036c..978228e 100644
  def cmd_support(link, a):
      for k, v in link.support().items():
          print(f"{k}={v}")
-@@ -3477,6 +3508,9 @@ def main(argv=None):
+@@ -3866,6 +3897,9 @@ def main(argv=None):
      p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
      p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
      p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
@@ -3211,10 +3211,10 @@ index ecc036c..978228e 100644
 +    p.add_argument("op", nargs="?", default="get", choices=["get", "set", "clear", "raw", "dump"])
 +    p.add_argument("args", nargs="*")
      sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
-     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_AIR_RAW builds; docs/spec/debuglink.md 3.28)")
+     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_BENCH_DIAG builds; docs/spec/debuglink.md 3.28)")
      p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])
-@@ -3610,6 +3644,8 @@ def main(argv=None):
-                 return cmd_watchdog(link, a)
+@@ -4009,6 +4043,8 @@ def main(argv=None):
+                 return cmd_pin(link, a)
              elif a.cmd == "hwopt":
                  return cmd_hwopt(link, a)
 +            elif a.cmd == "clock":

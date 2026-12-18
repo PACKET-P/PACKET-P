@@ -1,5 +1,5 @@
 diff --git a/core/dmr/ambe/ambeVoice.c b/core/dmr/ambe/ambeVoice.c
-index 8263cb6..c765774 100644
+index 1cbcd54..6ff549c 100644
 --- a/core/dmr/ambe/ambeVoice.c
 +++ b/core/dmr/ambe/ambeVoice.c
 @@ -10,6 +10,8 @@
@@ -11,7 +11,7 @@ index 8263cb6..c765774 100644
  #if (AMBE_VOICE_QUEUE & (AMBE_VOICE_QUEUE - 1)) != 0 || AMBE_VOICE_QUEUE > 128
  #error "AMBE_VOICE_QUEUE must be a power of two up to 128"
  #endif
-@@ -791,3 +793,125 @@ void ambeVoiceGetStats(ambe_voice_stats_t *out)
+@@ -800,3 +802,125 @@ void ambeVoiceGetStats(ambe_voice_stats_t *out)
  {
  	*out = stats;
  }

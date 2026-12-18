@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index 5dcb732..863aeb4 100644
+index 86df017..ca6664e 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -113,6 +113,7 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
@@ -13,7 +13,7 @@ index 5dcb732..863aeb4 100644
 @@ -182,8 +183,9 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
  				   (c->dmr_udt ? SETTINGS_APRS2_DMR_UDT : 0) | (c->to_is ? SETTINGS_APRS2_TO_IS : 0) |
  				   (c->mute ? SETTINGS_APRS2_MUTE : 0) | (c->mode != APRS_MODE_OFF ? SETTINGS_APRS2_MODE : 0) |
- 				   (s->aprs_flags2 & SETTINGS_APRS2_DMR_GPS));
+ 				   (s->aprs_flags2 & (SETTINGS_APRS2_DMR_GPS | SETTINGS_APRS2_YSF_GPS)));
 -	s->aprs_flags3 = (uint8_t)((s->aprs_flags3 & ~SETTINGS_APRS3_SCAN) |
 -				   (c->mode == APRS_MODE_SCAN ? SETTINGS_APRS3_SCAN : 0));
 +	s->aprs_flags3 = (uint8_t)((s->aprs_flags3 & ~(SETTINGS_APRS3_SCAN | SETTINGS_APRS3_QUERIES)) |
@@ -23,7 +23,7 @@ index 5dcb732..863aeb4 100644
  	s->aprs_ssid = c->ssid;
  	s->aprs_freq_hz = c->freq_hz;
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 7904705..a65b192 100644
+index be1d01f..64334d2 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -85,6 +85,7 @@ typedef struct {
@@ -34,7 +34,7 @@ index 7904705..a65b192 100644
  	uint8_t modem;		// how packets go on RF: a NinoTNC mode number (core/pkt/pkt_mode.h); APRS_MODEM_AFSK = AX.25
  #if CONFIG_PKT
  	// The Packet settings (DM32-packet; the Packet menu): the default packet mode (a PACKET channel without one, the
-@@ -469,6 +470,20 @@ void aprs_get_cfg(aprs_cfg_t *c);
+@@ -472,6 +473,20 @@ void aprs_get_cfg(aprs_cfg_t *c);
  void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms);
  // "Send now": a position beacon at once (on the configured paths)
  bool aprs_send_now(void);
@@ -55,7 +55,7 @@ index 7904705..a65b192 100644
  // Message options. Position appends a coordinate snapshot to the text; ACK adds a message number and retries.
  #define APRS_MSG_ACK		0x01u
  #define APRS_MSG_POSITION	0x02u
-@@ -575,6 +590,8 @@ static inline void aprs_rx_release(void) {}
+@@ -578,6 +593,8 @@ static inline void aprs_rx_release(void) {}
  static inline uint8_t aprs_hold_active(uint32_t *hz, bool *narrow) { (void)hz; (void)narrow; return 0; }
  static inline uint32_t aprs_mute_hz(void) { return 0u; }
  static inline bool aprs_send_status(const char *text) { (void)text; return false; }
@@ -65,10 +65,10 @@ index 7904705..a65b192 100644
  static inline bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
  {
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 39cdbe2..b9ed8a7 100644
+index 2e3ba5e..5bb617a 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -1631,6 +1631,11 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
+@@ -1648,6 +1648,11 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
  		s->has_telem = true;
  		s->telem = p->telem;
  	}
@@ -80,7 +80,7 @@ index 39cdbe2..b9ed8a7 100644
  	if (p->text != NULL && p->type != APRS_T_MESSAGE) {
  		// The comment, without the altitude's "/A=000607" (feet: the station's page shows it as Altitude)
  		size_t k = 0;
-@@ -1804,6 +1809,100 @@ static bool chat_in(const char *from, const aprs_parsed_t *p)
+@@ -1842,6 +1847,100 @@ static bool chat_in(const char *from, const aprs_parsed_t *p)
  }
  #endif
  
@@ -181,7 +181,7 @@ index 39cdbe2..b9ed8a7 100644
  static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
  {
  	char from[AX25_CALL_LEN + 4], me[AX25_CALL_LEN + 4];
-@@ -1828,6 +1927,17 @@ static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
+@@ -1866,6 +1965,17 @@ static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
  		}
  		return;
  	}
@@ -199,7 +199,7 @@ index 39cdbe2..b9ed8a7 100644
  	bool dup = false;
  	for (uint8_t i = 0; i < aprs_s.nmsg; i++) {
  		if (strcmp(aprs_s.msgs[i].from, from) == 0 && p->msgno[0] != '\0' && strcmp(aprs_s.msgs[i].msgno, p->msgno) == 0 &&
-@@ -2824,6 +2934,39 @@ bool aprs_send_message(const char *to, const char *text)
+@@ -2874,6 +2984,39 @@ bool aprs_send_message(const char *to, const char *text)
  	return aprs_send_message_opts(to, text, APRS_MSG_ACK);
  }
  
@@ -293,10 +293,10 @@ index c94bffd..721ed2a 100644
  
  // The Maidenhead locator to 6 characters ("IO91wm") of a position in 1e-7 degrees
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index 356347c..1bd088f 100644
+index 4454742..e290605 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
-@@ -76,6 +76,19 @@ typedef struct {
+@@ -77,6 +77,19 @@ typedef struct {
  		bool acked;
  		bool want_ack;
  	} out;
@@ -317,22 +317,22 @@ index 356347c..1bd088f 100644
  	uint8_t ring[OUT_RING];		// frames for the host, each a 16-bit length, the type byte and the data
  	uint16_t r_head, r_len;
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index e69123a..0e75932 100644
+index 4480bbf..aa00b78 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -549,6 +549,7 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
+@@ -560,6 +560,7 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
  #define SETTINGS_APRS2_MODE		0x80u	// APRS mode: the radio holds the APRS frequency (aprs.md 9.2)
  // settings_t.aprs_flags3
  #define SETTINGS_APRS3_SCAN		0x01u	// with SETTINGS_APRS2_MODE: APRS mode is Scan, not Hold (aprs.md 9.3)
 +#define SETTINGS_APRS3_QUERIES		0x02u	// answer ?APRSP, ?APRST and ?PING? sent to us (aprs.md 9.4)
  // aprs_misc bit 7: the position service's settings are set (core/position: aprs_lat, aprs_lon, aprs_alt_m,
- // aprs_pos_src, the ambiguity and SETTINGS_APRS2_DMR_GPS). They are also taken when aprs_stored is 1
+ // aprs_pos_src, the ambiguity, SETTINGS_APRS2_DMR_GPS and _YSF_GPS). They are also taken when aprs_stored is 1
  #define SETTINGS_APRS_MISC_POSITION	0x80u
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 1da72f7..3691b07 100644
+index f9ad442..9dd6f72 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -1205,6 +1205,92 @@ static void test_message_ends_blocked(void)
+@@ -1256,6 +1256,92 @@ static void test_message_ends_blocked(void)
  	CHECK(v.block == APRS_NOT_AMATEUR && !v.msg_pending && hw.starts == 3);
  }
  
@@ -425,7 +425,7 @@ index 1da72f7..3691b07 100644
  static void test_messages(void)
  {
  	reset();
-@@ -4667,6 +4753,9 @@ int main(void)
+@@ -4849,6 +4935,9 @@ int main(void)
  	test_kiss_shared_decoder();
  	test_queue_pool();
  	test_messages();

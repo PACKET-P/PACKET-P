@@ -46,10 +46,10 @@ index de97e31..68c5050 100644
  	.rx_flat = uvf_rx_flat,	// the receive path stays the I2S stream (aprs_ax25.c rx_by_stream)
  #endif
 diff --git a/boards/uv380_family/radio_uvf.c b/boards/uv380_family/radio_uvf.c
-index 06ab72f..f0c21e8 100644
+index 899fb1d..7922e70 100644
 --- a/boards/uv380_family/radio_uvf.c
 +++ b/boards/uv380_family/radio_uvf.c
-@@ -84,6 +84,8 @@ static struct {
+@@ -83,6 +83,8 @@ static struct {
  	bool asleep;			// rx_sleep(true): receiver off
  	volatile bool afsk;		// APRS AFSK running (afsk_uvf.c): the TIM6 interrupt owns I2C3
  	bool inject;			// FM TX audio from the MCU (fm_tx_inject) instead of the microphone
@@ -58,7 +58,7 @@ index 06ab72f..f0c21e8 100644
  	volatile int8_t mic_offset_db;	// hal_radio_t.mic_gain: taken at the next FM TX start, DMR entry or DMR TX start
  
  	// DMR per-burst keying (shared with the modem ISRs)
-@@ -964,6 +966,44 @@ void uvf_pcm_end(void)
+@@ -944,6 +946,44 @@ void uvf_pcm_end(void)
  // read, and a write only when a retune (whose table writes 0x34) or the other state left it different. FM receive only
  #define RX_FLAT_OFF	0xA0u
  
@@ -103,7 +103,7 @@ index 06ab72f..f0c21e8 100644
  void uvf_rx_flat(bool on)
  {
  	uint8_t v;
-@@ -1142,6 +1182,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
+@@ -1129,6 +1169,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
  	PIN_WRITE(PIN_PA_EN1, true);
  	PIN_WRITE(PIN_PA_BAND, uhf);
  	PIN_WRITE(PIN_PA_EN2, true);
@@ -354,10 +354,10 @@ index 0000000..6d4265f
 +}
 +#endif
 diff --git a/boards/uv380_family/uvf.h b/boards/uv380_family/uvf.h
-index 148e22a..6379b21 100644
+index be883a5..e1be0bf 100644
 --- a/boards/uv380_family/uvf.h
 +++ b/boards/uv380_family/uvf.h
-@@ -96,6 +96,15 @@ void uvf_pwm_audio(audio_tap_pull_t pull);	// PWM audio on PC8: start (pull) or
+@@ -91,6 +91,15 @@ void uvf_pwm_audio(audio_tap_pull_t pull);	// PWM audio on PC8: start (pull) or
  bool uvf_pcm_begin(audio_tap_pull_t pull, bool flat);
  void uvf_pcm_end(void);
  void uvf_rx_flat(bool on);	// hal_afsk_t.rx_flat: 0x34's receive band-pass and de-emphasis off (on) or back

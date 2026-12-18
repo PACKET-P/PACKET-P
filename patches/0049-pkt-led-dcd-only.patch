@@ -1,8 +1,8 @@
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index f2d9ebc..ea12dc6 100644
+index 1c99caf..6b266b7 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -6103,7 +6103,7 @@ static bool aprs_can_start(const radio_sm_t *sm)
+@@ -6460,7 +6460,7 @@ static bool aprs_can_start(const radio_sm_t *sm)
  // it, since the soft modem needs the copy's gain to find 2-level syncs and this board doesn't know it. tune() closes
  // either first thing, so every way off the channel (a retune, a mode change, the end of a transmission) puts the
  // board back
@@ -11,7 +11,7 @@ index f2d9ebc..ea12dc6 100644
  #define PKT_LED_HOLD_MS		250u	// the green LED held after the last sign of a station
  #define PKT_C4FSK_BUF_SYMS	(PKT_C4FSK_SYNC_SYMS + 4u * PKT_IL2P_ENC_MAX)
  static air_session_t pkt_ses;
-@@ -6249,18 +6249,17 @@ static bool pkt_air_held(void)
+@@ -6606,18 +6606,17 @@ static bool pkt_air_held(void)
  }
  
  // The green LED on a PACKET channel apart from the FM squelch (outputs() lights it in RS_RX, the FM-path modes' carrier).

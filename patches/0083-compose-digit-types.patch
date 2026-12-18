@@ -1,8 +1,8 @@
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 0d34207..49b8373 100644
+index dfb51ab..8610af8 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -690,11 +690,33 @@ static const char *compose_body(void)
+@@ -691,11 +691,33 @@ static const char *compose_body(void)
  	return compose_aprs() ? ui_aprs_listen_warning() : NULL;
  }
  
@@ -37,7 +37,7 @@ index 0d34207..49b8373 100644
  
  // ======================= Contacts (type to find) =======================
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index a9e5ace..41742bb 100644
+index 6047150..b61b3ff 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
 @@ -125,7 +125,8 @@ with the DMR backend alone.
@@ -64,10 +64,10 @@ index fbce581..b83d145 100644
  
  A firmware built with only one way to send APRS shows only the rows for it. With APRS over DMR only there is no
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 0641220..cf8b3cd 100644
+index c7de002..29c5ffe 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -1279,6 +1279,10 @@ static const flow_t flows[] = {
+@@ -1437,6 +1437,10 @@ static const flow_t flows[] = {
  	{ "A station Message fills its callsign", "ok 6 8 up up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
  	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
  	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },

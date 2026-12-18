@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 46c4a65..45e9d19 100644
+index 74411d2..f894a04 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -222,6 +222,12 @@ typedef struct {
@@ -16,10 +16,10 @@ index 46c4a65..45e9d19 100644
  void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
  // A DMR caller's position (ETSI GPS Info) for the station list: named by its alias's callsign, else its DMR ID.
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 2f1a7e4..7f51d7e 100644
+index 0b35dfe..bf1d876 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -1030,9 +1030,60 @@ static uint8_t rx_modem = APRS_MODEM_AFSK;
+@@ -1068,9 +1068,60 @@ static uint8_t rx_modem = APRS_MODEM_AFSK;
  #define APRS_MODEM_AIR(m)	false
  #endif
  
@@ -81,10 +81,10 @@ index 2f1a7e4..7f51d7e 100644
  		uint16_t m = (uint16_t)(s[i] < 0 ? -(int32_t)s[i] : s[i]);
  		if (m > aprs_s.rx_peak) {
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index 256d364..2c55850 100644
+index cf242e3..00c4e24 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
-@@ -239,6 +239,26 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+@@ -244,6 +244,26 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
  	case DL_APRS_OP_SET:
  		st = n == 5 ? set_field(a[0], get32(a + 1)) : DL_ST_BAD_ARG;
  		break;
@@ -112,10 +112,10 @@ index 256d364..2c55850 100644
  		st = DL_ST_BAD_ARG;
  		break;
 diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
-index 2451a05..4172ed5 100644
+index 54d0eda..a8007a3 100644
 --- a/core/debuglink/debuglink_proto.h
 +++ b/core/debuglink/debuglink_proto.h
-@@ -219,6 +219,9 @@ enum {
+@@ -251,6 +251,9 @@ enum {
  	DL_APRS_OP_TEST_CALL,		// callsign (0-9 characters, empty = back to the settings): RAM only
  	DL_APRS_OP_SET,			// field u8 (DL_APRS_F_*), value u32 (signed as two's complement): saved
  	DL_APRS_OP_NMEA,		// an NMEA sentence, as from the host ("$GPRMC,...*hh")
@@ -126,10 +126,10 @@ index 2451a05..4172ed5 100644
  
  // DL_APRS_OP_SET fields
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index e1f949d..ca89318 100644
+index 50d8519..78dfa22 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -98,7 +98,8 @@ STORAGE = 0x0F
+@@ -113,7 +113,8 @@ STORAGE = 0x0F
  SPLIT = 0x15                        # split duplex (CONFIG_HOTSPOT_SPLIT builds only; docs/spec/debuglink.md 3.15)
  SPLIT_OP_VARIANT, SPLIT_OP_VIEW = 1, 2
  APRS = 0x11
@@ -139,7 +139,7 @@ index e1f949d..ca89318 100644
  CRASH = 0x1B                        # the crash log (CONFIG_CRASH_LOG; docs/spec/debuglink.md 3.19)
  CRASH_OP_CLEAR, CRASH_OP_TEST = range(2)
  HWOPT = 0x21                        # the board's hardware options (docs/spec/debuglink.md 3.25)
-@@ -1762,6 +1763,16 @@ class DebugLink:
+@@ -1925,6 +1926,16 @@ class DebugLink:
          """A RAM-only callsign for bench tests ("" = back to the radio name)."""
          self.aprs_request(APRS_OP_TEST_CALL, call.upper().encode("ascii")[:9])
  

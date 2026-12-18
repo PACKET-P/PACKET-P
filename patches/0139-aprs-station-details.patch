@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 1b41cec..8b41976 100644
+index 30e7148..7f8a855 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -19,6 +19,7 @@
@@ -30,10 +30,10 @@ index 1b41cec..8b41976 100644
  } aprs_station_t;
  
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index e6d6bc6..e7ca4ce 100644
+index 8413796..4c8384f 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -1487,6 +1487,7 @@ void aprs_ax25_tick(uint32_t now_ms)
+@@ -1502,6 +1502,7 @@ void aprs_ax25_tick(uint32_t now_ms)
  	for (uint8_t i = 0; i < aprs_s.nst; i++) {
  		if (aprs_s.st[i].has_pos && now_ms - aprs_s.st[i].pos_ms >= STATION_POS_MS) {
  			aprs_s.st[i].has_pos = false;
@@ -41,7 +41,7 @@ index e6d6bc6..e7ca4ce 100644
  			expired = true;
  		}
  	}
-@@ -1539,7 +1540,7 @@ static void addr_text(const ax25_addr_t *x, char *out)
+@@ -1556,7 +1557,7 @@ static void addr_text(const ax25_addr_t *x, char *out)
  	ax25_addr_format(x, false, out);
  }
  
@@ -50,7 +50,7 @@ index e6d6bc6..e7ca4ce 100644
  
  static aprs_station_t *station_find(const char *call)
  {
-@@ -1623,6 +1624,12 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
+@@ -1640,6 +1641,12 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
  		s->sym_code = p->pos.sym_code;
  		s->course = p->pos.course;
  		s->speed_kn = p->pos.speed_kn;
@@ -194,10 +194,10 @@ index fab0751..c94bffd 100644
  uint32_t aprs_distance_m(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2);
  uint16_t aprs_bearing_deg(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2);
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index ff5071b..138f3cc 100644
+index 15b8e81..6ccd640 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -1237,6 +1237,26 @@ msgctxt "LABEL_SPEED"
+@@ -1252,6 +1252,26 @@ msgctxt "LABEL_SPEED"
  msgid "Speed"
  msgstr "Velocidad"
  
@@ -225,10 +225,10 @@ index ff5071b..138f3cc 100644
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 420a11f..18737e8 100644
+index 2b8f56f..5fd46f9 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -1237,6 +1237,26 @@ msgctxt "LABEL_SPEED"
+@@ -1252,6 +1252,26 @@ msgctxt "LABEL_SPEED"
  msgid "Speed"
  msgstr "Vitesse"
  
@@ -256,10 +256,10 @@ index 420a11f..18737e8 100644
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 423b063..0be4fc6 100644
+index a35983a..ca69741 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -1237,6 +1237,26 @@ msgctxt "LABEL_SPEED"
+@@ -1252,6 +1252,26 @@ msgctxt "LABEL_SPEED"
  msgid "Speed"
  msgstr "Velocità"
  
@@ -287,10 +287,10 @@ index 423b063..0be4fc6 100644
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 6d09b9a..f6c4c84 100644
+index d02ad71..5b94b8f 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -1239,6 +1239,26 @@ msgctxt "LABEL_SPEED"
+@@ -1254,6 +1254,26 @@ msgctxt "LABEL_SPEED"
  msgid "Speed"
  msgstr "速度"
  
@@ -318,7 +318,7 @@ index 6d09b9a..f6c4c84 100644
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index b8d6b42..3810327 100644
+index 8a7736b..7aca4f5 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -759,7 +759,8 @@ const ui_scr_def_t ui_aprs_heard_screen = {
@@ -376,10 +376,10 @@ index b8d6b42..3810327 100644
  		label = TR(APRS_TITLE_HEARD, "Heard");
  		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - s.heard_ms);
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 22097dc..23ac603 100644
+index 37d6664..d8419d1 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -2376,6 +2376,30 @@ static void test_radio_terminal_commands(void)
+@@ -2455,6 +2455,30 @@ static void test_radio_terminal_commands(void)
  	aprs_set_cfg(&c, now);
  }
  
@@ -410,7 +410,7 @@ index 22097dc..23ac603 100644
  static void test_msg_recent(void)
  {
  	reset();
-@@ -4642,6 +4666,7 @@ int main(void)
+@@ -4768,6 +4792,7 @@ int main(void)
  	test_packet_qpsk_diag();
  #endif
  	test_packet_stations();
@@ -468,10 +468,10 @@ index 97c5278..7ea7eba 100644
  	test_messages();
  	test_compressed_cs();
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 71f4a41..451a68e 100644
+index f89d2f0..eb52583 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -527,7 +527,7 @@ static struct {
+@@ -538,7 +538,7 @@ static struct {
  	bool message_read;
  	uint32_t message_ms;
  	bool evicted;
@@ -480,7 +480,7 @@ index 71f4a41..451a68e 100644
  	bool reordered;		// a packet moves the second station to the front
  	bool no_pos;		// "aprs:nopos": no position of our own (no GPS fix, no fixed position)
  	bool listening;		// "aprs:listening": receive runs on the APRS frequency outside APRS mode (an FM channel
-@@ -927,6 +927,10 @@ bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out)
+@@ -938,6 +938,10 @@ bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out)
  	out->sym_table = i == 0 && !aprs_sim.empty_text ? '/' : 0;
  	out->sym_code = i == 0 ? '>' : 0;
  	out->count = 3;
@@ -491,7 +491,7 @@ index 71f4a41..451a68e 100644
  	strcpy(out->text, aprs_sim.empty_text ? "" : aprs_sim.long_text ? "12345678901234567890123" :
  	       i == 0 ? "On the road" : "At home");
  	out->pos_ms = aprs_sim.same_age ? out->heard_ms : 0;	// the position heard at start, the packets since (heard_ms) without one
-@@ -940,6 +944,24 @@ bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out)
+@@ -951,6 +955,24 @@ bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out)
  	}
  	return false;
  }
@@ -516,7 +516,7 @@ index 71f4a41..451a68e 100644
  // The engine's range for station 0 from our position (the sim has no aprs_fmt.c: the figures, not the math)
  bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg)
  {
-@@ -4575,6 +4597,7 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4827,6 +4849,7 @@ static bool run_token(char *t, char *err, size_t len)
  		aprs_sim.same_age = strcmp(arg, "sameage") == 0;
  		aprs_sim.empty_text = strcmp(arg, "emptytext") == 0;
  		aprs_sim.long_text = strcmp(arg, "longtext") == 0;
@@ -525,10 +525,10 @@ index 71f4a41..451a68e 100644
  			ui_push(SCR_APRS_HEARD, 0);
  			advance(200);
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 3360ece..051add5 100644
+index 80fe78c..1ba7790 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -2229,31 +2229,35 @@ static void heard_checks(void)
+@@ -2451,31 +2451,35 @@ static void heard_checks(void)
  static void station_checks(void)
  {
  	static const struct { const char *name, *script; } cases[] = {

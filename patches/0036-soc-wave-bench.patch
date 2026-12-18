@@ -1,12 +1,11 @@
 diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
-index 3d12eff..0acd4ad 100644
+index f4fdecb..0855d47 100644
 --- a/core/debuglink/debuglink_chipreg.c
 +++ b/core/debuglink/debuglink_chipreg.c
-@@ -5,7 +5,15 @@
- // addresses); the SoC's own 32-bit registers through board.system->reg (chip DL_CHIP_SOC, a 32-bit address inside the
- // platform's register windows). No driver knows about a write: its next set-up of that register overwrites it.
+@@ -11,7 +11,14 @@
+ 
  #include "board.h"
-+#include "config.h"
+ #include "config.h"
 +#include "hal_time.h"
  #include "debuglink/debuglink.h"
 +#if CONFIG_PKT
@@ -17,11 +16,11 @@ index 3d12eff..0acd4ad 100644
 +#endif
  #include "debuglink/debuglink_proto.h"
  #include "debuglink/dlog.h"
- 
-@@ -52,6 +60,201 @@ static size_t soc_reg(const uint8_t *req, uint16_t len, uint8_t *out)
- 	return answer(out, DL_ST_OK, v);
- }
- 
+ #include "debuglink/dl_mem.h"
+@@ -122,6 +129,198 @@ static size_t mem(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+ 		dlog("debuglink: pin %u action %u", req[2], req[3]);
+ 	}
+ 	return n;
 +#if CONFIG_PKT
 +// chip DL_CHIP_SOC_WAVE (DM32-packet: the transmit waveform bench): address u32, kind u8 (0 a step, 1 sine, 2 square),
 +// hz u16, ms u16 (1-3000), then two byte lanes, each shift u8 (bit 0, 8, 16 or 24) and amplitude i8 (steps; 0 = lane
@@ -214,15 +213,12 @@ index 3d12eff..0acd4ad 100644
 +	put32(out + 9, (el_us + 500u) / 1000u);	// hal_millis() doesn't move with interrupts off
 +	(void)t0;
 +	return 13;
-+}
-+#endif
-+
- size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
- {
- 	if (cap < 5u) {
-@@ -60,6 +263,14 @@ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, si
- 	if (len >= 1u && req[0] == DL_CHIP_SOC) {
- 		return soc_reg(req, len, out);
+ }
+ #endif
+ 
+@@ -146,6 +345,14 @@ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, si
+ 	if (len >= 5u && len != 7u && (req[3] & DL_CHIP_REG_WRITE) != 0u) {
+ 		return chip_write_bytes(req, len, out, cap);
  	}
 +#if CONFIG_PKT
 +	if (len >= 1u && req[0] == DL_CHIP_SOC_WAVE) {
@@ -236,23 +232,23 @@ index 3d12eff..0acd4ad 100644
  		return answer(out, DL_ST_UNAVAILABLE, 0);
  	}
 diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
-index 197f9ba..7282383 100644
+index a7effc9..d02a842 100644
 --- a/core/debuglink/debuglink_proto.h
 +++ b/core/debuglink/debuglink_proto.h
-@@ -131,6 +131,8 @@ enum {
- // DL_CMD_CHIP_REG's chip number for the SoC's own registers (board.system->reg): an address u32 follows, not a page and
- // register. The board's RF chips are numbered below it
- #define DL_CHIP_SOC		0xFFu
-+#define DL_CHIP_SOC_WAVE	0xFEu	// CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
+@@ -161,6 +161,8 @@ enum {
+ #define DL_CHIP_REG_WRITE_MAX	60u
+ // Its chip number for peek, poke and pins (DL_MEM_OP_*, dl_mem.c): any address at 1, 2 or 4 bytes once armed
+ #define DL_CHIP_MEM		0xFEu
++#define DL_CHIP_SOC_WAVE	0xFCu	// CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
 +#define DL_CHIP_SOFT_C4		0xFDu	// CHIP_REG: a C4FSK burst by the HR_C7000's modulator bias (DM32-packet bench)
  
  // DL_CMD_AUDIO_PROBE's first operations (the rest in debuglink_audio_probe.c): the ones the air may ask (7.3)
  #define DL_PROBE_OP_STATUS	0u
 diff --git a/hal/hal_system.h b/hal/hal_system.h
-index 05fa08e..e4c2e1a 100644
+index 6eb53cf..8c70bea 100644
 --- a/hal/hal_system.h
 +++ b/hal/hal_system.h
-@@ -63,6 +63,10 @@ typedef struct {
+@@ -66,6 +66,10 @@ typedef struct {
  	// an aligned word inside the platform's register windows. Writes *val when write, then reads the register back into
  	// *val; the read has the register's side effects (a read-to-clear EOI acknowledges). False outside the windows
  	bool (*reg)(uint32_t addr, uint32_t *val, bool write);
@@ -279,10 +275,10 @@ index 21df18b..10d00be 100644
  	if ((addr & 3u) != 0u) {
  		return false;
 diff --git a/platform/hrc7000/system.c b/platform/hrc7000/system.c
-index 5b736ec..70794c2 100644
+index 9b2d7e8..f309f10 100644
 --- a/platform/hrc7000/system.c
 +++ b/platform/hrc7000/system.c
-@@ -75,6 +75,9 @@ static bool mem_window(unsigned i, hal_mem_window_t *w)
+@@ -78,6 +78,9 @@ static bool mem_window(unsigned i, hal_mem_window_t *w)
  
  // CHIP_REG's SoC registers (mem_window.h): the write and its read back together, so no handler changes the register
  // between them
@@ -292,7 +288,7 @@ index 5b736ec..70794c2 100644
  static bool reg(uint32_t addr, uint32_t *val, bool write)
  {
  	if (!hrc_reg_allowed(addr)) {
-@@ -212,6 +215,8 @@ const hal_system_t hrc_system = {
+@@ -232,6 +235,8 @@ const hal_system_t hrc_system = {
  	.irq_unhandled = hrc_irq_unhandled,
  	.irq_stack_free = hrc_irq_stack_free,
  	.reg = reg,
@@ -316,19 +312,19 @@ index 0e25746..a001cdd 100644
  	      "wrap-around refused");
  
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index 7e56452..4d58911 100644
+index a7f0c40..1a89b2d 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -156,6 +156,8 @@ KIND_DMR_TRUNK = SYSTYPE_DMR_TRUNK = 1
- T3_TAG_NO_FALLBACK = 0x10                   # a trunked channel's tag: never fall back
- T3_SYS_STUN = 0x0400                        # a Tier III system's option: accept a stun
- CHIP_SOC = 0xFF                     # CHIP_REG's chip number for the SoC's own registers
-+CHIP_SOC_WAVE = 0xFE                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
+@@ -185,6 +185,8 @@ CHIP_SOC = 0xFF                     # CHIP_REG's chip number for the SoC's own r
+ CHIP_REG_WRITE = 0x80               # CHIP_REG's length byte: bytes to write follow (a field longer than 32 bits)
+ CHIP_REG_WRITE_MAX = 60
+ CHIP_MEM = 0xFE                     # and for peek, poke and pins (CONFIG_DEBUG_MEM; debuglink.md 3.24)
++CHIP_SOC_WAVE = 0xFC                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
 +CHIP_SOFT_C4 = 0xFD                 # CHIP_REG: a C4FSK burst by the modulator bias, transmitter keyed (DM32-packet)
  REG_SETTLE_MS = 300                 # a detour's reg step after a radio step: the radio core's change applied first
  SNMP = 0x19                         # the SNMP agent (CONFIG_SNMP; docs/spec/debuglink.md 3.17, docs/spec/snmp.md)
  SNMP_OP_SET, SNMP_OP_COMMUNITY, SNMP_OP_TEST_TRAP = range(3)
-@@ -1072,6 +1074,30 @@ class DebugLink:
+@@ -1207,6 +1209,30 @@ class DebugLink:
          req = struct.pack("<BI", CHIP_SOC, addr) + (b"" if value is None else struct.pack("<I", value))
          return struct.unpack_from("<I", self.request(CHIP_REG, req)[1])[0]
  

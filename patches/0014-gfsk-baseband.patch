@@ -1,8 +1,8 @@
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 7f51d7e..e218147 100644
+index bf1d876..79eb3ee 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -1016,17 +1016,15 @@ static void demod_frame(const uint8_t *frame, size_t n, void *ctx)
+@@ -1054,17 +1054,15 @@ static void demod_frame(const uint8_t *frame, size_t n, void *ctx)
  #if CONFIG_PKT
  // The packet modes' receivers on the FM audio (one at a time: the modem in use when the receive path started)
  static union {
@@ -22,7 +22,7 @@ index 7f51d7e..e218147 100644
  #define APRS_MODEM_AIR(m)	false
  #endif
  
-@@ -1091,10 +1089,6 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
+@@ -1129,10 +1127,6 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
  		}
  	}
  #if CONFIG_PKT
@@ -33,7 +33,7 @@ index 7f51d7e..e218147 100644
  	if (rx_modem == PKT_MODE_QPSK3600) {
  		pkt_qpsk_rx(&pkt_rx.q, s, n);
  		return;
-@@ -1108,9 +1102,7 @@ static void rx_modem_init(uint8_t m)
+@@ -1146,9 +1140,7 @@ static void rx_modem_init(uint8_t m)
  {
  	rx_modem = m;
  #if CONFIG_PKT
@@ -44,7 +44,7 @@ index 7f51d7e..e218147 100644
  		pkt_qpsk_rx_init(&pkt_rx.q, demod_frame, NULL);
  	} else if (m == PKT_MODE_AFSK1200_IL2P) {
  		pkt_afsk_il2p_rx_init(&pkt_rx.a, demod_frame, NULL, &aprs_s.demod.bit_hold);
-@@ -1146,9 +1138,6 @@ void aprs_rx_release(void)
+@@ -1188,9 +1180,6 @@ void aprs_rx_release(void)
  		return;
  	}
  	if (rx_by_board()) {
@@ -54,7 +54,7 @@ index 7f51d7e..e218147 100644
  		if (board.afsk->rx_stop != NULL) {
  			board.afsk->rx_stop();
  		}
-@@ -1202,9 +1191,6 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
+@@ -1248,9 +1237,6 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
  	if (!want) {
  		aprs_s.rx_retry_wait = false;	// a refusal's wait is for the try it followed, not a later one
  	}
@@ -64,7 +64,7 @@ index 7f51d7e..e218147 100644
  	if (aprs_s.rx_running && own) {
  		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
  		uint16_t k;
-@@ -1262,25 +1248,17 @@ bool aprs_rf_pending(void)
+@@ -1311,25 +1297,17 @@ bool aprs_rf_pending(void)
  }
  
  #if CONFIG_PKT
@@ -95,7 +95,7 @@ index 7f51d7e..e218147 100644
  static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint32_t *units)
  {
  	const uint8_t *fp[QUEUE_LEN];
-@@ -1299,8 +1277,7 @@ static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint32_t *units)
+@@ -1348,8 +1326,7 @@ static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint32_t *units)
  			r = pkt_afsk_il2p_tones(fp, fl, n, pre_ms, aprs_s.tones, sizeof(aprs_s.tones));
  			break;
  		case PKT_MODE_GFSK4800:
@@ -105,7 +105,7 @@ index 7f51d7e..e218147 100644
  			break;
  		case PKT_MODE_QPSK3600:
  			r = pkt_il2p_burst(fp, fl, n, PKT_QPSK_PREAMBLE, pre_ms * 3600u / 8000u, 4, aprs_s.tones,
-@@ -1340,16 +1317,10 @@ static bool take_pkt(aprs_rf_job_t *job, uint8_t modem)
+@@ -1389,16 +1366,10 @@ static bool take_pkt(aprs_rf_job_t *job, uint8_t modem)
  	job->modem = modem;
  	if (modem == PKT_MODE_AFSK1200_IL2P) {
  		job->nbits = (uint16_t)units;
@@ -126,7 +126,7 @@ index 7f51d7e..e218147 100644
  	}
  	aprs_s.v.rf_active = true;
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index a7f9f9f..5cd0910 100644
+index 8c9fd27..0ede65a 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
 @@ -21,7 +21,8 @@
@@ -140,10 +140,10 @@ index a7f9f9f..5cd0910 100644
  #define TONES_BYTES	512		// one transmission: preamble, frames, tail (4096 symbols, 3.4 s)
  #endif
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 9fdc8eb..1c3115a 100644
+index d37a308..1f7ad1a 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -13,7 +13,9 @@
+@@ -14,7 +14,9 @@
  #if CONFIG_PKT
  #include "air/air_session.h"
  #include "pkt/pkt_air.h"
@@ -153,7 +153,7 @@ index 9fdc8eb..1c3115a 100644
  #endif
  #include "hal_dtmf.h"
  #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
-@@ -6072,18 +6074,29 @@ static bool aprs_can_start(const radio_sm_t *sm)
+@@ -6429,18 +6431,29 @@ static bool aprs_can_start(const radio_sm_t *sm)
  
  // Back to the user's channel; how it ended for the engine
  #if CONFIG_PKT
@@ -189,7 +189,7 @@ index 9fdc8eb..1c3115a 100644
  
  static void pkt_frame(const uint8_t *ax25, size_t n, void *ctx)
  {
-@@ -6105,16 +6118,10 @@ static void pkt_tx_fill(void *ctx)
+@@ -6462,16 +6475,10 @@ static void pkt_tx_fill(void *ctx)
  	}
  }
  
@@ -208,7 +208,7 @@ index 9fdc8eb..1c3115a 100644
  #if CONFIG_APRS_RX
  	aprs_rx_release();	// the FM receive copy: the provider can't take the modem while it is held
  #endif
-@@ -6124,38 +6131,98 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz)
+@@ -6481,38 +6488,98 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz)
  	sm->board_mode = RADIO_MODE_DMR;
  	board.radio->set_mode(RADIO_MODE_DMR);
  	board.radio->rx(hz, RADIO_BW_12K5, &none);
@@ -319,7 +319,7 @@ index 9fdc8eb..1c3115a 100644
  		tune(sm, now_ms);	// closes it and sets the channel up again
  	}
  }
-@@ -6273,11 +6340,11 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+@@ -6630,11 +6697,11 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
  		changed(sm);
  #if CONFIG_PKT
  		if (sm->aprs_job.nsyms != 0) {
@@ -333,7 +333,7 @@ index 9fdc8eb..1c3115a 100644
  				aprs_rf_end(sm, APRS_RF_NO_AFSK, now_ms);
  				return;
  			}
-@@ -7163,8 +7230,8 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
+@@ -7650,8 +7717,8 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
  static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
  {
  #if CONFIG_PKT
@@ -344,7 +344,7 @@ index 9fdc8eb..1c3115a 100644
  	}
  #endif
  	if (sm->ptt) {
-@@ -10491,6 +10558,9 @@ static void t3_kv_retry(radio_sm_t *sm)
+@@ -11240,6 +11307,9 @@ static void t3_kv_retry(radio_sm_t *sm)
  void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
  {
  	sm->led_now = now_ms;

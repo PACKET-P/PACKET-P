@@ -1,8 +1,8 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 07a3d6b..54aa08d 100644
+index 9da4881..55f77f8 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -777,6 +777,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
+@@ -792,6 +792,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
  msgid "Moved to "
  msgstr "Movido a "
  
@@ -64,7 +64,7 @@ index 07a3d6b..54aa08d 100644
  #: core/ui/ui_aprs.c core/ui/ui_menus.c
  msgctxt "VALUE_1_MIN"
  msgid "1 min"
-@@ -1022,6 +1077,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
+@@ -1037,6 +1092,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
  msgid "APRS mode"
  msgstr "Modo APRS"
  
@@ -76,7 +76,7 @@ index 07a3d6b..54aa08d 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
-@@ -1177,11 +1237,6 @@ msgctxt "APRS_LABEL_COURSE"
+@@ -1192,11 +1252,6 @@ msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
  msgstr "Rumbo"
  
@@ -89,10 +89,10 @@ index 07a3d6b..54aa08d 100644
  msgctxt "APRS_LABEL_PACKETS"
  msgid "Packets"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index e610b76..d2bfa32 100644
+index 3c55798..4ca6a95 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -777,6 +777,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
+@@ -792,6 +792,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
  msgid "Moved to "
  msgstr "Déplacé vers "
  
@@ -154,7 +154,7 @@ index e610b76..d2bfa32 100644
  #: core/ui/ui_aprs.c core/ui/ui_menus.c
  msgctxt "VALUE_1_MIN"
  msgid "1 min"
-@@ -1022,6 +1077,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
+@@ -1037,6 +1092,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
  msgid "APRS mode"
  msgstr "Mode APRS"
  
@@ -166,7 +166,7 @@ index e610b76..d2bfa32 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
-@@ -1177,11 +1237,6 @@ msgctxt "APRS_LABEL_COURSE"
+@@ -1192,11 +1252,6 @@ msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
  msgstr "Source"
  
@@ -179,10 +179,10 @@ index e610b76..d2bfa32 100644
  msgctxt "APRS_LABEL_PACKETS"
  msgid "Packets"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index cf0352a..a2a90a1 100644
+index 08e6b82..1c62e45 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -777,6 +777,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
+@@ -792,6 +792,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
  msgid "Moved to "
  msgstr "Spostato in "
  
@@ -244,7 +244,7 @@ index cf0352a..a2a90a1 100644
  #: core/ui/ui_aprs.c core/ui/ui_menus.c
  msgctxt "VALUE_1_MIN"
  msgid "1 min"
-@@ -1022,6 +1077,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
+@@ -1037,6 +1092,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
  msgid "APRS mode"
  msgstr "Modo APRS"
  
@@ -256,7 +256,7 @@ index cf0352a..a2a90a1 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
-@@ -1177,11 +1237,6 @@ msgctxt "APRS_LABEL_COURSE"
+@@ -1192,11 +1252,6 @@ msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
  msgstr "Rotta"
  
@@ -269,10 +269,10 @@ index cf0352a..a2a90a1 100644
  msgctxt "APRS_LABEL_PACKETS"
  msgid "Packets"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index dfdae38..59498ab 100644
+index 313885e..842e7ac 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -779,6 +779,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
+@@ -794,6 +794,61 @@ msgctxt "ROAM_TOAST_MOVED_TO"
  msgid "Moved to "
  msgstr "已移至 "
  
@@ -334,7 +334,7 @@ index dfdae38..59498ab 100644
  #: core/ui/ui_aprs.c core/ui/ui_menus.c
  msgctxt "VALUE_1_MIN"
  msgid "1 min"
-@@ -1024,6 +1079,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
+@@ -1039,6 +1094,11 @@ msgctxt "APRS_LABEL_APRS_MODE"
  msgid "APRS mode"
  msgstr "APRS模式"
  
@@ -346,7 +346,7 @@ index dfdae38..59498ab 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
-@@ -1179,11 +1239,6 @@ msgctxt "APRS_LABEL_COURSE"
+@@ -1194,11 +1254,6 @@ msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
  msgstr "移动方位"
  
@@ -359,7 +359,7 @@ index dfdae38..59498ab 100644
  msgctxt "APRS_LABEL_PACKETS"
  msgid "Packets"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index b6fa9fb..ba014dd 100644
+index a7ac82a..2b4938b 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -60,7 +60,7 @@ WEAK void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon) { *l2 = 0; *mon = 0; }
@@ -372,7 +372,7 @@ index b6fa9fb..ba014dd 100644
  // The rows this build shows, in order: the packet rows (SSID too) only with the AX.25 backend (CONFIG_APRS_AFSK),
  // "Send via" only when there is a choice (both backends built)
 @@ -84,6 +84,8 @@ static const uint8_t rows[] = {
- #if CONFIG_APRS_AFSK && CONFIG_APRS_DMR
+ #if CONFIG_APRS_AFSK && CONFIG_DMR
  	AP_VIA,
  #endif
 +	AP_SYMBOL,	// with the beacon settings, past the rows with digits: the rows above keep theirs, those below
@@ -454,10 +454,10 @@ index b6fa9fb..ba014dd 100644
  		if (!rf_send()) {
  			return;
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index 7e383cf..61f0884 100644
+index 7723ac5..bc016ef 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
-@@ -722,7 +722,13 @@ line reads "APRS: <callsign> <age>" for the message or "Heard <callsign> <age>"
+@@ -733,7 +733,13 @@ line reads "APRS: <callsign> <age>" for the message or "Heard <callsign> <age>"
  generic "Last activity Xm ago". The 2 s threshold accounts for the FM squelch tail between packet decode and squelch
  close. Flows: "A Home names the APRS station heard last", "A Home: a newer APRS message wins".
  
@@ -485,10 +485,10 @@ index 6ae6236..a301876 100644
  | Chat group | The group Chat sends to and shows: CQ by default. Press **OK**, type 1 to 9 letters and digits (ALL and QST are other common groups), press **OK** |
  | Digipeater | Pass on other stations' packets (radios that can receive APRS): Off (the default), Fill-in (only packets asking for WIDE1-1, for filling a gap near you) or Wide (WIDE1-1 and WIDE2-1 or WIDE2-2). Fill-in or Wide sets APRS mode to Hold too, from Scan as well: the digipeater runs inside Hold (see Digipeater mode below). Off leaves APRS mode on. It adds its callsign to the path and sends each packet once. **OK** steps on, holding **OK** steps back. Dimmed on radios that can't send APRS over the air |
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 6bd64e8..4afb9c1 100644
+index c7f1562..878e185 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -554,6 +554,8 @@ static void aprs_sim_reset(void)
+@@ -565,6 +565,8 @@ static void aprs_sim_reset(void)
  	aprs_sim.cfg.txdelay = APRS_TXDELAY_DEFAULT;
  #if CONFIG_APRS_CHAT
  	strcpy(aprs_sim.cfg.chat_group, "CQ");
@@ -498,10 +498,10 @@ index 6bd64e8..4afb9c1 100644
  #if CONFIG_PKT
  	aprs_sim.cfg.kiss = true;		// the Packet settings' defaults (DM32-packet aprs.c)
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 933cd22..92e09ae 100644
+index 7bdafe1..5dffe7b 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -1118,6 +1118,11 @@ static const flow_t flows[] = {
+@@ -1276,6 +1276,11 @@ static const flow_t flows[] = {
  	{ "A KISS on USB", "ok 6 8", "up up up up up up ok", "aprs_kiss=1", 7, false },
  	// Digipeater: above Stations heard; OK steps off, fill-in, wide and wraps, a long OK steps back
  	{ "A digipeater shows Off", "ok 6 8", "up up up up", "focus=Digipeater shows=Off aprs_digi=0", 4, false },

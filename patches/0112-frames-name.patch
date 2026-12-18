@@ -31,10 +31,10 @@ index 0003fdc..b21a409 100644
  void aprs_host_chat_closed(uint32_t opens);		// the client quit (UI task): the TNC prompt comes back
  size_t aprs_host_chat_input(uint8_t *out, size_t max);	// what was typed (UI task)
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index d284cb0..f76451c 100644
+index f7fc7fd..3ddf31f 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -6569,8 +6569,8 @@ msgstr "Todos"
+@@ -6817,8 +6817,8 @@ msgstr "Todos"
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_TITLE_SETTINGS"
@@ -45,7 +45,7 @@ index d284cb0..f76451c 100644
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_TOAST_LATE"
-@@ -6589,13 +6589,13 @@ msgstr " en #"
+@@ -6837,13 +6837,13 @@ msgstr " en #"
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_BANNER_FROM"
@@ -64,10 +64,10 @@ index d284cb0..f76451c 100644
  #: core/ui/ui_wps.c
  msgctxt "WPS_TOAST_NO_CALL"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index d61ad71..4a09654 100644
+index 67bae59..6c55c32 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -6569,8 +6569,8 @@ msgstr "Tous"
+@@ -6817,8 +6817,8 @@ msgstr "Tous"
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_TITLE_SETTINGS"
@@ -78,7 +78,7 @@ index d61ad71..4a09654 100644
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_TOAST_LATE"
-@@ -6589,13 +6589,13 @@ msgstr " dans #"
+@@ -6837,13 +6837,13 @@ msgstr " dans #"
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_BANNER_FROM"
@@ -97,10 +97,10 @@ index d61ad71..4a09654 100644
  #: core/ui/ui_wps.c
  msgctxt "WPS_TOAST_NO_CALL"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 7bbdc88..816d107 100644
+index fb8ee04..b4bd525 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -6569,8 +6569,8 @@ msgstr "Tutti"
+@@ -6817,8 +6817,8 @@ msgstr "Tutti"
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_TITLE_SETTINGS"
@@ -111,7 +111,7 @@ index 7bbdc88..816d107 100644
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_TOAST_LATE"
-@@ -6589,13 +6589,13 @@ msgstr " in #"
+@@ -6837,13 +6837,13 @@ msgstr " in #"
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_BANNER_FROM"
@@ -130,10 +130,10 @@ index 7bbdc88..816d107 100644
  #: core/ui/ui_wps.c
  msgctxt "WPS_TOAST_NO_CALL"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 20a43e6..d63049e 100644
+index b61ac40..4c759e7 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -6571,8 +6571,8 @@ msgstr "全部"
+@@ -6819,8 +6819,8 @@ msgstr "全部"
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_TITLE_SETTINGS"
@@ -144,7 +144,7 @@ index 20a43e6..d63049e 100644
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_TOAST_LATE"
-@@ -6591,13 +6591,13 @@ msgstr " 于 #"
+@@ -6839,13 +6839,13 @@ msgstr " 于 #"
  
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_BANNER_FROM"
@@ -340,10 +340,10 @@ index 76ee425..771e058 100644
  	}
  	static aprs_l2_view_t l;
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 22343e0..59050ad 100644
+index afc6a02..3c18cf4 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -859,7 +859,7 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 6 down down down ok expect
+@@ -1050,7 +1050,7 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 6 down down down ok expect
  	ctx 5 expect:screen=wps-settings expect:shows=GB7PKT back \
  	ctx 6 expect:screen=wps-chat back expect:screen=wps expect:shows=Not_connected expect:shows=Connect
  # A WhatsPac message over Home: its banner, # opens its chat over the list
@@ -353,10 +353,10 @@ index 22343e0..59050ad 100644
  	pkt:wpslate expect:shows=Earlier_message_from_M7DEF expect:shows=Hi_Matt back expect:screen=wps
  run: run-packet-ui
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 9f47b4b..9224119 100644
+index 357a563..04d9746 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -2891,7 +2891,7 @@ bool ui_wps_open(void)
+@@ -3018,7 +3018,7 @@ bool ui_wps_open(void)
  	if (pkt_wchat_open_now(&sim_wc))
  		return true;
  	if (sim_wcfg.target[0] == 0) {
@@ -366,10 +366,10 @@ index 9f47b4b..9224119 100644
  	}
  	pkt_wps_base_t base = { 0 };
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index c19534d..eedaf9c 100644
+index 58f5692..d5ea7fa 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -3537,7 +3537,7 @@ def main(argv=None):
+@@ -3926,7 +3926,7 @@ def main(argv=None):
      p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
      p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
      p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")

@@ -1,8 +1,8 @@
 diff --git a/config/features.mk b/config/features.mk
-index 41e7ff4..90bb4a8 100644
+index aa5e191..232bad2 100644
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -370,6 +370,9 @@ CONFIG_PKT_RX_WIDE ?= y
+@@ -369,6 +369,9 @@ CONFIG_PKT_RX_WIDE ?= y
  # instead of an air session's soft modem and framer (about an eighth of the CPU, DM32-packet docs/FSK-RX-CPU.md). Off:
  # the session as before. Needs PKT
  CONFIG_PKT_C4_TAP ?= n
@@ -12,17 +12,17 @@ index 41e7ff4..90bb4a8 100644
  # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
  # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
  # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
-@@ -385,7 +388,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+@@ -388,7 +391,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
  
- FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
- 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
--	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP MBE2400 CODEC_HOST
-+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP APRS_REGION_EU MBE2400 CODEC_HOST
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
++	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP APRS_REGION_EU GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
  
  # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
  # first). Empty when it names none, which counts as a narrow panel
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index ea2ad9d..6115892 100644
+index 7776b7d..eb13514 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -27,7 +27,7 @@ aprs_state_t aprs_s RFOUNDRY_CPU_RAM;	// CPU only
@@ -35,7 +35,7 @@ index ea2ad9d..6115892 100644
  	c->sym_table = '/';
  	c->sym_code = '[';
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 11e8e77..513cd2f 100644
+index b97b4b0..b15ad04 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -117,7 +117,7 @@ uint8_t aprs_modem(void);
@@ -48,10 +48,10 @@ index 11e8e77..513cd2f 100644
  #define APRS_PKT_PERSIST_DEFAULT 63u
  #define APRS_PKT_SLOT_DEFAULT	10u	// 100 ms
 diff --git a/core/config.h b/core/config.h
-index 251c497..01b04f8 100644
+index e242d5d..0fd1f28 100644
 --- a/core/config.h
 +++ b/core/config.h
-@@ -366,6 +366,10 @@
+@@ -380,6 +380,10 @@
  #ifndef CONFIG_PKT_RX_WIDE
  #define CONFIG_PKT_RX_WIDE		1
  #endif
@@ -63,10 +63,10 @@ index 251c497..01b04f8 100644
  #ifndef CONFIG_PKT_C4_TAP
  #define CONFIG_PKT_C4_TAP		0
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 53aa0a4..ba6bf0a 100644
+index cbb1280..83af31d 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -4822,16 +4822,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+@@ -4896,16 +4896,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
  msgid "Default mode"
  msgstr "Modo predeterminado"
  
@@ -83,7 +83,7 @@ index 53aa0a4..ba6bf0a 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_SESSION_HOLD"
  msgid "Session holds beacons"
-@@ -4847,6 +4837,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+@@ -4921,6 +4911,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
  msgid "Link settings"
  msgstr "Ajustes de enlace"
  
@@ -101,10 +101,10 @@ index 53aa0a4..ba6bf0a 100644
  msgctxt "PACKET_LABEL_BUSY_DETECT"
  msgid "Busy detect"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index f76ea25..7cbc877 100644
+index 54112aa..69e9b25 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -4822,16 +4822,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+@@ -4896,16 +4896,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
  msgid "Default mode"
  msgstr "Mode par défaut"
  
@@ -121,7 +121,7 @@ index f76ea25..7cbc877 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_SESSION_HOLD"
  msgid "Session holds beacons"
-@@ -4847,6 +4837,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+@@ -4921,6 +4911,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
  msgid "Link settings"
  msgstr "Réglages liaison"
  
@@ -139,10 +139,10 @@ index f76ea25..7cbc877 100644
  msgctxt "PACKET_LABEL_BUSY_DETECT"
  msgid "Busy detect"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index e4c2836..3c77e7d 100644
+index 9eab512..c5589d9 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -4822,16 +4822,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+@@ -4896,16 +4896,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
  msgid "Default mode"
  msgstr "Modo predefinito"
  
@@ -159,7 +159,7 @@ index e4c2836..3c77e7d 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_SESSION_HOLD"
  msgid "Session holds beacons"
-@@ -4847,6 +4837,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+@@ -4921,6 +4911,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
  msgid "Link settings"
  msgstr "Impostazioni link"
  
@@ -177,10 +177,10 @@ index e4c2836..3c77e7d 100644
  msgctxt "PACKET_LABEL_BUSY_DETECT"
  msgid "Busy detect"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index b5e10f3..2e4d5c6 100644
+index 0273642..aaa0981 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -4824,16 +4824,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+@@ -4898,16 +4898,6 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
  msgid "Default mode"
  msgstr "默认模式"
  
@@ -197,7 +197,7 @@ index b5e10f3..2e4d5c6 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_SESSION_HOLD"
  msgid "Session holds beacons"
-@@ -4849,6 +4839,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+@@ -4923,6 +4913,16 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
  msgid "Link settings"
  msgstr "链路设置"
  
@@ -215,20 +215,20 @@ index b5e10f3..2e4d5c6 100644
  msgctxt "PACKET_LABEL_BUSY_DETECT"
  msgid "Busy detect"
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 85b4716..4e1bc8d 100644
+index 66f65a7..5b6d95e 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -6672,7 +6672,8 @@ static bool tool_shown(uint16_t i)
- 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
+@@ -6872,7 +6872,8 @@ static bool tool_shown(uint16_t i)
  #endif
  	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
+ 	       (i != T_ROOMS || CONFIG_YSF) &&
 -	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR) && i != T_APRS));
 +	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR) && i != T_APRS &&
 +				i != T_ROAM));	// DMR roaming: no DMR calls in DM32-packet
  }
  
  static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
-@@ -6902,7 +6903,14 @@ static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1
+@@ -7120,7 +7121,14 @@ static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1
  #if CONFIG_KEY_ASSIGN
  // Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
  // emergency is hold to activate, so a long press only
@@ -244,8 +244,8 @@ index 85b4716..4e1bc8d 100644
  					 KEYFN_ZONE_UP, KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
  					 KEYFN_SPLIT,
  					 KEYFN_KEY_LOCK,
-@@ -6913,7 +6921,7 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
- #if CONFIG_VFO_FM || CONFIG_VFO_DMR
+@@ -7131,7 +7139,7 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
+ #if CONFIG_VFO
  					 KEYFN_COPY_VFO, KEYFN_VFO_TOGGLE,
  #endif
 -#if CONFIG_DMR
@@ -253,7 +253,7 @@ index 85b4716..4e1bc8d 100644
  					 KEYFN_CALL_BACK, KEYFN_TALK_LABEL,
  #endif
  #if CONFIG_DUAL_WATCH
-@@ -6921,7 +6929,10 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
+@@ -7142,7 +7150,10 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
  #endif
  };
  static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -265,7 +265,7 @@ index 85b4716..4e1bc8d 100644
  					     TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
  					TRN(KEYFN_VALUE_NEXT_ZONE, "Next zone"),
  					TRN(KEYFN_VALUE_PREV_ZONE, "Prev zone"), TRN(WORD_SCAN, "Scan"),
-@@ -6935,7 +6946,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
+@@ -7156,7 +7167,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
  					     TRN(KEYFN_VALUE_COPY_TO_VFO, "Copy to VFO"),
  					TRN(KEYFN_VALUE_VFO_CHANNEL, "VFO/Channel"),
  #endif
@@ -274,8 +274,8 @@ index 85b4716..4e1bc8d 100644
  					     TRN(KEYFN_VALUE_CALL_BACK, "Call back"),
  					TRN(KEYFN_VALUE_TG_NAME_NUMBER, "TG name / number"),
  #endif
-@@ -6943,17 +6954,21 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
- 					     TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),
+@@ -7167,17 +7178,21 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
+ 					     TRN(WX_TITLE, "Rooms"),
  #endif
  };
 -static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
@@ -291,7 +291,7 @@ index 85b4716..4e1bc8d 100644
  					KEYFN_EMERGENCY,
  #endif
  					KEYFN_KEY_LOCK, KEYFN_HOME_ZONE,
- #if CONFIG_VFO_FM || CONFIG_VFO_DMR
+ #if CONFIG_VFO
  					KEYFN_COPY_VFO, KEYFN_VFO_TOGGLE,
  #endif
 -#if CONFIG_DMR
@@ -299,7 +299,7 @@ index 85b4716..4e1bc8d 100644
  					KEYFN_CALL_BACK, KEYFN_TALK_LABEL,
  #endif
  #if CONFIG_DUAL_WATCH
-@@ -6961,12 +6976,15 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
+@@ -7188,12 +7203,15 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
  #endif
  };
  static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -317,7 +317,7 @@ index 85b4716..4e1bc8d 100644
  					    TRN(TITLE_EMERGENCY, "Emergency"),
  #endif
  					    TRN(WORD_KEY_LOCK, "Key lock"), TRN(KEYFN_VALUE_HOME_ZONE, "Home zone"),
-@@ -6974,7 +6992,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
+@@ -7201,7 +7219,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
  					    TRN(KEYFN_VALUE_COPY_TO_VFO, "Copy to VFO"),
  					TRN(KEYFN_VALUE_VFO_CHANNEL, "VFO/Channel"),
  #endif
@@ -326,7 +326,7 @@ index 85b4716..4e1bc8d 100644
  					    TRN(KEYFN_VALUE_CALL_BACK, "Call back"),
  					TRN(KEYFN_VALUE_TG_NAME_NUMBER, "TG name / number"),
  #endif
-@@ -6983,9 +7001,14 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
+@@ -7213,9 +7231,14 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
  #endif
  };
  #endif
@@ -341,7 +341,7 @@ index 85b4716..4e1bc8d 100644
  #if CONFIG_VFO
  // 1 step = 10 Hz
  static const int16_t v_step[] = { 0, 250, 500, 625,
-@@ -7317,6 +7340,8 @@ static const set_group_t groups[] = {
+@@ -7557,6 +7580,8 @@ static const set_group_t groups[] = {
  	GROUP_T(TRN(SET_ROW_TALK_LISTEN, "Talk & listen"), TRN(SET_TITLE_TALK_LISTEN, "Talk & Listen"), s_talk),
  #if CONFIG_DMR && CONFIG_DMR_PRIVACY
  		GROUP(TRN(SET_ROW_PRIVACY, "Privacy"), s_privacy),
@@ -350,7 +350,7 @@ index 85b4716..4e1bc8d 100644
  #else
  		// Privacy compiled out: a row with no settings keeps the groups after it on their keys (settings_select)
  		{ TRN(SET_ROW_PRIVACY, "Privacy"), TRN(SET_ROW_PRIVACY, "Privacy"), NULL, 0 },
-@@ -7355,6 +7380,16 @@ static uint16_t hwopt_visible(void)
+@@ -7595,6 +7620,16 @@ static uint16_t hwopt_visible(void)
  // shown disabled
  static bool set_hidden(const set_item_t *s)
  {
