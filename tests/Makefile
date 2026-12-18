@@ -43,6 +43,7 @@ $(T)/.linked: $(AIR_PATCHES)
 	for p in $(AIR_PATCHES); do awk '/^diff --git /{on = index($$0, " a/core/air/") > 0} on' $$p | \
 		patch -s -p1 -d $(T) || exit 1; done
 	ln -sfn $(abspath $(RF))/core/dsp $(T)/core/dsp
+	ln -sfn $(abspath $(RF))/core/config.h $(T)/core/config.h	# the build switches core/air reads (their defaults)
 	touch $@
 
 # RadioFoundry's AFSK modem and HDLC framing with the patches' changes to them: 0001's raw bit hook (AFSK 1200 IL2P),
@@ -65,14 +66,14 @@ $(B)/test_air: test_air.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 	$(CC) $(CFLAGS) -I$(T) -I$(T)/core -o $@ test_air.c $(T)/core/pkt/pkt_air.c $(T)/core/pkt/il2p.c \
 		$(T)/core/pkt/pkt_gfsk.c $(T)/core/pkt/pkt_il2p_rx.c $(T)/core/pkt/pkt_g3ruh.c \
 		$(T)/core/aprs/hdlc.c $(T)/core/aprs/ax25.c \
-		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c -lm
+		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c $(T)/core/air/air_softmodem_tx.c -lm
 
 # The decode ladders (tools/fsk_ladder.sh): test_air's code at -O2 without the sanitizers
 $(B)/ladder: test_air.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror $(LADDER_CFLAGS) -I$(T) -I$(T)/core -o $@ test_air.c $(T)/core/pkt/pkt_air.c \
 		$(T)/core/pkt/il2p.c $(T)/core/pkt/pkt_gfsk.c $(T)/core/pkt/pkt_il2p_rx.c $(T)/core/pkt/pkt_g3ruh.c \
 		$(T)/core/aprs/hdlc.c $(T)/core/aprs/ax25.c \
-		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c -lm
+		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c $(T)/core/air/air_softmodem_tx.c -lm
 
 # G3RUH (src/pkt/pkt_g3ruh.c): scrambler, NRZI, HDLC, bursts, and pdn-soundmodem's fsk9600 samples
 $(B)/test_g3ruh: test_g3ruh.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
@@ -106,7 +107,7 @@ $(B)/decode_raw: decode_raw.c $(T)/core/pkt/.copied $(T)/core/aprs/.patched
 	$(CC) -O2 -std=c11 -Wall -Wextra -Werror -I$(T) -I$(T)/core -o $@ decode_raw.c $(T)/core/pkt/pkt_gfsk.c \
 		$(T)/core/pkt/pkt_afsk_il2p.c $(APRS_SRC) $(T)/core/pkt/pkt_g3ruh.c \
 		$(T)/core/pkt/pkt_qpsk.c $(T)/core/pkt/pkt_il2p_rx.c $(T)/core/pkt/pkt_air.c $(T)/core/pkt/il2p.c \
-		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c
+		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c $(T)/core/air/air_softmodem_tx.c
 
 # AX.25 connected mode (src/pkt/ax25_link.c): portable, no RadioFoundry
 $(B)/test_link: test_link.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h
@@ -163,9 +164,9 @@ $(B)/link_kiss_peer: link_kiss_peer.c ../src/pkt/ax25_link.c ../src/pkt/ax25_lin
 # from either receiver
 CAPS = live_bad0.s16:1 live_bad1.s16:1 live_bad2.s16:1 c4copy_frames.s8:4 c4copy_p1.s8:6
 $(B)/decode_air_s8: decode_air_s8.c $(T)/core/pkt/.copied
-	$(CC) -O2 -std=c11 -Wall -Wextra -Werror -I$(T) -o $@ decode_air_s8.c $(T)/core/pkt/pkt_air.c \
+	$(CC) -O2 -std=c11 -Wall -Wextra -Werror -I$(T) -I$(T)/core -o $@ decode_air_s8.c $(T)/core/pkt/pkt_air.c \
 		$(T)/core/pkt/il2p.c $(T)/core/pkt/pkt_gfsk.c $(T)/core/pkt/pkt_il2p_rx.c \
-		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c -lm
+		$(T)/core/air/air_framer.c $(T)/core/air/air_softmodem.c $(T)/core/air/air_softmodem_tx.c -lm
 
 .PHONY: caps
 caps: $(B)/decode_air_s8 $(B)/decode_raw

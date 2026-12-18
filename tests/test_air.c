@@ -174,7 +174,7 @@ static void run_rx(const air_mode_t *m, uint16_t counts_per_khz)
 	}
 	pkt_air_rx_init(&prx, on_frame, NULL);
 	air_framer_init(&fr, m, &prx, fbuf, NULL, PKT_AIR_BUF_SYMS);
-	CHECK(air_softmodem_rx_open(&sm, &m->profile, tap_rate, counts_per_khz, on_chunk, NULL), "softmodem open");
+	CHECK(air_softmodem_rx_open(&sm, &m->profile, tap_rate, counts_per_khz, 0, on_chunk, NULL), "softmodem open");
 	uint32_t t = 0x10000000u;
 	for (uint32_t at = 0; at < tap_n; at += 256) {	// the copy's halves are 256 samples
 		uint16_t n = (uint16_t)(tap_n - at < 256 ? tap_n - at : 256);
