@@ -5,8 +5,10 @@ KISS TNC the USB serial port and KISS over TCP give. Connect from an app that sp
 service. A connected app is the KISS host: it gets every frame the radio hears and its frames go on the air. Nothing
 needs setting on the radio first.
 
-Status (2026-12-18): working over Bluetooth LE between a DM-36 and Windows, on air against a DM-32, both ways, frames
-of 30 and 230 bytes. Classic Bluetooth (SPP) and phone apps aren't tried yet.
+Status (2026-12-18): working over Bluetooth LE between a DM-36 and Windows, on air against a DM-32 at 438.800 low
+power, both ways: 5 of 5 frames each way at 1200A (30 and 230 bytes) and at 9600CI (230 bytes), no refused sends or
+time-outs. The Settings row switches the module off (it stops advertising) and on again. Classic Bluetooth (SPP) and
+phone apps aren't tried yet.
 
 ## Using it
 
