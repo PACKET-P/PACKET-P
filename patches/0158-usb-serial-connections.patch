@@ -1,0 +1,218 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index a76118f..a50be98 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -103,7 +103,7 @@ typedef struct {
+ 	uint8_t pkt_maxframe;	// 1-7
+ 	uint8_t pkt_paclen;	// 1-128
+ 	bool pkt_busy_carrier;	// a baseband mode's CSMA also waits for a carrier (else the decoder only)
+-	// The serial port is the TNC2-like terminal (the Packet menu's USB serial: Terminal): its prompt answers whatever
++	// The serial port is the TNC2-like terminal (Settings > Connections > USB serial: Terminal): its prompt answers whatever
+ 	// is typed, no Ctrl-C needed, and it never closes for being idle. Never with kiss (USB serial: KISS); both set,
+ 	// KISS wins (aprs_set_cfg)
+ 	bool pkt_term;
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 81660ea..2a7cf72 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -36,7 +36,7 @@ static uint8_t nmea_len;
+ static bool nmea_on;		// collecting a '$' line
+ 
+ #if CONFIG_PKT && CONFIG_APRS_AFSK
+-// The serial terminal (DM32-packet phase 5, src/pkt/pkt_term.c), with USB serial (Settings > Packet) on Terminal only:
++// The serial terminal (DM32-packet phase 5, src/pkt/pkt_term.c), with USB serial (Settings > Connections) on Terminal only:
+ // what is typed opens it, Ctrl-C too. Its text goes out ahead of the KISS output; while it is open KISS is held
+ // (aprs_kiss_hold). USB serial on KISS is KISS alone (Ctrl-C and KISS's return frame ignored: apps send C0 FF C0 as
+ // they close); on Off the port is the debug link's alone
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 1dbc4fe..3865ae5 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -100,7 +100,7 @@ static const uint8_t rows[] = {
+ 	AP_QUERIES,	// before the rows counted from the end (Up from the top): they keep their places (aprs.md 9.4)
+ #endif
+ #if !CONFIG_PKT
+-	AP_KISS,	// with the packet modes: Settings > Packet > USB serial, the port's one setting (KISS, Terminal, Off)
++	AP_KISS,	// with the packet modes: Settings > Connections > USB serial, the port's one setting (KISS, Terminal, Off)
+ #endif
+ #if CONFIG_APRS_CHAT
+ 	AP_GROUP,	// above the digipeater: Up from the top reaches the rows below it in the same presses
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 2d72ba0..dde30a1 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -7197,7 +7197,8 @@ static const ui_scr_def_t tools_screen = {
+ 
+ typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
+ enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
+-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE, SA_CLOCK };	// signaling tone steps, by sig_event_t
++	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE, SA_CLOCK,
++	SA_USB_SERIAL };	// DM32-packet: Settings > Connections > USB serial (ui_packet_usb_serial_*)	// signaling tone steps, by sig_event_t
+ 
+ typedef struct {
+ 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
+@@ -7657,6 +7658,9 @@ static const set_item_t s_location[] = {
+ #endif
+ };
+ static const set_item_t s_connections[] = {
++#if CONFIG_PKT	// DM32-packet: what the USB serial port speaks (KISS, Terminal, Off), out of Settings > Packet (user, 2026-12-18)
++	ACTION(TRN(PACKET_LABEL_USB_SERIAL, "USB serial"), "KISS TNC terminal serial port computer cable", SA_USB_SERIAL),
++#endif
+ 	TOGGLE(TRN(SET_LABEL_HOTSPOT_ALLOWED, "Hotspot allowed"), "MMDVM", UI_SET_HOTSPOT_AUTO),
+ 	TOGGLE(TRN(SET_LABEL_ANSWER_RADIO_CHECKS, "Answer radio checks"), NULL, UI_SET_CHECK_REPLY),
+ 	TOGGLE(TRN(SET_LABEL_ANSWER_CALL_ALERTS, "Answer call alerts"), NULL, UI_SET_ALERT_ANSWER),
+@@ -8440,6 +8444,10 @@ static void group_item(uint16_t i, ui_item_t *it)
+ 	else if (s->id == SA_CLOCK)
+ 		clock_row_text(it->value, sizeof it->value);
+ #endif
++#if CONFIG_PKT
++	else if (s->id == SA_USB_SERIAL)
++		ui_packet_usb_serial_text(it->value, sizeof it->value);
++#endif
+ #if CONFIG_SIG_TONES
+ 	else if (s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE)
+ 		sc_summary(it->value, sizeof it->value, (uint8_t)(s->id - SA_SIG_BEGIN));
+@@ -8545,6 +8553,9 @@ static void group_select(uint16_t i, bool hold)
+ #if CONFIG_CLOCK
+ 		case SA_CLOCK: ui_push(SCR_CLOCK, 0); break;
+ #endif
++#if CONFIG_PKT
++		case SA_USB_SERIAL: ui_packet_usb_serial_step(hold); break;	// OK steps on, hold OK back, as Packet's rows
++#endif
+ #if CONFIG_POSITION && CONFIG_GPS && CONFIG_SATELLITE_TLE
+ 		case SA_SAVE_GPS_POS:
+ 			ui_toast(ui_svc_position_save_gps() ? TR(GPS_POSITION_SAVED, "GPS position saved") : TR(NO_CURRENT_GPS_FIX, "No current GPS fix"));
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 9df2ded..40dead9 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -191,6 +191,12 @@ void ui_aprs_send_position(void);
+ bool ui_aprs_mode_next(void);
+ // APRS mode Off <-> Hold (from Scan: Off), the side key's (KEYFN_APRS_MODE); the same toasts. False: no APRS here
+ bool ui_aprs_mode_toggle(void);
++#if CONFIG_PKT
++// Settings > Connections > USB serial (DM32-packet, ui_packet.c): its value ("KISS", "Terminal", "Off") and the next one
++// (back: the one before)
++void ui_packet_usb_serial_text(char *out, size_t len);
++void ui_packet_usb_serial_step(bool back);
++#endif
+ #if CONFIG_PKT_WPS
+ // The main menu's Frames (DM32-packet, ui_packet.c): its chats, or its settings while no station is set; the unread
+ // count
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index ea35e61..d6332bf 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -2,9 +2,10 @@
+ // Copyright (c) 2026 The DM32-packet authors (a RadioFoundry derivative)
+ // Packet, in the main menu (DM32-packet, CONFIG_PKT; CONNECTED-PACKET-PLAN.md phase 2): the packet radio's settings, apart from
+ // APRS's. The default packet mode (a PACKET channel without one, the VFO's first, KISS SETHW's saved mode on a PACKET
+-// channel), the PACKET channel's transmit timing (TXDELAY, persistence, slot), KISS on the host port (the same setting
+-// as APRS's row), how long a packet session holds beacons, and the packet SSID (connected mode's own address). Each row
+-// steps through its values on OK; hold OK steps back.
++// channel), the PACKET channel's transmit timing (TXDELAY, persistence, slot), how long a packet session holds beacons,
++// and the packet SSID (connected mode's own address). Each row steps through its values on OK; hold OK steps back. What
++// the USB serial port speaks is Settings > Connections > USB serial (ui_packet_usb_serial_*, below; user, 2026-12-18:
++// the host connections out of Packet).
+ // Above them (phase 5): Terminal, the radio's own AX.25 link on the PACKET channel (connect, what came in, a line typed
+ // and sent, disconnect), and Monitor, the frames heard, a line each. Mail (phase 6): a BPQ-style BBS's messages for
+ // us (src/pkt/pkt_mail.c on the same link): list, read, reply, write, delete; the BBS is the Mail BBS setting.
+@@ -36,7 +37,7 @@ enum { PK_TERM, PK_MON, PK_MAIL,
+ #if CONFIG_PKT_WPS
+        PK_WPS,		// WhatsPac (ui_whatspac.c): after Mail, the other way to talk through a node
+ #endif
+-       PK_MODE, PK_KISS, PK_HOLD, PK_SSID, PK_BBS, PK_LINK,
++       PK_MODE, PK_HOLD, PK_SSID, PK_BBS, PK_LINK,
+        PK_TXDELAY, PK_PERSIST, PK_SLOT, PK_FRACK, PK_RETRY, PK_MAXFRAME, PK_PACLEN, PK_BUSY, PK_ALL };
+ #define PK_COUNT	PK_TXDELAY		// Packet's rows
+ #define PK_LINK_COUNT	(PK_ALL - PK_TXDELAY)	// Link settings' rows
+@@ -101,7 +102,6 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 		[PK_WPS] = TRX(WPS_TITLE, "Frames"),
+ #endif
+ 		[PK_MODE] = TRN(PACKET_LABEL_DEFAULT_MODE, "Default mode"),
+-		[PK_KISS] = TRN(PACKET_LABEL_USB_SERIAL, "USB serial"),
+ 		[PK_HOLD] = TRN(PACKET_LABEL_BEACON_PAUSE, "KISS beacon pause"), [PK_SSID] = TRX(APRS_LABEL_SSID, "SSID"),
+ 		[PK_BBS] = TRN(PACKET_LABEL_MAIL_BBS, "Mail BBS"),
+ 		[PK_LINK] = TRN(PACKET_LABEL_LINK_SETTINGS, "Link settings"),
+@@ -128,9 +128,6 @@ static void row_item(uint16_t i, uint16_t n, ui_item_t *it)
+ 	case PK_TXDELAY: sb_ms(&b, c.pkt_txdelay * 10u); break;
+ 	case PK_PERSIST: sb_u32(&b, c.pkt_persist, 1); break;
+ 	case PK_SLOT: sb_ms(&b, c.pkt_slot * 10u); break;
+-	case PK_KISS:	// what the USB serial port speaks: KISS, the TNC2-like terminal, or neither
+-		sb_str(&b, c.kiss ? "KISS" : c.pkt_term ? TR(PACKET_LABEL_TERMINAL, "Terminal") : TR(VALUE_OFF, "Off"));
+-		break;
+ 	case PK_HOLD:
+ 		sb_u32(&b, c.pkt_hold_s, 1);
+ 		sb_str(&b, " s");
+@@ -225,17 +222,6 @@ static void row_select(uint16_t i, bool hold)
+ 	case PK_TXDELAY: c.pkt_txdelay = step(txdelays, sizeof txdelays, c.pkt_txdelay, hold); break;
+ 	case PK_PERSIST: c.pkt_persist = step(persists, sizeof persists, c.pkt_persist, hold); break;
+ 	case PK_SLOT: c.pkt_slot = step(slots, sizeof slots, c.pkt_slot, hold); break;
+-	case PK_KISS: {	// KISS, Terminal, Off (hold: back)
+-		uint8_t at = c.kiss ? 0u : c.pkt_term ? 1u : 2u;
+-		at = (uint8_t)((at + (hold ? 2u : 1u)) % 3u);
+-		c.kiss = at == 0u;
+-		c.pkt_term = at == 1u;
+-		if (c.kiss && c.mode == APRS_MODE_SCAN) {
+-			c.mode = APRS_MODE_HOLD;	// Scan never serves packet use (aprs.md 9.3; the engine does the same)
+-			ui_toast(TR(APRS_TOAST_KISS_HOLD, "KISS on: APRS mode is Hold"));
+-		}
+-		break;
+-	}
+ 	case PK_HOLD: c.pkt_hold_s = step(holds, sizeof holds, c.pkt_hold_s, hold); break;
+ 	case PK_SSID: c.pkt_ssid = (uint8_t)((c.pkt_ssid + (hold ? 15u : 1u)) % 16u); break;
+ 	case PK_FRACK: c.pkt_frack_s = step(fracks, sizeof fracks, c.pkt_frack_s, hold); break;
+@@ -249,6 +235,32 @@ static void row_select(uint16_t i, bool hold)
+ 	ui_dirty();
+ }
+ 
++// Settings > Connections > USB serial (ui_menus.c): what the USB serial port speaks. KISS, the TNC2-like terminal, or
++// neither (the debug link's alone); the APRS settings hold it (aprs_cfg_t.kiss, .pkt_term)
++void ui_packet_usb_serial_text(char *out, size_t len)
++{
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	str_copy(out, len, c.kiss ? "KISS" : c.pkt_term ? TR(PACKET_LABEL_TERMINAL, "Terminal") : TR(VALUE_OFF, "Off"));
++}
++
++// KISS, Terminal, Off in turn (back: the other way)
++void ui_packet_usb_serial_step(bool back)
++{
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	uint8_t at = c.kiss ? 0u : c.pkt_term ? 1u : 2u;
++	at = (uint8_t)((at + (back ? 2u : 1u)) % 3u);
++	c.kiss = at == 0u;
++	c.pkt_term = at == 1u;
++	if (c.kiss && c.mode == APRS_MODE_SCAN) {
++		c.mode = APRS_MODE_HOLD;	// Scan never serves packet use (aprs.md 9.3; the engine does the same)
++		ui_toast(TR(APRS_TOAST_KISS_HOLD, "KISS on: APRS mode is Hold"));
++	}
++	ui_svc_aprs_set_cfg(&c);
++	ui_dirty();
++}
++
+ static void packet_select(uint16_t i, bool hold)
+ {
+ 	if (i < PK_COUNT - PK_FIRST)
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index bf6b738..97c0de2 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1044,12 +1044,13 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
+ 	6 expect:screen=packet-monitor \
+ 	back back 9 expect:screen=settings expect:shows=Sound 1 expect:screen=aprs expect:hides=Send_position_now \
+ 	expect:hides=Stations_heard back \
+-	2 expect:screen=packet expect:shows=Default_mode expect:hides=Monitor
++	2 expect:screen=packet expect:shows=Default_mode expect:hides=Monitor expect:hides=USB_serial
+ # Quick settings tile 9: APRS mode, Off -> Hold -> Scan -> Off, the tile working in APRS mode too (user, 2026-12-11).
+-# KISS on (the stand-in's USB serial): no Scan, Hold -> Off; with USB serial on Terminal, Scan comes between
++# KISS on (the stand-in's USB serial): no Scan, Hold -> Off; with USB serial on Terminal (Settings > Connections, its
++# first row), Scan comes between
+ # wait:2000 after each press: on a 160x128 panel the toast it raises covers the row tile 9 is on until it goes (1.8 s)
+ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bright 9 wait:2000 expect:shows=Hold \
+-	9 wait:2000 expect:shows=Off back ok 9 2 2 expect:shows=Terminal back back back \
++	9 wait:2000 expect:shows=Off back ok 9 8 expect:shows=USB_serial ok expect:shows=Terminal back back back \
+ 	quick 9 wait:2000 expect:shows=Hold 9 wait:2000 expect:shows=Scan back \
+ 	back expect:screen=aprs-heard ok expect:screen=aprs-station back back quick 9 wait:2000 expect:shows=Off
+ # The packet build's side key functions (TODO 17): each opens its screen from Home, once (pressed again on it: no
