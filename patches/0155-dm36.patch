@@ -110,6 +110,20 @@ index 6082449..42d69c9 100644
  #define BOARD_FM_AF_GATED        1
  
  // DMR key-up: the PA comes up from its own drive without a boost, from one drive write (hardware-dm36.md 8.3).
+diff --git a/drivers/rf/fd6818/fd6818_setup_b.c b/drivers/rf/fd6818/fd6818_setup_b.c
+index 3a9f8d4..4ffd22e 100644
+--- a/drivers/rf/fd6818/fd6818_setup_b.c
++++ b/drivers/rf/fd6818/fd6818_setup_b.c
+@@ -106,5 +106,8 @@ static bool band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
+ const fd6818_variant_t fd6818_variant_b = { SETUP_B(fm_table, dmr_table) };
+ const fd6818_variant_t fd6818_variant_b_dmr6943 = { SETUP_B(fm_table, dmr_table_6943) };
+ const fd6818_variant_t fd6818_variant_b_dmr_b2f8 = {
+-	SETUP_B(fm_gated, dmr_table_b2f8), .am = am_b2f8, .am_n = TBL_N(am_b2f8)
++	SETUP_B(fm_gated, dmr_table_b2f8), .am = am_b2f8, .am_n = TBL_N(am_b2f8),
++	// DM32-packet: the wide data receive for 9600CI, bw_dmr with the wide-band bit (5) as set-up A's (the DM-36: without
++	// it 9600CI found its syncs and lost headers and frames, 2026-12-18)
++	.bw_data_wide = FD6818_BW_DATA_WIDE
+ };
 diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
 index 26d7035..1095f06 100644
 --- a/platform/hrc7000/air_softtx.c
