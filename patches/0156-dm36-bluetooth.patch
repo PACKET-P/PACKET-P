@@ -1,0 +1,20 @@
+diff --git a/platform/hrc7000/mem_window.h b/platform/hrc7000/mem_window.h
+index b789714..0ca2479 100644
+--- a/platform/hrc7000/mem_window.h
++++ b/platform/hrc7000/mem_window.h
+@@ -26,6 +26,7 @@ static inline bool hrc_mem_window_for(unsigned i, hal_mem_window_t *w, uint32_t
+ 		{ 0x18000000u, 0x18007FFFu, false },	// SRAM shared with the modem: PCM buffers, the codec's tables
+ 		{ 0x11000000u, 0x1100005Fu, true },	// system block: reset, clock manager, IO mux, XIP mode
+ 		{ 0x14020000u, 0x1402007Fu, true },	// GPIO A
++		{ 0x14090000u, 0x140900FFu, true },	// UART3: a Bluetooth module's port (the DM-36's, PTA13 / PTA14)
+ 		{ 0x14100000u, 0x1410007Fu, true },	// GPIO B
+ 		{ 0x14110000u, 0x1411007Fu, true },	// GPIO C
+ 		// PIC, only the registers hardware-dm32.md 4.1 documents (what the gaps hold is unknown): mode, polarity,
+@@ -56,6 +57,7 @@ static inline bool hrc_reg_allowed(uint32_t addr)
+ 		{ 0x11000000u, 0x1100005Fu },	// system block
+ 		{ 0x14000000u, 0x14000077u },	// timers 1-6, 0x14 bytes each (hardware-dm32.md 3.4)
+ 		{ 0x14020000u, 0x1402007Fu },	// GPIO A
++		{ 0x14090000u, 0x140900FFu },	// UART3
+ 		{ 0x14100000u, 0x1410007Fu },	// GPIO B
+ 		{ 0x14110000u, 0x1411007Fu },	// GPIO C
+ 		{ 0x17000000u, 0x17000033u },	// PIC, as READ_MEM's windows
