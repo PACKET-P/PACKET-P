@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 5093c2c..cbe824f 100644
+index 949952b..840e98b 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -123,6 +123,18 @@ void aprs_l2_accept(bool on);
@@ -22,10 +22,10 @@ index 5093c2c..cbe824f 100644
  #endif
  
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index c6d4ea0..fb08299 100644
+index 13a63ac..72e1eb9 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -493,6 +493,11 @@ static void ring_skip(size_t n)
+@@ -503,6 +503,11 @@ static void ring_skip(size_t n)
  // done on the way out, so a frame takes its own size here, not up to twice that
  static void host_emit(uint8_t type, const uint8_t *data, size_t n)
  {
@@ -37,7 +37,7 @@ index c6d4ea0..fb08299 100644
  	if (!aprs_s.cfg.kiss) {
  		return;
  	}
-@@ -785,7 +790,7 @@ static void l2_me(void)
+@@ -795,7 +800,7 @@ static void l2_me(void)
  		}
  	}
  	// Incoming links when asked for, and not while a host's KISS is the TNC (it may answer to the same call)
@@ -46,7 +46,7 @@ index c6d4ea0..fb08299 100644
  }
  
  // A frame for the radio's own link: one for its address while the link is up or incoming links are taken
-@@ -863,6 +868,152 @@ uint16_t aprs_l2_read(uint8_t *out, uint16_t max)
+@@ -873,6 +878,152 @@ uint16_t aprs_l2_read(uint8_t *out, uint16_t max)
  	return n;
  }
  
@@ -199,7 +199,7 @@ index c6d4ea0..fb08299 100644
  void aprs_l2_view(aprs_l2_view_t *v)
  {
  	LOCK();
-@@ -1214,6 +1365,11 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+@@ -1252,6 +1403,11 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
  	aprs_parsed_t p;
  	bool ok = ax25_decode(frame, n, &f) && f.control == AX25_CONTROL_UI && f.pid == AX25_PID_NONE;
  #if CONFIG_PKT
@@ -483,10 +483,10 @@ index 9f69fab..50473c1 100644
  
  void aprs_host_start(void)
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index ce29b86..6fbfc2d 100644
+index d142681..2d24926 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
-@@ -97,6 +97,11 @@ typedef struct {
+@@ -98,6 +98,11 @@ typedef struct {
  	uint8_t l2_ring[2048];
  	uint16_t l2_head, l2_len;
  	uint32_t l2_lost;
@@ -499,10 +499,10 @@ index ce29b86..6fbfc2d 100644
  	uint32_t host_refill_ms;
  	uint32_t ident_ms;
 diff --git a/core/hostlink/hostlink.c b/core/hostlink/hostlink.c
-index 63d1548..1e6db04 100644
+index faf30c1..5300c94 100644
 --- a/core/hostlink/hostlink.c
 +++ b/core/hostlink/hostlink.c
-@@ -625,7 +625,7 @@ static void hostlink_task(void *arg)
+@@ -840,7 +840,7 @@ static void hostlink_task(void *arg)
  			}
  			break;
  		case HOSTLINK_TNC:
@@ -512,10 +512,10 @@ index 63d1548..1e6db04 100644
  			}
  			break;
 diff --git a/core/hostlink/hostlink.h b/core/hostlink/hostlink.h
-index ca6cd18..90a3133 100644
+index cc398a0..52fcb30 100644
 --- a/core/hostlink/hostlink.h
 +++ b/core/hostlink/hostlink.h
-@@ -99,6 +99,7 @@ typedef struct {
+@@ -104,6 +104,7 @@ typedef struct {
  	void (*feed)(const uint8_t *buf, size_t len, uint32_t now_ms);
  	bool (*in_frame)(void);
  	size_t (*output)(uint8_t *buf, size_t max);

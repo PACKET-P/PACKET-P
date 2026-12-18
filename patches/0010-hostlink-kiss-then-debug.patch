@@ -1,9 +1,9 @@
 diff --git a/core/hostlink/hostlink.c b/core/hostlink/hostlink.c
-index f9e64c9..63d1548 100644
+index 94931db..faf30c1 100644
 --- a/core/hostlink/hostlink.c
 +++ b/core/hostlink/hostlink.c
-@@ -317,8 +317,20 @@ static size_t dispatch_main(const uint8_t *buf, size_t len, uint32_t now, bool n
- 		dlog("hostlink: TNC (KISS)");
+@@ -508,8 +508,20 @@ static size_t dispatch_main(const uint8_t *buf, size_t len, uint32_t now, bool n
+ 		}
  	}
  	if (mode == HOSTLINK_TNC) {
 -		tnc->feed(buf, len, now);
@@ -24,4 +24,4 @@ index f9e64c9..63d1548 100644
 +		return i;
  	}
  	if (cps_handler != NULL) {
- 		mode = HOSTLINK_CPS;
+ 		// A session holds the side protocol off, so only a request can open one: a letter byte at a request

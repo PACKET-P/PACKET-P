@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index ff3a26a..5093c2c 100644
+index 0ffc820..949952b 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -105,6 +105,24 @@ bool aprs_set_modem(uint8_t mode, bool persist, uint32_t now_ms);
@@ -28,7 +28,7 @@ index ff3a26a..5093c2c 100644
  #endif
  
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 987c50f..c6d4ea0 100644
+index 97428ea..13a63ac 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
 @@ -37,7 +37,9 @@
@@ -42,7 +42,7 @@ index 987c50f..c6d4ea0 100644
  
  static uint8_t rf_block(void);
  
-@@ -716,8 +718,169 @@ bool aprs_ax25_beacon(const position_fix_t *f, bool rf)
+@@ -726,8 +728,169 @@ bool aprs_ax25_beacon(const position_fix_t *f, bool rf)
  #if CONFIG_PKT
  bool aprs_pkt_session(uint32_t now_ms)
  {
@@ -212,10 +212,10 @@ index 987c50f..c6d4ea0 100644
  #endif
  
  bool aprs_ax25_can_send(void)
-@@ -766,6 +929,10 @@ void aprs_ax25_poll(uint32_t now_ms)
- 
- void aprs_ax25_tick(uint32_t now_ms)
- {
+@@ -781,6 +944,10 @@ void aprs_ax25_tick(uint32_t now_ms)
+ 	if (aprs_s.rf_wait && (int32_t)(now_ms - aprs_s.rf_next_ms) >= 0) {
+ 		aprs_s.rf_wait = false;
+ 	}
 +#if CONFIG_PKT
 +	l2_me();
 +	ax25_link_tick(&aprs_s.l2, now_ms);
@@ -223,7 +223,7 @@ index 987c50f..c6d4ea0 100644
  	while (aprs_s.host_tokens < HOST_BURST && now_ms - aprs_s.host_refill_ms >= HOST_REFILL_MS) {
  		aprs_s.host_tokens++;
  		aprs_s.host_refill_ms += HOST_REFILL_MS;
-@@ -1048,6 +1215,15 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+@@ -1086,6 +1253,15 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
  	bool ok = ax25_decode(frame, n, &f) && f.control == AX25_CONTROL_UI && f.pid == AX25_PID_NONE;
  #if CONFIG_PKT
  	if (!ok && ax25_decode_any(frame, n, &f)) {
@@ -239,7 +239,7 @@ index 987c50f..c6d4ea0 100644
  		// Not APRS (connected mode, other layer 3s): to the host's KISS only
  		LOCK();
  		aprs_s.now = now_ms;
-@@ -1340,7 +1516,7 @@ bool aprs_rx_listening(void)
+@@ -1389,7 +1565,7 @@ bool aprs_rx_listening(void)
  static bool head_sendable(void)
  {
  #if CONFIG_PKT
@@ -248,7 +248,7 @@ index 987c50f..c6d4ea0 100644
  		return aprs_s.me_ok;
  	}
  #endif
-@@ -1419,11 +1595,11 @@ typedef struct {
+@@ -1468,11 +1644,11 @@ typedef struct {
  
  static void route_head(route_t *r)
  {
@@ -263,7 +263,7 @@ index 987c50f..c6d4ea0 100644
  			break;
  		}
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index ea774cb..ce29b86 100644
+index 88dfe90..d142681 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
 @@ -12,14 +12,23 @@
@@ -292,7 +292,7 @@ index ea774cb..ce29b86 100644
  #if CONFIG_PKT
  #define TONES_BYTES	1536		// one transmission: preamble, frames, tail; the packet modes' bursts (air symbols,
  					// four a byte: GFSK's 8 a data byte take a 300 ms preamble and the longest frame)
-@@ -81,6 +90,13 @@ typedef struct {
+@@ -82,6 +91,13 @@ typedef struct {
  	bool ch_narrow;
  	uint16_t ch_id;
  	uint32_t host_ms;	// the last KISS data frame from the host (0: none yet): a KISS session holds beacons
@@ -307,7 +307,7 @@ index ea774cb..ce29b86 100644
  	uint32_t host_refill_ms;
  	uint32_t ident_ms;
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index faa9bba..622239a 100644
+index a85df66..4c5721a 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
 @@ -86,6 +86,15 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
@@ -326,7 +326,7 @@ index faa9bba..622239a 100644
  #endif
  	dl_text_kv_str(t, "aprs.last_info", v.last_info);
  	dl_text(t, "aprs.rf_sent=%u\naprs.rf_failed=%u\naprs.rf_fail=%s\naprs.rf_busy=%u\naprs.dmr_sent=%u\n"
-@@ -300,6 +309,30 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+@@ -305,6 +314,30 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
  		out[5] = (uint8_t)k; out[6] = (uint8_t)(k >> 8);
  		return 7u + k;
  	}
@@ -358,10 +358,10 @@ index faa9bba..622239a 100644
  	default:
  		st = DL_ST_BAD_ARG;
 diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
-index 4708518..2fdc486 100644
+index 4ad4b92..a2523a0 100644
 --- a/core/debuglink/debuglink_proto.h
 +++ b/core/debuglink/debuglink_proto.h
-@@ -222,6 +222,12 @@ enum {
+@@ -254,6 +254,12 @@ enum {
  	DL_APRS_OP_TAP,			// CONFIG_PKT bench tap on the samples the receive demodulators get: shift u8 (start: each
  					// sample >> shift, clipped to 8 bits) or 0xFF (stop) -> rate u32
  	DL_APRS_OP_TAP_READ,		// -> lost u32 (samples dropped for a full ring), n u16, n int8 samples
@@ -375,10 +375,10 @@ index 4708518..2fdc486 100644
  
  // DL_APRS_OP_SET fields
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index 1bad681..a073004 100644
+index c89033e..892437c 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -99,7 +99,8 @@ SPLIT = 0x15                        # split duplex (CONFIG_HOTSPOT_SPLIT builds
+@@ -114,7 +114,8 @@ SPLIT = 0x15                        # split duplex (CONFIG_HOTSPOT_SPLIT builds
  SPLIT_OP_VARIANT, SPLIT_OP_VIEW = 1, 2
  APRS = 0x11
  APRS_OP_SEND_NOW, APRS_OP_STATUS, APRS_OP_MESSAGE, APRS_OP_TEST_CALL, APRS_OP_SET, APRS_OP_NMEA, APRS_OP_TAP, \
@@ -388,7 +388,7 @@ index 1bad681..a073004 100644
  CRASH = 0x1B                        # the crash log (CONFIG_CRASH_LOG; docs/spec/debuglink.md 3.19)
  CRASH_OP_CLEAR, CRASH_OP_TEST = range(2)
  HWOPT = 0x21                        # the board's hardware options (docs/spec/debuglink.md 3.25)
-@@ -1775,6 +1776,25 @@ class DebugLink:
+@@ -1938,6 +1939,25 @@ class DebugLink:
          lost, n = struct.unpack_from("<IH", r)
          return lost, list(struct.unpack_from(f"<{n}b", r, 6))
  

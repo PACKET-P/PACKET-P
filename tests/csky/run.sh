@@ -11,7 +11,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 Q=${Q:-build/ci-tools/qemu-system-cskyv2}
 INSN=${INSN:-build/ci-tools/libinsn.so}
-IMAGE=${IMAGE:-ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b}
+IMAGE=${IMAGE:-ghcr.io/radiofoundry/rfoundry-csky-gcc15:15.2.0-20261214@sha256:3e889f4f393914899acc634732a4c609a9e216272acc6923eb879afc14089055}
 RF=${RF:-build/rf-pin}
 B=tests/build/csky
 rm -rf $B && mkdir -p $B/tree/core/pkt $B/tree/core/aprs

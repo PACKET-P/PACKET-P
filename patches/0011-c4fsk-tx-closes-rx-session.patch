@@ -1,8 +1,8 @@
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 3368379..9fdc8eb 100644
+index e68384b..d37a308 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -6212,6 +6212,14 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
+@@ -6569,6 +6569,14 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
  	if (!aprs_rf_take(&sm->aprs_job, now_ms)) {
  		return;
  	}

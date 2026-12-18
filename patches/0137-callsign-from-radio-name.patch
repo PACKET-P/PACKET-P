@@ -1,8 +1,8 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index de146e1..ff5071b 100644
+index a3a43e7..15b8e81 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -929,8 +929,8 @@ msgstr "Propio"
+@@ -944,8 +944,8 @@ msgstr "Propio"
  
  #: core/ui/ui_aprs.c
  msgctxt "APRS_WHY_NO_CALLSIGN"
@@ -14,10 +14,10 @@ index de146e1..ff5071b 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_WHY_NO_FREQUENCY"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index b7dbee8..420a11f 100644
+index a864181..2b8f56f 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -929,8 +929,8 @@ msgstr "Personnalisé"
+@@ -944,8 +944,8 @@ msgstr "Personnalisé"
  
  #: core/ui/ui_aprs.c
  msgctxt "APRS_WHY_NO_CALLSIGN"
@@ -29,10 +29,10 @@ index b7dbee8..420a11f 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_WHY_NO_FREQUENCY"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index f08c433..423b063 100644
+index 572bcf5..a35983a 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -929,8 +929,8 @@ msgstr "Personal."
+@@ -944,8 +944,8 @@ msgstr "Personal."
  
  #: core/ui/ui_aprs.c
  msgctxt "APRS_WHY_NO_CALLSIGN"
@@ -44,10 +44,10 @@ index f08c433..423b063 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_WHY_NO_FREQUENCY"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index e3a5343..6d09b9a 100644
+index b312ccf..d02ad71 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -931,8 +931,8 @@ msgstr "自定义"
+@@ -946,8 +946,8 @@ msgstr "自定义"
  
  #: core/ui/ui_aprs.c
  msgctxt "APRS_WHY_NO_CALLSIGN"
@@ -59,7 +59,7 @@ index e3a5343..6d09b9a 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_WHY_NO_FREQUENCY"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index b4007ec..b8d6b42 100644
+index 8336f49..8a7736b 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -174,7 +174,7 @@ static bool rf_send(void)
@@ -72,7 +72,7 @@ index b4007ec..b8d6b42 100644
  	case APRS_NOT_AMATEUR: return TR(APRS_WHY_NOT_HAM_BAND, "Pick a frequency in a ham band this radio sends on.");
  	case APRS_NO_AFSK: return TR(APRS_WHY_NO_TONES, "No APRS tones on this radio; DMR positions work.");
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index abd1d4b..ff773b9 100644
+index 98a9c4a..b31be89 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
 @@ -95,15 +95,17 @@ with the DMR backend alone.

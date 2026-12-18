@@ -39,10 +39,10 @@ index 837e698..ac56b3f 100644
  	if (strcmp(name, "TXDELAY") == 0) {
  		if (!ok || v < 1 || v > 100)
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index d271843..ad7ee69 100644
+index 90df569..a08231b 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -1565,8 +1565,7 @@ static void quick_activate(int tile)
+@@ -1658,8 +1658,7 @@ static void quick_activate(int tile)
  			quick_unavailable(kind);
  			break;
  		}
@@ -53,7 +53,7 @@ index d271843..ad7ee69 100644
  	}
  #endif
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 493a9b5..9765dd7 100644
+index 3a7c989..95fa4e5 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -333,8 +333,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
@@ -67,10 +67,10 @@ index 493a9b5..9765dd7 100644
  	}
  #endif
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index e608276..9aff278 100644
+index f300b96..84d117c 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -3258,8 +3258,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
+@@ -3344,8 +3344,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
  		break;
  #if CONFIG_PKT
  	case CE_PKT: {

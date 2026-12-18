@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index 59d2081..3b4e433 100644
+index 21385dd..dd35076 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -51,6 +51,7 @@ void aprs_cfg_default(aprs_cfg_t *c)
@@ -39,7 +39,7 @@ index 59d2081..3b4e433 100644
  	s->aprs_stored = 1;
  }
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 9166373..8996c50 100644
+index 6bfa114..bedc45d 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -86,6 +86,7 @@ typedef struct {
@@ -51,7 +51,7 @@ index 9166373..8996c50 100644
  } aprs_cfg_t;	// where our position comes from and its ambiguity: the position service's settings (position.h)
  
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index 933b4c4..9c56f1d 100644
+index 608b5b7..8a5114e 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
 @@ -45,6 +45,7 @@ static void view_settings(dl_text_t *t)
@@ -63,7 +63,7 @@ index 933b4c4..9c56f1d 100644
  }
  
 diff --git a/core/settings/settings.c b/core/settings/settings.c
-index 83ba453..c6e8750 100644
+index 0d6d38b..ae369c9 100644
 --- a/core/settings/settings.c
 +++ b/core/settings/settings.c
 @@ -29,7 +29,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
@@ -76,10 +76,10 @@ index 83ba453..c6e8750 100644
  static settings_t live;			// under the quick lock
  static settings_t saved;		// what the newest record holds (or the defaults)
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index b5f0fe2..633e3ea 100644
+index 4130681..fe94038 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -271,6 +271,7 @@ typedef struct {
+@@ -272,6 +272,7 @@ typedef struct {
  	uint8_t pkt_ssid;		// the packet SSID 0-15 (connected mode's own address)
  	uint8_t pkt_flags;		// 0
  	uint8_t reserved12;		// 0
@@ -88,10 +88,10 @@ index b5f0fe2..633e3ea 100644
  
  // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index da21fcc..fa22d04 100644
+index d31e5b5..46907a4 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -5891,3 +5891,63 @@ msgstr "OK conecta con una estación en este canal PACKET"
+@@ -6140,3 +6140,63 @@ msgstr "OK conecta con una estación en este canal PACKET"
  msgctxt "PACKET_MON_EMPTY"
  msgid "Nothing heard yet"
  msgstr "Nada recibido todavía"
@@ -156,10 +156,10 @@ index da21fcc..fa22d04 100644
 +msgid "# again deletes it"
 +msgstr "# otra vez lo borra"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 620a130..e176e92 100644
+index 1cf5a6b..142da7d 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -5891,3 +5891,63 @@ msgstr "OK se connecte à une station sur ce canal PACKET"
+@@ -6140,3 +6140,63 @@ msgstr "OK se connecte à une station sur ce canal PACKET"
  msgctxt "PACKET_MON_EMPTY"
  msgid "Nothing heard yet"
  msgstr "Rien entendu pour l'instant"
@@ -224,10 +224,10 @@ index 620a130..e176e92 100644
 +msgid "# again deletes it"
 +msgstr "# encore pour supprimer"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 363a077..ce0f6c2 100644
+index 5d96cc3..fd18e83 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -5891,3 +5891,63 @@ msgstr "OK si connette a una stazione su questo canale PACKET"
+@@ -6140,3 +6140,63 @@ msgstr "OK si connette a una stazione su questo canale PACKET"
  msgctxt "PACKET_MON_EMPTY"
  msgid "Nothing heard yet"
  msgstr "Ancora nulla ricevuto"
@@ -292,10 +292,10 @@ index 363a077..ce0f6c2 100644
 +msgid "# again deletes it"
 +msgstr "# di nuovo per eliminarlo"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 19e470a..f33e390 100644
+index 4a3ff20..99ecfc4 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -5893,3 +5893,63 @@ msgstr "按 OK 连接此 PACKET 信道上的电台"
+@@ -6142,3 +6142,63 @@ msgstr "按 OK 连接此 PACKET 信道上的电台"
  msgctxt "PACKET_MON_EMPTY"
  msgid "Nothing heard yet"
  msgstr "尚未收到任何帧"
@@ -360,7 +360,7 @@ index 19e470a..f33e390 100644
 +msgid "# again deletes it"
 +msgstr "再按 # 删除"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 525c81c..493a9b5 100644
+index e3984cf..3a7c989 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -45,6 +45,7 @@ WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg)
@@ -372,7 +372,7 @@ index 525c81c..493a9b5 100644
  WEAK uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max)
  {
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index d648673..2f4f1ce 100644
+index b2a5bd2..04e13fd 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
 @@ -63,6 +63,7 @@ extern const ui_scr_def_t ui_find_screen;
@@ -383,7 +383,7 @@ index d648673..2f4f1ce 100644
  #endif
  #if CONFIG_POSITION
  extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
-@@ -8346,6 +8347,8 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+@@ -8604,6 +8605,8 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
  	[SCR_PACKET] = &ui_packet_screen,
  	[SCR_PKT_TERM] = &ui_pkt_term_screen,
  	[SCR_PKT_MON] = &ui_pkt_mon_screen,
@@ -393,10 +393,10 @@ index d648673..2f4f1ce 100644
  	[SCR_APRS_STATION] = &ui_aprs_station_screen,
  	[SCR_ABOUT] = &about_screen,
 diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
-index 18b6d88..c64186b 100644
+index 8d21b4e..e0b2ca3 100644
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
-@@ -49,6 +49,7 @@ typedef enum {
+@@ -50,6 +50,7 @@ typedef enum {
  #if CONFIG_PKT
  	SCR_PACKET,			// Tools > Packet: the packet radio's settings (DM32-packet, ui_packet.c)
  	SCR_PKT_TERM, SCR_PKT_MON,	// its Terminal (the radio's own AX.25 link) and Monitor (frames heard)
@@ -835,7 +835,7 @@ index d873276..8c4bae7 100644
  uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max);
  void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon);
 diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
-index 1df85d4..91d1453 100644
+index 459f0a2..8c9aa1c 100644
 --- a/docs/spec/settings-store.md
 +++ b/docs/spec/settings-store.md
 @@ -76,7 +76,7 @@ so with two pages a sector is erased once every 64 saves.
@@ -848,10 +848,10 @@ index 1df85d4..91d1453 100644
  
  | Rule | Why |
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 4f1b346..57fbca4 100644
+index 7b121af..1f66665 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -782,9 +782,9 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
+@@ -973,9 +973,9 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
  
  # DM32-packet: the simulator with the packet modes (PACKET channels and VFO, their quick tiles and editor rows) for the
  # screenshots in DM32-packet docs/screens
@@ -864,10 +864,10 @@ index 4f1b346..57fbca4 100644
  # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
  # commit's beeps for a before and after comparison. We copy that beep.h into out/beep/radio/ and put out/beep first on
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
-index 18e9aa5..4f0c80a 100644
+index 3a1778b..c28df7a 100644
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
+@@ -7202,7 +7202,7 @@ static void test_factory_reset(void)
  	CHECK(settings_flush());
  	n_ev = 0;
  	CHECK(ui_svc_factory_reset());
@@ -877,10 +877,10 @@ index 18e9aa5..4f0c80a 100644
  	sim_flash_power_on();
  	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
 diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
-index 9812175..1666041 100644
+index 22b3ca6..8111b50 100644
 --- a/tests/host/settingsTest.c
 +++ b/tests/host/settingsTest.c
-@@ -972,7 +972,7 @@ static void test_settings_layout(void)
+@@ -1046,7 +1046,7 @@ static void test_settings_layout(void)
  		{ offsetof(settings_t, pkt_flags), 418 },
  		{ offsetof(settings_t, reserved12), 419 },
  	};
@@ -890,10 +890,10 @@ index 9812175..1666041 100644
  		if (offs[i].got != offs[i].want) {
  			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 0e92be6..8c002dd 100644
+index 32cb619..dbb0719 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -72,6 +72,7 @@
+@@ -79,6 +79,7 @@
  //                          centered=<text>: a text that contains it is centered on the screen, to a character cell
  #include <stdio.h>
  #include <stdlib.h>
@@ -901,7 +901,7 @@ index 0e92be6..8c002dd 100644
  #include <string.h>
  #include "ui_sim.h"
  #if CONFIG_PKT
-@@ -553,15 +554,20 @@ static void aprs_sim_reset(void)
+@@ -564,15 +565,20 @@ static void aprs_sim_reset(void)
  static struct {
  	uint8_t state;
  	char peer[32];
@@ -924,7 +924,7 @@ index 0e92be6..8c002dd 100644
  		memcpy(log + *n, s, k);
  		*n += (uint32_t)k;
  	}
-@@ -586,6 +592,86 @@ bool ui_svc_pkt_connect(const char *target)
+@@ -597,6 +603,86 @@ bool ui_svc_pkt_connect(const char *target)
  	pkt_sim_put(false, "\r*** CONNECTED to ");
  	pkt_sim_put(false, pkt_sim.peer);
  	pkt_sim_put(false, "\r");
@@ -1011,7 +1011,7 @@ index 0e92be6..8c002dd 100644
  	return true;
  }
  bool ui_svc_pkt_send(const char *line)
-@@ -3847,9 +3933,12 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4099,9 +4185,12 @@ static bool run_token(char *t, char *err, size_t len)
  		return true;
  	}
  #if CONFIG_PKT

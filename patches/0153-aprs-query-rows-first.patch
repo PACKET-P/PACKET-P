@@ -1,5 +1,5 @@
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 4447414..282f9da 100644
+index 0c4001d..1dbc4fe 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -796,8 +796,8 @@ const ui_scr_def_t ui_aprs_heard_screen = {
@@ -73,10 +73,10 @@ index 41feca4..6fab68c 100644
  
  To query a station that isn't in the list, open **Tools > APRS Query** (packet builds), type its callsign and press **OK**. Its page says
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index f9d0f55..0a05c6c 100644
+index 6a49561..bf6b738 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -849,7 +849,7 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
+@@ -1040,7 +1040,7 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
  	8 expect:screen=tools expect:shows=Send_APRS_Beacon expect:shows=APRS_Heard expect:shows=APRS_Query expect:shows=Packet_Monitor \
  	4 expect:screen=aprs-heard expect:shows=Last_Heard expect:shows=Q4WABC-15 expect:shows=OK_choose back \
  	5 expect:screen=aprs-to 4 ok expect:screen=aprs-station expect:shows=Not_heard_yet expect:shows=Query_position \
@@ -86,10 +86,10 @@ index f9d0f55..0a05c6c 100644
  	back back 9 expect:screen=settings expect:shows=Sound 1 expect:screen=aprs expect:hides=Send_position_now \
  	expect:hides=Stations_heard back \
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 941408c..c0eebe5 100644
+index b94e74d..839ed81 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -1315,17 +1315,17 @@ static const flow_t flows[] = {
+@@ -1473,17 +1473,17 @@ static const flow_t flows[] = {
  	  "screen=compose shows=Q4WABC-15", 1, false },
  	{ "A station opens its Message action", "ok 6 8 up up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
  	// The page's last rows query the station: Up from Message wraps to them (Query path, then Query position)
@@ -113,7 +113,7 @@ index 941408c..c0eebe5 100644
  	  "screen=aprs-station toast=Reply_received shows=Replied shows=WIDE2-1", 0, false },
  	{ "A position answer raises a banner", "", "aprsreply:position,Q4WABC-15", "shows=Position_received", 0, false },
  	{ "A station Message fills its callsign", "ok 6 8 up up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
-@@ -2242,32 +2242,32 @@ static void station_checks(void)
+@@ -2464,32 +2464,32 @@ static void station_checks(void)
  {
  	static const struct { const char *name, *script; } cases[] = {
  		{ "position", "wait:600000 ok 6 8 up up up ok ok expect:screen=aprs-station expect:count=14 "

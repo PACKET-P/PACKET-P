@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index b0decb1..207daef 100644
+index 27b8309..7ed9a6e 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -189,7 +189,15 @@ typedef struct {
@@ -19,7 +19,7 @@ index b0decb1..207daef 100644
  bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms);
  // It went out, or not: a busy channel, or a failure (aprs_rf_result_t)
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 8bcef0d..7199b53 100644
+index 1486867..5f9997b 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
 @@ -17,6 +17,10 @@
@@ -33,7 +33,7 @@ index 8bcef0d..7199b53 100644
  #endif
  
  #define TAIL_FLAGS	3
-@@ -1138,6 +1142,103 @@ bool aprs_rf_pending(void)
+@@ -1187,6 +1191,103 @@ bool aprs_rf_pending(void)
  	return p;
  }
  
@@ -137,7 +137,7 @@ index 8bcef0d..7199b53 100644
  bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
  {
  	LOCK();
-@@ -1146,6 +1247,17 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
+@@ -1195,6 +1296,17 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
  		UNLOCK();
  		return false;
  	}
@@ -156,7 +156,7 @@ index 8bcef0d..7199b53 100644
  	hdlc_enc_t e;
  	uint8_t n = 0;
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index 0e4dd31..a7f9f9f 100644
+index 7b51fb6..8c9fd27 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
 @@ -20,7 +20,11 @@
@@ -172,10 +172,10 @@ index 0e4dd31..a7f9f9f 100644
  #define OUT_RING	512		// frames for the host: received frames, iGate lines
  #else
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 6e82204..fed7440 100644
+index e04494d..13dacab 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -5989,7 +5989,11 @@ void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v) { (void)sm; (voi
+@@ -6346,7 +6346,11 @@ void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v) { (void)sm; (voi
  #define APRS_SLOT_MS		100	// CSMA slot time
  #define APRS_PERSIST		63	// p = (63 + 1) / 256 per clear slot
  #define APRS_KEYUP_MS		25	// carrier up before the tones (the preamble flags follow)
@@ -187,7 +187,7 @@ index 6e82204..fed7440 100644
  
  static bool aprs_can_start(const radio_sm_t *sm)
  {
-@@ -6158,8 +6162,20 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+@@ -6515,8 +6519,20 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
  		if (now_ms - sm->aprs_ms < APRS_KEYUP_MS) {
  			return;
  		}
@@ -211,7 +211,7 @@ index 6e82204..fed7440 100644
  			return;
  		}
 diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
-index d9a0e17..faf6df9 100644
+index 0673322..bb3ed10 100644
 --- a/hal/hal_afsk.h
 +++ b/hal/hal_afsk.h
 @@ -17,6 +17,7 @@
@@ -222,9 +222,9 @@ index d9a0e17..faf6df9 100644
  
  // A board's receive rate, checked against the build's AFSK_RATE_MAX (Makefile; a board.mk may raise it), which sizes
  // the demodulator: a faster rate fails the build here, not the receiver's start on the radio
-@@ -42,6 +43,10 @@ typedef struct {
- 	// Stop (early or after the end) and give the transmitter its microphone back; the core unkeys after this
- 	void (*tx_stop)(void);
+@@ -45,6 +46,10 @@ typedef struct {
+ 	// core keys up, so a refusal never leaves a bare carrier. NULL: always ready
+ 	bool (*tx_ready)(void);
  
 +	// Optional (NULL: none): send 8 kHz PCM instead of tones, from gen until it returns 0 (called in interrupt context
 +	// with amp = the counts level gives a full tone; it fills up to max samples). flat: the transmitter's band-pass and
@@ -234,7 +234,7 @@ index d9a0e17..faf6df9 100644
  	uint32_t rx_rate_hz;
  	bool (*rx_start)(void);
 diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
-index dbdb2eb..ed63a44 100644
+index ebb11b3..ba14741 100644
 --- a/platform/hrc7000/hrc_afsk.c
 +++ b/platform/hrc7000/hrc_afsk.c
 @@ -34,6 +34,9 @@ static bool routed;
@@ -257,7 +257,7 @@ index dbdb2eb..ed63a44 100644
  			if (n == 0) {
  				done = true;
  				return;
-@@ -110,6 +114,7 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
+@@ -142,6 +146,7 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
  	}
  	tones = t;
  	nbits = n;
@@ -265,7 +265,7 @@ index dbdb2eb..ed63a44 100644
  	int32_t a = (int32_t)level * hooks->amp_per_level;
  	amp = (int16_t)(a > 32000 ? 32000 : a);
  	afsk_mod_init(&mod, 8000u);
-@@ -127,6 +132,39 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
+@@ -159,6 +164,39 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
  	return true;
  }
  
@@ -305,7 +305,7 @@ index dbdb2eb..ed63a44 100644
  static bool tx_busy(void)
  {
  	return busy;
-@@ -138,6 +176,10 @@ static void tx_stop(void)
+@@ -170,6 +208,10 @@ static void tx_stop(void)
  	hrc_timer_stop(TIMER_AFSK);
  	busy = false;
  	hrc_irq_restore(s);
@@ -316,13 +316,13 @@ index dbdb2eb..ed63a44 100644
  	if (routed) {
  		route(false);
  	}
-@@ -171,6 +213,9 @@ const hal_afsk_t hrc_afsk = {
+@@ -179,6 +221,9 @@ const hal_afsk_t hrc_afsk = {
  	.tx_start = tx_start,
  	.tx_busy = tx_busy,
  	.tx_stop = tx_stop,
 +#if CONFIG_PKT
 +	.pcm_start = pcm_start,
 +#endif
- #if CONFIG_APRS_RX && CONFIG_DMR
- 	.rx_rate_hz = HAL_AFSK_RX_RATE(HRC7000_FM_RX_RATE),
- 	.rx_start = rx_start,
+ 	HRC_FM_RX_AFSK,
+ };
+ #endif

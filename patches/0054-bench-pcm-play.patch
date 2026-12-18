@@ -1,17 +1,8 @@
 diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
-index 9c42018..74bb3fe 100644
+index 1496fcc..1571db8 100644
 --- a/core/debuglink/debuglink_chipreg.c
 +++ b/core/debuglink/debuglink_chipreg.c
-@@ -4,6 +4,8 @@
- // without a new build. The board's RF chips through board.chip_reg (the board's chip and page numbers, 8-bit register
- // addresses); the SoC's own 32-bit registers through board.system->reg (chip DL_CHIP_SOC, a 32-bit address inside the
- // platform's register windows). No driver knows about a write: its next set-up of that register overwrites it.
-+#include <string.h>
-+
- #include "board.h"
- #include "config.h"
- #include "hal_time.h"
-@@ -316,6 +318,88 @@ static size_t soc_sample(const uint8_t *req, uint16_t len, uint8_t *out)
+@@ -385,6 +385,88 @@ static size_t soc_sample(const uint8_t *req, uint16_t len, uint8_t *out)
  }
  #endif
  
@@ -100,7 +91,7 @@ index 9c42018..74bb3fe 100644
  #if CONFIG_PKT
  // chip DL_CHIP_AIR_SOFT: set u8 (HAL_AIR_SOFT_*: 0 the chip pulse, 1 soft keyed in FM, 2 soft in the physical layer; else read) -> method u8, ticks u32, isr avg u32, isr max u32, clock Hz u32,
  // busy per mille u32, underruns u32, symbols u32: the software pulse shaping of 9600 C4FSK (hal_system_t.air_soft) and
-@@ -372,6 +456,9 @@ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, si
+@@ -454,6 +536,9 @@ size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, si
  	if (len >= 1u && req[0] == DL_CHIP_SOC_SAMPLE) {
  		return cap >= 17u ? soc_sample(req, len, out) : answer(out, DL_ST_BAD_ARG, 0);
  	}
@@ -111,11 +102,11 @@ index 9c42018..74bb3fe 100644
  #if CONFIG_PKT
  	// The software pulse shaping's switch (on at every start) and figures: kept in every packet image
 diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
-index 49972c3..e1a9f87 100644
+index 6569763..ec7b773 100644
 --- a/core/debuglink/debuglink_proto.h
 +++ b/core/debuglink/debuglink_proto.h
-@@ -134,6 +134,7 @@ enum {
- #define DL_CHIP_SOC_WAVE	0xFEu	// CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
+@@ -164,6 +164,7 @@ enum {
+ #define DL_CHIP_SOC_WAVE	0xFAu	// CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
  #define DL_CHIP_SOFT_C4		0xFDu	// CHIP_REG: a C4FSK burst by the HR_C7000's modulator bias (DM32-packet bench)
  #define DL_CHIP_SOC_SAMPLE	0xFBu	// CHIP_REG: one SoC register sampled at a fixed rate, interrupts off (DM32-packet bench)
 +#define DL_CHIP_PCM		0xFAu	// CHIP_REG: samples loaded, then played on the modulator bias (DM32-packet bench)
@@ -123,18 +114,18 @@ index 49972c3..e1a9f87 100644
  
  // DL_CMD_AUDIO_PROBE's first operations (the rest in debuglink_audio_probe.c): the ones the air may ask (7.3)
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index 600d13d..061a672 100644
+index 377fa6b..e6107f5 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -158,6 +158,7 @@ T3_SYS_STUN = 0x0400                        # a Tier III system's option: accept
- CHIP_SOC = 0xFF                     # CHIP_REG's chip number for the SoC's own registers
- CHIP_SOC_WAVE = 0xFE                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet; CONFIG_PKT_BENCH=y images)
+@@ -187,6 +187,7 @@ CHIP_REG_WRITE_MAX = 60
+ CHIP_MEM = 0xFE                     # and for peek, poke and pins (CONFIG_DEBUG_MEM; debuglink.md 3.24)
+ CHIP_SOC_WAVE = 0xFA                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet; CONFIG_PKT_BENCH=y images)
  CHIP_SOC_SAMPLE = 0xFB              # CHIP_REG: a SoC register sampled at a fixed rate, interrupts off (DM32-packet; CONFIG_PKT_BENCH=y)
 +CHIP_PCM = 0xFA                     # CHIP_REG: samples loaded, then played on the modulator bias (DM32-packet; CONFIG_PKT_BENCH=y)
  CHIP_SOFT_C4 = 0xFD                 # CHIP_REG: a C4FSK burst by the modulator bias, transmitter keyed (DM32-packet; CONFIG_PKT_BENCH=y)
  CHIP_AIR_SOFT = 0xFC                # CHIP_REG: 9600 C4FSK's software pulse shaping switch and figures (DM32-packet)
  REG_SETTLE_MS = 300                 # a detour's reg step after a radio step: the radio core's change applied first
-@@ -1091,6 +1092,23 @@ class DebugLink:
+@@ -1226,6 +1227,23 @@ class DebugLink:
              out.update(miss=m, last_written=lw, last_read=lr)
          return out
  

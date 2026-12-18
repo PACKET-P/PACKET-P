@@ -1,8 +1,8 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 6bb3473..fab1083 100644
+index ae9fee4..5a320d2 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -4898,9 +4898,9 @@ msgid "Default mode"
+@@ -4968,9 +4968,9 @@ msgid "Default mode"
  msgstr "Modo predeterminado"
  
  #: core/ui/ui_packet.c
@@ -15,7 +15,7 @@ index 6bb3473..fab1083 100644
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MAIL_BBS"
-@@ -4982,11 +4982,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
+@@ -5052,11 +5052,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
  msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
  msgstr "{0-9/OK escribir  # desconectar  Atrás|0-9 escr  # fin  Atrás}"
  
@@ -28,10 +28,10 @@ index 6bb3473..fab1083 100644
  msgctxt "PACKET_PICK_TYPE"
  msgid "Type a callsign..."
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 02d1e8b..fd246d7 100644
+index c72465f..e6ed5df 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -4898,9 +4898,9 @@ msgid "Default mode"
+@@ -4968,9 +4968,9 @@ msgid "Default mode"
  msgstr "Mode par défaut"
  
  #: core/ui/ui_packet.c
@@ -44,7 +44,7 @@ index 02d1e8b..fd246d7 100644
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MAIL_BBS"
-@@ -4982,11 +4982,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
+@@ -5052,11 +5052,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
  msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
  msgstr "{0-9/OK saisir  # déconnecter  Retour|0-9 saisir  # fin  Ret}"
  
@@ -57,10 +57,10 @@ index 02d1e8b..fd246d7 100644
  msgctxt "PACKET_PICK_TYPE"
  msgid "Type a callsign..."
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 3383a55..8472a2c 100644
+index 42c6177..d937a67 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -4898,9 +4898,9 @@ msgid "Default mode"
+@@ -4968,9 +4968,9 @@ msgid "Default mode"
  msgstr "Modo predefinito"
  
  #: core/ui/ui_packet.c
@@ -73,7 +73,7 @@ index 3383a55..8472a2c 100644
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MAIL_BBS"
-@@ -4982,11 +4982,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
+@@ -5052,11 +5052,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
  msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
  msgstr "{0-9/OK scrivi  # disconnetti  Indietro|0-9 scrivi  # fine  Indietro}"
  
@@ -86,10 +86,10 @@ index 3383a55..8472a2c 100644
  msgctxt "PACKET_PICK_TYPE"
  msgid "Type a callsign..."
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index ef7b871..d2fa6bf 100644
+index 6527db6..1857876 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -4900,9 +4900,9 @@ msgid "Default mode"
+@@ -4970,9 +4970,9 @@ msgid "Default mode"
  msgstr "默认模式"
  
  #: core/ui/ui_packet.c
@@ -102,7 +102,7 @@ index ef7b871..d2fa6bf 100644
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MAIL_BBS"
-@@ -4984,11 +4984,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
+@@ -5054,11 +5054,6 @@ msgctxt "PACKET_HINT_TYPE_KEYS"
  msgid "{0-9/OK type  # disconnect  Back|0-9 type  # end  Back}"
  msgstr "{0-9/OK 输入  # 断开  返回|0-9 输入  # 断开  返回}"
  

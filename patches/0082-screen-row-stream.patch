@@ -1,8 +1,8 @@
 diff --git a/config/features.mk b/config/features.mk
-index 90bb4a8..b0a4e87 100644
+index d4acd22..031c1f7 100644
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -373,6 +373,9 @@ CONFIG_PKT_C4_TAP ?= n
+@@ -372,6 +372,9 @@ CONFIG_PKT_C4_TAP ?= n
  # DM32-packet: APRS's region Europe (144.800 MHz) out of the box instead of North America (144.390). A radio's saved
  # region stays as it is
  CONFIG_APRS_REGION_EU ?= n
@@ -12,16 +12,16 @@ index 90bb4a8..b0a4e87 100644
  # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
  # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
  # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
-@@ -388,7 +391,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+@@ -391,7 +394,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
  
- FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
- 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
--	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP APRS_REGION_EU MBE2400 CODEC_HOST
-+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU MBE2400 CODEC_HOST
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP APRS_REGION_EU GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
++	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP SCREEN_STREAM APRS_REGION_EU GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
  
  # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
  # first). Empty when it names none, which counts as a narrow panel
-@@ -465,6 +468,7 @@ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,CODEC_HOST),,x)),
+@@ -494,6 +497,7 @@ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,CODEC_HOST),,x)),
  $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_NXDN=y needs CONFIG_CODEC_HOST=y (its voice is the DMR vocoder's)))
  $(if $(and $(call feature_on,PKT_GFSK_SOFT),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_GFSK_SOFT=y needs CONFIG_PKT=y))
  $(if $(and $(call feature_on,PKT_C4_TAP),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_C4_TAP=y needs CONFIG_PKT=y))
@@ -30,10 +30,10 @@ index 90bb4a8..b0a4e87 100644
    ifeq ($(call feature_on,HOSTLINK),)
      $(error CONFIG_DEBUGLINK=y needs CONFIG_HOSTLINK=y)
 diff --git a/core/config.h b/core/config.h
-index 01b04f8..713076e 100644
+index 0fd1f28..7585003 100644
 --- a/core/config.h
 +++ b/core/config.h
-@@ -374,6 +374,10 @@
+@@ -388,6 +388,10 @@
  #ifndef CONFIG_PKT_C4_TAP
  #define CONFIG_PKT_C4_TAP		0
  #endif
@@ -43,12 +43,12 @@ index 01b04f8..713076e 100644
 +#endif
  // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
  // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
- // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+ // board's provider behind board.air), IMBE the full-rate voice codec, MBE the MBE core it sits on (core/mbe).
 diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
-index 50be2ae..744635a 100644
+index 2ffb7ef..89d744b 100644
 --- a/core/debuglink/debuglink.c
 +++ b/core/debuglink/debuglink.c
-@@ -29,6 +29,10 @@
+@@ -31,6 +31,10 @@
  #include "storage/storage.h"
  #include "settings/settings.h"
  #include "ui/gfx.h"
@@ -59,7 +59,7 @@ index 50be2ae..744635a 100644
  
  #ifndef RFOUNDRY_GIT
  #define RFOUNDRY_GIT "unknown"
-@@ -299,16 +303,73 @@ static size_t shot_packed(const hal_display_t *d, uint32_t offset, uint8_t *out,
+@@ -302,16 +306,73 @@ static size_t shot_packed(const hal_display_t *d, uint32_t offset, uint8_t *out,
  	return n;
  }
  
@@ -254,7 +254,7 @@ index 91c5a0b..893f247 100644
 +
  #endif
 diff --git a/core/ui/gfx.c b/core/ui/gfx.c
-index 51cea02..91abbca 100644
+index bdf7b47..f35fcdf 100644
 --- a/core/ui/gfx.c
 +++ b/core/ui/gfx.c
 @@ -25,6 +25,10 @@ static bool all_dirty;
@@ -268,7 +268,7 @@ index 51cea02..91abbca 100644
  #endif
  #if GFX_INDEXED
  // bpp 4: the colors the indexes stand for. An entry is only given a new color once nothing drawn since the last clear
-@@ -996,10 +1000,19 @@ void gfx_flush(void)
+@@ -1018,10 +1022,19 @@ void gfx_flush(void)
  #endif
  	}
  	int band = -1;
@@ -288,7 +288,7 @@ index 51cea02..91abbca 100644
  #if CONFIG_NET_WEBCTL
  		if (changed)
  			row_new[(y + fy) >> 3] |= (uint8_t)(1u << ((y + fy) & 7));
-@@ -1014,6 +1027,10 @@ void gfx_flush(void)
+@@ -1036,6 +1049,10 @@ void gfx_flush(void)
  	if (band >= 0)
  		send(band, height);
  	all_dirty = false;
@@ -299,7 +299,7 @@ index 51cea02..91abbca 100644
  	frames_done = frames_begun;
  }
  
-@@ -1050,6 +1067,22 @@ void gfx_rows_mark_all(void)
+@@ -1072,6 +1089,22 @@ void gfx_rows_mark_all(void)
  }
  #endif
  
@@ -323,7 +323,7 @@ index 51cea02..91abbca 100644
  {
  	all_dirty = true;
 diff --git a/core/ui/gfx.h b/core/ui/gfx.h
-index d4e8c1d..115567d 100644
+index 5fda768..00a2715 100644
 --- a/core/ui/gfx.h
 +++ b/core/ui/gfx.h
 @@ -81,6 +81,16 @@ int gfx_row_next(int from);		// the first row from `from` on that changed since
@@ -344,7 +344,7 @@ index d4e8c1d..115567d 100644
  void gfx_clear(color_t c);
  void gfx_hline(int x, int y, int w, color_t c);
 diff --git a/docs/build-config.md b/docs/build-config.md
-index 69d1070..9b548bf 100644
+index 272ade9..c5f99a7 100644
 --- a/docs/build-config.md
 +++ b/docs/build-config.md
 @@ -108,6 +108,7 @@ below are for an STM32F4 radio.
@@ -356,10 +356,10 @@ index 69d1070..9b548bf 100644
  | `CONFIG_DMR_PRIVACY` | = DMR | basic privacy (Motorola / Anytone BP) on the voice path, `core/dmr/dmrPrivacy.c` (`docs/spec/dmr-voice.md` 5) |
  | `CONFIG_DMR_AES` | = DMR_PRIVACY | AES-256 voice encryption (DMRA, PI header ALG 0x25), RX and TX on channels bound to a traffic key in the codeplug, `core/dmr/dmrAes.c` (`docs/spec/dmr-voice.md` 5.1) |
 diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
-index 0b19696..63f00f7 100644
+index 2df294f..de58df6 100644
 --- a/docs/spec/debuglink.md
 +++ b/docs/spec/debuglink.md
-@@ -209,7 +209,7 @@ T<terminators> I<idle>`, `C<csbk> D<data> crc<errors> rc<rc>`, ...) and end with
+@@ -214,7 +214,7 @@ T<terminators> I<idle>`, `C<csbk> D<data> crc<errors> rc<rc>`, ...) and end with
  
  ### 3.3 SCREENSHOT
  
@@ -368,7 +368,7 @@ index 0b19696..63f00f7 100644
  the RGB565 form's bytes on the UI's screens. A 160 x 128 16-color frame is about 2.3 KB instead of 40 KB, and one
  read is enough: 0.2 s instead of 7 s at 115200 baud. The RGB565 form is the original one. Firmware before the packed
  form answers a packed request with BAD_ARG, and the host falls back to the RGB565 form.
-@@ -254,6 +254,43 @@ reads again (`rfoundry_debug.py screenshot`, `--tries`, default 4). It also star
+@@ -259,6 +259,43 @@ reads again (`rfoundry_debug.py screenshot`, `--tries`, default 4). It also star
  stream length changes between replies, or when an offset past the end of a new frame's stream answers BAD_ARG. A
  frame buffer over 65535 bytes (no panel today) answers UNAVAILABLE, and the host uses the RGB565 form.
  

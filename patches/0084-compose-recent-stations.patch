@@ -1,8 +1,8 @@
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 49b8373..804982c 100644
+index 8610af8..0c97f4a 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -536,11 +536,43 @@ static void ui_text_open_to(char *target, uint8_t max);
+@@ -537,11 +537,43 @@ static void ui_text_open_to(char *target, uint8_t max);
  static void ui_text_open_message(bool aprs);
  #endif
  static bool compose_aprs(void) { return aprs_composing; }
@@ -50,7 +50,7 @@ index 49b8373..804982c 100644
  static bool compose_picking(void) { return compose_aprs() && aprs_to[0] == '\0' && compose_recent_n != 0; }
  #endif
  
-@@ -552,7 +584,7 @@ void ui_aprs_compose(const char *call)
+@@ -553,7 +585,7 @@ void ui_aprs_compose(const char *call)
  
  static uint16_t compose_count(void)
  {
@@ -59,7 +59,7 @@ index 49b8373..804982c 100644
  	if (compose_picking())
  		return 1u + compose_recent_n;
  #endif
-@@ -561,7 +593,7 @@ static uint16_t compose_count(void)
+@@ -562,7 +594,7 @@ static uint16_t compose_count(void)
  
  static void compose_item(uint16_t i, ui_item_t *it)
  {
@@ -68,7 +68,7 @@ index 49b8373..804982c 100644
  	if (compose_picking() && i > 0) {
  		str_copy(it->label, sizeof it->label, compose_recent[i - 1u]);
  		return;
-@@ -632,7 +664,7 @@ static void send_text(const char *text, bool aprs, int reply_index)
+@@ -633,7 +665,7 @@ static void send_text(const char *text, bool aprs, int reply_id)
  static void compose_select(uint16_t i, bool hold)
  {
  	(void)hold;
@@ -77,7 +77,7 @@ index 49b8373..804982c 100644
  	if (compose_picking() && i > 0) {
  		// A recent station: the message is to it, and the screen turns into the message choices from the top
  		str_copy(aprs_to, sizeof aprs_to, compose_recent[i - 1u]);
-@@ -679,8 +711,10 @@ static void compose_enter(void)
+@@ -680,8 +712,10 @@ static void compose_enter(void)
  	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
  	aprs_compose_to[0] = 0;
  	aprs_message_flags = APRS_MSG_ACK;
@@ -91,7 +91,7 @@ index 49b8373..804982c 100644
  }
  
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index 41742bb..dea5fe4 100644
+index b61b3ff..9215761 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
 @@ -126,7 +126,9 @@ with the DMR backend alone.
@@ -119,10 +119,10 @@ index b83d145..6d56f61 100644
  
  A firmware built with only one way to send APRS shows only the rows for it. With APRS over DMR only there is no
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index cf8b3cd..378a12d 100644
+index 29c5ffe..cf7a26f 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -1281,6 +1281,11 @@ static const flow_t flows[] = {
+@@ -1439,6 +1439,11 @@ static const flow_t flows[] = {
  	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },
  	// A digit types, as in the Terminal and Chat: the callsign while there is none, then the message's text
  	{ "A compose: a digit types the callsign", "ok 2 ok", "4", "screen=aprs-to showsraw=G_", 1, false },

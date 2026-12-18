@@ -1,8 +1,8 @@
 diff --git a/Makefile b/Makefile
-index d8f1735..7e8b8bf 100644
+index 10a9f49..c5eeb63 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -298,7 +298,7 @@ RFOUNDRY_GIT_DATES := $(if $(RFOUNDRY_GIT_TIME),$(shell python3 -c 'import sys,
+@@ -347,7 +347,7 @@ RFOUNDRY_GIT_DATES := $(if $(RFOUNDRY_GIT_TIME),$(shell python3 -c 'import sys,
  RFOUNDRY_GIT_DATE := $(word 1,$(RFOUNDRY_GIT_DATES))
  RFOUNDRY_GIT_STAMP := $(word 2,$(RFOUNDRY_GIT_DATES))
  # The release name the radio shows (splash, About, the debug link's release=): the newest release tag on this commit
@@ -11,7 +11,7 @@ index d8f1735..7e8b8bf 100644
  # (tools/release_build.sh passes the tag) and RELEASE= alone leaves it out. RFOUNDRY_GIT stays the commit: the crash
  # record, the manifests and the CPS id read it
  ifeq ($(origin RELEASE),undefined)
-@@ -306,8 +306,11 @@ RELEASE_TAGS := $(if $(GITDIRTY),,$(shell git tag --points-at HEAD --list 'v[0-9
+@@ -355,8 +355,11 @@ RELEASE_TAGS := $(if $(GITDIRTY),,$(shell git tag --points-at HEAD --list 'v[0-9
  RFOUNDRY_RELEASE := $(if $(RELEASE_TAGS),$(shell python3 tools/release_version.py pick $(RELEASE_TAGS)))
  else ifneq ($(RELEASE),)
  RFOUNDRY_RELEASE := $(shell python3 tools/release_version.py check '$(RELEASE)' && echo '$(RELEASE)')
@@ -24,16 +24,16 @@ index d8f1735..7e8b8bf 100644
  # Where the build came from (tools/build_source.py; docs/spec/support-info.md 1): official (our CI: the images the web
  # site installs), service, pr, local, fork or unknown, and the repository it names. About and the debug link show them.
  # BUILD_SOURCE= and BUILD_SOURCE_REPO= set them (the build service passes BUILD_SOURCE=service)
-@@ -401,7 +404,7 @@ ifeq ($(filter clean test print-config print-cc print-unsupported print-not-writ
- $(shell mkdir -p $(BUILD); echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' | cmp -s - $(BUILD)/flags || \
- 	{ echo '$(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' > $(BUILD)/flags; \
+@@ -461,7 +464,7 @@ ifeq ($(filter clean test print-config print-cc print-unsupported print-not-writ
+ $(shell mkdir -p $(BUILD); echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' | cmp -s - $(BUILD)/flags || \
+ 	{ echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' > $(BUILD)/flags; \
  	rm -f $(OBJ) $(TR_USED); })
 -VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO)
 +VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO) $(RFOUNDRY_BASE)
  $(shell echo '$(VERSION_STAMP)' | cmp -s - $(BUILD)/version || { echo '$(VERSION_STAMP)' > $(BUILD)/version; \
  	rm -f $(VERSION_OBJ) $(VERSION_TR); })
  $(shell echo '$(RFOUNDRY_PRESET) $(RFOUNDRY_OFF)' | cmp -s - $(BUILD)/build_info || { echo '$(RFOUNDRY_PRESET) $(RFOUNDRY_OFF)' > $(BUILD)/build_info; \
-@@ -442,7 +445,7 @@ $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)
+@@ -502,7 +505,7 @@ $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)
  	-DRFOUNDRY_RELEASE=\"$(RFOUNDRY_RELEASE)\" -DRFOUNDRY_GIT_TIME=$(or $(RFOUNDRY_GIT_TIME),0)u \
  	-DRFOUNDRY_GIT_DATE=\"$(RFOUNDRY_GIT_DATE)\" -DRFOUNDRY_GIT_STAMP=\"$(RFOUNDRY_GIT_STAMP)\" \
  	-DRFOUNDRY_GIT_SOURCE=\"$(RFOUNDRY_GIT_SOURCE)\" \
@@ -43,10 +43,10 @@ index d8f1735..7e8b8bf 100644
  $(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto
  endif
 diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
-index f0ae155..50be2ae 100644
+index 608fd05..2ffb7ef 100644
 --- a/core/debuglink/debuglink.c
 +++ b/core/debuglink/debuglink.c
-@@ -33,6 +33,9 @@
+@@ -35,6 +35,9 @@
  #ifndef RFOUNDRY_GIT
  #define RFOUNDRY_GIT "unknown"
  #endif
@@ -56,7 +56,7 @@ index f0ae155..50be2ae 100644
  #ifndef RFOUNDRY_RELEASE
  #define RFOUNDRY_RELEASE ""
  #endif
-@@ -216,6 +219,12 @@ static size_t cmd_version(uint8_t *out, size_t cap)
+@@ -219,6 +222,12 @@ static size_t cmd_version(uint8_t *out, size_t cap)
  	out[0] = DL_ST_OK;
  	dl_text_init(&t, (char *)out + 1, cap - 1);
  	dl_text(&t, "proto=%u\nview=%u\n", DL_PROTO_VERSION, DL_VIEW_VERSION);
@@ -70,71 +70,63 @@ index f0ae155..50be2ae 100644
  	if (RFOUNDRY_GIT_TIME != 0u) {
  		dl_text(&t, "git_time=%u\n", (unsigned)RFOUNDRY_GIT_TIME);
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 31a091a..55d1e3b 100644
+index dfb7ab8..df89c74 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -3422,6 +3422,11 @@ msgctxt "ABOUT_BODY_DATE"
- msgid "Date: "
- msgstr "Fecha: "
- 
-+#: core/ui/ui_menus.c
+@@ -3469,6 +3469,9 @@ msgstr "Fecha: "
+ msgctxt "ABOUT_BODY_YSF_RID"
+ msgid "YSF RID: "
+ msgstr "RID YSF: "
 +msgctxt "ABOUT_BODY_BASE"
 +msgid "Base: "
 +msgstr "Base: "
-+
+ 
  #: core/ui/ui_menus.c
  msgctxt "ABOUT_BODY_LICENSE"
- msgid "License: "
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index e280f40..18f8c23 100644
+index f8fd8cb..4d188c4 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -3422,6 +3422,11 @@ msgctxt "ABOUT_BODY_DATE"
- msgid "Date: "
- msgstr "Date : "
- 
-+#: core/ui/ui_menus.c
+@@ -3469,6 +3469,9 @@ msgstr "Date : "
+ msgctxt "ABOUT_BODY_YSF_RID"
+ msgid "YSF RID: "
+ msgstr "RID YSF : "
 +msgctxt "ABOUT_BODY_BASE"
 +msgid "Base: "
 +msgstr "Base : "
-+
+ 
  #: core/ui/ui_menus.c
  msgctxt "ABOUT_BODY_LICENSE"
- msgid "License: "
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 4994369..22b5b15 100644
+index 8bb5f45..5768727 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -3422,6 +3422,11 @@ msgctxt "ABOUT_BODY_DATE"
- msgid "Date: "
- msgstr "Data: "
- 
-+#: core/ui/ui_menus.c
+@@ -3469,6 +3469,9 @@ msgstr "Data: "
+ msgctxt "ABOUT_BODY_YSF_RID"
+ msgid "YSF RID: "
+ msgstr "RID YSF: "
 +msgctxt "ABOUT_BODY_BASE"
 +msgid "Base: "
 +msgstr "Base: "
-+
+ 
  #: core/ui/ui_menus.c
  msgctxt "ABOUT_BODY_LICENSE"
- msgid "License: "
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 8afc788..6f3f415 100644
+index a0d932d..8e1ba34 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -3424,6 +3424,11 @@ msgctxt "ABOUT_BODY_DATE"
- msgid "Date: "
- msgstr "日期： "
- 
-+#: core/ui/ui_menus.c
+@@ -3471,6 +3471,9 @@ msgstr "日期： "
+ msgctxt "ABOUT_BODY_YSF_RID"
+ msgid "YSF RID: "
+ msgstr "YSF RID： "
 +msgctxt "ABOUT_BODY_BASE"
 +msgid "Base: "
 +msgstr "基础： "
-+
+ 
  #: core/ui/ui_menus.c
  msgctxt "ABOUT_BODY_LICENSE"
- msgid "License: "
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index a2f0ea5..0d34207 100644
+index ccbc036..dfb51ab 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
 @@ -55,6 +55,9 @@
@@ -147,7 +139,7 @@ index a2f0ea5..0d34207 100644
  #ifndef RFOUNDRY_GIT_DATE
  #define RFOUNDRY_GIT_DATE ""
  #endif
-@@ -5816,7 +5819,7 @@ static const char *about_text(void)
+@@ -6000,7 +6003,7 @@ static const char *about_text(void)
  	// wider than the display and the release wrapped without its label. A release: its name, then the commit it was
  	// built from; any other build: the commit alone
  	sb_str(&b, TR(ABOUT_BODY_FIRMWARE, "Firmware: "));
@@ -156,7 +148,7 @@ index a2f0ea5..0d34207 100644
  	if (RFOUNDRY_RELEASE[0] != '\0') {
  		sb_str(&b, TR(ABOUT_BODY_RELEASE, "Release: "));
  		sb_str(&b, RFOUNDRY_RELEASE);
-@@ -5832,6 +5835,11 @@ static const char *about_text(void)
+@@ -6016,6 +6019,11 @@ static const char *about_text(void)
  		sb_str(&b, RFOUNDRY_GIT_DATE);
  	}
  	sb_chr(&b, '\n');

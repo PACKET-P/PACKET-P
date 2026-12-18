@@ -1,8 +1,8 @@
 diff --git a/core/codeplug/codeplug.c b/core/codeplug/codeplug.c
-index cf717de..25c818b 100644
+index 0c9fd55..ff6a75d 100644
 --- a/core/codeplug/codeplug.c
 +++ b/core/codeplug/codeplug.c
-@@ -836,6 +836,22 @@ static uint8_t scan_blk[CONTACTS_PER_READ * CONTACT_SIZE];
+@@ -857,6 +857,22 @@ static uint8_t scan_blk[CONTACTS_PER_READ * CONTACT_SIZE];
  static bool in_scan;
  _Static_assert(CHANNELS_PER_READ * CH_SIZE <= sizeof scan_blk, "channel block");
  
@@ -25,7 +25,7 @@ index cf717de..25c818b 100644
  bool codeplug_channel_used(uint16_t number)
  {
  	return source == CODEPLUG_BUILTIN ? number >= 1 && number <= builtin_count : source == CODEPLUG_OPENFW && is_used(number);
-@@ -886,14 +902,18 @@ bool codeplug_channel_names_each(codeplug_name_fn fn, void *ctx, bool names)
+@@ -907,14 +923,18 @@ bool codeplug_channel_names_each(codeplug_name_fn fn, void *ctx, bool names)
  			hi--;
  		}
  		in_scan = true;
@@ -49,7 +49,7 @@ index cf717de..25c818b 100644
  				copy_name(name, &scan_blk[(k - lo) * CH_SIZE + CH_NAME], CODEPLUG_NAME_LEN);
  				got = name;
 diff --git a/core/codeplug/codeplug.h b/core/codeplug/codeplug.h
-index 687e41c..8aab147 100644
+index 6672c87..6818068 100644
 --- a/core/codeplug/codeplug.h
 +++ b/core/codeplug/codeplug.h
 @@ -124,6 +124,10 @@ bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1]);
@@ -64,10 +64,10 @@ index 687e41c..8aab147 100644
  // read (as codeplug_contacts_each, whose rules fn follows). names false: only which numbers are used, from the in-use
  // bitmap without a flash read; the name is "" then. False when the codeplug can't be read
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 9bbb075..118b9e6 100644
+index 6453b80..8cf5ba0 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -844,6 +844,9 @@ static bool channel_read(uint16_t number, channel_t *ch)
+@@ -869,6 +869,9 @@ static bool channel_read(uint16_t number, channel_t *ch)
  	if (!codeplug_channel(number, ch)) {
  		return false;
  	}
@@ -78,10 +78,10 @@ index 9bbb075..118b9e6 100644
  	radio_p25_take(ch);
  #endif
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index ed5c3ad..9c92f84 100644
+index fe4c375..cae224b 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -4797,6 +4797,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
+@@ -4869,6 +4869,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
  msgid "Old codeplug kept: edit again"
  msgstr "Codeplug anterior en uso: edita de nuevo"
  
@@ -94,10 +94,10 @@ index ed5c3ad..9c92f84 100644
  msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
  msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 262d7d9..e0507c4 100644
+index 77edfd0..1fc19a8 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -4797,6 +4797,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
+@@ -4869,6 +4869,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
  msgid "Old codeplug kept: edit again"
  msgstr "Ancien codeplug : refaire"
  
@@ -110,10 +110,10 @@ index 262d7d9..e0507c4 100644
  msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
  msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 861583e..8f58346 100644
+index 24bb012..4815890 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -4797,6 +4797,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
+@@ -4869,6 +4869,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
  msgid "Old codeplug kept: edit again"
  msgstr "Codeplug precedente in uso: rifai la modifica"
  
@@ -126,10 +126,10 @@ index 861583e..8f58346 100644
  msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
  msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 58e88ac..03d1e0a 100644
+index b4359a0..4e1f20a 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -4799,6 +4799,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
+@@ -4871,6 +4871,11 @@ msgctxt "CPLUG_TOAST_OLD_KEPT"
  msgid "Old codeplug kept: edit again"
  msgstr "保留旧电台频率：请重新编辑"
  
@@ -142,10 +142,10 @@ index 58e88ac..03d1e0a 100644
  msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
  msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index c5baa2f..8ae4f1f 100644
+index 122ce45..ef915c9 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -2470,6 +2470,8 @@ void ui_app_key(const input_event_t *ev)
+@@ -2613,6 +2613,8 @@ void ui_app_key(const input_event_t *ev)
  		return;
  	}
  	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_LONG) {
@@ -155,21 +155,21 @@ index c5baa2f..8ae4f1f 100644
  			ui_toast(TR(TALK_WHY_DMR_CHANNELS_ONLY, "Talk target: DMR channels only"));
  		else if (stack[sp].scr != SCR_PICKER)
 diff --git a/core/ui/ui_dual.c b/core/ui/ui_dual.c
-index 1943ab4..20c95c6 100644
+index 4eff7e8..37bdbe5 100644
 --- a/core/ui/ui_dual.c
 +++ b/core/ui/ui_dual.c
-@@ -1316,7 +1316,8 @@ static bool pick_raw_label(uint16_t raw, char *buf, uint8_t len)
+@@ -1368,7 +1368,8 @@ static bool pick_raw_label(uint16_t raw, char *buf, uint8_t len)
  		sb_str(&b, TR(WORD_ZONE, "Zone"));
  		return true;
  	}
--	if (!pick_z_ok || raw - 1u >= z->count || !codeplug_channel_name(z->channels[raw - 1u], name))
-+	if (!pick_z_ok || raw - 1u >= z->count || !codeplug_channel_name(z->channels[raw - 1u], name) ||
-+	    !codeplug_channel_listed(z->channels[raw - 1u]))
+-	if (!pick_z_ok || raw - 1u >= pz->count || !codeplug_channel_name(pz->channels[raw - 1u], name))
++	if (!pick_z_ok || raw - 1u >= pz->count || !codeplug_channel_name(pz->channels[raw - 1u], name) ||
++	    !codeplug_channel_listed(pz->channels[raw - 1u]))
  		return false;
- 	sb_u32(&b, z->channels[raw - 1u], 1);
+ 	sb_u32(&b, pz->channels[raw - 1u], 1);
  	sb_chr(&b, ' ');
 diff --git a/core/ui/ui_find.c b/core/ui/ui_find.c
-index 24c36b8..4ce7dfb 100644
+index 0b938ad..0f98cbb 100644
 --- a/core/ui/ui_find.c
 +++ b/core/ui/ui_find.c
 @@ -212,7 +212,8 @@ void ui_find_run(void)
@@ -183,10 +183,10 @@ index 24c36b8..4ce7dfb 100644
  			found++;
  		}
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 5b02df7..a2f0ea5 100644
+index 8330cb5..ccbc036 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -1668,7 +1668,7 @@ static bool zone_raw_label(uint16_t raw, char *buf, uint8_t len)
+@@ -1701,7 +1701,7 @@ static bool zone_raw_label(uint16_t raw, char *buf, uint8_t len)
  	}
  #endif
  	uint16_t pos = (uint16_t)(raw - ZE_ADD);
@@ -195,7 +195,7 @@ index 5b02df7..a2f0ea5 100644
  		return false;
  	sb_u32(&b, pos + 1u, 1);
  	sb_chr(&b, ' ');
-@@ -2660,7 +2660,7 @@ static bool chlist_raw_label(uint16_t raw, char *buf, uint8_t len)
+@@ -2707,7 +2707,7 @@ static bool chlist_raw_label(uint16_t raw, char *buf, uint8_t len)
  		str_copy(buf, len, TR(CHAN_ROW_NEW_FROM_CURRENT, "New from current"));
  		return true;
  	}
@@ -204,7 +204,7 @@ index 5b02df7..a2f0ea5 100644
  		return false;
  	ch_label(CHLIST_NUM(raw), name, buf, len);
  	return true;
-@@ -2694,7 +2694,8 @@ static void ch_rows(uint16_t first, const zone_t *skip, ui_raw_fn fn, void *ctx,
+@@ -2741,7 +2741,8 @@ static void ch_rows(uint16_t first, const zone_t *skip, ui_raw_fn fn, void *ctx,
  
  static bool chlist_raw_used(uint16_t raw)
  {
@@ -214,7 +214,7 @@ index 5b02df7..a2f0ea5 100644
  }
  
  static void chlist_raw_each(ui_raw_fn fn, void *ctx, bool labels)
-@@ -4525,7 +4526,7 @@ static bool zpick_raw_label(uint16_t raw, char *buf, uint8_t len)
+@@ -4650,7 +4651,7 @@ static bool zpick_raw_label(uint16_t raw, char *buf, uint8_t len)
  {
  	uint16_t num = (uint16_t)(raw + 1u);
  	char name[CODEPLUG_NAME_LEN + 1];
@@ -223,7 +223,7 @@ index 5b02df7..a2f0ea5 100644
  		return false;
  	ch_label(num, name, buf, len);
  	return true;
-@@ -8542,8 +8543,14 @@ static void cpf_select(uint16_t i, bool hold)
+@@ -8800,8 +8801,14 @@ static void cpf_select(uint16_t i, bool hold)
  
  static const char *cpf_body(void)
  {
@@ -239,10 +239,10 @@ index 5b02df7..a2f0ea5 100644
  
  static const ui_scr_def_t cpf_screen = {
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 7cba8d3..01afc23 100644
+index 74206e7..6e32d06 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -1579,6 +1579,35 @@ static void test_packet_bw_follows_mode(void)
+@@ -1658,6 +1658,35 @@ static void test_packet_bw_follows_mode(void)
  	chan.bw = RADIO_BW_25K;
  }
  
@@ -278,7 +278,7 @@ index 7cba8d3..01afc23 100644
  // The stations offered for a connect (aprs_pkt_stations): heard on the PACKET channel (RAM), connected to (saved with
  // the settings, newest first), each once
  // 9600CI keyed in plain FM by the software modulator (the switch's default): the job keys in FM with no sub-tone, hands
-@@ -4172,6 +4201,9 @@ int main(void)
+@@ -4298,6 +4327,9 @@ int main(void)
  	test_packet_carrier_led();
  	test_packet_rx_wide();
  	test_packet_bw_follows_mode();
@@ -289,10 +289,10 @@ index 7cba8d3..01afc23 100644
  	test_packet_fm_gfsk();
  	test_packet_gfsk9600();
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 10ad78f..dea4ed1 100644
+index 9763d9e..0efa90a 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -1516,12 +1516,19 @@ bool codeplug_channel_used(uint16_t number)
+@@ -1601,12 +1601,19 @@ bool codeplug_channel_used(uint16_t number)
  	return codeplug_channel(number, &ch);
  }
  

@@ -1,8 +1,8 @@
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index b116371..e3d226b 100644
+index 6c2bca0..5cfe159 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -851,9 +851,10 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
+@@ -1042,9 +1042,10 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
  	2 expect:screen=packet expect:shows=Default_mode expect:hides=Monitor
  # Quick settings tile 9: APRS mode, Off -> Hold -> Scan -> Off, the tile working in APRS mode too (user, 2026-12-11).
  # KISS on (the stand-in's USB serial): no Scan, Hold -> Off; with USB serial on Terminal, Scan comes between
@@ -16,7 +16,7 @@ index b116371..e3d226b 100644
  # The packet build's side key functions (TODO 17): each opens its screen from Home, once (pressed again on it: no
  # second copy); APRS mode Off <-> Hold; Frames with no station: its settings
  SIDEKEY_STEPS := termkey expect:screen=packet-terminal termkey back expect:screen=home \
-@@ -883,11 +884,16 @@ WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=Fr
+@@ -1074,11 +1075,16 @@ WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=Fr
  	expect:shows=on_air_tonight ctx expect:screen=wps-chat expect:shows=on_air_tonight \
  	pkt:wpslate expect:shows=Earlier_message_from_M7DEF expect:shows=Hi_Matt back expect:screen=wps
  run: run-packet-ui

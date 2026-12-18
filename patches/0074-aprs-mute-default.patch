@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index f512cb3..05319af 100644
+index c76bd52..3981447 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -33,6 +33,7 @@ void aprs_cfg_default(aprs_cfg_t *c)
@@ -11,10 +11,10 @@ index f512cb3..05319af 100644
  	c->messaging = aprs_can_receive();
  #endif
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index fd2cebf..07be3c7 100644
+index b1a6190..b3c2fac 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
-@@ -222,7 +222,8 @@ holds the FM receive copy interrupt (`dmr_glue.c` `air_take`).
+@@ -233,7 +233,8 @@ holds the FM receive copy interrupt (`dmr_glue.c` `air_take`).
  
  The **mute** setting (`aprs_cfg_t.mute`, the APRS page's "Mute APRS audio", `CONFIG_APRS_RX`) keeps the speaker
  silent on the APRS frequency in FM while the squelch is open, unless Monitor holds it open (`radio_sm.c` `outputs`,
@@ -38,10 +38,10 @@ index 8a55900..d46db1e 100644
  On a DMR channel, a DMR APRS position another radio sends (some makes send it as an NMEA position) also goes into
  **Stations heard**, whoever it is addressed to: usually the APRS gateway, as on FM every station heard is listed. It
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index c429029..fbb30f2 100644
+index 51e1cdd..e0098a1 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -2738,7 +2738,7 @@ static void test_rx_release_on_retune(void)
+@@ -2828,7 +2828,7 @@ static void test_rx_release_on_retune(void)
  }
  
  // Mute APRS audio: a signal on the APRS frequency keeps the speaker silent (the decoder still listens), Monitor plays
@@ -50,7 +50,7 @@ index c429029..fbb30f2 100644
  // open and silences the speaker; one without has the path closed
  static void mute_case(bool hook)
  {
-@@ -2754,9 +2754,14 @@ static void mute_case(bool hook)
+@@ -2844,9 +2844,14 @@ static void mute_case(bool hook)
  	radio_sm_init(&sm, now);
  	hw.noise_on_aprs = 30;	// a carrier on 144.390
  	run(200);

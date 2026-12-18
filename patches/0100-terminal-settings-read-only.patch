@@ -1,8 +1,8 @@
 diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
-index 1d8fe87..888dab6 100644
+index b6f259c..17f9d38 100644
 --- a/core/aprs/aprs_host.c
 +++ b/core/aprs/aprs_host.c
-@@ -76,20 +76,6 @@ static void put_u(char *out, size_t max, uint32_t v)
+@@ -82,20 +82,6 @@ static void put_u(char *out, size_t max, uint32_t v)
  	out[n] = '\0';
  }
  
@@ -23,7 +23,7 @@ index 1d8fe87..888dab6 100644
  static bool t_get(const char *name, char *out, size_t max, void *ctx)
  {
  	(void)ctx;
-@@ -127,36 +113,22 @@ static bool t_get(const char *name, char *out, size_t max, void *ctx)
+@@ -133,36 +119,22 @@ static bool t_get(const char *name, char *out, size_t max, void *ctx)
  	return true;
  }
  
@@ -62,7 +62,7 @@ index 1d8fe87..888dab6 100644
  }
  
  static void t_leave(bool to_kiss, void *ctx)
-@@ -224,11 +196,18 @@ void aprs_host_radio_command(const char *line)
+@@ -230,11 +202,18 @@ void aprs_host_radio_command(const char *line)
  	aprs_l2_note("cmd: ", 5);
  	aprs_l2_note(p, strlen(p));
  	aprs_l2_note("\r", 1);
@@ -84,10 +84,10 @@ index 1d8fe87..888dab6 100644
  		pkt_term_command(&radio_term, p);
  	}
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 2f6edb8..143fa27 100644
+index e49d408..d6fa3e3 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -2043,7 +2043,13 @@ static void test_serial_terminal_mode(void)
+@@ -2122,7 +2122,13 @@ static void test_serial_terminal_mode(void)
  	aprs_host_feed((const uint8_t *)"\r", 1, now);
  	CHECK(port_out_has("DM32-packet TNC"));	// opened by Enter: the banner and the prompt
  	aprs_host_feed((const uint8_t *)"DISP\r", 5, now);
@@ -102,7 +102,7 @@ index 2f6edb8..143fa27 100644
  	now += 11u * 60000u;			// past the 10 minutes a Ctrl-C terminal is left open
  	(void)port_out_has("");
  	aprs_host_feed((const uint8_t *)"\r", 1, now);
-@@ -2095,10 +2101,17 @@ static void test_radio_terminal_commands(void)
+@@ -2204,10 +2210,17 @@ static void test_radio_terminal_commands(void)
  	uint32_t l2, mon;
  	aprs_pkt_log_totals(&l2, &mon);
  	uint32_t pos = l2;
@@ -122,7 +122,7 @@ index 2f6edb8..143fa27 100644
  	aprs_host_radio_command("my g4abc-5");
  	aprs_l2_view_t v;
  	aprs_l2_view(&v);
-@@ -2122,7 +2135,7 @@ static void test_radio_terminal_commands(void)
+@@ -2231,7 +2244,7 @@ static void test_radio_terminal_commands(void)
  	static const uint8_t ctrl_c = 0x03;
  	aprs_host_feed(&ctrl_c, 1, now);
  	(void)port_out_has("");
@@ -132,10 +132,10 @@ index 2f6edb8..143fa27 100644
  	aprs_host_feed((const uint8_t *)"QUIT\r", 5, now);
  	(void)port_out_has("");
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index b0ede9e..a6b344b 100644
+index 831a7e6..8a89fdf 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -652,9 +652,12 @@ void ui_svc_pkt_command(const char *line)
+@@ -663,9 +663,12 @@ void ui_svc_pkt_command(const char *line)
  	if ((line[0] == 'c' || line[0] == 'C') && line[1] == ' ') {
  		if (!ui_svc_pkt_connect(line + 2))
  			pkt_sim_put(false, "?Can't connect (not a PACKET channel, or a bad callsign)\r");

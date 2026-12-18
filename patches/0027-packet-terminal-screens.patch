@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 9f32cbc..9166373 100644
+index fbb0c84..6bfa114 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -125,6 +125,14 @@ void aprs_l2_disconnect(uint32_t now_ms);
@@ -18,10 +18,10 @@ index 9f32cbc..9166373 100644
  // The link's parameters (RAM): "PACLEN" 1-128, "MAXFRAME" 1-7, "FRACK" s 1-30, "RETRY" 1-20
  bool aprs_l2_param_get(const char *name, uint32_t *v);
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 68e3e80..7b583b7 100644
+index a1f49e6..c692b04 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -734,13 +734,30 @@ bool aprs_pkt_session(uint32_t now_ms)
+@@ -744,13 +744,30 @@ bool aprs_pkt_session(uint32_t now_ms)
  static void l2_put(const uint8_t *d, size_t n)
  {
  	for (size_t i = 0; i < n; i++) {
@@ -57,7 +57,7 @@ index 68e3e80..7b583b7 100644
  }
  
  static void l2_send(const uint8_t *frame, size_t n, void *ctx)
-@@ -858,16 +875,49 @@ void aprs_l2_accept(bool on)
+@@ -868,16 +885,49 @@ void aprs_l2_accept(bool on)
  uint16_t aprs_l2_read(uint8_t *out, uint16_t max)
  {
  	LOCK();
@@ -113,7 +113,7 @@ index 68e3e80..7b583b7 100644
  bool aprs_l2_param_get(const char *name, uint32_t *v)
  {
  	LOCK();
-@@ -920,7 +970,7 @@ void aprs_mon(bool on)
+@@ -930,7 +980,7 @@ void aprs_mon(bool on)
  {
  	LOCK();
  	aprs_s.mon_on = on;
@@ -122,7 +122,7 @@ index 68e3e80..7b583b7 100644
  	UNLOCK();
  }
  
-@@ -932,25 +982,19 @@ bool aprs_mon_on(void)
+@@ -942,25 +992,19 @@ bool aprs_mon_on(void)
  uint16_t aprs_mon_read(uint8_t *out, uint16_t max)
  {
  	LOCK();
@@ -153,7 +153,7 @@ index 68e3e80..7b583b7 100644
  }
  
  // A heard frame as a monitor line (lock held): "SRC>DST,DIGI*:" then a UI frame's text, or the frame type
-@@ -1066,7 +1110,8 @@ void aprs_l2_view(aprs_l2_view_t *v)
+@@ -1076,7 +1120,8 @@ void aprs_l2_view(aprs_l2_view_t *v)
  		ax25l_addr_text(&aprs_s.l2.peer, v->peer);
  	}
  	v->accept = aprs_s.l2.accept;
@@ -163,7 +163,7 @@ index 68e3e80..7b583b7 100644
  	v->i_in = aprs_s.l2.i_in;
  	v->i_out = aprs_s.l2.i_out;
  	v->retries = aprs_s.l2.retries;
-@@ -1412,7 +1457,7 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+@@ -1450,7 +1495,7 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
  	aprs_parsed_t p;
  	bool ok = ax25_decode(frame, n, &f) && f.control == AX25_CONTROL_UI && f.pid == AX25_PID_NONE;
  #if CONFIG_PKT
@@ -173,10 +173,10 @@ index 68e3e80..7b583b7 100644
  		mon_frame(&f);
  		UNLOCK();
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index 9c22343..56e7977 100644
+index 4c90f59..2637b61 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
-@@ -94,8 +94,10 @@ typedef struct {
+@@ -95,8 +95,10 @@ typedef struct {
  	// "*** " lines) for the terminal, the serial TNC and the debug link to read
  	ax25_link_t l2;
  	bool l2_accept;
@@ -188,7 +188,7 @@ index 9c22343..56e7977 100644
  	uint32_t l2_lost;
  	// The serial terminal (phase 5): KISS held while it is open (RAM only), and its monitor of frames heard
  	bool kiss_held;
-@@ -105,7 +107,7 @@ typedef struct {
+@@ -106,7 +108,7 @@ typedef struct {
  	uint32_t ses[4];	// the open session's halves, overruns, chunks, copy restarts
  	bool mon_on;
  	uint8_t mon_ring[1024];
@@ -198,10 +198,10 @@ index 9c22343..56e7977 100644
  	uint32_t host_refill_ms;
  	uint32_t ident_ms;
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 1ffd05c..da21fcc 100644
+index da9984a..d31e5b5 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -5836,3 +5836,58 @@ msgstr "Zona no legible por esta radio"
+@@ -6085,3 +6085,58 @@ msgstr "Zona no legible por esta radio"
  msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "La oferta ya no existe"
@@ -261,10 +261,10 @@ index 1ffd05c..da21fcc 100644
 +msgid "Nothing heard yet"
 +msgstr "Nada recibido todavía"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 1df43e8..620a130 100644
+index 5e85e7b..1cf5a6b 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -5836,3 +5836,58 @@ msgstr "Zone non lue radio"
+@@ -6085,3 +6085,58 @@ msgstr "Zone non lue radio"
  msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "L'offre a expiré"
@@ -324,10 +324,10 @@ index 1df43e8..620a130 100644
 +msgid "Nothing heard yet"
 +msgstr "Rien entendu pour l'instant"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index e4bd1df..363a077 100644
+index b1dd5f1..5d96cc3 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -5836,3 +5836,58 @@ msgstr "Zona non leggibile qui"
+@@ -6085,3 +6085,58 @@ msgstr "Zona non leggibile qui"
  msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "L'offerta non c'è più"
@@ -387,10 +387,10 @@ index e4bd1df..363a077 100644
 +msgid "Nothing heard yet"
 +msgstr "Ancora nulla ricevuto"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index e4b7844..19e470a 100644
+index 630b318..4a3ff20 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -5838,3 +5838,58 @@ msgstr "本机无法识别该区域"
+@@ -6087,3 +6087,58 @@ msgstr "本机无法识别该区域"
  msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "该邀请已失效"
@@ -450,10 +450,10 @@ index e4b7844..19e470a 100644
 +msgid "Nothing heard yet"
 +msgstr "尚未收到任何帧"
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index 7d22758..d271843 100644
+index f7ab49c..90df569 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -2818,6 +2818,10 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+@@ -2993,6 +2993,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
  		serial_seen = serial;
  		dirty = true;
  	}
@@ -465,7 +465,7 @@ index 7d22758..d271843 100644
  	uint8_t bat = has_batt && board.power != NULL && board.power->battery_pct != NULL ? board.power->battery_pct() : 0;
  	ui_st.no_battery = !has_batt;
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 7f93b24..525c81c 100644
+index d1458fc..e3984cf 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -41,6 +41,17 @@ WEAK uint8_t ui_svc_aprs_station_count(void) { return 0; }
@@ -487,7 +487,7 @@ index 7f93b24..525c81c 100644
  enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD, AP_MUTE,
         AP_MODEM, AP_COUNT };
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 0c7d4d8..d648673 100644
+index 1cbd6aa..b2a5bd2 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
 @@ -62,7 +62,7 @@
@@ -499,7 +499,7 @@ index 0c7d4d8..d648673 100644
  #endif
  #if CONFIG_POSITION
  extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
-@@ -2161,6 +2161,11 @@ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
+@@ -2195,6 +2195,11 @@ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
  	TEXT_PREFIXES };
  static uint8_t text_prefix;
  
@@ -511,7 +511,7 @@ index 0c7d4d8..d648673 100644
  static void text_open(char *target, uint8_t max, uint8_t screen)
  {
  	text_target = target;
-@@ -2177,6 +2182,13 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
+@@ -2211,6 +2216,13 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
  #endif
  	text_prefix = screen == SCR_MESSAGE_TEXT ? TEXT_MESSAGE :
  		screen == SCR_APRS_TO ? TEXT_CALLSIGN : TEXT_NAME;
@@ -525,7 +525,7 @@ index 0c7d4d8..d648673 100644
  #if CONFIG_SATELLITE_TLE
  	if (screen == SCR_SATELLITE_TEXT)
  		text_prefix = TEXT_SATELLITE;
-@@ -2213,6 +2225,17 @@ void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void))
+@@ -2253,6 +2265,17 @@ void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void))
  #if CONFIG_APRS_AFSK
  static void ui_text_open_to(char *target, uint8_t max) { text_open(target, max, SCR_APRS_TO); }
  #endif
@@ -543,7 +543,7 @@ index 0c7d4d8..d648673 100644
  
  static void text_enter(void)
  {
-@@ -8321,6 +8344,8 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+@@ -8579,6 +8602,8 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
  	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
  #if CONFIG_PKT
  	[SCR_PACKET] = &ui_packet_screen,
@@ -553,18 +553,18 @@ index 0c7d4d8..d648673 100644
  	[SCR_APRS_STATION] = &ui_aprs_station_screen,
  	[SCR_ABOUT] = &about_screen,
 diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
-index 5976067..18b6d88 100644
+index 80e9777..8d21b4e 100644
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
-@@ -48,6 +48,7 @@ typedef enum {
- 	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
+@@ -49,6 +49,7 @@ typedef enum {
+ 	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
  #if CONFIG_PKT
  	SCR_PACKET,			// Tools > Packet: the packet radio's settings (DM32-packet, ui_packet.c)
 +	SCR_PKT_TERM, SCR_PKT_MON,	// its Terminal (the radio's own AX.25 link) and Monitor (frames heard)
  #endif
  #if CONFIG_BACKLIGHT_TEST
  	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
-@@ -140,6 +141,9 @@ void ui_pop(void);
+@@ -154,6 +155,9 @@ void ui_pop(void);
  void ui_backlight_hold(int16_t percent);
  #endif
  void ui_go_home(void);
@@ -952,10 +952,10 @@ index 9eff771..d873276 100644
 +
  #endif
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 7d93295..0e92be6 100644
+index 55571ed..32cb619 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -547,6 +547,102 @@ static void aprs_sim_reset(void)
+@@ -558,6 +558,102 @@ static void aprs_sim_reset(void)
  	aprs_sim.cfg.pkt_hold_s = 60;
  #endif
  }
@@ -1058,7 +1058,7 @@ index 7d93295..0e92be6 100644
  bool ui_svc_aprs_view(aprs_view_t *v)
  {
  	static const uint32_t hz[APRS_REGION_COUNT] = { 144390000, 144800000, 145175000, 144575000, 144640000, 144640000, 0 };
-@@ -2777,6 +2873,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
+@@ -2910,6 +3006,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
  	hotspot_on = rx_on = usb_net = usb_up = false;
  	board.netif = &sim_netif;
  	aprs_sim_reset();
@@ -1068,7 +1068,7 @@ index 7d93295..0e92be6 100644
  #if CONFIG_DMR_TRUNK
  	t3_tagged = false;
  	memset(&view.t3, 0, sizeof view.t3);
-@@ -3747,6 +3846,16 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -3999,6 +4098,16 @@ static bool run_token(char *t, char *err, size_t len)
  		advance(200);
  		return true;
  	}

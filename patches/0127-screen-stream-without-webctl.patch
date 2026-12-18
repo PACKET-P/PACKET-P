@@ -1,5 +1,5 @@
 diff --git a/core/ui/gfx.c b/core/ui/gfx.c
-index 91abbca..b6529c3 100644
+index f35fcdf..aed2754 100644
 --- a/core/ui/gfx.c
 +++ b/core/ui/gfx.c
 @@ -25,11 +25,12 @@ static bool all_dirty;

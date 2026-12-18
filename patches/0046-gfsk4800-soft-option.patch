@@ -1,8 +1,8 @@
 diff --git a/config/features.mk b/config/features.mk
-index 68c3513..2408602 100644
+index bd75074..9de421f 100644
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -347,6 +347,9 @@ CONFIG_AIR_RAW ?= n
+@@ -346,6 +346,9 @@ endif
  # DM32-packet bench: debug link commands for the transmit waveform experiments (DL_CHIP_SOC_WAVE, DL_CHIP_SOFT_C4,
  # the modulator registers in the register window) and the software modulator's extra figures. Off in images. Needs PKT
  CONFIG_PKT_BENCH ?= n
@@ -12,28 +12,28 @@ index 68c3513..2408602 100644
  # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
  # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
  # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
-@@ -362,7 +365,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+@@ -365,7 +368,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
  
- FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
- 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
--	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH MBE2400
-+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_GFSK_SOFT MBE2400
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE PKT PKT_BENCH GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
++	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE PKT PKT_BENCH PKT_GFSK_SOFT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
  
  # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
  # first). Empty when it names none, which counts as a narrow panel
-@@ -433,6 +436,7 @@ $(if $(and $(call feature_on,P25),$(if $(call feature_on,DMR),,x)),$(error CONFI
- $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,DMR),,x)),$(error CONFIG_NXDN=y needs CONFIG_DMR=y (its voice is the DMR vocoder's)))
- $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,DEBUGLINK),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_DEBUGLINK=y))
+@@ -462,6 +465,7 @@ $(if $(and $(call feature_on,YSF),$(if $(call feature_on,DMR),,x)),$(error CONFI
+ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_P25=y, CONFIG_NXDN=y or CONFIG_YSF=y (an air-framed mode)))
+ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,SUBTONE),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_SUBTONE=y (the standard tone and code lists, core/radio/tones.c)))
  $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
 +$(if $(and $(call feature_on,PKT_GFSK_SOFT),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_GFSK_SOFT=y needs CONFIG_PKT=y))
  ifneq ($(call feature_on,DEBUGLINK),)
    ifeq ($(call feature_on,HOSTLINK),)
      $(error CONFIG_DEBUGLINK=y needs CONFIG_HOSTLINK=y)
 diff --git a/core/config.h b/core/config.h
-index 74af0b4..3685204 100644
+index f6219e7..775b16c 100644
 --- a/core/config.h
 +++ b/core/config.h
-@@ -346,6 +346,10 @@
+@@ -360,6 +360,10 @@
  #ifndef CONFIG_PKT_BENCH
  #define CONFIG_PKT_BENCH		0
  #endif
@@ -43,12 +43,12 @@ index 74af0b4..3685204 100644
 +#endif
  // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
  // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
- // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+ // board's provider behind board.air), IMBE the full-rate voice codec, MBE the MBE core it sits on (core/mbe).
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index ce36a84..f2d9ebc 100644
+index de93745..1c99caf 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -6120,11 +6120,12 @@ static bool pkt_fm_tx;			// the job's C4FSK goes out keyed in FM by the software
+@@ -6477,11 +6477,12 @@ static bool pkt_fm_tx;			// the job's C4FSK goes out keyed in FM by the software
  static bool pkt_listen_held;		// the job waits for a clear channel with the baseband receiver still open
  
  // 9600 C4FSK keyed in plain FM by the board's software modulator (the default where the board has it), rather than
@@ -63,7 +63,7 @@ index ce36a84..f2d9ebc 100644
  	       board.system != NULL && board.system->air_soft != NULL && board.system->air_soft(0xFFu, &st) &&
  	       st.on == HAL_AIR_SOFT_FM;
  }
-@@ -6489,8 +6490,9 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+@@ -6846,8 +6847,9 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
  				aprs_rf_end(sm, APRS_RF_NO_KEY, now_ms);
  				return;
  			}
@@ -76,10 +76,10 @@ index ce36a84..f2d9ebc 100644
  			sm->aprs_ms = now_ms;
  			if (!pkt_fm_tx) {
 diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
-index 99f8572..afe4a46 100644
+index eacdd2c..842aded 100644
 --- a/hal/hal_afsk.h
 +++ b/hal/hal_afsk.h
-@@ -47,11 +47,12 @@ typedef struct {
+@@ -50,11 +50,12 @@ typedef struct {
  	// with amp = the counts level gives a full tone; it fills up to max samples). flat: the transmitter's band-pass and
  	// pre-emphasis off for it (a baseband mode, DM32-packet core/pkt). tx_busy and tx_stop as for tones
  	bool (*pcm_start)(size_t (*gen)(int16_t *out, size_t max, int16_t amp), uint8_t level, bool flat);
@@ -184,10 +184,10 @@ index 21db7a3..5f760ac 100644
  void hrc_air_soft_fm_stop(void);
  
 diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
-index 944d425..ea3c027 100644
+index f2edad8..635da83 100644
 --- a/platform/hrc7000/hrc_afsk.c
 +++ b/platform/hrc7000/hrc_afsk.c
-@@ -167,7 +167,7 @@ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_
+@@ -199,7 +199,7 @@ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_
  #if CONFIG_PKT && CONFIG_AIR
  // 9600 C4FSK by the software modulator, the transmitter keyed in FM (hal_afsk.h): the microphone muted and speaker PCM
  // held off as for tones (route), the drawing on the bias itself (air_softtx.c), not through the prompt FIFO
@@ -196,7 +196,7 @@ index 944d425..ea3c027 100644
  {
  	if (modem == NULL || busy || c4 || hooks->c4_hz_x10 == 0) {
  		return false;
-@@ -176,7 +176,7 @@ static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz)
+@@ -208,7 +208,7 @@ static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t dev_outer_hz)
  	if (!hrc_air_soft(0xFFu, &st) || st.on != HAL_AIR_SOFT_FM || !route(true)) {
  		return false;
  	}
@@ -206,10 +206,10 @@ index 944d425..ea3c027 100644
  		return false;
  	}
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index c007cee..a50c8ff 100644
+index 3c8ba33..ccba7aa 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -471,6 +471,10 @@ TESTS   += aprsRadioTestPkt
+@@ -578,6 +578,10 @@ TESTS   += aprsRadioTestPkt
  PKTSRC  := $(wildcard $(CORE)/pkt/*.c) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c
  aprsRadioTestPkt: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
  	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PKT=1 -Wno-address -Wno-unused-function -o $@ $(APRSRT) $(PKTSRC) -lm
@@ -220,21 +220,21 @@ index c007cee..a50c8ff 100644
  
  # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
  TESTS   += radioListenBandsTest
-@@ -529,10 +533,11 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
+@@ -668,10 +672,10 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
  	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
  
  run: run-core
--run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt quadratureTest serialmicTest miclevelTest resampleTest \
-+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt aprsRadioTestPktGs quadratureTest serialmicTest miclevelTest resampleTest \
-           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
+-run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
++run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt aprsRadioTestPktGs quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest radioCoreTestYsfAprs
  	./aprsRadioTest
- 	./aprsRadioTestPkt
-+	./aprsRadioTestPktGs
+-	./aprsRadioTestPkt
++	./aprsRadioTestPkt ./aprsRadioTestPktGs
+ 	./afskTonegenTest
  	./radioCoreTest
- 	./radioCoreTestNoVfoDmr
- 	./radioCoreTestNoAm
+ 	./radioCoreTestModemVoice
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 81d5fbf..00960b6 100644
+index e861575..7776ec8 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -192,9 +192,10 @@ static struct {
@@ -257,7 +257,7 @@ index 81d5fbf..00960b6 100644
  	c4f.keyed = hw.keyed;
  	c4f.fm = board_mode_now == RADIO_MODE_FM;
  	hw.afsk_busy = true;
-@@ -1382,7 +1384,7 @@ static void test_packet_fm_c4(void)
+@@ -1461,7 +1463,7 @@ static void test_packet_fm_c4(void)
  	int i = 0;
  	while (c4f.starts == 0 && i++ < 3000)
  		run(1);
@@ -266,7 +266,7 @@ index 81d5fbf..00960b6 100644
  	CHECK(hw.keyed && hw.tone_hz == 0 && sm.view.state == RS_TX);
  	run((uint32_t)c4f.nsyms * 1000u / 4800u + 200u);
  	CHECK(!hw.keyed && hw.stops == stops0 + 1 && sm.view.state != RS_TX);
-@@ -1395,6 +1397,44 @@ static void test_packet_fm_c4(void)
+@@ -1474,6 +1476,44 @@ static void test_packet_fm_c4(void)
  	c4f.mode = HAL_AIR_SOFT_FM;
  }
  
@@ -311,7 +311,7 @@ index 81d5fbf..00960b6 100644
  static void test_packet_stations(void)
  {
  	reset();
-@@ -2635,6 +2675,7 @@ int main(void)
+@@ -2761,6 +2801,7 @@ int main(void)
  	// KISS frame from the host opens one, which holds beacons and the digipeater
  	test_packet_carrier_led();
  	test_packet_fm_c4();

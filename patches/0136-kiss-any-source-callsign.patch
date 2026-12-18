@@ -1,8 +1,8 @@
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index c33fb72..e6d6bc6 100644
+index 90a8532..8413796 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -2951,13 +2951,13 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+@@ -3001,13 +3001,13 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
  	// callsign) apply as to our own packets; a burst of HOST_BURST, then one per HOST_REFILL_MS
  	bool ch = false;
  #if CONFIG_PKT
@@ -21,10 +21,10 @@ index c33fb72..e6d6bc6 100644
  #endif
  	if (!ch) {
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 1503f6b..22097dc 100644
+index 2d33d78..37d6664 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -4569,6 +4569,59 @@ static void test_packet_qpsk_diag(void)
+@@ -4695,6 +4695,59 @@ static void test_packet_qpsk_diag(void)
  }
  #endif
  
@@ -84,7 +84,7 @@ index 1503f6b..22097dc 100644
  int main(void)
  {
  #if CONFIG_PKT
-@@ -4591,6 +4644,7 @@ int main(void)
+@@ -4717,6 +4770,7 @@ int main(void)
  	test_packet_stations();
  #if CONFIG_PKT
  	test_power_off_disc();

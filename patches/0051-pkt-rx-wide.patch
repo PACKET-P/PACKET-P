@@ -1,8 +1,8 @@
 diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
-index c028775..635f153 100644
+index 9d1f708..98b51d7 100644
 --- a/boards/dm32/radio_dm32.c
 +++ b/boards/dm32/radio_dm32.c
-@@ -498,8 +498,13 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am,
+@@ -601,8 +601,13 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am,
  	if (back) {
  		// receiving already
  	} else if (mode == RADIO_MODE_DMR) {
@@ -17,7 +17,7 @@ index c028775..635f153 100644
  		fd6818_set_state(&fd, FD6818_STATE_RX);
  	} else {
  		fd6818_set_freq(&fd, synth_hz(hz));
-@@ -511,6 +516,7 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am,
+@@ -614,6 +619,7 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am,
  #endif
  		fd6818_set_state(&fd, FD6818_STATE_RX);
  		hrc_dac_b_power(false);
@@ -26,10 +26,10 @@ index c028775..635f153 100644
  		hrc7000_audio_bits(&modem, 0, C7_AUDIO_FM_PLAY);	// FM plays on the analog path (speaker_source)
  		// The FD6818 detects the tone on its own demodulated audio: the C7000's detector gets no audio while the
 diff --git a/config/features.mk b/config/features.mk
-index 2408602..f6a1952 100644
+index 9de421f..cde3a9d 100644
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -350,6 +350,10 @@ CONFIG_PKT_BENCH ?= n
+@@ -349,6 +349,10 @@ CONFIG_PKT_BENCH ?= n
  # DM32-packet: 4800GI (GFSK 4800) sent by the software modulator keyed in FM, as 9600CI is, instead of the chip's
  # physical layer (outer two levels through its DMR pulse). Off: not built, 4800GI stays on the chip. Needs PKT
  CONFIG_PKT_GFSK_SOFT ?= n
@@ -40,20 +40,20 @@ index 2408602..f6a1952 100644
  # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
  # channel grants followed, and where the system allows it registration, voice requests and transmit on the grant
  # (core/p25/p25_follow.c, docs/spec/p25-trunking.md). Needs P25
-@@ -365,7 +369,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+@@ -368,7 +372,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
  
- FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
- 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
--	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_GFSK_SOFT MBE2400
-+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_GFSK_SOFT PKT_RX_WIDE MBE2400
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE PKT PKT_BENCH PKT_GFSK_SOFT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
++	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE PKT PKT_BENCH PKT_GFSK_SOFT PKT_RX_WIDE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
  
  # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
  # first). Empty when it names none, which counts as a narrow panel
 diff --git a/core/config.h b/core/config.h
-index 3685204..ceeb9ca 100644
+index 775b16c..66cdc55 100644
 --- a/core/config.h
 +++ b/core/config.h
-@@ -350,6 +350,10 @@
+@@ -364,6 +364,10 @@
  #ifndef CONFIG_PKT_GFSK_SOFT
  #define CONFIG_PKT_GFSK_SOFT		0
  #endif
@@ -63,12 +63,25 @@ index 3685204..ceeb9ca 100644
 +#endif
  // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
  // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
- // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+ // board's provider behind board.air), IMBE the full-rate voice codec, MBE the MBE core it sits on (core/mbe).
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index b031f43..6569763 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -161,7 +161,7 @@ enum {
+ #define DL_CHIP_REG_WRITE_MAX	60u
+ // Its chip number for peek, poke and pins (DL_MEM_OP_*, dl_mem.c): any address at 1, 2 or 4 bytes once armed
+ #define DL_CHIP_MEM		0xFEu
+-#define DL_CHIP_SOC_WAVE	0xFCu	// CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
++#define DL_CHIP_SOC_WAVE	0xFAu	// CHIP_REG: a waveform written into a SoC register for a while (DM32-packet)
+ #define DL_CHIP_SOFT_C4		0xFDu	// CHIP_REG: a C4FSK burst by the HR_C7000's modulator bias (DM32-packet bench)
+ #define DL_CHIP_SOC_SAMPLE	0xFBu	// CHIP_REG: one SoC register sampled at a fixed rate, interrupts off (DM32-packet bench)
+ #define DL_CHIP_AIR_SOFT	0xFCu	// CHIP_REG: the air interface's software pulse shaping switch and figures
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index ea12dc6..0ee71fd 100644
+index 6b266b7..e72d2a8 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -6157,7 +6157,8 @@ static void pkt_tx_fill(void *ctx)
+@@ -6514,7 +6514,8 @@ static void pkt_tx_fill(void *ctx)
  }
  
  // The board to its DMR set-up on hz, the DMR stack stopped, the FM receive copy let go
@@ -78,7 +91,7 @@ index ea12dc6..0ee71fd 100644
  {
  	static const subtone_t none = { TONE_NONE, 0 };
  #if CONFIG_APRS_RX
-@@ -6168,7 +6169,7 @@ static void pkt_board_dmr(radio_sm_t *sm, uint32_t hz)
+@@ -6525,7 +6526,7 @@ static void pkt_board_dmr(radio_sm_t *sm, uint32_t hz)
  	}
  	sm->board_mode = RADIO_MODE_DMR;
  	board.radio->set_mode(RADIO_MODE_DMR);
@@ -87,7 +100,7 @@ index ea12dc6..0ee71fd 100644
  }
  
  static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
-@@ -6181,7 +6182,7 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+@@ -6538,7 +6539,7 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
  	if (pkt_tap_on || board.air == NULL || (air_session_fit(board.air, m) & AIR_FIT_TX) == 0) {
  		return false;
  	}
@@ -96,7 +109,7 @@ index ea12dc6..0ee71fd 100644
  	pkt_air_rx_init(&pkt_rx, pkt_frame, NULL);
  	return air_session_open(&pkt_ses, board.air, m, &pkt_rx, pkt_buf, NULL, (uint16_t)PKT_C4FSK_BUF_SYMS, &ops, sm);
  }
-@@ -6196,7 +6197,7 @@ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz)
+@@ -6553,7 +6554,7 @@ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz)
  	    bb->rx_rate_hz != 8000u) {
  		return false;
  	}
@@ -106,10 +119,10 @@ index ea12dc6..0ee71fd 100644
  	pkt_tap_on = bb->rx_start();
  	return pkt_tap_on;
 diff --git a/drivers/modem/hrc7000/hrc7000.c b/drivers/modem/hrc7000/hrc7000.c
-index 1da0eee..32042c6 100644
+index c528479..023a90f 100644
 --- a/drivers/modem/hrc7000/hrc7000.c
 +++ b/drivers/modem/hrc7000/hrc7000.c
-@@ -67,6 +67,15 @@ void hrc7000_set_dac_gain(hrc7000_t *d, uint8_t code)
+@@ -66,6 +66,15 @@ void hrc7000_set_dac_gain(hrc7000_t *d, uint8_t code)
  	hrc7000_codec_wr(d, C7_CODEC_GCR_DACL, (uint8_t)(0x80u | d->dac_gain));
  }
  
@@ -126,10 +139,10 @@ index 1da0eee..32042c6 100644
  {
  	if (db <= 0) {
 diff --git a/drivers/modem/hrc7000/hrc7000.h b/drivers/modem/hrc7000/hrc7000.h
-index aa509c8..d44cff8 100644
+index f26a852..c8edd78 100644
 --- a/drivers/modem/hrc7000/hrc7000.h
 +++ b/drivers/modem/hrc7000/hrc7000.h
-@@ -232,6 +232,10 @@ static inline uint8_t hrc7000_mic_db(uint8_t base_db, int8_t offset_db)
+@@ -240,6 +240,10 @@ static inline uint8_t hrc7000_mic_db(uint8_t base_db, int8_t offset_db)
  // Speaker line out gain, GCR_DACL bits 5:0: 0..31 = 0..-31 dB, 32..63 = +32..+1 dB (hardware-dm32.md 9.1; the
  // direction checked at bring-up: code 0 and code 48 both louder than code 7). Kept in dac_gain
  void hrc7000_set_dac_gain(hrc7000_t *d, uint8_t code);
@@ -141,10 +154,10 @@ index aa509c8..d44cff8 100644
  #define HRC7000_DAC_MIN_DB	(-31)
  #define HRC7000_DAC_MAX_DB	32
 diff --git a/drivers/rf/fd6818/fd6818.c b/drivers/rf/fd6818/fd6818.c
-index 72749e3..33ca423 100644
+index 4c16274..021ea35 100644
 --- a/drivers/rf/fd6818/fd6818.c
 +++ b/drivers/rf/fd6818/fd6818.c
-@@ -84,6 +84,7 @@ const fd6818_variant_t fd6818_variant_default = {
+@@ -109,6 +109,7 @@ const fd6818_variant_t fd6818_variant_default = {
  	.tx = tx_default, .tx_n = TBL_N(tx_default),
  	.fm_tx_prepare = fm_tx_prepare_default, .fm_tx_prepare_n = TBL_N(fm_tx_prepare_default),
  	.bw_fm_25k = FD6818_BW_FM_25K, .bw_fm_12k5 = FD6818_BW_FM_12K5, .bw_dmr = FD6818_BW_DMR,
@@ -153,10 +166,10 @@ index 72749e3..33ca423 100644
  	.park_10hz = 14400000u,
  	.r40_tx = 0x3400u,
 diff --git a/drivers/rf/fd6818/fd6818.h b/drivers/rf/fd6818/fd6818.h
-index 1b407b8..4d09034 100644
+index d9cb3b3..a92ba91 100644
 --- a/drivers/rf/fd6818/fd6818.h
 +++ b/drivers/rf/fd6818/fd6818.h
-@@ -42,6 +42,9 @@ typedef struct {
+@@ -56,6 +56,9 @@ typedef struct {
  	const fd6818_regval_t *burst_tx;
  	uint16_t burst_tx_n;
  	uint16_t bw_fm_25k, bw_fm_12k5, bw_dmr;	// 0x43 values
@@ -166,7 +179,7 @@ index 1b407b8..4d09034 100644
  	uint32_t park_10hz;			// where post_init leaves the synthesizer, 0 if it doesn't tune
  	// fd6818_rx_sleep's 0x37 words: asleep in FM, asleep in DMR, awake. 0 = the default's (0x1D11, 0x1D00, then
  	// 0x1F1F and 0x1F0F)
-@@ -116,6 +119,7 @@ typedef struct {
+@@ -144,6 +147,7 @@ typedef struct {
  #define FD6818_BW_FM_25K	0x3028u
  #define FD6818_BW_FM_12K5	0x4008u
  #define FD6818_BW_DMR		0x4048u
@@ -175,10 +188,10 @@ index 1b407b8..4d09034 100644
  #define FD6818_BW_AM		0x0048u
  
 diff --git a/hal/hal_radio.h b/hal/hal_radio.h
-index 599aacf..877281e 100644
+index daead87..50a2408 100644
 --- a/hal/hal_radio.h
 +++ b/hal/hal_radio.h
-@@ -37,7 +37,9 @@ typedef struct {
+@@ -45,7 +45,9 @@ typedef struct {
  typedef struct {
  	void (*init)(void);
  	void (*set_mode)(radio_mode_t mode);
@@ -190,10 +203,10 @@ index 599aacf..877281e 100644
  	// Transmit FM (or key up for DMR) on hz at a board power level index. False: not allowed here
  	bool (*tx)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index a50c8ff..0aaf138 100644
+index 87f38ee..38c1471 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -475,6 +475,10 @@ aprsRadioTestPkt: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $
+@@ -582,6 +582,10 @@ aprsRadioTestPkt: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $
  TESTS   += aprsRadioTestPktGs
  aprsRadioTestPktGs: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
  	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PKT=1 -DCONFIG_PKT_GFSK_SOFT=1 -Wno-address -Wno-unused-function -o $@ $(APRSRT) $(PKTSRC) -lm
@@ -204,17 +217,17 @@ index a50c8ff..0aaf138 100644
  
  # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
  TESTS   += radioListenBandsTest
-@@ -533,7 +537,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
+@@ -672,7 +676,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
  	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
  
  run: run-core
--run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt aprsRadioTestPktGs quadratureTest serialmicTest miclevelTest resampleTest \
-+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt aprsRadioTestPktGs aprsRadioTestPktNarrow quadratureTest serialmicTest miclevelTest resampleTest \
-           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
+-run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt aprsRadioTestPktGs quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
++run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt aprsRadioTestPktGs aprsRadioTestPktNarrow quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest radioCoreTestYsfAprs
  	./aprsRadioTest
  	./aprsRadioTestPkt
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 00960b6..db9f98b 100644
+index 7776ec8..74de395 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -38,6 +38,7 @@ static int checks;
@@ -267,7 +280,7 @@ index 00960b6..db9f98b 100644
  #endif
  	.audio = &fake_audio,
  	.audio_tap = &fake_tap,
-@@ -1349,6 +1368,33 @@ static void test_packet_carrier_led(void)
+@@ -1428,6 +1447,33 @@ static void test_packet_carrier_led(void)
  	CHECK(!hw.green);
  }
  
@@ -301,7 +314,7 @@ index 00960b6..db9f98b 100644
  // The stations offered for a connect (aprs_pkt_stations): heard on the PACKET channel (RAM), connected to (saved with
  // the settings, newest first), each once
  // 9600CI keyed in plain FM by the software modulator (the switch's default): the job keys in FM with no sub-tone, hands
-@@ -2674,6 +2720,7 @@ int main(void)
+@@ -2800,6 +2846,7 @@ int main(void)
  	// The packet build (aprsRadioTestPkt): its own tests only. The APRS ones above assume no packet session, and a
  	// KISS frame from the host opens one, which holds beacons and the digipeater
  	test_packet_carrier_led();
@@ -309,3 +322,16 @@ index 00960b6..db9f98b 100644
  	test_packet_fm_c4();
  	test_packet_fm_gfsk();
  	test_packet_stations();
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 39b9235..fe370c0 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -185,7 +185,7 @@ CHIP_SOC = 0xFF                     # CHIP_REG's chip number for the SoC's own r
+ CHIP_REG_WRITE = 0x80               # CHIP_REG's length byte: bytes to write follow (a field longer than 32 bits)
+ CHIP_REG_WRITE_MAX = 60
+ CHIP_MEM = 0xFE                     # and for peek, poke and pins (CONFIG_DEBUG_MEM; debuglink.md 3.24)
+-CHIP_SOC_WAVE = 0xFC                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet; CONFIG_PKT_BENCH=y images)
++CHIP_SOC_WAVE = 0xFA                # CHIP_REG: a waveform written into a SoC register for a while (DM32-packet; CONFIG_PKT_BENCH=y images)
+ CHIP_SOC_SAMPLE = 0xFB              # CHIP_REG: a SoC register sampled at a fixed rate, interrupts off (DM32-packet; CONFIG_PKT_BENCH=y)
+ CHIP_SOFT_C4 = 0xFD                 # CHIP_REG: a C4FSK burst by the modulator bias, transmitter keyed (DM32-packet; CONFIG_PKT_BENCH=y)
+ CHIP_AIR_SOFT = 0xFC                # CHIP_REG: 9600 C4FSK's software pulse shaping switch and figures (DM32-packet)

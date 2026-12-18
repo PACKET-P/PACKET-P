@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 8e452cb..1b41cec 100644
+index 3e5a3bc..30e7148 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -152,9 +152,15 @@ typedef struct {
@@ -19,10 +19,10 @@ index 8e452cb..1b41cec 100644
  void aprs_l2_disconnect(uint32_t now_ms);
  void aprs_l2_accept(bool on);
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index a3d558f..c33fb72 100644
+index 24d796e..90a8532 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -974,10 +974,19 @@ static bool l2_takes(const uint8_t *frame, size_t n)
+@@ -984,10 +984,19 @@ static bool l2_takes(const uint8_t *frame, size_t n)
  	if (!ax25l_frame_for(frame, n, &aprs_s.l2.me)) {
  		return false;
  	}
@@ -43,7 +43,7 @@ index a3d558f..c33fb72 100644
  {
  	char buf[40];
  	size_t tl = strlen(target);
-@@ -1001,6 +1010,9 @@ bool aprs_l2_connect(const char *target, uint32_t now_ms)
+@@ -1011,6 +1020,9 @@ bool aprs_l2_connect(const char *target, uint32_t now_ms)
  	l2_me();
  	bool ok = aprs_s.ch_pkt && aprs_s.me_ok &&
  		  ax25_link_connect(&aprs_s.l2, peer.call, peer.ssid, digis, nd, now_ms);
@@ -53,7 +53,7 @@ index a3d558f..c33fb72 100644
  	UNLOCK();
  	return ok;
  }
-@@ -1351,6 +1363,7 @@ void aprs_l2_view(aprs_l2_view_t *v)
+@@ -1361,6 +1373,7 @@ void aprs_l2_view(aprs_l2_view_t *v)
  		ax25l_addr_text(&aprs_s.l2.peer, v->peer);
  	}
  	v->accept = aprs_s.l2.accept;
@@ -124,10 +124,10 @@ index fa4dd50..81660ea 100644
  	if (!term.converse) {	// the monitor at the prompt only, as a TNC2 (MCON off)
  		while (term_len + sizeof buf < sizeof term_out && (k = aprs_mon_read(buf, sizeof buf)) != 0) {
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index 911d920..356347c 100644
+index 64c8de0..4454742 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
-@@ -93,6 +93,7 @@ typedef struct {
+@@ -94,6 +94,7 @@ typedef struct {
  	// "*** " lines) for the terminal, the serial TNC and the debug link to read
  	ax25_link_t l2;
  	bool l2_accept;
@@ -136,7 +136,7 @@ index 911d920..356347c 100644
  	// Packet SSID until cleared or a restart
  	ax25l_addr_t l2_mycall;
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 17d06f9..3880633 100644
+index f3dc8b0..55be185 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -46,6 +46,7 @@ WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg)
@@ -211,10 +211,10 @@ index 771e058..283bfb7 100644
  static bool w_send(const uint8_t *d, size_t n, void *ctx) { (void)ctx; return ui_svc_pkt_send_bytes(d, n); }
  static uint64_t w_now(void *ctx) { (void)ctx; return clock_unix_ms(); }
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index ee9ac89..e5274f0 100644
+index 228bb2c..7f05ec2 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -2149,6 +2149,71 @@ static void test_serial_terminal_mode(void)
+@@ -2228,6 +2228,71 @@ static void test_serial_terminal_mode(void)
  	(void)port_out_has("");
  }
  
@@ -286,7 +286,7 @@ index ee9ac89..e5274f0 100644
  // The radio's Terminal, disconnected: a typed line runs the serial terminal's commands, the line and its replies in the
  // link's log. MYCALL is for the session only (the saved Packet SSID stays); the serial port's own commands and the
  // monitor are refused; a serial terminal that had read everything doesn't get these lines
-@@ -4509,6 +4574,9 @@ int main(void)
+@@ -4635,6 +4700,9 @@ int main(void)
  #endif
  	test_msg_recent();
  	test_serial_terminal_mode();

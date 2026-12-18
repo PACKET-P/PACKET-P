@@ -1,8 +1,8 @@
 diff --git a/site/i18n/en.json b/site/i18n/en.json
-index dce25c8..13c1b3f 100644
+index 603fe64..5eeb5e4 100644
 --- a/site/i18n/en.json
 +++ b/site/i18n/en.json
-@@ -1670,6 +1670,7 @@
+@@ -1814,6 +1814,7 @@
   "editor.col.rx_tone": "RX Tone",
   "editor.col.tx_tone": "TX Tone",
   "editor.col.cc": "Color Code",
@@ -10,7 +10,7 @@ index dce25c8..13c1b3f 100644
   "editor.col.ts": "Timeslot",
   "editor.col.contact": "TX Contact",
   "editor.col.rx_list": "RX Group List",
-@@ -1730,6 +1731,7 @@
+@@ -1874,6 +1875,7 @@
   "editor.form.location": "Location",
   "editor.form.sfr": "Single Frequency Repeater",
   "editor.form.mode_params": "Mode",
@@ -19,10 +19,10 @@ index dce25c8..13c1b3f 100644
   "editor.empty.systems": "No systems. A system holds what the channels of a trunked mode share: its identity, sites and control channels.",
   "editor.modes.intro": "A trunked system is a network that assigns a channel for each call. Add the system here, then pick it on each trunked channel: the radio finds the system on its control channels.",
 diff --git a/site/i18n/es.json b/site/i18n/es.json
-index 26341e4..0dac7aa 100644
+index c3bb900..097adc9 100644
 --- a/site/i18n/es.json
 +++ b/site/i18n/es.json
-@@ -1670,6 +1670,7 @@
+@@ -1814,6 +1814,7 @@
   "editor.col.rx_tone": "Tono RX",
   "editor.col.tx_tone": "Tono TX",
   "editor.col.cc": "Código de color",
@@ -30,7 +30,7 @@ index 26341e4..0dac7aa 100644
   "editor.col.ts": "Timeslot",
   "editor.col.contact": "Contacto TX",
   "editor.col.rx_list": "Lista de grupos RX",
-@@ -1730,6 +1731,7 @@
+@@ -1874,6 +1875,7 @@
   "editor.form.location": "Ubicación",
   "editor.form.sfr": "Repetidor de frecuencia única",
   "editor.form.mode_params": "Modo",
@@ -39,10 +39,10 @@ index 26341e4..0dac7aa 100644
   "editor.empty.systems": "No hay sistemas. Un sistema guarda lo que comparten los canales de un modo troncalizado: su identidad, sitios y canales de control.",
   "editor.modes.intro": "Un sistema troncalizado es una red que asigna un canal a cada llamada. Agregue el sistema aquí y elíjalo en cada canal troncalizado: la radio encuentra el sistema en sus canales de control.",
 diff --git a/site/i18n/it.json b/site/i18n/it.json
-index 2557e84..5880ec9 100644
+index 811cb7f..d803184 100644
 --- a/site/i18n/it.json
 +++ b/site/i18n/it.json
-@@ -1670,6 +1670,7 @@
+@@ -1814,6 +1814,7 @@
   "editor.col.rx_tone": "Tono RX",
   "editor.col.tx_tone": "Tono TX",
   "editor.col.cc": "Color code",
@@ -50,7 +50,7 @@ index 2557e84..5880ec9 100644
   "editor.col.ts": "Timeslot",
   "editor.col.contact": "Contatto TX",
   "editor.col.rx_list": "Lista gruppi RX",
-@@ -1730,6 +1731,7 @@
+@@ -1874,6 +1875,7 @@
   "editor.form.location": "Posizione",
   "editor.form.sfr": "Ripetitore a frequenza singola",
   "editor.form.mode_params": "Modo",
@@ -59,10 +59,10 @@ index 2557e84..5880ec9 100644
   "editor.empty.systems": "Nessun sistema. Un sistema contiene ciò che i canali di un modo trunking hanno in comune: identità, siti e canali di controllo.",
   "editor.modes.intro": "Un sistema trunking è una rete che assegna un canale a ogni chiamata. Aggiungi qui il sistema, poi sceglilo in ogni canale trunking: la radio trova il sistema sui suoi canali di controllo.",
 diff --git a/site/i18n/zh.json b/site/i18n/zh.json
-index 8fab1b4..9ca2fb9 100644
+index be7ad4f..c35f1ed 100644
 --- a/site/i18n/zh.json
 +++ b/site/i18n/zh.json
-@@ -1670,6 +1670,7 @@
+@@ -1814,6 +1814,7 @@
   "editor.col.rx_tone": "接收亚音",
   "editor.col.tx_tone": "发射亚音",
   "editor.col.cc": "色码",
@@ -70,7 +70,7 @@ index 8fab1b4..9ca2fb9 100644
   "editor.col.ts": "时隙",
   "editor.col.contact": "发射联系人",
   "editor.col.rx_list": "接收组列表",
-@@ -1730,6 +1731,7 @@
+@@ -1874,6 +1875,7 @@
   "editor.form.location": "位置",
   "editor.form.sfr": "单频中继",
   "editor.form.mode_params": "模式",
@@ -79,7 +79,7 @@ index 8fab1b4..9ca2fb9 100644
   "editor.empty.systems": "没有系统。系统保存集群模式各信道共用的内容：系统标识、站点和控制信道。",
   "editor.modes.intro": "集群系统是为每次呼叫分配信道的网络。在此添加系统，然后在每个集群信道中选择它：电台会在系统的控制信道上找到它。",
 diff --git a/site/static/js/codeplug/csv.js b/site/static/js/codeplug/csv.js
-index 679fb44..6ed60e8 100644
+index 9c8a882..80287f5 100644
 --- a/site/static/js/codeplug/csv.js
 +++ b/site/static/js/codeplug/csv.js
 @@ -6,6 +6,7 @@
@@ -156,7 +156,7 @@ index a66a642..597e603 100644
  	r[0x1B] = clamp(Math.ceil((c.tot || 0) / 15), 0, 255);
  	putTone(r, 0x20, c.rxTone);
 diff --git a/site/static/js/editor/views.js b/site/static/js/editor/views.js
-index b160893..868893b 100644
+index a402a30..fc5ee9e 100644
 --- a/site/static/js/editor/views.js
 +++ b/site/static/js/editor/views.js
 @@ -4,6 +4,7 @@
@@ -197,7 +197,7 @@ index b160893..868893b 100644
  		},
  	};
  }
-@@ -310,6 +316,9 @@ export function channelForm(m, t, { features = null } = {}) {
+@@ -314,6 +320,9 @@ export function channelForm(m, t, { features = null } = {}) {
  	// the FM and DMR parts show only for a channel of that mode; the other mode's values are kept as they are. A
  	// channel of a kind shows the DMR record fields its module uses
  	const fm = (f) => ({ ...f, show: (r) => r.mode === "fm" && !r.kind });
@@ -207,7 +207,7 @@ index b160893..868893b 100644
  	const dmr = (f) => ({ ...f, show: (r) => r.mode === "dmr" && recordField(r, f.key) && (!f.show || f.show(r)) });
  	const sfr = (f, label, options) => dmr({ ...sfrField(...f), label: t(label), type: "select", options, show: (r) => r.sfr && !r.kind });
  	const kinds = offeredKinds(m, features);
-@@ -364,11 +373,13 @@ export function channelForm(m, t, { features = null } = {}) {
+@@ -368,11 +377,13 @@ export function channelForm(m, t, { features = null } = {}) {
  		{ ...chk("rxOnly", "editor.col.rx_only"), implied: listening, get: rxOnlyGet, set: rxOnlySet },
  		{ group: t("editor.form.mode_params"), show: (r) => !!r.kind },
  		...kindFields,

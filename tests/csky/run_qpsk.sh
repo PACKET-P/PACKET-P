@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 Q=${Q:-build/ci-tools/qemu-system-cskyv2}
 INSN=${INSN:-build/ci-tools/libinsn.so}
-IMAGE=${IMAGE:-ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b}
+IMAGE=${IMAGE:-ghcr.io/radiofoundry/rfoundry-csky-gcc15:15.2.0-20261214@sha256:3e889f4f393914899acc634732a4c609a9e216272acc6923eb879afc14089055}
 B=tests/build/csky_qpsk
 rm -rf $B && mkdir -p $B/tree/core/pkt
 cp src/pkt/*.c src/pkt/*.h deps/libil2p/src/*.c deps/libil2p/src/*.h $B/tree/core/pkt/

@@ -1,8 +1,8 @@
 diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
-index f9360d1..c5242d8 100644
+index 1ea3e6b..17f26ae 100644
 --- a/core/debuglink/debuglink_chipreg.c
 +++ b/core/debuglink/debuglink_chipreg.c
-@@ -259,8 +259,13 @@ static size_t soft_c4(const uint8_t *req, uint16_t len, uint8_t *out)
+@@ -328,8 +328,13 @@ static size_t soft_c4(const uint8_t *req, uint16_t len, uint8_t *out)
  // period us u16 (5-1000), count u16 (1-SOC_SAMPLES) -> count u32, elapsed us u32, the buffer's address u32, the longest
  // gap between two reads in us u32. Reads the register count times, one every period, with interrupts off (nothing
  // pauses the sampling; the debug link task and everything else wait for it), into soc_samples, which READ_MEM reads

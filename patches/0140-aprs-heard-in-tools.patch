@@ -1,8 +1,8 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 138f3cc..a285546 100644
+index 6ccd640..80842ec 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -3962,6 +3962,11 @@ msgctxt "TITLE_DIAGNOSTICS"
+@@ -4008,6 +4008,11 @@ msgctxt "TITLE_DIAGNOSTICS"
  msgid "Diagnostics"
  msgstr "Diagnóstico"
  
@@ -15,10 +15,10 @@ index 138f3cc..a285546 100644
  msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
  msgid "Send APRS Beacon"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 18737e8..8b5b8d0 100644
+index 5fd46f9..3407693 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -3962,6 +3962,11 @@ msgctxt "TITLE_DIAGNOSTICS"
+@@ -4008,6 +4008,11 @@ msgctxt "TITLE_DIAGNOSTICS"
  msgid "Diagnostics"
  msgstr "Diagnostics"
  
@@ -31,10 +31,10 @@ index 18737e8..8b5b8d0 100644
  msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
  msgid "Send APRS Beacon"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 0be4fc6..3b3ebc1 100644
+index ca69741..845d658 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -3962,6 +3962,11 @@ msgctxt "TITLE_DIAGNOSTICS"
+@@ -4008,6 +4008,11 @@ msgctxt "TITLE_DIAGNOSTICS"
  msgid "Diagnostics"
  msgstr "Diagnostica"
  
@@ -47,10 +47,10 @@ index 0be4fc6..3b3ebc1 100644
  msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
  msgid "Send APRS Beacon"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index f6c4c84..148242f 100644
+index 5b94b8f..d40c8a4 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -3964,6 +3964,11 @@ msgctxt "TITLE_DIAGNOSTICS"
+@@ -4010,6 +4010,11 @@ msgctxt "TITLE_DIAGNOSTICS"
  msgid "Diagnostics"
  msgstr "诊断"
  
@@ -63,10 +63,10 @@ index f6c4c84..148242f 100644
  msgctxt "TOOLS_ROW_SEND_APRS_BEACON"
  msgid "Send APRS Beacon"
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index 8c97e57..2da58e1 100644
+index e91d7c0..a92a97b 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -1268,6 +1268,10 @@ static bool aprs_home_key(const input_event_t *ev)
+@@ -1337,6 +1337,10 @@ static bool aprs_home_key(const input_event_t *ev)
  		dirty = true;
  		return true;
  	}
@@ -77,7 +77,7 @@ index 8c97e57..2da58e1 100644
  	if (is_nav(ev) || digit_of(ev) >= 0 || ev->action == ACT_CONTEXT || ev->action == ACT_USER_1 ||
  	    ev->action == ACT_USER_4 || ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT) {
  		if (press || ev->gesture == GESTURE_LONG || ev->action == ACT_ENC_STEP)
-@@ -1394,6 +1398,10 @@ bool ui_home_key(const input_event_t *ev)
+@@ -1463,6 +1467,10 @@ bool ui_home_key(const input_event_t *ev)
  	case ACT_CONTEXT:
  		if (ui_st.entry)
  			entry_commit();		// # tunes the typed frequency, like OK
@@ -87,9 +87,9 @@ index 8c97e57..2da58e1 100644
 +#endif
  		else if (ui_st.scanning)
  			ui_push(SCR_SCAN, 0);	// skip / stay / always skip (task-flows.md 11)
- 		else if (!CONFIG_PKT)
+ #if CONFIG_YSF
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 3810327..4046317 100644
+index 7aca4f5..948883a 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -102,8 +102,8 @@ static const uint8_t rows[] = {
@@ -118,10 +118,10 @@ index 3810327..4046317 100644
  {
  	const radio_view_t *v = ui_view();
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index be7373e..c273a34 100644
+index 2f3db3e..4324cd2 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -6785,14 +6785,15 @@ void ui_crash_tick(uint32_t now_ms)
+@@ -6983,14 +6983,15 @@ void ui_crash_tick(uint32_t now_ms)
  // the main menu instead (the hub): Satellite takes 8, 9 is free, Zones received stays on 0; without them the list is as
  // it was
  #if CONFIG_PKT
@@ -134,34 +134,34 @@ index be7373e..c273a34 100644
 +// out of the settings page), then what this build has: USB network, Diagnostics, Satellite, Hotspot, Single-freq
 +// repeater, Zones received 0. Roaming and APRS (the hub's) never show
 +enum { T_SCAN, T_POSITION, T_BEACON, T_HEARD, T_PKT_MON, T_USB_NET, T_DIAG, T_SATELLITE, T_HOTSPOT, T_SFR, T_ZONE_OFFER, T_ROAM,
-        T_APRS, T_COUNT, T_PACKET = T_COUNT };
+        T_APRS, T_ROOMS, T_COUNT, T_PACKET = T_COUNT };
  #else
- enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_BEACON,
--       T_PKT_MON, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON: the packet build's only
-+       T_PKT_MON, T_HEARD, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON, T_HEARD: the packet build's only
+ enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
+-       T_BEACON, T_PKT_MON, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON: the packet build's only
++       T_BEACON, T_PKT_MON, T_HEARD, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON, T_HEARD: the packet build's only
  #endif
  
  // A tool this build doesn't have is left out of the list
-@@ -6804,6 +6805,8 @@ static bool tool_shown(uint16_t i)
+@@ -7002,6 +7003,8 @@ static bool tool_shown(uint16_t i)
  #endif
  	if (i == T_BEACON || i == T_PKT_MON)
  		return CONFIG_PKT;
 +	if (i == T_HEARD)
 +		return CONFIG_PKT && CONFIG_APRS_RX;
  	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
+ 	       (i != T_ROOMS || CONFIG_YSF) &&
  	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR) && i != T_APRS &&
- 				i != T_ROAM));	// DMR roaming: no DMR calls in DM32-packet
-@@ -6855,6 +6858,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
+@@ -7054,6 +7057,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
  		[T_ROAM] = TRN(TITLE_ROAMING, "Roaming"), [T_DIAG] = TRN(TITLE_DIAGNOSTICS, "Diagnostics"),
  		[T_APRS] = TRX(WORD_APRS, "APRS"), [T_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
  		[T_BEACON] = TRN(TOOLS_ROW_SEND_APRS_BEACON, "Send APRS Beacon"),
 +		[T_HEARD] = TRN(TOOLS_ROW_APRS_HEARD, "APRS Heard"),
  		[T_PKT_MON] = TRN(TOOLS_ROW_PACKET_MONITOR, "Packet Monitor"),
- 		[T_ZONE_OFFER] = TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
+ 		[T_ZONE_OFFER] = TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"), [T_ROOMS] = TRN(WX_TITLE, "Rooms"),
  	};
-@@ -6911,6 +6915,9 @@ static void tools_item(uint16_t row, ui_item_t *it)
- 		if (!CONFIG_APRS)
- 			it->flags |= UI_ITEM_DIM;
+@@ -7125,6 +7129,9 @@ static void tools_item(uint16_t row, ui_item_t *it)
+ 		if (ui_view()->ch.mode != RADIO_MODE_YSF)
+ 			it->flags |= UI_ITEM_DIM;	// a YSF channel's: OK says so
  		break;
 +	case T_HEARD:
 +		sb_u32(&b, ui_svc_aprs_station_count(), 1);	// how many are in the list
@@ -169,7 +169,7 @@ index be7373e..c273a34 100644
  #if CONFIG_ZONE_SHARE
  	case T_ZONE_OFFER: {
  		ui_zone_offer_t o;
-@@ -6949,6 +6956,7 @@ static void tools_select(uint16_t row, bool hold)
+@@ -7163,6 +7170,7 @@ static void tools_select(uint16_t row, bool hold)
  	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
  #if CONFIG_PKT
  	case T_BEACON: ui_aprs_send_position(); break;
@@ -178,10 +178,10 @@ index be7373e..c273a34 100644
  #endif
  	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
 diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
-index 59352bf..b3e9cce 100644
+index afb83bc..4dd38c3 100644
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
-@@ -166,6 +166,7 @@ bool ui_aprs_refuse(void);
+@@ -180,6 +180,7 @@ bool ui_aprs_refuse(void);
  // APRS mode's Home in place of the channel's, and why a change is refused (the hold's reason; ui_aprs.c)
  void ui_aprs_mode_draw(void);
  const char *ui_aprs_hold_why(void);
@@ -190,10 +190,10 @@ index 59352bf..b3e9cce 100644
  const char *ui_aprs_listen_warning(void);
  // Send the position now, with the toast that says it went or why not (the APRS page's former row; with the packet
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 9fbabf4..b8aa42e 100644
+index 3ed4010..c34df69 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -846,21 +846,27 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
+@@ -1037,21 +1037,27 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
  MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail expect:shows=Packet_Terminal \
  	expect:shows=APRS_Messages expect:shows=APRS_Chat 2 expect:screen=packet-mail back 3 expect:screen=packet-terminal \
  	back 4 expect:screen=messages back 5 expect:screen=chat back \

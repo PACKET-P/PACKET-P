@@ -1,8 +1,8 @@
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 0b5f8c2..ee9ac89 100644
+index d31ba0d..228bb2c 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -2092,7 +2092,7 @@ static void test_serial_terminal_mode(void)
+@@ -2171,7 +2171,7 @@ static void test_serial_terminal_mode(void)
  	CHECK(c.pkt_term && !c.kiss && (SETTINGS_FIELD(pkt_flags) & SETTINGS_PKT_TERM) != 0);
  	CHECK(aprs_host_claims('d') && aprs_host_claims('\r') && !aprs_host_claims('~') && !aprs_host_claims(0xC0));
  	aprs_host_feed((const uint8_t *)"\r", 1, now);
@@ -11,7 +11,7 @@ index 0b5f8c2..ee9ac89 100644
  	aprs_host_feed((const uint8_t *)"DISP\r", 5, now);
  	CHECK(port_out_has("From Settings > Packet"));
  	aprs_get_cfg(&c);
-@@ -2104,7 +2104,7 @@ static void test_serial_terminal_mode(void)
+@@ -2183,7 +2183,7 @@ static void test_serial_terminal_mode(void)
  	now += 11u * 60000u;			// past the 10 minutes a Ctrl-C terminal is left open
  	(void)port_out_has("");
  	aprs_host_feed((const uint8_t *)"\r", 1, now);
@@ -20,7 +20,7 @@ index 0b5f8c2..ee9ac89 100644
  	// Both set, KISS wins
  	aprs_get_cfg(&c);
  	c.kiss = true;
-@@ -2141,7 +2141,7 @@ static void test_serial_terminal_mode(void)
+@@ -2220,7 +2220,7 @@ static void test_serial_terminal_mode(void)
  	aprs_host_feed((const uint8_t *)"QUIT\r", 5, now);	// closes; the next line opens it again
  	(void)port_out_has("");
  	aprs_host_feed((const uint8_t *)"\r", 1, now);

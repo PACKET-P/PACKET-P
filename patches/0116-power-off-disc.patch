@@ -1,8 +1,8 @@
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 118b9e6..3549f1d 100644
+index 8cf5ba0..c47a632 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -17,6 +17,7 @@
+@@ -18,6 +18,7 @@
  #include "pkt/pkt_gfsk.h"
  #include "pkt/pkt_g3ruh.h"
  #include "pkt/pkt_mode.h"
@@ -10,7 +10,7 @@ index 118b9e6..3549f1d 100644
  #include "hal_baseband.h"
  #endif
  #include "hal_dtmf.h"
-@@ -3548,6 +3549,8 @@ static void data_init(radio_sm_t *sm)
+@@ -3729,6 +3730,8 @@ static void data_init(radio_sm_t *sm)
  #endif
  }
  
@@ -19,7 +19,7 @@ index 118b9e6..3549f1d 100644
  static void data_tick(radio_sm_t *sm, uint32_t now_ms)
  {
  	const channel_t *ch = &sm->view.ch;
-@@ -3605,8 +3608,9 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
+@@ -3786,8 +3789,9 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
  	zone_share_tick(now_ms);
  #endif
  	data_save_settings(now_ms);
@@ -31,7 +31,7 @@ index 118b9e6..3549f1d 100644
  	}
  #if CONFIG_DMR_IP_GATEWAY
  	// the setting in force (data_save_settings above follows it); on a system with an IP gateway, that gateway
-@@ -10237,12 +10241,25 @@ static void hs_power_request(radio_sm_t *sm, const radio_req_t *req)
+@@ -10821,12 +10825,25 @@ static void hs_power_request(radio_sm_t *sm, const radio_req_t *req)
  }
  #endif
  
@@ -57,7 +57,7 @@ index 118b9e6..3549f1d 100644
  #if CONFIG_DMR_DATA_CORE
  		dmrDataServicePowerOffCanceled();
  #endif
-@@ -10260,7 +10277,18 @@ static void power_off_request(radio_sm_t *sm, const radio_req_t *req, uint32_t n
+@@ -10844,7 +10861,18 @@ static void power_off_request(radio_sm_t *sm, const radio_req_t *req, uint32_t n
  	(void)now_ms;
  #endif
  	sm->power_off_req = true;
@@ -77,7 +77,7 @@ index 118b9e6..3549f1d 100644
  }
  
  static void reload_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
-@@ -10978,6 +11006,16 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+@@ -11698,6 +11726,16 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
  #endif
  #if CONFIG_APRS
  	aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
@@ -95,10 +95,10 @@ index 118b9e6..3549f1d 100644
  	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
  	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
 diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
-index 516b4a9..604a50d 100644
+index 08b8862..348e221 100644
 --- a/core/radio/radio_sm.h
 +++ b/core/radio/radio_sm.h
-@@ -473,7 +473,11 @@ typedef struct {
+@@ -504,7 +504,11 @@ typedef struct {
  	uint8_t detour_why;		// the return asked: RADIO_DETOUR_WHY_*
  #endif
  	bool power_off_req;		// RREQ_POWER_OFF seen
@@ -112,10 +112,10 @@ index 516b4a9..604a50d 100644
  	uint8_t dmr_wake_admits;	// the stack's wake_admits at the last tick (the permit tone for a short press)
  	uint8_t dmr_permit_seq;		// the stack's permit_seq at the last tick (the permit tone before keying)
 diff --git a/docs/spec/gotchas.md b/docs/spec/gotchas.md
-index 5b677d1..cf6d8d4 100644
+index 1ee7384..b102028 100644
 --- a/docs/spec/gotchas.md
 +++ b/docs/spec/gotchas.md
-@@ -520,6 +520,10 @@ refresh time in 30-minute units; 0 means no refresh expected; no octet means the
+@@ -566,6 +566,10 @@ refresh time in 30-minute units; 0 means no refresh expected; no octet means the
  **7.4 Power-off deregistration needs time on air.** Hold the power-off screen up to 3 s until the deregistration is on
  air (listen before talk can hold it); a supply cut can't do it. Tests: `testArsPowerOff`
  (dmrDataServiceTest), `test_power_off_ars` (radioCoreTest).
@@ -127,10 +127,10 @@ index 5b677d1..cf6d8d4 100644
  **7.5 Settings without a reset.** Old builds reused spare settings bits and struct tail padding (with a static size
  assertion) to add fields without wiping user settings; where the layout couldn't absorb them the settings magic was
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index c109481..539e803 100644
+index 7377c1c..d99e06a 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -2013,6 +2013,56 @@ static void test_packet_stations(void)
+@@ -2092,6 +2092,56 @@ static void test_packet_stations(void)
  	CHECK(aprs_pkt_stations(s, 13, now) == 1);
  }
  
@@ -187,7 +187,7 @@ index c109481..539e803 100644
  // The stations APRS messages went to (aprs_msg_recent, DM32-packet): newest first, each once, the oldest dropped past
  // APRS_MSG_RECENT, saved with the settings and back after a restart
  // USB serial on Terminal (the Packet menu): the serial port's own TNC2-like terminal. What is typed opens it with no
-@@ -4384,6 +4434,9 @@ int main(void)
+@@ -4510,6 +4560,9 @@ int main(void)
  	test_packet_qpsk_diag();
  #endif
  	test_packet_stations();

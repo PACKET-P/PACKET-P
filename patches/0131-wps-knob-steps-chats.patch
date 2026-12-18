@@ -16,10 +16,10 @@ index aeba448..c584183 100644
  		  ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
  	if (dir != 0 && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT || ev->action == ACT_ENC_STEP)) {
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index e3d226b..c44fafd 100644
+index 5cfe159..890afb0 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -883,6 +883,11 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \
+@@ -1074,6 +1074,11 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \
  WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=Frames_from_M7DEF \
  	expect:shows=on_air_tonight ctx expect:screen=wps-chat expect:shows=on_air_tonight \
  	pkt:wpslate expect:shows=Earlier_message_from_M7DEF expect:shows=Hi_Matt back expect:screen=wps
@@ -31,7 +31,7 @@ index e3d226b..c44fafd 100644
  run: run-packet-ui
  # Each at the DM-32's 240x320 and the RT3S's 160x128 (DM32-packet docs/RT3S-PORT-PLAN.md); Frames at 240x320 only
  # until its screens are fitted to the small panel (the RT3S builds without it)
-@@ -896,6 +901,7 @@ run-packet-ui: uiSimPkt
+@@ -1087,6 +1092,7 @@ run-packet-ui: uiSimPkt
  	done
  	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
  	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"

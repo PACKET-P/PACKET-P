@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index d20f80b..2aea1ee 100644
+index 034565d..860d31e 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -226,6 +226,12 @@ static void __attribute__((noinline)) load_cfg(void)
@@ -16,7 +16,7 @@ index d20f80b..2aea1ee 100644
  }
  
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index af863f2..30b12ff 100644
+index 3eac453..c9c4f45 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -165,6 +165,16 @@ bool aprs_pkt_mode_override(uint8_t mode);
@@ -37,10 +37,10 @@ index af863f2..30b12ff 100644
  void aprs_pkt_dec_note(uint32_t syncs, uint32_t bad_headers, uint32_t frames, uint32_t bad_frames, uint32_t fixed);
  // The open C4FSK session's receive counters (hal_air_t.rx_counts), for the debug view pkt.ses_*
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 51fb7fc..1f1eebd 100644
+index bca4773..22a7d55 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -776,6 +776,93 @@ static void l2_deliver(const uint8_t *d, size_t n, void *ctx)
+@@ -786,6 +786,93 @@ static void l2_deliver(const uint8_t *d, size_t n, void *ctx)
  	aprs_changed();
  }
  
@@ -134,7 +134,7 @@ index 51fb7fc..1f1eebd 100644
  static void l2_event(ax25_event_t ev, void *ctx)
  {
  	(void)ctx;
-@@ -783,6 +870,9 @@ static void l2_event(ax25_event_t ev, void *ctx)
+@@ -793,6 +880,9 @@ static void l2_event(ax25_event_t ev, void *ctx)
  					    "RESET by" };
  	char peer[10];
  	ax25l_addr_text(&aprs_s.l2.peer, peer);
@@ -144,7 +144,7 @@ index 51fb7fc..1f1eebd 100644
  	l2_put((const uint8_t *)"\r*** ", 5);
  	l2_put((const uint8_t *)what[ev], strlen(what[ev]));
  	l2_put((const uint8_t *)" ", 1);
-@@ -1169,7 +1259,20 @@ void aprs_ax25_poll(uint32_t now_ms)
+@@ -1179,7 +1269,20 @@ void aprs_ax25_poll(uint32_t now_ms)
  {
  	LOCK();
  	bool writing = aprs_s.cp_writing;
@@ -165,7 +165,7 @@ index 51fb7fc..1f1eebd 100644
  	if (writing) {
  		return;		// the serial it moves is looked at once the job is done
  	}
-@@ -1468,6 +1571,9 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+@@ -1506,6 +1609,9 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
  	if (ok || ax25_decode_any(frame, n, &f)) {	// the monitor log: every frame heard (MON ON shows it)
  		LOCK();
  		mon_frame(&f);
@@ -176,10 +176,10 @@ index 51fb7fc..1f1eebd 100644
  	}
  	if (!ok && ax25_decode_any(frame, n, &f)) {
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index 56e7977..35f2a5b 100644
+index 2637b61..69ea135 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
-@@ -108,6 +108,14 @@ typedef struct {
+@@ -109,6 +109,14 @@ typedef struct {
  	bool mon_on;
  	uint8_t mon_ring[1024];
  	uint32_t mon_total, mon_rd;
@@ -195,7 +195,7 @@ index 56e7977..35f2a5b 100644
  	uint32_t host_refill_ms;
  	uint32_t ident_ms;
 diff --git a/core/settings/settings.c b/core/settings/settings.c
-index cf3fcc7..67f4a1e 100644
+index dcaa330..96155a9 100644
 --- a/core/settings/settings.c
 +++ b/core/settings/settings.c
 @@ -29,7 +29,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
@@ -208,10 +208,10 @@ index cf3fcc7..67f4a1e 100644
  static settings_t live;			// under the quick lock
  static settings_t saved;		// what the newest record holds (or the defaults)
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index 0f1665b..f33117b 100644
+index aaced43..f6e894d 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -277,6 +277,11 @@ typedef struct {
+@@ -278,6 +278,11 @@ typedef struct {
  	uint8_t pkt_retry;		// RETRY (N2), 1-20, 0 = 10
  	uint8_t pkt_maxframe;		// MAXFRAME (k), 1-7, 0 = 4
  	uint8_t pkt_paclen;		// PACLEN, 1-128, 0 = 128
@@ -224,10 +224,10 @@ index 0f1665b..f33117b 100644
  
  // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 74b5085..5f75656 100644
+index 893cc51..de6db4c 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -4717,6 +4717,21 @@ msgctxt "PACKET_TERM_EMPTY"
+@@ -4786,6 +4786,21 @@ msgctxt "PACKET_TERM_EMPTY"
  msgid "OK connects to a station on this PACKET channel"
  msgstr "OK conecta con una estación en este canal PACKET"
  
@@ -250,10 +250,10 @@ index 74b5085..5f75656 100644
  msgctxt "PACKET_MON_EMPTY"
  msgid "Nothing heard yet"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 8af623a..991cbf3 100644
+index 94cc16d..3264d9d 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -4717,6 +4717,21 @@ msgctxt "PACKET_TERM_EMPTY"
+@@ -4786,6 +4786,21 @@ msgctxt "PACKET_TERM_EMPTY"
  msgid "OK connects to a station on this PACKET channel"
  msgstr "OK se connecte à une station sur ce canal PACKET"
  
@@ -276,10 +276,10 @@ index 8af623a..991cbf3 100644
  msgctxt "PACKET_MON_EMPTY"
  msgid "Nothing heard yet"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 20da21b..78951cb 100644
+index 0824596..6ba4024 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -4717,6 +4717,21 @@ msgctxt "PACKET_TERM_EMPTY"
+@@ -4786,6 +4786,21 @@ msgctxt "PACKET_TERM_EMPTY"
  msgid "OK connects to a station on this PACKET channel"
  msgstr "OK si connette a una stazione su questo canale PACKET"
  
@@ -302,10 +302,10 @@ index 20da21b..78951cb 100644
  msgctxt "PACKET_MON_EMPTY"
  msgid "Nothing heard yet"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 4f6fa3a..5e1e814 100644
+index fde2155..6d5ff9c 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -4719,6 +4719,21 @@ msgctxt "PACKET_TERM_EMPTY"
+@@ -4788,6 +4788,21 @@ msgctxt "PACKET_TERM_EMPTY"
  msgid "OK connects to a station on this PACKET channel"
  msgstr "按 OK 连接此 PACKET 信道上的电台"
  
@@ -328,7 +328,7 @@ index 4f6fa3a..5e1e814 100644
  msgctxt "PACKET_MON_EMPTY"
  msgid "Nothing heard yet"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 9765dd7..8ba40f4 100644
+index 95fa4e5..5f4c3a2 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -44,6 +44,7 @@ WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg)
@@ -340,7 +340,7 @@ index 9765dd7..8ba40f4 100644
  WEAK bool ui_svc_pkt_send_raw(const char *line) { (void)line; return false; }
  WEAK void ui_svc_pkt_disconnect(void) {}
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 9aff278..3234227 100644
+index 84d117c..bcd14d0 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
 @@ -63,7 +63,7 @@ extern const ui_scr_def_t ui_find_screen;
@@ -352,7 +352,7 @@ index 9aff278..3234227 100644
  #endif
  #if CONFIG_POSITION
  extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
-@@ -8357,6 +8357,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+@@ -8615,6 +8615,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
  	[SCR_PKT_MAIL] = &ui_pkt_mail_screen,
  	[SCR_PKT_MAIL_READ] = &ui_pkt_mail_read_screen,
  	[SCR_PKT_LINK] = &ui_pkt_link_screen,
@@ -361,10 +361,10 @@ index 9aff278..3234227 100644
  	[SCR_APRS_STATION] = &ui_aprs_station_screen,
  	[SCR_ABOUT] = &about_screen,
 diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
-index 2a6f86d..74ba377 100644
+index bee4243..6096b29 100644
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
-@@ -51,6 +51,7 @@ typedef enum {
+@@ -52,6 +52,7 @@ typedef enum {
  	SCR_PKT_TERM, SCR_PKT_MON,	// its Terminal (the radio's own AX.25 link) and Monitor (frames heard)
  	SCR_PKT_MAIL, SCR_PKT_MAIL_READ,	// its Mail: a BBS's messages for us, one message (arg: its number)
  	SCR_PKT_LINK,			// its Link settings: FRACK, RETRY, MAXFRAME, PACLEN
@@ -529,7 +529,7 @@ index 8c4bae7..d3e078a 100644
  bool ui_svc_pkt_send_raw(const char *line);	// the same, not shown in the log (the mail client's commands)
  void ui_svc_pkt_disconnect(void);
 diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
-index 0761b4b..d821f86 100644
+index b45fb29..25cad3f 100644
 --- a/docs/spec/settings-store.md
 +++ b/docs/spec/settings-store.md
 @@ -76,7 +76,7 @@ so with two pages a sector is erased once every 64 saves.
@@ -542,7 +542,7 @@ index 0761b4b..d821f86 100644
  
  | Rule | Why |
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index d1b49cc..c9298d6 100644
+index d0f3e29..028259e 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -23,6 +23,9 @@
@@ -555,7 +555,7 @@ index d1b49cc..c9298d6 100644
  
  static int failures;
  static int checks;
-@@ -1299,6 +1302,60 @@ static void test_packet_carrier_led(void)
+@@ -1378,6 +1381,60 @@ static void test_packet_carrier_led(void)
  	run(200);
  	CHECK(!hw.green);
  }
@@ -616,7 +616,7 @@ index d1b49cc..c9298d6 100644
  #endif
  
  // The output ring holds plain frames: the serial port gets them KISS-escaped a byte at a time, net.c whole; a frame
-@@ -2487,6 +2544,7 @@ int main(void)
+@@ -2613,6 +2670,7 @@ int main(void)
  	// The packet build (aprsRadioTestPkt): its own tests only. The APRS ones above assume no packet session, and a
  	// KISS frame from the host opens one, which holds beacons and the digipeater
  	test_packet_carrier_led();
@@ -625,10 +625,10 @@ index d1b49cc..c9298d6 100644
  	return failures != 0;
  #endif
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
-index d6f66fb..03ebdc8 100644
+index 5d93d61..e37d0df 100644
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
+@@ -7202,7 +7202,7 @@ static void test_factory_reset(void)
  	CHECK(settings_flush());
  	n_ev = 0;
  	CHECK(ui_svc_factory_reset());
@@ -638,10 +638,10 @@ index d6f66fb..03ebdc8 100644
  	sim_flash_power_on();
  	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
 diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
-index 0499ece..bbe38cf 100644
+index f5c5175..2a31b98 100644
 --- a/tests/host/settingsTest.c
 +++ b/tests/host/settingsTest.c
-@@ -977,8 +977,10 @@ static void test_settings_layout(void)
+@@ -1051,8 +1051,10 @@ static void test_settings_layout(void)
  		{ offsetof(settings_t, pkt_retry), 433 },
  		{ offsetof(settings_t, pkt_maxframe), 434 },
  		{ offsetof(settings_t, pkt_paclen), 435 },
@@ -654,10 +654,10 @@ index 0499ece..bbe38cf 100644
  		if (offs[i].got != offs[i].want) {
  			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 5aa68d9..203add8 100644
+index f878ad0..9644083 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -576,6 +576,17 @@ static void pkt_sim_put(bool mon, const char *s)
+@@ -587,6 +587,17 @@ static void pkt_sim_put(bool mon, const char *s)
  		*n += (uint32_t)k;
  	}
  }
@@ -675,7 +675,7 @@ index 5aa68d9..203add8 100644
  bool ui_svc_pkt_view(aprs_l2_view_t *v)
  {
  	memset(v, 0, sizeof *v);
-@@ -2965,6 +2976,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
+@@ -3098,6 +3109,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
  	aprs_sim_reset();
  #if CONFIG_PKT
  	memset(&pkt_sim, 0, sizeof pkt_sim);
@@ -683,7 +683,7 @@ index 5aa68d9..203add8 100644
  #endif
  #if CONFIG_DMR_TRUNK
  	t3_tagged = false;
-@@ -3938,13 +3950,16 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4190,13 +4202,16 @@ static bool run_token(char *t, char *err, size_t len)
  	}
  #if CONFIG_PKT
  	if (strcmp(t, "pkt") == 0 && arg != NULL) {	// pkt:term (a session with a node), pkt:mon (frames heard),

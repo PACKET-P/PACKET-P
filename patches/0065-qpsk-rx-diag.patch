@@ -1,8 +1,8 @@
 diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
-index 635f153..aea31fd 100644
+index 98b51d7..944b42d 100644
 --- a/boards/dm32/radio_dm32.c
 +++ b/boards/dm32/radio_dm32.c
-@@ -381,12 +381,34 @@ static void dmr_disarm(void)
+@@ -457,6 +457,25 @@ static void dmr_disarm(void)
  static bool afsk_tx_route(bool on);
  static void aprs_listen_route(bool on);
  
@@ -28,8 +28,9 @@ index 635f153..aea31fd 100644
  // PCM amplitude per AFSK level step: 50 (nominal) = 450, about 3.2 kHz peak. The tones go out with the microphone on
  // the DMR path (afsk_tx_route), where they come out much hotter than with it on the FM path, with mark about 4 dB
  // under space. Bench, 25 kHz: 435 gave 3.1 kHz peak, 725 4.7 kHz; 1450 and up are limited near 5.2 kHz
+@@ -466,6 +485,9 @@ static void aprs_listen_route(bool on);
  static const hrc_afsk_board_t afsk_board = {
- 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = 9,
+ 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = BOARD_AFSK_AMP_PER_LEVEL,
  	.c4_shift = 16, .c4_hz_x10 = 287,	// as the air interface's (air_softtx.c)
 +#if CONFIG_PKT_DIAG
 +	.rx_regs = afsk_rx_regs,
@@ -38,10 +39,10 @@ index 635f153..aea31fd 100644
  #endif
  
 diff --git a/config/features.mk b/config/features.mk
-index 9b4a7c5..16cfa96 100644
+index e79eb61..a1ad92d 100644
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -351,6 +351,11 @@ CONFIG_AIR_RAW ?= n
+@@ -350,6 +350,11 @@ endif
  # DM32-packet bench: debug link commands for the transmit waveform experiments (DL_CHIP_SOC_WAVE, DL_CHIP_SOFT_C4,
  # the modulator registers in the register window) and the software modulator's extra figures. Off in images. Needs PKT
  CONFIG_PKT_BENCH ?= n
@@ -53,25 +54,25 @@ index 9b4a7c5..16cfa96 100644
  # DM32-packet: 4800GI (GFSK 4800) sent by the software modulator keyed in FM, as 9600CI is, instead of the chip's
  # physical layer (outer two levels through its DMR pulse). Off: not built, 4800GI stays on the chip. Needs PKT
  CONFIG_PKT_GFSK_SOFT ?= n
-@@ -373,7 +378,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+@@ -376,7 +381,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
  
- FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
- 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
--	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_GFSK_SOFT PKT_RX_WIDE MBE2400
-+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE MBE2400
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT PKT_BENCH PKT_GFSK_SOFT PKT_RX_WIDE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
++	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
  
  # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
  # first). Empty when it names none, which counts as a narrow panel
-@@ -445,6 +450,7 @@ $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,DMR),,x)),$(error CONF
- $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,DEBUGLINK),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_DEBUGLINK=y))
- $(if $(and $(call feature_on,APRS_CHAT),$(if $(call feature_on,APRS_RX),,x)),$(error CONFIG_APRS_CHAT=y needs CONFIG_APRS_RX=y))
+@@ -474,6 +479,7 @@ $(if $(and $(call feature_on,APRS_CHAT),$(if $(call feature_on,APRS_RX),,x)),$(e
+ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_P25=y, CONFIG_NXDN=y or CONFIG_YSF=y (an air-framed mode)))
+ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,SUBTONE),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_SUBTONE=y (the standard tone and code lists, core/radio/tones.c)))
  $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
 +$(if $(and $(call feature_on,PKT_DIAG),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_DIAG=y needs CONFIG_PKT=y))
  $(if $(and $(call feature_on,PKT_GFSK_SOFT),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_GFSK_SOFT=y needs CONFIG_PKT=y))
  ifneq ($(call feature_on,DEBUGLINK),)
    ifeq ($(call feature_on,HOSTLINK),)
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 9051470..4605fa8 100644
+index 60a8304..2ca0d65 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -382,6 +382,40 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms);
@@ -116,7 +117,7 @@ index 9051470..4605fa8 100644
  // A decoded AX.25 frame (without the FCS): from the demodulator, or the tests
  void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 195724c..e812fd3 100644
+index 24019db..dc5b760 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
 @@ -22,6 +22,7 @@
@@ -127,7 +128,7 @@ index 195724c..e812fd3 100644
  #endif
  
  #define TAIL_FLAGS	3
-@@ -1837,6 +1838,154 @@ static union {
+@@ -1875,6 +1876,154 @@ static union {
  } pkt_rx;
  #endif
  static uint8_t rx_modem = APRS_MODEM_AFSK;
@@ -282,7 +283,7 @@ index 195724c..e812fd3 100644
  #if CONFIG_PKT
  // C4FSK and GFSK: heard on the baseband path (radio_sm.c: an air session or the receive tap), not this one
  #define APRS_MODEM_AIR(m)	(pkt_mode_info(m) != NULL && pkt_mode_info(m)->path == PKT_PATH_BASEBAND)
-@@ -1897,16 +2046,24 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
+@@ -1935,16 +2084,24 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
  	if (tap_on) {
  		tap_put(s, n);
  	}
@@ -309,7 +310,7 @@ index 195724c..e812fd3 100644
  		return;
  	}
  #endif
-@@ -1917,6 +2074,13 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
+@@ -1955,6 +2112,13 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
  static void rx_modem_init(uint8_t m)
  {
  	rx_modem = m;
@@ -323,7 +324,7 @@ index 195724c..e812fd3 100644
  #if CONFIG_PKT
  	if (m == PKT_MODE_QPSK3600) {
  		pkt_qpsk_rx_init(&pkt_rx.q, demod_frame, NULL);
-@@ -2014,6 +2178,9 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
+@@ -2060,6 +2224,9 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
  	if (!want) {
  		aprs_s.rx_retry_wait = false;	// a refusal's wait is for the try it followed, not a later one
  	}
@@ -333,7 +334,7 @@ index 195724c..e812fd3 100644
  	if (aprs_s.rx_running && own) {
  		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
  		uint16_t k;
-@@ -2241,6 +2408,9 @@ static bool take_pkt(aprs_rf_job_t *job, const route_t *rt)
+@@ -2290,6 +2457,9 @@ static bool take_pkt(aprs_rf_job_t *job, const route_t *rt)
  	} else {
  		pkt_qpsk_tx_start(&pcm_tx, aprs_s.tones, units, 0);
  		job->pcm = true;
@@ -344,10 +345,10 @@ index 195724c..e812fd3 100644
  	aprs_s.v.rf_active = true;
  	aprs_changed();
 diff --git a/core/config.h b/core/config.h
-index c727e84..e128980 100644
+index d80b40e..748234e 100644
 --- a/core/config.h
 +++ b/core/config.h
-@@ -350,6 +350,11 @@
+@@ -364,6 +364,11 @@
  #ifndef CONFIG_PKT_BENCH
  #define CONFIG_PKT_BENCH		0
  #endif
@@ -359,9 +360,9 @@ index c727e84..e128980 100644
  // DM32-packet: 4800GI by the software modulator keyed in FM (as 9600CI), not the chip's physical layer; off by default
  #ifndef CONFIG_PKT_GFSK_SOFT
  #define CONFIG_PKT_GFSK_SOFT		0
-@@ -547,6 +552,9 @@
+@@ -586,6 +591,9 @@
  #if CONFIG_AIR_RAW && !CONFIG_AIR
- #error "CONFIG_AIR_RAW needs CONFIG_P25 or CONFIG_NXDN (an air-framed mode)"
+ #error "CONFIG_AIR_RAW needs CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (an air-framed mode)"
  #endif
 +#if CONFIG_PKT_DIAG && !CONFIG_PKT
 +#error "CONFIG_PKT_DIAG needs CONFIG_PKT"
@@ -370,18 +371,20 @@ index c727e84..e128980 100644
  #error "CONFIG_AIR_RAW needs CONFIG_DEBUGLINK"
  #endif
 diff --git a/core/debuglink/debuglink.h b/core/debuglink/debuglink.h
-index d401e0d..40b1550 100644
+index f00e881..551d51b 100644
 --- a/core/debuglink/debuglink.h
 +++ b/core/debuglink/debuglink.h
-@@ -60,6 +60,7 @@ enum {
- 	DL_VIEW_NXDN,		// NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c)
- 	DL_VIEW_POWER,		// the power levels' drives and the DMR PA key-up (were in DL_VIEW_CORE until view version 6)
- 	DL_VIEW_PKT,		// DM32-packet: the PACKET channel, the radio's own link, the receivers' counters (pkt.*)
-+	DL_VIEW_PKT_DIAG,	// DM32-packet: the receive capture and QPSK's per-sync records (cap.*, qd.*; CONFIG_PKT_DIAG)
- 	// New sections go above: dmrip, only in builds with the switch, stays last so no other section's number moves
- #if CONFIG_DEBUGLINK_DMRIP
- 	DL_VIEW_DMRIP,		// the debug link over the air: its counters and the detour (debuglink_dmrip.c)
-@@ -161,7 +162,7 @@ void debuglink_view_dmr_ext(dl_text_t *t);
+@@ -69,7 +69,8 @@ void debuglink_start(void);
+ 	X(YSF, 42, "ysf")		/* YSF on the channel: the call, our callsign and radio ID, DG-IDs, engine counters (debuglink_view_ysf.c) */ \
+ 	X(YSF_RX, 43, "ysf_rx")	/* ... its voice paths (VW) and the soft modem's receive options (the same file) */ \
+ 	X(YSF_ROOMS, 44, "ysf_rooms")	/* ... its rooms: what was asked, the node's reply (the same file) */ \
+-	X(PKT, 45, "pkt")		/* DM32-packet: the PACKET channel, the radio's own link, the receivers' counters (pkt.*) */
++	X(PKT, 45, "pkt")		/* DM32-packet: the PACKET channel, the radio's own link, the receivers' counters (pkt.*) */ \
++	X(PKT_DIAG, 46, "pkt_diag")	/* DM32-packet: the receive capture and QPSK's per-sync records (cap.*, qd.*; CONFIG_PKT_DIAG) */
+ 
+ typedef enum {
+ #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
+@@ -186,7 +187,7 @@ void debuglink_view_dmr_ext(dl_text_t *t);
  // The roam section (debuglink_view_roam.c); built without CONFIG_DMR_ROAMING it says "roam.built=0"
  void debuglink_view_roam(const radio_view_t *v, dl_text_t *t);
  // APRS (debuglink_aprs.c): the aprs section and the APRS command; without CONFIG_APRS "aprs.built=0" / unavailable
@@ -391,7 +394,7 @@ index d401e0d..40b1550 100644
  // The position service (debuglink_position.c): the pos keys of the aprs sections, and its part of the APRS command
  // (the position settings' fields, NMEA as from the host). True: the request was its own, *st the answer
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index 623ae7a..10ea3bf 100644
+index 6c9acbe..54fa7a6 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
 @@ -68,6 +68,41 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
@@ -436,7 +439,7 @@ index 623ae7a..10ea3bf 100644
  	if (part == 2) {
  		// DM32-packet: its own section (the aprs one is full)
  	{
-@@ -299,6 +334,10 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+@@ -304,6 +339,10 @@ static uint8_t set_field(uint8_t field, uint32_t val)
  		}
  		c.pkt_busy_carrier = val != 0;
  		break;
@@ -447,7 +450,7 @@ index 623ae7a..10ea3bf 100644
  #endif
  	case DL_APRS_F_POWER:
  		if (val > board.power_count) {
-@@ -442,13 +481,34 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+@@ -447,13 +486,34 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
  		out[2] = (uint8_t)(k >> 8);
  		return 3u + k;
  	}
@@ -486,10 +489,10 @@ index 623ae7a..10ea3bf 100644
  		if (n != 4) {
  			st = DL_ST_BAD_ARG;
 diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
-index b2b13b2..4dc5703 100644
+index ee0ac94..f14a2e2 100644
 --- a/core/debuglink/debuglink_proto.h
 +++ b/core/debuglink/debuglink_proto.h
-@@ -235,7 +235,9 @@ enum {
+@@ -267,7 +267,9 @@ enum {
  	DL_APRS_OP_L2_ACCEPT,		// u8: incoming links on / off (RAM only)
  	DL_APRS_OP_MON,			// u8: the frame monitor on / off (the serial terminal's MONITOR, RAM only)
  	DL_APRS_OP_MON_READ,		// -> n u16, n bytes of monitor lines
@@ -500,7 +503,7 @@ index b2b13b2..4dc5703 100644
  	DL_APRS_OP_CAP_READ,		// offset u32 -> frozen u8, n u16, n int16 LE samples (from the oldest)
  	// CONFIG_APRS_CHAT (aprs.md 14; view keys aprs.chat_*)
  	DL_APRS_OP_CHAT_SEND,		// text: a line to the group (-> REFUSED: no callsign or frequency, bad text, queue full)
-@@ -291,6 +293,9 @@ enum {
+@@ -324,6 +326,9 @@ enum {
  	DL_APRS_F_PKT_PACLEN,
  	DL_APRS_F_PKT_BUSY,		// the baseband modes' CSMA: 0 the decoder only, 1 the carrier too (saved)
  	DL_APRS_F_MODE,			// APRS mode 0 off, 1 Hold, 2 Scan (aprs.md 9.2, 9.3; 0 and 2 turn the digipeater off)
@@ -511,19 +514,10 @@ index b2b13b2..4dc5703 100644
  
  // DL_CMD_SNMP operations (first payload byte; docs/spec/debuglink.md 3.17)
 diff --git a/core/debuglink/debuglink_view.c b/core/debuglink/debuglink_view.c
-index 606712a..9abd03d 100644
+index 8a31bce..557e948 100644
 --- a/core/debuglink/debuglink_view.c
 +++ b/core/debuglink/debuglink_view.c
-@@ -608,7 +608,7 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
- 						  "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
- 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
- 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
--						  "t3_ra", "p25", "p25_trunk", "nxdn", "power", "pkt",
-+						  "t3_ra", "p25", "p25_trunk", "nxdn", "power", "pkt", "pkt_diag",
- #if CONFIG_DEBUGLINK_DMRIP
- 						  "dmrip",
- #endif
-@@ -768,6 +768,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
+@@ -848,6 +848,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
  			(unsigned)v->aprs_tail_max_us);
  #endif
  		break;
@@ -534,12 +528,12 @@ index 606712a..9abd03d 100644
  		debuglink_view_nxdn(v, t);
  		break;
 diff --git a/core/hostlink/build_info.c b/core/hostlink/build_info.c
-index 32a6483..4774688 100644
+index 50b65bd..42846c3 100644
 --- a/core/hostlink/build_info.c
 +++ b/core/hostlink/build_info.c
-@@ -176,6 +176,9 @@ static const char features[] =
- #if CONFIG_AIR_RAW
- 	"AIR_RAW,"
+@@ -174,6 +174,9 @@ static const char features[] =
+ #if CONFIG_BENCH_DIAG
+ 	"BENCH_DIAG,"
  #endif
 +#if CONFIG_PKT_DIAG
 +	"PKT_DIAG,"
@@ -548,15 +542,15 @@ index 32a6483..4774688 100644
  	"BCAST_FM,"
  #endif
 diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
-index 79d8af7..6b3d9e9 100644
+index 88701b3..1283652 100644
 --- a/docs/spec/debuglink.md
 +++ b/docs/spec/debuglink.md
-@@ -695,13 +695,16 @@ The state is in the `aprs` and `aprs_set` view sections.
+@@ -725,13 +725,16 @@ The state is in the `aprs` and `aprs_set` view sections.
  | 2 STATUS | text | a status packet (`>text`); `DL_ST_REFUSED` as above |
  | 3 MESSAGE | `CALL text` (addressee, one space, the text) | an APRS message with acks and retries; `DL_ST_BUSY` while one is still waiting |
  | 4 TEST_CALL | callsign, 0-9 characters | a RAM-only callsign override for bench tests; empty = back to the radio name. Not saved |
--| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc, 1 19200 C4FSK IL2Pc, 0 9600 GFSK AX.25 (G3RUH; the radio holds and shows it as 15, and takes 15 too, here and in 29 pkt_mode); 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30 (28 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0 off, 1 Hold, 2 Scan, `aprs.md` 9.2, 9.3: 0 and 2 turn the digipeater off, 20 digi set on turns the mode to Hold, and 2 with 13 kiss on reads back 1). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
-+| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 modem and 28 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc, 1 19200 C4FSK IL2Pc, 0 9600 GFSK AX.25 (G3RUH; the radio holds and shows it as 15, and takes 15 too, here and in 29 pkt_mode); 27 saved, 28 until restart, as KISS SETHW 0-14 and 16-30 (28 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0 off, 1 Hold, 2 Scan, `aprs.md` 9.2, 9.3: 0 and 2 turn the digipeater off, 20 digi set on turns the mode to Hold, and 2 with 13 kiss on reads back 1), 41 qpsk_rx_flat and 42 qpsk_tx_flat (`CONFIG_PKT_DIAG`, DM32-packet's QPSK receive diagnostics, RAM only, 0/1: the receive band-pass off while QPSK 3600 listens, and QPSK 3600 sent with no band-pass and no pre-emphasis; bad argument in other builds). Out of range: bad argument. Fields 4, 5, 6, 22 and 25 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
+-| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 ysf_gps (our position in YSF DN calls), 28 modem and 29 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc, 1 19200 C4FSK IL2Pc, 0 9600 GFSK AX.25 (G3RUH; the radio holds and shows it as 15, and takes 15 too, here and in 29 pkt_mode); 28 saved, 29 until restart, as KISS SETHW 0-14 and 16-30 (29 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0 off, 1 Hold, 2 Scan, `aprs.md` 9.2, 9.3: 0 and 2 turn the digipeater off, 20 digi set on turns the mode to Hold, and 2 with 13 kiss on reads back 1). Out of range: bad argument. Fields 4, 5, 6, 22, 25 and 27 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
++| 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 ysf_gps (our position in YSF DN calls), 28 modem and 29 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc, 1 19200 C4FSK IL2Pc, 0 9600 GFSK AX.25 (G3RUH; the radio holds and shows it as 15, and takes 15 too, here and in 29 pkt_mode); 28 saved, 29 until restart, as KISS SETHW 0-14 and 16-30 (29 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0 off, 1 Hold, 2 Scan, `aprs.md` 9.2, 9.3: 0 and 2 turn the digipeater off, 20 digi set on turns the mode to Hold, and 2 with 13 kiss on reads back 1), 41 qpsk_rx_flat and 42 qpsk_tx_flat (`CONFIG_PKT_DIAG`, DM32-packet's QPSK receive diagnostics, RAM only, 0/1: the receive band-pass off while QPSK 3600 listens, and QPSK 3600 sent with no band-pass and no pre-emphasis; bad argument in other builds). Out of range: bad argument. Fields 4, 5, 6, 22, 25 and 27 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
  | 6 NMEA | an NMEA sentence | taken as a host position (`$GPRMC` / `$GPGGA` with a valid checksum). Answered by the position service; unavailable in a build without its host half |
  | 18 CHAT_SEND | text | `CONFIG_APRS_CHAT` ([aprs.md](aprs.md) 14): a line to the Chat group, once, no message number; `DL_ST_REFUSED` without a callsign or frequency, for bad text (empty, over 67 characters, not printable ASCII) or a full transmit queue |
  | 19 CHAT_READ | first u8 | the Chat ring from record `first` (0 the oldest): reply count u8 (records in the ring), first u8, n u8, then n records, each ours u8 (1: sent by us), age_s u32 LE, the sender NUL-terminated, the text NUL-terminated; as many as fit the reply (read on from first + n) |
@@ -571,10 +565,10 @@ index 79d8af7..6b3d9e9 100644
  `rfoundry_debug.py aprs send | status TEXT | msg CALL TEXT | call [CALL] | set FIELD VALUE | nmea SENTENCE | chat TEXT |
  chat-read | chat-group GROUP`; from Python `chat_send(text)`, `chat_read()` (a list of `ours age_s from text` dicts,
 diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
-index e062b8d..1ce4a67 100644
+index 445a2b9..5855dd8 100644
 --- a/hal/hal_afsk.h
 +++ b/hal/hal_afsk.h
-@@ -67,6 +67,10 @@ typedef struct {
+@@ -75,6 +75,10 @@ typedef struct {
  	// Optional (NULL: none): the receive path's band-pass off (on = true) or back on, for a baseband mode heard on FM.
  	// Idempotent and cheap: the core calls it every poll, a retune or a transmission may have put the band-pass back
  	void (*rx_flat)(bool on);
@@ -586,10 +580,10 @@ index e062b8d..1ce4a67 100644
  
  #endif
 diff --git a/hal/hal_system.h b/hal/hal_system.h
-index 9fdbaec..ba950bb 100644
+index 5496bed..fad2353 100644
 --- a/hal/hal_system.h
 +++ b/hal/hal_system.h
-@@ -103,6 +103,11 @@ typedef struct {
+@@ -106,6 +106,11 @@ typedef struct {
  	// application's base, a first stage included, to the end of the data's load copy). read() reads it: the support
  	// info's image hash (docs/spec/support-info.md 3)
  	void (*image)(uint32_t *addr, uint32_t *len);
@@ -602,10 +596,10 @@ index 9fdbaec..ba950bb 100644
  	uint32_t stub_run_addr;		// last, so a file built without config.h sees the same layout before it
  	// Optional (NULL: any image): the loaded image may run here. The STM32 refuses one that doesn't feed the IWDG
 diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
-index 7792a85..e095674 100644
+index 0daba63..fd717dc 100644
 --- a/platform/hrc7000/hrc_afsk.c
 +++ b/platform/hrc7000/hrc_afsk.c
-@@ -267,6 +267,25 @@ static void rx_flat(bool on)
+@@ -275,6 +275,25 @@ static void rx_flat(bool on)
  }
  #endif
  
@@ -631,21 +625,20 @@ index 7792a85..e095674 100644
  const hal_afsk_t hrc_afsk = {
  	.tx_start = tx_start,
  	.tx_busy = tx_busy,
-@@ -286,6 +305,9 @@ const hal_afsk_t hrc_afsk = {
- #if CONFIG_PKT
+@@ -290,5 +309,8 @@ const hal_afsk_t hrc_afsk = {
+ #if CONFIG_PKT && CONFIG_APRS_RX && CONFIG_DMR
  	.rx_flat = rx_flat,
  #endif
-+#if CONFIG_PKT_DIAG
++#if CONFIG_PKT_DIAG && CONFIG_APRS_RX && CONFIG_DMR
 +	.rx_diag = rx_diag,
 +#endif
- #endif
  };
  #endif
 diff --git a/platform/hrc7000/hrc_afsk.h b/platform/hrc7000/hrc_afsk.h
-index 432c19c..5d0a8a0 100644
+index c37d88b..1f19b56 100644
 --- a/platform/hrc7000/hrc_afsk.h
 +++ b/platform/hrc7000/hrc_afsk.h
-@@ -23,6 +23,9 @@ typedef struct {
+@@ -26,6 +26,9 @@ typedef struct {
  	// 0 = none
  	uint8_t c4_shift;
  	uint16_t c4_hz_x10;
@@ -656,10 +649,10 @@ index 432c19c..5d0a8a0 100644
  
  #if CONFIG_APRS_AFSK
 diff --git a/platform/hrc7000/system.c b/platform/hrc7000/system.c
-index fb4b48a..0164dad 100644
+index 10c0692..a5b163d 100644
 --- a/platform/hrc7000/system.c
 +++ b/platform/hrc7000/system.c
-@@ -149,6 +149,10 @@ static bool reboot(uint8_t mode)
+@@ -152,6 +152,10 @@ static bool reboot(uint8_t mode)
  	hrc_restart();
  }
  
@@ -670,7 +663,7 @@ index fb4b48a..0164dad 100644
  #if CONFIG_STUB_ENTRY
  // Runtime RAM-monitor entry (docs/spec/hardware-dm32.md 17.2): the stock-codec RAM window. A radio that hosts its
  // codec runs it there, so the codec stops first (bench 2026-10-15: the upload overwrote the running codec and hung the
-@@ -157,6 +161,11 @@ static uint8_t *stub_region(uint32_t *size)
+@@ -160,6 +164,11 @@ static uint8_t *stub_region(uint32_t *size)
  {
  #if CONFIG_DMR
  	hrc_vocoder_park();
@@ -682,7 +675,7 @@ index fb4b48a..0164dad 100644
  #endif
  	*size = HRC_STUB_SIZE;
  	return (uint8_t *)(uintptr_t)HRC_STUB_BASE;
-@@ -208,6 +217,20 @@ static void image(uint32_t *addr, uint32_t *len)
+@@ -225,6 +234,20 @@ static void image(uint32_t *addr, uint32_t *len)
  }
  #endif
  
@@ -703,7 +696,7 @@ index fb4b48a..0164dad 100644
  const hal_system_t hrc_system = {
  	.chip = chip,
  	.read = rd,
-@@ -230,4 +253,7 @@ const hal_system_t hrc_system = {
+@@ -250,4 +273,7 @@ const hal_system_t hrc_system = {
  #if CONFIG_SUPPORT_INFO
  	.image = image,
  #endif
@@ -712,10 +705,10 @@ index fb4b48a..0164dad 100644
 +#endif
  };
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 7710bd9..f69b5dd 100644
+index bdaadea..bdd671b 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -471,6 +471,10 @@ TESTS   += aprsRadioTestPkt
+@@ -578,6 +578,10 @@ TESTS   += aprsRadioTestPkt
  PKTSRC  := $(wildcard $(CORE)/pkt/*.c) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c
  aprsRadioTestPkt: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
  	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PKT=1 -DCONFIG_APRS_CHAT=1 -Wno-address -Wno-unused-function -o $@ $(APRSRT) $(PKTSRC) -lm
@@ -727,7 +720,7 @@ index 7710bd9..f69b5dd 100644
  TESTS   += aprsRadioTestPktGs
  aprsRadioTestPktGs: $(APRSRT) $(PKTSRC) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index d1d94a7..e61d689 100644
+index 89064ed..379ef4c 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -28,6 +28,8 @@
@@ -739,7 +732,7 @@ index d1d94a7..e61d689 100644
  #endif
  
  static int failures;
-@@ -3824,6 +3826,208 @@ static void test_aprs_scan(void)
+@@ -3950,6 +3952,208 @@ static void test_aprs_scan(void)
  }
  #endif
  
@@ -948,7 +941,7 @@ index d1d94a7..e61d689 100644
  int main(void)
  {
  #if CONFIG_PKT
-@@ -3836,6 +4040,9 @@ int main(void)
+@@ -3962,6 +4166,9 @@ int main(void)
  	test_packet_gfsk9600();
  	test_packet_c4fsk19200();
  	test_packet_g3ruh();
@@ -959,10 +952,10 @@ index d1d94a7..e61d689 100644
  	test_digi_mode();
  #if CONFIG_APRS_CHAT
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index 48abbc2..f1ccd2f 100644
+index 4d1c3fa..c0ba20a 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -178,7 +178,9 @@ APRS_FIELDS = {name: i for i, name in enumerate(
+@@ -207,7 +207,9 @@ APRS_FIELDS = {name: i for i, name in enumerate(
       "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid",
       "pkt_frack", "pkt_retry", "pkt_maxframe", "pkt_paclen", "pkt_busy",
       # APRS mode (aprs.md 9.2, 9.3): 0 off, 1 Hold, 2 Scan (APRS_MODES); off and Scan turn the digipeater off
@@ -973,16 +966,16 @@ index 48abbc2..f1ccd2f 100644
  APRS_MODES = {"off": 0, "hold": 1, "scan": 2}
  # The packet modems (CONFIG_PKT; NinoTNC's mode numbers): names for "aprs set modem|modem_tmp NAME"
  APRS_MODEMS = {"afsk": 6, "afsk-il2p": 7, "qpsk": 5, "gfsk": 4, "c4fsk": 3, "gfsk9600": 2, "c4fsk19200": 1,
-@@ -232,7 +234,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
-                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
+@@ -262,7 +264,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                   "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
-                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power",
--                 "pkt", "dmrip"]	# pkt: DM32-packet
-+                 "pkt", "pkt_diag", "dmrip"]	# pkt, pkt_diag: DM32-packet
+                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
+                  "sensors", "ysf", "ysf_rx",
+-                 "ysf_rooms", "pkt"]	# pkt: DM32-packet
++                 "ysf_rooms", "pkt", "pkt_diag"]	# pkt, pkt_diag: DM32-packet
  
  OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
      OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
-@@ -1884,9 +1886,12 @@ class DebugLink:
+@@ -2047,9 +2049,12 @@ class DebugLink:
          n = struct.unpack_from("<H", r)[0]
          return bytes(r[2:2 + n])
  
@@ -998,7 +991,7 @@ index 48abbc2..f1ccd2f 100644
  
      def cap_read(self, off):
          """(frozen, samples) from offset off (the oldest is 0)"""
-@@ -1894,6 +1899,52 @@ class DebugLink:
+@@ -2057,6 +2062,52 @@ class DebugLink:
          frozen, n = r[0], struct.unpack_from("<H", r, 1)[0]
          return bool(frozen), list(struct.unpack_from(f"<{n}h", r, 3))
  
