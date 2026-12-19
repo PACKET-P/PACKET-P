@@ -195,6 +195,12 @@ static void command(pkt_term_t *t, char *s)
 		} else {
 			put(t, t->ops->connected(t->ctx) ? "Link: connected\r\n" : "Link: disconnected\r\n");
 		}
+	} else if (is(s, "ECHO", 4)) {
+		if (strcmp(args, "ON") == 0 || strcmp(args, "OFF") == 0)
+			t->no_echo = args[1] == 'F';
+		else if (*args)
+			put(t, "?ECHO ON|OFF\r\n");
+		put(t, t->no_echo ? "ECHO OFF\r\n" : "ECHO ON\r\n");
 	} else if (is(s, "KISS", 4)) {
 		if (strcmp(args, "ON") == 0) {
 			put(t, "KISS on (Ctrl-C: back here)\r\n");
@@ -215,7 +221,7 @@ static void command(pkt_term_t *t, char *s)
 		t->ops->leave(false, t->ctx);
 	} else if (is(s, "HELP", 1) || strcmp(s, "?") == 0) {
 		put(t, "Connect CALL [Via DIGI [DIGI]]  Disconnect  Converse (K)  MONitor ON|OFF\r\n"
-		       "MYcall [CALL[-n]|n|OFF] (this session)  DISPlay  KISS ON  QUIT   Ctrl-C: back here from converse\r\n"
+		       "MYcall [CALL[-n]|n|OFF] (this session)  DISPlay  ECHO ON|OFF  KISS ON  QUIT   Ctrl-C: back here from converse\r\n"
 		       "FRAMES: Frames   ACHAT: APRS Chat   (chat a line at a time; /quit back here)\r\n"
 		       "Read only (set on the radio): MODE  PACLEN  MAXframe  FRACK  RETRY  TXDELAY\r\n");
 	} else {
@@ -254,7 +260,8 @@ void pkt_term_input(pkt_term_t *t, const uint8_t *buf, size_t n)
 		if (b == BS || b == DEL) {
 			if (t->len > 0) {
 				t->len--;
-				put(t, "\b \b");
+				if (!t->no_echo)
+					put(t, "\b \b");
 			}
 			continue;
 		}
@@ -280,7 +287,8 @@ void pkt_term_input(pkt_term_t *t, const uint8_t *buf, size_t n)
 		if (t->len + 1u < sizeof t->line) {
 			t->line[t->len++] = (char)b;
 			char e[2] = { (char)b, 0 };
-			put(t, e);	// echo
+			if (!t->no_echo)
+				put(t, e);	// echo
 		}
 	}
 }
