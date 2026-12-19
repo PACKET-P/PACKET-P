@@ -1,5 +1,8 @@
 # KISS and the terminal over Bluetooth (DM-36)
 
+The research behind it (the JieLi chip, its RCSP protocol, the BLE KISS API, replacing the module's firmware and
+its recovery paths): [BLUETOOTH-RESEARCH.md](BLUETOOTH-RESEARCH.md).
+
 The Baofeng DM-36 has a Bluetooth module. PACKET/P uses it to give a phone or a computer what the USB serial port
 gives: the KISS TNC, or the TNC2-like terminal (connected packet, the monitor, the Frames and APRS Chat clients).
 Bluetooth LE is the dependable way in; classic Bluetooth (SPP) works too, but not for long from Windows (below).
