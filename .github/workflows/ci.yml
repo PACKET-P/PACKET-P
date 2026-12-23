@@ -65,14 +65,14 @@ jobs:
           path: build/rf/tests/host/*.log
           if-no-files-found: ignore
 
-  # Every radio's image: the DM-32UV and the RT3S (docs/RT3S-PORT-PLAN.md)
+  # Every radio's image: the DM-32UV, the DM-36 and the RT3S (docs/RT3S-PORT-PLAN.md)
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        board: [dm32, mduv380]
+        board: [dm32, dm36, mduv380]
     env:
       BOARD: ${{ matrix.board }}
     steps:
@@ -89,7 +89,7 @@ jobs:
       - name: RadioFoundry at the pin with the patches
         run: tools/ci.sh prepare
 
-      # the DM-32 in RadioFoundry's C-SKY toolchain image (public, ghcr.io); the RT3S with its pinned Arm toolchain
+      # the DM-32 and the DM-36 in RadioFoundry's C-SKY toolchain image (public, ghcr.io); the RT3S with its pinned Arm toolchain
       # (tools/build-image.sh fetches it); zero warnings
       - name: Image
         run: tools/ci.sh image
