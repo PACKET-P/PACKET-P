@@ -1,0 +1,288 @@
+diff --git a/drivers/flash/spi_nor/spi_nor.c b/drivers/flash/spi_nor/spi_nor.c
+index 58e947e..9d58fe5 100644
+--- a/drivers/flash/spi_nor/spi_nor.c
++++ b/drivers/flash/spi_nor/spi_nor.c
+@@ -14,6 +14,9 @@ enum {
+ 	CMD_STATUS1		= 0x05,
+ 	CMD_STATUS2		= 0x35,
+ 	CMD_STATUS3		= 0x15,
++	CMD_WRITE_STATUS1	= 0x01,
++	CMD_WRITE_STATUS2	= 0x31,
++	CMD_VOLATILE_SR_ENABLE	= 0x50,
+ 	CMD_JEDEC_ID		= 0x9F,
+ 	CMD_READ_SECURITY	= 0x48,
+ 	CMD_READ_UID		= 0x4B,
+@@ -21,6 +24,8 @@ enum {
+ 
+ #define STATUS1_BUSY	0x01u
+ #define STATUS1_WEL	0x02u
++#define STATUS1_PROTECT	0x7Cu	// BP0-BP2, TB, SEC (W25Q; BP0-BP4 on GD25Q / PY25Q)
++#define STATUS2_CMP	0x40u	// complement protect: with BP clear, the whole chip is protected
+ 
+ // Busy limits in 1 ms polls (datasheet maximums: page program 3 ms, 4 KB erase 400 ms)
+ #define PROGRAM_POLLS	20u
+@@ -79,6 +84,47 @@ static bool write_enable(const spi_nor_t *nor)
+ 	return command(nor, &cmd, 1, NULL, NULL, 0) && spi_nor_status(nor, 1, &st) && (st & STATUS1_WEL) != 0;
+ }
+ 
++// One status register, written volatile (0x50 first): the bits come back at the next power-up, nothing wears, and
++// the OTP lock bits of status register 2 can't be set this way
++static bool write_status_volatile(const spi_nor_t *nor, uint8_t cmd, uint8_t value)
++{
++	static const uint8_t en = CMD_VOLATILE_SR_ENABLE;
++	return command(nor, &en, 1, NULL, NULL, 0) && command(nor, &cmd, 1, &value, NULL, 1) &&
++	       wait_ready(nor, PROGRAM_POLLS);
++}
++
++// Some chips arrive with block protection set (issue 648: every erase ignored, the codeplug never stored). Clear it for
++// this power-up; status register 2 only when CMP is set, written back as read twice alike but for CMP
++static void unprotect(spi_nor_t *nor)
++{
++	uint8_t sr1, sr2, again;
++	if (!spi_nor_status(nor, 1, &sr1) || !spi_nor_status(nor, 2, &sr2)) {
++		return;
++	}
++	if ((sr1 & STATUS1_PROTECT) == 0 && (sr2 & STATUS2_CMP) == 0) {
++		return;
++	}
++	nor->protect = (uint8_t)((sr1 & STATUS1_PROTECT) | ((sr2 & STATUS2_CMP) != 0 ? 0x80u : 0u));
++	if ((sr1 & STATUS1_PROTECT) != 0) {
++		(void)write_status_volatile(nor, CMD_WRITE_STATUS1, (uint8_t)(sr1 & ~STATUS1_PROTECT));
++	}
++	if ((sr2 & STATUS2_CMP) != 0 && spi_nor_status(nor, 2, &again) && again == sr2) {
++		(void)write_status_volatile(nor, CMD_WRITE_STATUS2, (uint8_t)(sr2 & ~STATUS2_CMP));
++	}
++	if (spi_nor_status(nor, 1, &sr1) && spi_nor_status(nor, 2, &sr2) && (sr1 & STATUS1_PROTECT) == 0 &&
++	    (sr2 & STATUS2_CMP) == 0) {
++		nor->protect |= 0x01u;	// cleared
++	}
++}
++
++// The families seen on radios, by maker and memory type (upstream's flash_parts.h, later than our pin): Winbond W25Q,
++// GigaDevice GD25Q, Puya PY25Q, Boya BY25Q
++static bool known_family(uint8_t mfr, uint8_t type)
++{
++	return (mfr == 0xEF && type == 0x40) || (mfr == 0xC8 && type == 0x40) || (mfr == 0x85 && type == 0x20) ||
++	       (mfr == 0x68 && type == 0x40);
++}
++
+ bool spi_nor_probe(spi_nor_t *nor)
+ {
+ 	static const uint8_t cmd = CMD_JEDEC_ID;
+@@ -86,6 +132,7 @@ bool spi_nor_probe(spi_nor_t *nor)
+ 	nor->manufacturer = 0;
+ 	nor->device = 0;
+ 	nor->size = 0;
++	nor->protect = 0;
+ 	if (!command(nor, &cmd, 1, NULL, id, 3)) {
+ 		return false;
+ 	}
+@@ -101,6 +148,10 @@ bool spi_nor_probe(spi_nor_t *nor)
+ 		// reach only the first 16 MB, and an address above that would wrap to the bottom of the chip
+ 		nor->size = SPI_NOR_MAX_SIZE;
+ 	}
++	// The status register bits differ between makers, so only a known family's are written
++	if (nor->size != 0 && known_family(id[0], id[1])) {
++		unprotect(nor);
++	}
+ 	return true;
+ }
+ 
+diff --git a/drivers/flash/spi_nor/spi_nor.h b/drivers/flash/spi_nor/spi_nor.h
+index 1643a18..80ae0d7 100644
+--- a/drivers/flash/spi_nor/spi_nor.h
++++ b/drivers/flash/spi_nor/spi_nor.h
+@@ -12,6 +12,7 @@
+ typedef struct {
+ 	const spi_bus_t *bus;
+ 	uint8_t manufacturer;	// JEDEC manufacturer ID (0xEF Winbond, 0xC8 GigaDevice, ...)
++	uint8_t protect;	// block protection found at probe: SR1 bits 2-6, bit 7 SR2 CMP, bit 0 cleared; 0 = none
+ 	uint16_t device;	// memory type << 8 | capacity code
+ 	uint32_t size;		// bytes, from the capacity code (0 if unknown)
+ } spi_nor_t;
+@@ -20,8 +21,9 @@ typedef struct {
+ #define SPI_NOR_SECTOR_SIZE	4096u
+ #define SPI_NOR_MAX_SIZE	0x1000000u	// what 3-byte addresses reach: a larger part is used as 16 MB
+ 
+-// Read the JEDEC ID (0x9F) and fill in manufacturer, device and size (at most SPI_NOR_MAX_SIZE). False if the bus fails
+-// or nothing answers
++// Read the JEDEC ID (0x9F) and fill in manufacturer, device and size (at most SPI_NOR_MAX_SIZE). A part of
++// a known family with block protection set gets it cleared until the next power-up (protect). False if the bus fails or
++// nothing answers
+ bool spi_nor_probe(spi_nor_t *nor);
+ bool spi_nor_read(const spi_nor_t *nor, uint32_t addr, void *buf, uint32_t len);
+ // Program already erased bytes; split at page boundaries, waits for each page
+diff --git a/tests/host/spiNorTest.c b/tests/host/spiNorTest.c
+index cdac0bc..80257a0 100644
+--- a/tests/host/spiNorTest.c
++++ b/tests/host/spiNorTest.c
+@@ -9,8 +9,8 @@
+ // can fail the bus, refuse the write enable (write protected), stay busy forever and lose power in the middle of a
+ // program or an erase. Then core/storage and core/settings run on the driver as the boards wire it (16 MB and 1 MB
+ // parts), with power cuts at every program / erase of a settings save and a codeplug sector rewrite. Every command any
+-// test sent is checked at the end: none may erase or program a security register or write a status register (the
+-// factory calibration lives there). A board's own storage test includes this file with SPI_NOR_TEST_LIB defined and
++// test sent is checked at the end: none may erase or program a security register (the factory calibration lives
++// there) or write a status register other than volatile, to clear block protection. A board's own storage test includes this file with SPI_NOR_TEST_LIB defined and
+ // brings its own main (boards/<id>/tests).
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -45,6 +45,10 @@ static struct {
+ 	uint32_t busy;		// status polls left that still read busy
+ 	uint32_t busy_polls;	// busy polls after a program / erase (UINT32_MAX: stuck)
+ 	bool protect;		// write enable refused (WP / block protect)
++	uint8_t sr1, sr2;	// status registers 1 and 2 (bits the driver may read: SR1 protect bits, SR2 as is)
++	bool sr_locked;		// status register writes ignored (SRP with WP held low)
++	bool vwe;		// 0x50 sent: the next status register write is volatile
++	uint32_t sr_writes, sr_nv_writes, lb_changes;	// status writes, ones without 0x50 first, OTP lock bits touched
+ 	// The command in progress (chip select low)
+ 	bool selected;
+ 	uint32_t pos;		// bytes clocked in this command
+@@ -78,6 +82,7 @@ static void chip_create(uint32_t size, uint8_t mfr, uint8_t type, uint8_t cap)
+ 	chip.id[1] = type;
+ 	chip.id[2] = cap;
+ 	chip.busy_polls = 2;
++	chip.sr2 = 0x10;	// LB2 set: a security register locked at the factory
+ 	for (int r = 0; r < 3; r++) {
+ 		for (int i = 0; i < 256; i++) {
+ 			chip.security[r][i] = (uint8_t)(r * 0x40 + i);
+@@ -107,8 +112,18 @@ static bool chip_op_survives(void)
+ 	return true;
+ }
+ 
++// Block protection, simplified: any BP bit or CMP protects the whole array
++static bool chip_protected(void)
++{
++	return (chip.sr1 & 0x7C) != 0 || (chip.sr2 & 0x40) != 0;
++}
++
+ static void chip_execute(void)
+ {
++	if ((chip.cmd == 0x02 || chip.cmd == 0x20) && chip_protected()) {
++		chip.wel = false;	// accepted, ignored (issue 648)
++		return;
++	}
+ 	if (chip.cmd == 0x02 && chip.pos >= 4 && chip.wel && chip.busy == 0) {
+ 		uint32_t base = (chip.addr % chip.size) & ~0xFFu;
+ 		bool whole = chip_op_survives();
+@@ -171,18 +186,42 @@ static uint8_t chip_byte(uint8_t in)
+ 		if (in == 0x06 && !chip.protect && chip.busy == 0) {
+ 			chip.wel = true;
+ 		}
++		if (in == 0x50) {
++			chip.vwe = true;
++			return 0xFF;
++		}
++		if (in != 0x01 && in != 0x31) {
++			chip.vwe = false;
++		}
+ 		return 0xFF;
+ 	}
+ 	switch (chip.cmd) {
++	case 0x01:
++	case 0x31:
++		if (p == 1) {
++			chip.sr_writes++;
++			chip.sr_nv_writes += !chip.vwe;
++			if ((chip.vwe || chip.wel) && !chip.sr_locked) {
++				if (chip.cmd == 0x01) {
++					chip.sr1 = (uint8_t)((chip.sr1 & 0x03) | (in & 0xFC));
++				} else {
++					chip.lb_changes += ((in ^ chip.sr2) & 0x38) != 0;
++					chip.sr2 = (uint8_t)((in & ~0x38) | (chip.sr2 & 0x38));
++				}
++			}
++			chip.vwe = false;
++			chip.wel = false;
++		}
++		return 0xFF;
+ 	case 0x05:
+ 	case 0x35:
+ 	case 0x15: {
+ 		int which = chip.cmd == 0x05 ? 0 : chip.cmd == 0x35 ? 1 : 2;
+ 		chip.status_reads[which]++;
+ 		if (which != 0) {
+-			return (uint8_t)(0x10 * which);
++			return which == 1 ? chip.sr2 : 0x20;
+ 		}
+-		uint8_t st = (uint8_t)((chip.busy != 0 ? 0x01 : 0) | (chip.wel ? 0x02 : 0));
++		uint8_t st = (uint8_t)((chip.busy != 0 ? 0x01 : 0) | (chip.wel ? 0x02 : 0) | (chip.sr1 & 0xFC));
+ 		if (chip.busy != 0 && chip.busy != UINT32_MAX) {
+ 			chip.busy--;
+ 		}
+@@ -290,7 +329,8 @@ static void test_probe(void)
+ 		} else {
+ 			CHECK(nor.manufacturer == 0 && nor.device == 0 && nor.size == 0);
+ 		}
+-		CHECK(chip.selects == 1 && chip.deselects == 1 && chip.outside == 0);
++		CHECK(chip.selects == chip.deselects && chip.outside == 0 && chip.sr_writes == 0);
++		CHECK(nor.protect == 0);
+ 	}
+ 	// The bus fails: false, nothing filled in, chip select released
+ 	chip_create(64u << 10, 0xEF, 0x40, 0x18);
+@@ -302,6 +342,42 @@ static void test_probe(void)
+ 	CHECK(chip.selects == chip.deselects && !chip.selected);
+ }
+ 
++// A chip that arrives with block protection set (issue 648): cleared at probe, volatile, the OTP lock bits untouched
++static void test_unprotect(void)
++{
++	spi_nor_t nor = { .bus = &bus };
++	static const struct {
++		uint8_t sr1, sr2;
++		bool locked;
++		uint8_t protect;
++		bool works;
++	} cases[] = {
++		{ 0x1C, 0x10, false, 0x1D, true },	// BP0-BP2
++		{ 0x7C, 0x10, false, 0x7D, true },	// every protect bit of SR1
++		{ 0x00, 0x50, false, 0x81, true },	// CMP alone: the whole chip
++		{ 0x04, 0x52, false, 0x85, true },	// BP0 and CMP, QE kept
++		{ 0x9C, 0x11, true, 0x1C, false },	// SRP with WP low: the writes are ignored, so not cleared
++	};
++	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
++		chip_create(1u << 20, 0xEF, 0x40, 0x14);
++		chip.sr1 = cases[i].sr1;
++		chip.sr2 = cases[i].sr2;
++		chip.sr_locked = cases[i].locked;
++		uint8_t sr2_was = chip.sr2;
++		CHECK(spi_nor_probe(&nor) && nor.size == (1u << 20));
++		CHECK(nor.protect == cases[i].protect);
++		CHECK(chip.sr_nv_writes == 0 && chip.lb_changes == 0 && (chip.sr2 & 0xBF) == (sr2_was & 0xBF));
++		CHECK(chip.selects == chip.deselects && chip.outside == 0);
++		uint8_t b = 0x5A, r = 0;
++		bool ok = spi_nor_erase_sector(&nor, 0) && spi_nor_program(&nor, 0, &b, 1) && spi_nor_read(&nor, 0, &r, 1);
++		CHECK(ok && (r == 0x5A) == cases[i].works);
++	}
++	// A family the driver doesn't know: used, its protection left alone
++	chip_create(1u << 20, 0x20, 0x40, 0x14);
++	chip.sr1 = 0x1C;
++	CHECK(spi_nor_probe(&nor) && nor.size == (1u << 20) && nor.protect == 0 && chip.sr_writes == 0);
++}
++
+ static void test_read_program_erase(void)
+ {
+ 	spi_nor_t nor = { .bus = &bus };
+@@ -628,11 +704,11 @@ static void test_store_cuts(void)
+ }
+ 
+ // Over every test: only the commands the driver is meant to send. None may erase (0x44) or program (0x42) a security
+-// register, write a status register (0x01, 0x31, 0x11: the security register lock bits), or erase more than a sector.
+-// 0x4B reads the unique ID
++// register, write status register 3 (0x11) or erase more than a sector. Status registers 1 and 2 (0x01, 0x31) only
++// after 0x50, volatile, so the security register lock bits can't be set (checked per write). 0x4B reads the unique ID
+ static void test_commands_sent(void)
+ {
+-	static const uint8_t allowed[] = { 0x03, 0x02, 0x20, 0x06, 0x05, 0x35, 0x15, 0x9F, 0x48, 0x4B };
++	static const uint8_t allowed[] = { 0x03, 0x02, 0x20, 0x06, 0x05, 0x35, 0x15, 0x9F, 0x48, 0x4B, 0x50, 0x01, 0x31 };
+ 	for (unsigned c = 0; c < 256; c++) {
+ 		bool ok = false;
+ 		for (unsigned i = 0; i < sizeof allowed; i++) {
+@@ -652,6 +728,7 @@ static void test_commands_sent(void)
+ int main(void)
+ {
+ 	test_probe();
++	test_unprotect();
+ 	test_read_program_erase();
+ 	test_store_16mb();
+ 	test_store_small_part();
