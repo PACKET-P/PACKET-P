@@ -453,12 +453,94 @@ static void want_moved(pkt_bt_t *b)
 	}
 }
 
+bool pkt_bt_tunnel_start(pkt_bt_t *b, uint32_t now_ms)
+{
+	if (b->io == NULL || b->io->baud == NULL || !b->started || b->state == PKT_BT_OFF) {
+		return false;
+	}
+	link_down(b);
+	b->tunnel = true;
+	b->tun_op = 0;
+	b->tun_ms = now_ms;
+	return true;
+}
+
+static void tunnel_end(pkt_bt_t *b, uint32_t now_ms)
+{
+	b->tunnel = false;
+	b->io->baud(PKT_BT_BAUD);
+	b->present = false;
+	b->scanned = false;
+	b->n = 0;
+	b->payload = 0;
+	b->ver[0] = '\0';
+	go(b, PKT_BT_PROBE, now_ms);
+}
+
+void pkt_bt_tunnel_in(pkt_bt_t *b, const uint8_t *buf, size_t n, uint32_t now_ms)
+{
+	size_t from = 0;		// plain bytes from here to i are the module's
+
+	b->tun_ms = now_ms;
+	for (size_t i = 0; i < n && b->tunnel; i++) {
+		uint8_t c = buf[i];
+		if (b->tun_op == 0) {
+			if (c == PKT_BT_TUN_ESC) {
+				if (i > from) {
+					b->io->write(buf + from, i - from);
+				}
+				b->tun_op = PKT_BT_TUN_ESC;
+			}
+			continue;
+		}
+		if (b->tun_op == PKT_BT_TUN_ESC) {
+			b->tun_op = 0;
+			b->tun_n = 0;
+			b->tun_arg = 0;
+			if (c == PKT_BT_TUN_ESC) {
+				b->io->write(&c, 1);
+			} else if (c == 'B' || c == 'P') {
+				b->tun_op = c;
+			} else if (c == 'Q') {
+				tunnel_end(b, now_ms);
+			}
+		} else {
+			b->tun_arg |= (uint32_t)c << (8u * b->tun_n++);
+			if (b->tun_op == 'P') {
+				b->io->supply(c != 0);
+				b->tun_op = 0;
+			} else if (b->tun_n == 4u) {
+				if (b->tun_arg >= 9600u && b->tun_arg <= 460800u) {
+					b->io->baud(b->tun_arg);
+				}
+				b->tun_op = 0;
+			}
+		}
+		from = i + 1u;
+	}
+	if (b->tunnel && b->tun_op == 0 && n > from) {
+		b->io->write(buf + from, n - from);
+	}
+}
+
+size_t pkt_bt_tunnel_out(pkt_bt_t *b, uint8_t *buf, size_t max, uint32_t now_ms)
+{
+	if (!b->tunnel) {
+		return 0;
+	}
+	if (now_ms - b->tun_ms >= PKT_BT_TUN_IDLE_MS) {
+		tunnel_end(b, now_ms);
+		return 0;
+	}
+	return b->io->read(buf, max);
+}
+
 void pkt_bt_poll(pkt_bt_t *b, uint8_t want, uint32_t now_ms)
 {
 	uint8_t buf[64];
 	size_t n;
 
-	if (b->io == NULL) {
+	if (b->io == NULL || b->tunnel) {
 		return;
 	}
 	if (want == PKT_BT_WANT_OFF) {

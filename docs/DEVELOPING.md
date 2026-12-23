@@ -41,6 +41,8 @@ and the browser flasher), is built from its own repository,
   `fetch-refs.sh` clones `ref/`; on-air and bench tools
   (`l2_bpq_air_test.py`, `pkt_channel_test.py`, `qpsk_cap.py`, `eye_plots.py`, `g3ruh_interop.sh` and others, each
   described at its top).
+- Not here: the tools that read and write the DM-36's Bluetooth module, and the RP2350 bridge's source, are in
+  `dm36-jieli-bt-tools`, a repository of its own.
 - `ref/` (not committed): third-party references, not built into the image: pdn-soundmodem, Nino's pymodem,
   N9600A-sim, il2p-test, const-gen and gfsk-gen, MMDVM-TNC, QtSoundModem and others. `tools/fetch-refs.sh` clones
   them at the commits used. This project is not clean-room: GPL references may be read, and anything taken from

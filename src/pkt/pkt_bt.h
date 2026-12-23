@@ -40,6 +40,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// The tunnel (pkt_bt_tunnel_*; the debug link's BT command starts it, as RadioFoundry's; the tools are in dm36-jieli-bt-tools): a computer on the
+// radio's serial port talks to the module itself, for its firmware's own tools. The computer's bytes go to the module,
+// the module's come back as they are; what the computer sends the radio is behind PKT_BT_TUN_ESC:
+//   ESC ESC         one ESC byte for the module
+//   ESC 'B' u32     the module UART's baud rate (little endian; 9600 to 460800), once what was sent before has left
+//   ESC 'P' u8      the module's supply off (0) or on (1)
+//   ESC 'Q'         the end, as PKT_BT_TUN_IDLE_MS without a byte from the computer
+// The end never touches the supply (the module may be writing its flash): the rate goes back to 115200 and the module is
+// asked for its version again.
+
 // The board's module: its UART (read never waits; write may sleep the calling task while the FIFO is full) and supply.
 // start: the UART set up and its receive interrupt on, before the first supply on
 typedef struct {
@@ -47,6 +57,7 @@ typedef struct {
 	void (*supply)(bool on);
 	size_t (*read)(uint8_t *buf, size_t max);
 	size_t (*write)(const uint8_t *buf, size_t len);
+	void (*baud)(uint32_t baud);	// once what was written has left; the start's rate is 115200 (NULL: no tunnel)
 } pkt_bt_io_t;
 
 #define PKT_BT_LINE_KEEP	48u	// the bytes of a line kept: every field read sits in them
@@ -63,6 +74,9 @@ typedef struct {
 #define PKT_BT_TYPED		256u	// a write to the terminal gathered whole up to this
 #define PKT_BT_PEERS		3u	// connected addresses tracked (a BLE central, an SPP peer, a pairing)
 #define PKT_BT_ADDR		13u	// 12 hex digits
+#define PKT_BT_TUN_ESC		0x10u
+#define PKT_BT_TUN_IDLE_MS	30000u
+#define PKT_BT_BAUD		115200u
 #define PKT_BT_LOG		4u	// the module's last lines kept for the debug view
 #define PKT_BT_LOG_LEN		40u
 
@@ -95,6 +109,9 @@ typedef struct {
 	char log[PKT_BT_LOG][PKT_BT_LOG_LEN];	// the last lines, oldest at log_at
 	uint8_t log_at;
 	bool started;			// io->start done (once)
+	bool tunnel;			// a computer has the module
+	uint8_t tun_op, tun_n;		// the escape under way (PKT_BT_TUN_ESC: its letter next) and its argument's bytes
+	uint32_t tun_arg, tun_ms;	// the argument; when the computer last sent
 	bool present;			// a line came since the supply went on
 	bool scanned;			// AT+SCAN=1 sent since (after +VER)
 	bool connected;
@@ -117,6 +134,13 @@ static inline bool pkt_bt_taken(const pkt_bt_t *b)
 {
 	return b->state == PKT_BT_ON && b->connected && b->sess == PKT_BT_SESS_KISS;
 }
+
+// The tunnel, on the host link task. start: false with Bluetooth off; a module that
+// doesn't answer (PKT_BT_ABSENT, its supply off) may be one whose update was cut short. in: the computer's bytes.
+// out: the module's bytes for the computer (0: none), and the time-out. pkt_bt_poll does nothing meanwhile
+bool pkt_bt_tunnel_start(pkt_bt_t *b, uint32_t now_ms);
+void pkt_bt_tunnel_in(pkt_bt_t *b, const uint8_t *buf, size_t n, uint32_t now_ms);
+size_t pkt_bt_tunnel_out(pkt_bt_t *b, uint8_t *buf, size_t max, uint32_t now_ms);
 
 // The parts, for the host tests
 void pkt_bt_bytes(pkt_bt_t *b, const uint8_t *buf, size_t n, uint32_t now_ms);

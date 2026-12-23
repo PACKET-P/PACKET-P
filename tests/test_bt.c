@@ -53,7 +53,9 @@ static size_t io_write(const uint8_t *buf, size_t len)
 	f.out_n += len;
 	return len;
 }
-static const pkt_bt_io_t io = { io_start, io_supply, io_read, io_write };
+static uint32_t baud;
+static void io_baud(uint32_t r) { baud = r; }
+static const pkt_bt_io_t io = { io_start, io_supply, io_read, io_write, io_baud };
 
 size_t pkt_bt_kiss_in(const uint8_t *buf, size_t n, uint32_t now_ms)
 {
@@ -519,6 +521,61 @@ static void test_off(void)
 	CHECK(b.state == PKT_BT_BOOT && f.supply == 1);
 }
 
+static void test_tunnel(void)
+{
+	pkt_bt_t b;
+	uint32_t t = 0;
+	uint8_t o[64];
+	reset();
+	pkt_bt_init(&b, &io);
+	CHECK(!pkt_bt_tunnel_start(&b, t));		// Bluetooth off
+	up(&b, &t);
+	SAY("+CONN:0A0B0C0D0E0F\r\n");
+	pkt_bt_poll(&b, true, t += 5);
+	CHECK(b.connected && pkt_bt_tunnel_start(&b, t) && !b.connected);
+	f.out_n = 0;
+	baud = 0;
+	static const uint8_t in[] = { 1, 2, 0x10, 0x10, 3, 0x10, 'B', 0x80, 0x25, 0, 0, 4, 0x10 };
+	pkt_bt_tunnel_in(&b, in, sizeof(in), t);	// cut after an escape
+	CHECK(baud == 9600u && f.out_n == 5u && memcmp(f.out, "\1\2\x10\3\4", 5) == 0);
+	pkt_bt_tunnel_in(&b, (const uint8_t *)"\x10", 1, t);
+	CHECK(f.out_n == 6u && f.out[5] == 0x10u);
+	for (size_t i = 0; i < 7u; i++) {		// a byte at a time; a rate out of range is ignored
+		pkt_bt_tunnel_in(&b, (const uint8_t *)"\x10""B\1\0\0\0A" + i, 1, t);
+	}
+	CHECK(baud == 9600u && f.out_n == 7u && f.out[6] == 'A');
+	pkt_bt_tunnel_in(&b, (const uint8_t *)"\x10""B\0\x08\x07\0", 6, t);	// 460800, the highest
+	CHECK(baud == 460800u);
+	pkt_bt_tunnel_in(&b, (const uint8_t *)"\x10""B\x01\x08\x07\0", 6, t);
+	pkt_bt_tunnel_in(&b, (const uint8_t *)"\x10""B\x7f\x25\0\0", 6, t);	// 9599
+	CHECK(baud == 460800u && f.out_n == 7u);
+	pkt_bt_tunnel_in(&b, (const uint8_t *)"\x10P\0", 3, t);
+	CHECK(f.supply == 0);
+	pkt_bt_tunnel_in(&b, (const uint8_t *)"\x10P\1", 3, t);
+	CHECK(f.supply == 1 && f.out_n == 7u);
+	module("+READY\r\n\xa5", 9);
+	pkt_bt_poll(&b, true, t += 5);			// the service leaves the module alone
+	pkt_bt_poll(&b, false, t);
+	CHECK(f.supply == 1 && b.readies <= 1u);
+	CHECK(pkt_bt_tunnel_out(&b, o, sizeof(o), t) == 9u && o[8] == 0xa5u);
+	pkt_bt_tunnel_in(&b, (const uint8_t *)"z\x10Qrest", 7, t);
+	CHECK(!b.tunnel && baud == PKT_BT_BAUD && f.supply == 1 && f.out_n == 8u && b.state == PKT_BT_PROBE);
+	pkt_bt_poll(&b, true, t += PKT_BT_PROBE_MS);
+	CHECK(b.probes == 1u);
+	SAY("+VER:ET25_BFDZ_V4K01\r\n");
+	pkt_bt_poll(&b, true, t += 5);
+	CHECK(b.state == PKT_BT_ON && strcmp(b.ver, "ET25_BFDZ_V4K01") == 0);
+	CHECK(pkt_bt_tunnel_start(&b, t));		// the computer goes away
+	CHECK(pkt_bt_tunnel_out(&b, o, sizeof(o), t + PKT_BT_TUN_IDLE_MS - 1u) == 0 && b.tunnel);
+	CHECK(pkt_bt_tunnel_out(&b, o, sizeof(o), t + PKT_BT_TUN_IDLE_MS) == 0 && !b.tunnel && f.supply == 1);
+	for (int i = 0; i < 10; i++) {			// a module that doesn't answer
+		pkt_bt_poll(&b, true, t += PKT_BT_TUN_IDLE_MS);
+	}
+	CHECK(b.state == PKT_BT_ABSENT && f.supply == 0 && pkt_bt_tunnel_start(&b, t));
+	pkt_bt_tunnel_in(&b, (const uint8_t *)"\x10P\1", 3, t);
+	CHECK(f.supply == 1);
+}
+
 int main(void)
 {
 	test_start();
@@ -532,6 +589,7 @@ int main(void)
 	test_moved();
 	test_log();
 	test_off();
+	test_tunnel();
 	printf("test_bt: %d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

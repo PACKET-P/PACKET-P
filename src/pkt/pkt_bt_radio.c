@@ -80,6 +80,26 @@ void pkt_bt_service(uint32_t now_ms)
 	aprs_host_bt_service();
 }
 
+bool pkt_bt_service_tunnel_start(uint32_t now_ms)
+{
+	return inited && pkt_bt_tunnel_start(&bt, now_ms);
+}
+
+bool pkt_bt_service_tunnel(void)
+{
+	return bt.tunnel;
+}
+
+void pkt_bt_service_tunnel_in(const uint8_t *buf, size_t n, uint32_t now_ms)
+{
+	pkt_bt_tunnel_in(&bt, buf, n, now_ms);
+}
+
+size_t pkt_bt_service_tunnel_out(uint8_t *buf, size_t max, uint32_t now_ms)
+{
+	return pkt_bt_tunnel_out(&bt, buf, max, now_ms);
+}
+
 bool pkt_bt_service_taken(void)
 {
 	return pkt_bt_taken(&bt);

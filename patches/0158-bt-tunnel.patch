@@ -1,0 +1,152 @@
+diff --git a/boards/dm36/bt_dm36.c b/boards/dm36/bt_dm36.c
+index f2b37bb..eb68b9e 100644
+--- a/boards/dm36/bt_dm36.c
++++ b/boards/dm36/bt_dm36.c
+@@ -8,10 +8,14 @@
+ #include "config.h"
+ #if CONFIG_PKT_BT	// the whole file
+ #include "platform.h"
++#include "FreeRTOS.h"
++#include "task.h"
+ #include "pins.h"
+ #include "pkt/pkt_bt_radio.h"
+ 
+-#define BT_BAUD			115200u
++#define BT_BAUD			PKT_BT_BAUD
++#define UART_LSR		0x14u
++#define LSR_TEMT		0x40u	// the FIFO and the shift register are empty
+ // IO_DIPLEX0 uart3_rxd_sel (bits 14:13) and uart3_txd_sel (16:15): 0 puts UART3 on its pins (HR_C7000 user guide
+ // 4.4.4.4); the board's init leaves them GPIO
+ #define DIPLEX0_UART3_SEL	(0xFu << 13)
+@@ -37,6 +41,16 @@ static size_t bt_write(const uint8_t *buf, size_t len)
+ 	return hrc_link_uart_write(buf, len);
+ }
+ 
+-const pkt_bt_io_t pkt_bt_board_io = { bt_start, bt_supply, bt_read, bt_write };
++// The tunnel's rate changes (the module's update runs at 9600, then 115200): after the last character has left, 100 ms at
++// most, a FIFO's worth at 9600 being less
++static void bt_baud(uint32_t baud)
++{
++	for (uint32_t n = 0; n < 100u && (REG32(UART3_BASE + UART_LSR) & LSR_TEMT) == 0; n++) {
++		vTaskDelay(1);
++	}
++	hrc_link_uart_init(UART3_BASE, IRQ_UART3, baud);
++}
++
++const pkt_bt_io_t pkt_bt_board_io = { bt_start, bt_supply, bt_read, bt_write, bt_baud };
+ 
+ #endif	// CONFIG_PKT_BT
+diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
+index 710145d..5bddc8c 100644
+--- a/core/debuglink/debuglink.c
++++ b/core/debuglink/debuglink.c
+@@ -26,6 +26,9 @@
+ #if CONFIG_CPS_FAST
+ #include "cps/cps_fast.h"
+ #endif
++#if CONFIG_PKT_BT
++#include "pkt/pkt_bt_radio.h"
++#endif
+ #include "input/input.h"
+ #include "radio/radio.h"
+ #include "storage/storage.h"
+@@ -982,6 +985,24 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
+ 		return debuglink_cmd_wps(req, len, out, cap);
+ #else
+ 		return status_only(out, DL_ST_UNAVAILABLE);
++#endif
++	case DL_CMD_BT:
++#if CONFIG_PKT_BT
++		if (len == 0 || req[0] != DL_BT_OP_TUNNEL) {
++			return status_only(out, DL_ST_UNAVAILABLE);
++		}
++		if (len != 1u) {
++			return status_only(out, DL_ST_BAD_ARG);
++		}
++		if (hostlink_network_mode()) {
++			return status_only(out, DL_ST_REFUSED);	// the tunnel's bytes are the serial port's
++		}
++		if (hostlink_mode() != HOSTLINK_IDLE) {
++			return status_only(out, DL_ST_BUSY);
++		}
++		return status_only(out, pkt_bt_service_tunnel_start(hal_millis()) ? DL_ST_OK : DL_ST_UNAVAILABLE);
++#else
++		return status_only(out, DL_ST_UNAVAILABLE);
+ #endif
+ 	case DL_CMD_CLOCK:
+ #if CONFIG_CLOCK
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 92679ac..60d3738 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -43,10 +43,14 @@ enum {
+ 	DL_CMD_DETOUR		= 0x27,	// temporary settings a deadline reverts (CONFIG_DEBUGLINK_DMRIP; dl_dmrip.h, 7.4)
+ 	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
+ 	DL_CMD_LINK_HOLD	= 0x29,	// hold the host port for this client, or let go (docs/spec/debuglink.md 3.31)
++	DL_CMD_BT		= 0x2A,	// the Bluetooth module: upstream's command, of which only TUNNEL is here (CONFIG_PKT_BT)
+ 	DL_CMD_CLOCK		= 0x60,	// the wall clock and its RTC: get, set, clear, raw (CONFIG_CLOCK; debuglink_clock.c). DM32-packet's, out of upstream's run of numbers
+ 	DL_CMD_WPS		= 0x61,	// the WhatsPac session: status, open, close, send, subscribe, history (CONFIG_PKT_WPS)
+ };
+ 
++// DL_CMD_BT operation (first payload byte), as upstream's (RadioFoundry PR #2195), so the same tools work on both
++#define DL_BT_OP_TUNNEL		2u	// none -> none; then the port's bytes are the module's (pkt/pkt_bt.h)
++
+ // DL_CMD_WPS operations (first payload byte; DM32-packet docs/WHATSPAC-PLAN.md). The requests are done by the UI task
+ // at its next tick: watch GET for the result
+ enum {
+diff --git a/core/hostlink/hostlink.c b/core/hostlink/hostlink.c
+index b477e48..5a534a4 100644
+--- a/core/hostlink/hostlink.c
++++ b/core/hostlink/hostlink.c
+@@ -185,6 +185,11 @@ bool hostlink_network_mode(void)
+ // protocol's stats copy added 24 bytes to hostlink_task's frame, which is under every deep chain of the task
+ static uint32_t __attribute__((noinline)) poll_ms(hostlink_mode_t m)
+ {
++#if CONFIG_PKT_BT
++	if (pkt_bt_service_tunnel()) {
++		return 2;		// the module's bytes: its ring holds 44 ms of them
++	}
++#endif
+ 	if (m != HOSTLINK_IDLE) {
+ 		return POLL_MS;
+ 	}
+@@ -767,6 +772,13 @@ static void hostlink_task(void *arg)
+ 			}
+ 			sniff.last_rx_ms = now;
+ 			sniff.rx_seen = true;
++#if CONFIG_PKT_BT
++			if (pkt_bt_service_tunnel()) {
++				pkt_bt_service_tunnel_in(buf, n, now);
++				now = hal_millis();
++				continue;
++			}
++#endif
+ #if CONFIG_NET_PPP
+ 			size_t p = port_ppp(buf, n, now);
+ 
+@@ -858,6 +870,13 @@ static void hostlink_task(void *arg)
+ #if CONFIG_PKT_BT
+ 		pkt_bt_service(now);			// KISS over Bluetooth: the module's bytes, the link, frames to a central
+ 		tnc_out = tnc_out && !pkt_bt_service_taken();	// a connected central takes the TNC's output
++		if (pkt_bt_service_tunnel()) {
++			size_t n;
++			while ((n = pkt_bt_service_tunnel_out(buf, sizeof(buf), now)) > 0) {
++				hostlink_write(buf, n);
++			}
++			tnc_out = false;
++		}
+ #endif
+ 		if ((tnc != NULL) && tnc_out && ((mode == HOSTLINK_IDLE) || (mode == HOSTLINK_TNC))) {
+ 			size_t n;
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index d5ea7fa..a48a22d 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -126,6 +126,7 @@ AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN,
+     AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
+ WPS = 0x61                          # the WhatsPac session (CONFIG_PKT_WPS; DM32-packet docs/WHATSPAC-PLAN.md)
+ WPS_OP_GET, WPS_OP_OPEN, WPS_OP_CLOSE, WPS_OP_SEND, WPS_OP_SUBSCRIBE, WPS_OP_HISTORY = range(6)
++BT = 0x2A                           # the Bluetooth module, its tunnel only (CONFIG_PKT_BT; upstream's command and operation)
+ CLOCK = 0x60                        # the wall clock and its RTC (CONFIG_CLOCK; DM32-packet docs/CLOCK-PLAN.md 7)
+ CLOCK_OP_GET, CLOCK_OP_SET, CLOCK_OP_CLEAR, CLOCK_OP_RAW = range(4)
+ SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)

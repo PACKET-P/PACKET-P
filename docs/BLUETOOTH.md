@@ -1,7 +1,7 @@
 # KISS and the terminal over Bluetooth (DM-36)
 
 The research behind it (the JieLi chip, its RCSP protocol, the BLE KISS API, replacing the module's firmware and
-its recovery paths): [BLUETOOTH-RESEARCH.md](BLUETOOTH-RESEARCH.md).
+its recovery paths) and the tools for the module are in a repository of their own, `dm36-jieli-bt-tools`.
 
 The Baofeng DM-36 has a Bluetooth module. PACKET/P uses it to give a phone or a computer what the USB serial port
 gives: the KISS TNC, or the TNC2-like terminal (connected packet, the monitor, the Frames and APRS Chat clients).
@@ -71,7 +71,7 @@ Found in the stock firmware (DM36.NRFB.01.020) and measured on a DM-36:
 |---|---|
 | Module | Baofeng "ET25" (`+VER:ET25_BFDZ_V1004`), dual mode: BLE (name `ET25SE_BLE_xxxxx`) and classic (`ET25SE_xxxxxx`, class 0x40020C) |
 | UART | UART3 (0x14090000) on PTA13 (RXD) and PTA14 (TXD): IO_DIPLEX0 bits 13-16 cleared. 115200 8N1 |
-| Supply | PTB16 (pin 0x30, `PIN_BT_ENABLE`), high = on. RadioFoundry holds it low at boot |
+| Supply | PTB16 (pin 0x30, `PIN_BT_ENABLE`), high = on. RadioFoundry holds it low at boot. Low stops the stock firmware but doesn't remove all power |
 | Interrupt | UART3, PIC source 13 |
 
 Classic offers three RFCOMM services once paired: 0x1101 (SPP), 0x111F (hands-free audio gateway) and
@@ -114,15 +114,17 @@ MICEN, PIN, AUTOCONN, Z, HELP, ADATA, DATA, TALK, HFDISCOVER, LANG, TONE, NSAGGR
 UPGRADE, LASTNO, HFHANGUP, HFANSWER, HFMICGAIN, HFBVRA, HFVGSM, HFPLAY, HFSTOP, HFPAUSE, HFNEXT, HFPREV, HFFAST,
 HFREWIND, HFVOLUP. An unknown command answers `+ERR:7`. None sets a UUID, a service or a characteristic:
 `AT+UUID?`, `AT+SUUID?`, `AT+LEUUID?`, `AT+SERVICE?`, `AT+GATT?` and the like all gave `+ERR:7`. Not tried, as they
-may change the module for good: `URATE` (its baud rate), `Z` (perhaps a reset to defaults), `UPGRADE` (its firmware).
+may change the module for good: `URATE` (its baud rate), `Z` (perhaps a reset to defaults), `UPGRADE` (its firmware;
+used since, see `docs/BLUETOOTH-FIRMWARE.md` in `dm36-jieli-bt-tools`).
 
 ### The BLE KISS API (aprs.fi, Mobilinkd)
 
 The open BLE KISS API ([hessu/aprs-specs BLE-KISS-API.md](https://github.com/hessu/aprs-specs/blob/master/BLE-KISS-API.md))
 has the TNC advertise service `00000001-ba2a-46c9-ae49-01b0961f68bb` (write `...0002`, notify `...0003`); aprs.fi on
 iOS finds TNCs by it. The ET25's services are fixed in its own firmware (`ffe1`, `d92cdaa6-...`, `ae00`) and no
-command changes them, so the DM-36 can't offer it: such apps won't list the radio. KISS over its `ffe1` service is
-the same KISS, so an app that takes a custom BLE serial service works.
+command changes them, so a stock DM-36 can't offer it: such apps won't list the radio. With our patch to the module's
+firmware it does, and aprs.fi works (`dm36-jieli-bt-tools`, `docs/BLUETOOTH-FIRMWARE.md`); its version then ends in `V4K01`.
+KISS over the stock `ffe1` service is the same KISS, so an app that takes a custom BLE serial service works.
 
 ## The code
 
@@ -138,11 +140,16 @@ the same KISS, so an app that takes a custom BLE serial service works.
 - Patch 0157: the Bluetooth terminal in `core/aprs/aprs_host.c` (its own text, which terminal owns the link, the
   monitor and the chat client), the setting's third value (`bt_term`, page 2 offset 483, was `reserved13`) and the
   row as a list.
+- Patch 0158: the tunnel, the radio's serial port straight to the module's UART for the tools in
+  `dm36-jieli-bt-tools`, a repository of its own; PACKET/P's own Bluetooth pauses meanwhile.
+  The debug link's `BT` command (0x2A, operation 2) opens it, and its escapes are RadioFoundry's own tunnel's
+  ([PR #2195](https://github.com/RadioFoundry/RadioFoundry/pull/2195)), so one tool serves both.
 
 ## Not done
 
+- PACKET/P shows the module's version (`bt.ver`) but does nothing different for a patched one.
 - A phone app: BLE serial apps (service `ffe1`) and SPP apps should both find it. Apps that look only for the BLE
-  KISS API's service (aprs.fi on iOS) won't (above).
+  KISS API's service (aprs.fi on iOS) need the patched module (above).
 - SPP from Windows past its first seconds (above).
 - A connection indicator on the screen.
 - The module's names: `AT+LENAME=` / `AT+DNAME=` would rename it (perhaps for good, in the module's own flash); not
