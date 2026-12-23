@@ -1,5 +1,5 @@
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index eb9cbd4..1ce3301 100644
+index 1193a9b..6723781 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -59,7 +59,7 @@ WEAK void ui_svc_pkt_totals(uint32_t *l2, uint32_t *mon) { *l2 = 0; *mon = 0; }
@@ -18,7 +18,7 @@ index eb9cbd4..1ce3301 100644
 +	AP_TXDELAY,	// with the other transmit settings; APRS's own, apart from the Packet menu's (aprs.md 10)
  #endif
  	AP_INTERVAL, AP_SMART,
- #if CONFIG_APRS_AFSK && CONFIG_APRS_DMR
+ #if CONFIG_APRS_AFSK && CONFIG_DMR
 @@ -304,7 +305,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
  		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
  		TRN(APRS_LABEL_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_MODEM, "Modem"),
@@ -66,10 +66,10 @@ index eb9cbd4..1ce3301 100644
  		if (!rf_send()) {
  			return;
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index d527c84..777021d 100644
+index 9a9a1d8..0c9ff70 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
-@@ -593,7 +593,9 @@ typed frequency and Custom; OK with nothing typed keeps the custom frequency set
+@@ -604,7 +604,9 @@ typed frequency and Custom; OK with nothing typed keeps the custom frequency set
  N America; Back takes back a digit, then leaves the entry with the region unchanged; another key leaves the entry
  and does its own job. From Custom, OK wraps to N America), Power (As channel, then each of the board's levels), Path (the
  digipeater path of RF packets: None, WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1, WIDE2-2; OK steps to the next and WIDE2-2
@@ -93,10 +93,10 @@ index 443333b..8a55900 100644
  | SmartBeaconing | More often when you move fast, at once after a turn, rarely when you stand still |
  | Send via | AFSK (on FM), DMR, or both |
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index cd0b1bf..0cb1137 100644
+index 2c04de0..e896527 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -550,6 +550,7 @@ static void aprs_sim_reset(void)
+@@ -561,6 +561,7 @@ static void aprs_sim_reset(void)
  	aprs_sim.cfg.path = APRS_PATH_WIDE1_WIDE2;
  	aprs_sim.cfg.level = 50;
  	aprs_sim.cfg.modem = APRS_MODEM_AFSK;	// as aprs_cfg_default
@@ -104,7 +104,7 @@ index cd0b1bf..0cb1137 100644
  #if CONFIG_APRS_CHAT
  	strcpy(aprs_sim.cfg.chat_group, "CQ");
  #endif
-@@ -3590,6 +3591,7 @@ static bool check(const char *kv, char *err, size_t len)
+@@ -3748,6 +3749,7 @@ static bool check(const char *kv, char *err, size_t len)
  	else if (strcmp(key, "aprs_hold") == 0) snprintf(got, sizeof got, "%u", view.aprs_hold);
  	else if (strcmp(key, "aprs_scan") == 0) snprintf(got, sizeof got, "%u", view.aprs_scan);
  	else if (strcmp(key, "aprs_kiss") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.kiss);
@@ -113,10 +113,10 @@ index cd0b1bf..0cb1137 100644
  	else if (strcmp(key, "roam") == 0) snprintf(got, sizeof got, "%u", view.roam.state);	// RROAM_STATE_*
  	else if (strcmp(key, "roamzone") == 0) snprintf(got, sizeof got, "%u", view.roam.zone_on);
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index d66f5b6..0641220 100644
+index 39ab99d..c7de002 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -1080,9 +1080,14 @@ static const flow_t flows[] = {
+@@ -1238,9 +1238,14 @@ static const flow_t flows[] = {
  	{ "A path: the next choice", "", "ok 6 8 7", "aprs_path=3 shows=WIDE2-1", 4, false },
  	{ "A path: WIDE2-2 then none", "ok 6 8 7 7", "7", "aprs_path=0 shows=None", 1, false },
  	{ "A path wraps to WIDE1-1", "ok 6 8 7 7 7", "7", "aprs_path=1", 1, false },

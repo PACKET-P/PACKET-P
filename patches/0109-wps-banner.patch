@@ -1,8 +1,8 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 3b68c0a..ea06832 100644
+index b5e24f8..36a31f3 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -6557,6 +6557,16 @@ msgctxt "WPS_TITLE_SETTINGS"
+@@ -6805,6 +6805,16 @@ msgctxt "WPS_TITLE_SETTINGS"
  msgid "WhatsPac settings"
  msgstr "Ajustes de WhatsPac"
  
@@ -20,10 +20,10 @@ index 3b68c0a..ea06832 100644
  msgctxt "WPS_TOAST_SET_STATION"
  msgid "Set the WhatsPac station"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index b298099..ff324a8 100644
+index 084d6a7..7b10871 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -6557,6 +6557,16 @@ msgctxt "WPS_TITLE_SETTINGS"
+@@ -6805,6 +6805,16 @@ msgctxt "WPS_TITLE_SETTINGS"
  msgid "WhatsPac settings"
  msgstr "Réglages WhatsPac"
  
@@ -41,10 +41,10 @@ index b298099..ff324a8 100644
  msgctxt "WPS_TOAST_SET_STATION"
  msgid "Set the WhatsPac station"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index e79d5db..d2fca75 100644
+index a33c60d..d81e3b0 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -6557,6 +6557,16 @@ msgctxt "WPS_TITLE_SETTINGS"
+@@ -6805,6 +6805,16 @@ msgctxt "WPS_TITLE_SETTINGS"
  msgid "WhatsPac settings"
  msgstr "Impostazioni WhatsPac"
  
@@ -62,10 +62,10 @@ index e79d5db..d2fca75 100644
  msgctxt "WPS_TOAST_SET_STATION"
  msgid "Set the WhatsPac station"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index e134bfd..6cd043b 100644
+index 3756be8..f2067c3 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -6559,6 +6559,16 @@ msgctxt "WPS_TITLE_SETTINGS"
+@@ -6807,6 +6807,16 @@ msgctxt "WPS_TITLE_SETTINGS"
  msgid "WhatsPac settings"
  msgstr "WhatsPac 设置"
  
@@ -83,10 +83,10 @@ index e134bfd..6cd043b 100644
  msgctxt "WPS_TOAST_SET_STATION"
  msgid "Set the WhatsPac station"
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index 399b907..edeb34e 100644
+index 1d51c03..10587c8 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -18,6 +18,9 @@
+@@ -20,6 +20,9 @@
  #include "ui_nav.h"
  #include "ui_svc.h"
  #include "ui_svc_aprs.h"
@@ -96,7 +96,7 @@ index 399b907..edeb34e 100644
  #include "ui_screens.h"		// ui_layout_init: a line of Chinese needs a taller font
  #include "fmt.h"
  #include "i18n.h"
-@@ -675,6 +678,17 @@ static void vibrate(uint8_t vibe)
+@@ -744,6 +747,17 @@ static void vibrate(uint8_t vibe)
  		ui_svc_vibrate(vibe);
  }
  
@@ -114,7 +114,7 @@ index 399b907..edeb34e 100644
  static void handle_event(const ui_event_t *ev)
  {
  	char title[UI_BANNER_TEXT];
-@@ -886,6 +900,10 @@ static void banner_open(void)
+@@ -955,6 +969,10 @@ static void banner_open(void)
  #if CONFIG_APRS_CHAT
  	else if (kind == UI_BANNER_APRS_CHAT)
  		ui_push(SCR_APRS_CHAT, 0);
@@ -126,7 +126,7 @@ index 399b907..edeb34e 100644
  	else
  		ui_open_actions(&t);
 diff --git a/core/ui/ui_app.h b/core/ui/ui_app.h
-index f5df252..73590d6 100644
+index 7d77816..c584fdb 100644
 --- a/core/ui/ui_app.h
 +++ b/core/ui/ui_app.h
 @@ -8,6 +8,7 @@
@@ -137,7 +137,7 @@ index f5df252..73590d6 100644
  #include "hal_input.h"
  #include "radio/radio.h"
  
-@@ -35,6 +36,10 @@ int16_t ui_app_backlight_hold(void);
+@@ -37,6 +38,10 @@ int16_t ui_app_backlight_hold(void);
  bool ui_app_take_backlight_reapply(void);
  // A banner or the emergency screen came up since the last call (then cleared): the backlight comes on for it
  bool ui_app_take_wake(void);
@@ -149,10 +149,10 @@ index f5df252..73590d6 100644
  // the supply stays on, it queues UI_EV_POWER_OFF_FAILED (ui_notify) and the UI waits a whole period again. Any task
  bool ui_app_power_off_due(void);
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index 687b4a7..2d10b13 100644
+index f795819..dc04977 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -3330,27 +3330,38 @@ void ui_draw_banner(const ui_state_t *s)
+@@ -3534,27 +3534,38 @@ void ui_draw_banner(const ui_state_t *s)
  	int y = L->hint_y - h;
  	int top = overlay_top(y);	// the box grows up to a gap between lines; its text stays at the bottom
  	color_t edge = bn->warn ? ui_col.warn : ui_col.focus;
@@ -199,7 +199,7 @@ index 687b4a7..2d10b13 100644
  		(bn->kind == UI_BANNER_CALL_ALERT || bn->kind == UI_BANNER_PRIVATE) ?
  			TR(BANNER_HINT_ACTIONS, "# Actions") : TR(BANNER_HINT_HIDE, "Back hide");
 diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
-index 3b6c0da..4be0c49 100644
+index 3331228..063b905 100644
 --- a/core/ui/ui_screens.h
 +++ b/core/ui/ui_screens.h
 @@ -33,6 +33,7 @@ typedef enum {
@@ -214,8 +214,8 @@ index 3b6c0da..4be0c49 100644
  	uint8_t name_at;	// where the station's name starts in title (0: none): a title too long breaks there
  	uint32_t until_ms;
  	uint32_t id;		// the station it is about (0 = none)
--	uint16_t msg;		// UI_BANNER_MESSAGE: the message's index in the inbox
-+	uint16_t msg;		// UI_BANNER_MESSAGE: the message's index in the inbox; UI_BANNER_WPS: the chat
+-	uint16_t msg;		// UI_BANNER_MESSAGE: the message's inbox ID (sms_inbox_find)
++	uint16_t msg;		// UI_BANNER_MESSAGE: the message's inbox ID (sms_inbox_find); UI_BANNER_WPS: the chat
  	char title[UI_BANNER_TEXT];
  	char text[UI_BANNER_TEXT];
  } ui_banner_t;
@@ -317,10 +317,10 @@ index 1b7a54a..c1f73f0 100644
  // The debug link's requests (any task; done at the next UI tick). False: one still waiting
  enum {
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index e7f164f..4e7bc05 100644
+index 61fea00..654e232 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -858,10 +858,14 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 6 down down down ok expect
+@@ -1049,10 +1049,14 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 6 down down down ok expect
  	ctx expect:screen=wps-more 2 expect:screen=wps-channels expect:shows=satellites back \
  	ctx 5 expect:screen=wps-settings expect:shows=GB7PKT back \
  	ctx 6 expect:screen=wps-chat back expect:screen=wps expect:shows=Not_connected expect:shows=Connect
@@ -336,10 +336,10 @@ index e7f164f..4e7bc05 100644
  
  ui-gallery: uiSim
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index a3d1b1a..3bc047a 100644
+index 526e3db..5163abc 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -2861,7 +2861,14 @@ static uint64_t sw_now(void *ctx)
+@@ -2988,7 +2988,14 @@ static uint64_t sw_now(void *ctx)
  	(void)ctx;
  	return sim_clock.valid ? ((uint64_t)sim_clock.unix_s + (now_ms - sim_clock.at_ms) / 1000u) * 1000u : 0;
  }
@@ -355,7 +355,7 @@ index a3d1b1a..3bc047a 100644
  
  static void sw_init(void)
  {
-@@ -2898,6 +2905,7 @@ bool ui_wps_open(void)
+@@ -3025,6 +3032,7 @@ bool ui_wps_open(void)
  	sw_feed("Welcome to GB7PKT\r");
  	pkt_wchat_poll(&sim_wc, true, sim_wt += 1700);
  	pkt_wchat_poll(&sim_wc, true, sim_wt += 3100);
@@ -363,7 +363,7 @@ index a3d1b1a..3bc047a 100644
  	// The catch-up: the reply, the channel list, who's online, names, then posts and messages (2026-12-10, UTC)
  	sw_feed("{\"t\":\"c\",\"mc\":3,\"pc\":6}\r");
  	sw_feed("{\"t\":\"chl\",\"ts\":1765400000000,\"cg\":[{\"cgid\":1,\"gn\":\"Packet\"}],\"c\":["
-@@ -2919,6 +2927,7 @@ bool ui_wps_open(void)
+@@ -3046,6 +3054,7 @@ bool ui_wps_open(void)
  	sw_feed("{\"t\":\"m\",\"fc\":\"M0ABC\",\"tc\":\"2E0SIP\",\"m\":\"Great. Can you bring a spare 9600 TNC for Dave?\",\"ts\":1796911320}\r");
  	sw_feed("{\"t\":\"m\",\"fc\":\"G4XYZ\",\"tc\":\"2E0SIP\",\"m\":\"73 and thanks for the QSO\",\"ts\":1796830000}\r");
  	pkt_wchat_poll(&sim_wc, true, sim_wt += 3500);
@@ -371,7 +371,7 @@ index a3d1b1a..3bc047a 100644
  	return true;
  }
  
-@@ -4459,6 +4468,8 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4711,6 +4720,8 @@ static bool run_token(char *t, char *err, size_t len)
  			str_copy(sim_wcfg.target, sizeof sim_wcfg.target, "GB7PKT");
  		if (strcmp(arg, "wps") == 0)
  			(void)ui_wps_open();

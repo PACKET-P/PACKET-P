@@ -1,5 +1,5 @@
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 4046317..8791786 100644
+index 948883a..3e47542 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -1018,10 +1018,11 @@ void ui_aprs_mode_draw(void)
@@ -17,10 +17,10 @@ index 4046317..8791786 100644
  		sb_str(&b, "  " GLYPH_ARROW);
  		sb_str(&b, TR(APRS_DIGI_BODY_REPEATED, "Repeated "));
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index b8aa42e..7770e2c 100644
+index c34df69..b80c1b1 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -863,7 +863,7 @@ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bri
+@@ -1054,7 +1054,7 @@ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bri
  SIDEKEY_STEPS := termkey expect:screen=packet-terminal termkey back expect:screen=home \
  	mailkey expect:screen=packet-mail back msgskey expect:screen=messages back \
  	pmonkey expect:screen=packet-monitor back frameskey expect:screen=wps-settings back \

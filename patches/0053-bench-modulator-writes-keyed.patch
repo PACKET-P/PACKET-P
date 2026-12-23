@@ -1,8 +1,8 @@
 diff --git a/core/debuglink/debuglink_chipreg.c b/core/debuglink/debuglink_chipreg.c
-index c5242d8..9c42018 100644
+index 17f26ae..1496fcc 100644
 --- a/core/debuglink/debuglink_chipreg.c
 +++ b/core/debuglink/debuglink_chipreg.c
-@@ -44,8 +44,14 @@ static size_t soc_reg(const uint8_t *req, uint16_t len, uint8_t *out)
+@@ -50,8 +50,14 @@ static size_t soc_reg(const uint8_t *req, uint16_t len, uint8_t *out)
  	bool write = len == 9;
  	uint32_t addr = get32(req + 1);
  	uint32_t v = write ? get32(req + 5) : 0u;

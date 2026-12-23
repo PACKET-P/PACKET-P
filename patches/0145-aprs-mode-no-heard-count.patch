@@ -1,8 +1,8 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 8dda718..36e21e7 100644
+index ef54ac4..ffe1bfd 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -1297,11 +1297,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
+@@ -1312,11 +1312,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
  msgid "Chat "
  msgstr "Chat "
  
@@ -15,10 +15,10 @@ index 8dda718..36e21e7 100644
  msgctxt "APRS_DIGI_BODY_REPEATED"
  msgid "Repeated "
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 60e61c0..69888a3 100644
+index 20c7201..cc2d7f1 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -1297,11 +1297,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
+@@ -1312,11 +1312,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
  msgid "Chat "
  msgstr "Chat "
  
@@ -31,10 +31,10 @@ index 60e61c0..69888a3 100644
  msgctxt "APRS_DIGI_BODY_REPEATED"
  msgid "Repeated "
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index e999417..ad1fb41 100644
+index e39f214..36a2bd4 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -1297,11 +1297,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
+@@ -1312,11 +1312,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
  msgid "Chat "
  msgstr "Chat "
  
@@ -47,10 +47,10 @@ index e999417..ad1fb41 100644
  msgctxt "APRS_DIGI_BODY_REPEATED"
  msgid "Repeated "
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index caa7676..38b2f79 100644
+index 6ef0790..ca76a96 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -1299,11 +1299,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
+@@ -1314,11 +1314,6 @@ msgctxt "APRS_MODE_BODY_CHAT"
  msgid "Chat "
  msgstr "聊天 "
  
@@ -63,7 +63,7 @@ index caa7676..38b2f79 100644
  msgctxt "APRS_DIGI_BODY_REPEATED"
  msgid "Repeated "
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index f9e783e..c64efb1 100644
+index 35a8dba..311535b 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -1032,17 +1032,15 @@ void ui_aprs_mode_draw(void)
@@ -90,10 +90,10 @@ index f9e783e..c64efb1 100644
  		gfx_hline(0, y + 1, w, ui_col.line);
  		y += 3;
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 7770e2c..e9b4898 100644
+index b80c1b1..7485c27 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -863,7 +863,7 @@ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bri
+@@ -1054,7 +1054,7 @@ QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bri
  SIDEKEY_STEPS := termkey expect:screen=packet-terminal termkey back expect:screen=home \
  	mailkey expect:screen=packet-mail back msgskey expect:screen=messages back \
  	pmonkey expect:screen=packet-monitor back frameskey expect:screen=wps-settings back \

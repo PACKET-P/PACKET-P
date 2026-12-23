@@ -1,8 +1,8 @@
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index c94c7fb..9e2a1f1 100644
+index f51ee63..8bf35a4 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
-@@ -388,7 +388,11 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+@@ -393,7 +393,11 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
  		return 3u + k;
  	}
  	case DL_APRS_OP_CAP_ARM:
@@ -16,10 +16,10 @@ index c94c7fb..9e2a1f1 100644
  	case DL_APRS_OP_CAP_READ: {
  		if (n != 4) {
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index 12494df..c223c24 100644
+index 48f0a6e..39b9235 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -1861,8 +1861,9 @@ class DebugLink:
+@@ -2024,8 +2024,9 @@ class DebugLink:
          n = struct.unpack_from("<H", r)[0]
          return bytes(r[2:2 + n])
  

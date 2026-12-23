@@ -113,10 +113,10 @@ index ed670c8..9e37355 100644
 +	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 +};
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index f8c7f7b..0c31a99 100644
+index 9c532b8..5476556 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -932,12 +932,30 @@ static color_t blend565(color_t bg, color_t fg, unsigned a15)
+@@ -934,12 +934,30 @@ static color_t blend565(color_t bg, color_t fg, unsigned a15)
  	return (color_t)((r << 11) | (g << 5) | b);
  }
  
@@ -151,7 +151,7 @@ index f8c7f7b..0c31a99 100644
  			if (a != 0)
  				gfx_pixel(x0 + x, y0 + y, a == 15 ? (color_t)SPLASH_LOGO_COLOR : blend565(0x0000u, SPLASH_LOGO_COLOR, a));
  		}
-@@ -958,8 +976,10 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
+@@ -960,8 +978,10 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
  {
  	int w = gfx_width(), h = gfx_height();
  	const ui_layout_t *L = &ui_layout;
@@ -164,7 +164,7 @@ index f8c7f7b..0c31a99 100644
  	color_t bg = logo ? (color_t)0x0000u : ui_col.bg, fg = logo ? (color_t)0xFFFFu : ui_col.fg;
  	color_t dim = logo ? (color_t)0x8410u : ui_col.dim;
  	gfx_clear(bg);
-@@ -997,7 +1017,7 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
+@@ -999,7 +1019,7 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
  	int gap = h >= 200 ? 8 : h >= 100 ? 4 : 2;
  	int text_h = wf->h + gap + (n_lines > 0 ? gap + n_lines * lf->h : 0);
  	if (logo)
@@ -173,7 +173,7 @@ index f8c7f7b..0c31a99 100644
  	int avail = foot_y - gap - text_h - gap;
  	int r = avail / 2;				// the mark is 2 r tall
  	if (r > w * 3 / 10)
-@@ -1033,8 +1053,8 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
+@@ -1035,8 +1055,8 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
  		y += mark_h + gap;
  	}
  	if (logo) {

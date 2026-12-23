@@ -60,7 +60,7 @@ int main(int argc, char **argv)
 	// [8 preamble bytes = 32 symbols][16 sync][IL2P...][10 spacer bytes]
 	const uint32_t SYNC_AT = 32, BODY = (uint32_t)ns - 32u - 40u;
 	static air_softmodem_t sm;
-	air_softmodem_rx_open(&sm, &pkt_air_c4fsk9600.profile, 8000, cpk, on_chunk, NULL);
+	air_softmodem_rx_open(&sm, &pkt_air_c4fsk9600.profile, 8000, cpk, 0, on_chunk, NULL);
 	for (size_t at = 0; at < n; at += 256)
 		air_softmodem_rx(&sm, s + at, (uint16_t)(n - at < 256 ? n - at : 256), 0x10000000u + (uint32_t)at * 125u);
 	printf("%u symbols received; the frame is %u symbols after its sync (header 60)\n", nrx, BODY - 16u);

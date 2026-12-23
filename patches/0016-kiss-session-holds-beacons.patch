@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index 5d7bc02..03f2cb2 100644
+index c65e028..6434b32 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -271,6 +271,17 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
@@ -21,7 +21,7 @@ index 5d7bc02..03f2cb2 100644
  		if (beacon(why, f)) {
  			aprs_beacon_sent(&aprs_s.bc, why, &bp, now_ms);
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 45e9d19..ff129c3 100644
+index f894a04..8023163 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -132,6 +132,7 @@ typedef struct {
@@ -33,10 +33,10 @@ index 45e9d19..ff129c3 100644
  	uint8_t msg_tries;
  	bool msg_acked;
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index e218147..be870dd 100644
+index 79eb3ee..81515aa 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -641,6 +641,13 @@ bool aprs_ax25_beacon(const position_fix_t *f, bool rf)
+@@ -651,6 +651,13 @@ bool aprs_ax25_beacon(const position_fix_t *f, bool rf)
  	return any;
  }
  
@@ -50,7 +50,7 @@ index e218147..be870dd 100644
  bool aprs_ax25_can_send(void)
  {
  	return aprs_s.block == APRS_OK || (aprs_s.cfg.to_is && aprs_s.cfg.kiss);
-@@ -1631,6 +1638,11 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+@@ -1681,6 +1688,11 @@ bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
  	bool ok = ax25_decode(frame, n, &f) && f.control == AX25_CONTROL_UI;
  	LOCK();
  	aprs_s.v.host_in++;
@@ -63,10 +63,10 @@ index e218147..be870dd 100644
  	// callsign) apply as to our own packets; a burst of HOST_BURST, then one per HOST_REFILL_MS
  	ok = ok && aprs_s.cfg.kiss && aprs_s.me_ok && strcmp(f.src.call, aprs_s.me.call) == 0 && aprs_s.host_tokens > 0 &&
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index 5cd0910..edaf184 100644
+index 0ede65a..e47b839 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
-@@ -74,6 +74,9 @@ typedef struct {
+@@ -75,6 +75,9 @@ typedef struct {
  	uint8_t o_esc;			// its escape's second byte, still to send (0: none)
  	bool o_mid;			// its closing FEND still to send
  	uint8_t host_tokens;
@@ -76,7 +76,7 @@ index 5cd0910..edaf184 100644
  	uint32_t host_refill_ms;
  	uint32_t ident_ms;
  	uint32_t cp_serial;
-@@ -99,6 +102,12 @@ typedef struct {
+@@ -100,6 +103,12 @@ typedef struct {
  #endif
  #endif
  } aprs_state_t;
@@ -90,7 +90,7 @@ index 5cd0910..edaf184 100644
  extern aprs_state_t aprs_s;
  extern void (*aprs_lock_fn)(void);
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index 2c55850..e02303a 100644
+index 00c4e24..f0829a0 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
 @@ -81,6 +81,9 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)

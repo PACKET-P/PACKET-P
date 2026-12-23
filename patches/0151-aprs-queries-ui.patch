@@ -1,8 +1,8 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index ec9ac2f..fb5a2e1 100644
+index 2db8135..45b7402 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -717,6 +717,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
+@@ -732,6 +732,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
  msgid "Talk target: DMR channels only"
  msgstr "Destino: solo canales DMR"
  
@@ -14,7 +14,7 @@ index ec9ac2f..fb5a2e1 100644
  #: core/ui/ui_app.c core/ui/ui_menus.c
  msgctxt "SET_LABEL_TG_NAME_FIRST"
  msgid "Talkgroup name first"
-@@ -952,11 +957,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
+@@ -967,11 +972,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
  msgid "Not listening: APRS mode off"
  msgstr "Sin escucha: modo APRS off"
  
@@ -26,7 +26,7 @@ index ec9ac2f..fb5a2e1 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_BODY_NO_CALLSIGN"
  msgid "No callsign"
-@@ -1072,7 +1072,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
  msgid "Chat group"
  msgstr "Grupo de chat"
  
@@ -35,7 +35,7 @@ index ec9ac2f..fb5a2e1 100644
  msgctxt "APRS_LABEL_APRS_MODE"
  msgid "APRS mode"
  msgstr "Modo APRS"
-@@ -1082,6 +1082,11 @@ msgctxt "APRS_LABEL_SYMBOL"
+@@ -1097,6 +1097,11 @@ msgctxt "APRS_LABEL_SYMBOL"
  msgid "Symbol"
  msgstr "Símbolo"
  
@@ -47,7 +47,7 @@ index ec9ac2f..fb5a2e1 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
-@@ -1097,17 +1102,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+@@ -1112,17 +1117,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
  msgid "As channel"
  msgstr "Como canal"
  
@@ -66,7 +66,7 @@ index ec9ac2f..fb5a2e1 100644
  msgctxt "APRS_VALUE_HOLD"
  msgid "Hold"
  msgstr "Fijo"
-@@ -1118,9 +1118,9 @@ msgid " new"
+@@ -1133,9 +1133,9 @@ msgid " new"
  msgstr " nuevos"
  
  #: core/ui/ui_aprs.c
@@ -79,7 +79,7 @@ index ec9ac2f..fb5a2e1 100644
  
  #: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
  msgctxt "APRS_TOAST_SET_CALLSIGN_FIRST"
-@@ -1132,26 +1132,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
+@@ -1147,26 +1147,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
  msgid "Can't send now"
  msgstr "No se puede enviar"
  
@@ -106,7 +106,7 @@ index ec9ac2f..fb5a2e1 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_NO_SCAN_KISS"
  msgid "No Scan while KISS is on"
-@@ -1172,6 +1152,26 @@ msgctxt "APRS_TOAST_MODE_ON"
+@@ -1187,6 +1167,26 @@ msgctxt "APRS_TOAST_MODE_ON"
  msgid "APRS mode on: Home shows it"
  msgstr "Modo APRS on: lo ves en Inicio"
  
@@ -133,7 +133,7 @@ index ec9ac2f..fb5a2e1 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_DIGIPEATER_ON"
  msgid "Digipeater on: Home shows it"
-@@ -1192,71 +1192,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
+@@ -1207,71 +1207,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
  msgid "Last Heard"
  msgstr "Últimos oídos"
  
@@ -254,7 +254,7 @@ index ec9ac2f..fb5a2e1 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_TELEM_ANALOG"
  msgid "Analog"
-@@ -1267,6 +1282,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
+@@ -1282,6 +1297,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
  msgid "Digital"
  msgstr "Digital"
  
@@ -286,7 +286,7 @@ index ec9ac2f..fb5a2e1 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
-@@ -1277,10 +1317,10 @@ msgctxt "APRS_LABEL_PACKETS"
+@@ -1292,10 +1332,10 @@ msgctxt "APRS_LABEL_PACKETS"
  msgid "Packets"
  msgstr "Paquetes"
  
@@ -301,7 +301,7 @@ index ec9ac2f..fb5a2e1 100644
  
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_DIGI_ON"
-@@ -2167,6 +2207,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
+@@ -2187,6 +2227,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
  msgid "No contacts: add them in qdmr"
  msgstr "Sin contactos: añádelos en qdmr"
  
@@ -313,7 +313,7 @@ index ec9ac2f..fb5a2e1 100644
  #: core/ui/ui_menus.c
  msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
  msgid "Contacts: not in this build"
-@@ -3972,15 +4017,20 @@ msgctxt "TITLE_DIAGNOSTICS"
+@@ -4018,15 +4063,20 @@ msgctxt "TITLE_DIAGNOSTICS"
  msgid "Diagnostics"
  msgstr "Diagnóstico"
  
@@ -337,7 +337,7 @@ index ec9ac2f..fb5a2e1 100644
  
  #: core/ui/ui_menus.c
  msgctxt "TOOLS_ROW_PACKET_MONITOR"
-@@ -5037,6 +5087,11 @@ msgctxt "CPLUG_TITLE_OLD"
+@@ -5107,6 +5157,11 @@ msgctxt "CPLUG_TITLE_OLD"
  msgid "Old codeplug"
  msgstr "Codeplug anterior"
  
@@ -349,7 +349,7 @@ index ec9ac2f..fb5a2e1 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MONITOR"
  msgid "Monitor"
-@@ -5212,16 +5267,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
+@@ -5282,16 +5337,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
  msgid "# again deletes it"
  msgstr "# otra vez lo borra"
  
@@ -367,10 +367,10 @@ index ec9ac2f..fb5a2e1 100644
  msgctxt "POS_TOAST_RANGE"
  msgid "Up to 90 N/S, 180 E/W"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 792112b..b5251f5 100644
+index 499228a..8274bd4 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -717,6 +717,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
+@@ -732,6 +732,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
  msgid "Talk target: DMR channels only"
  msgstr "Cible : DMR seul"
  
@@ -382,7 +382,7 @@ index 792112b..b5251f5 100644
  #: core/ui/ui_app.c core/ui/ui_menus.c
  msgctxt "SET_LABEL_TG_NAME_FIRST"
  msgid "Talkgroup name first"
-@@ -952,11 +957,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
+@@ -967,11 +972,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
  msgid "Not listening: APRS mode off"
  msgstr "Pas d'écoute : mode APRS off"
  
@@ -394,7 +394,7 @@ index 792112b..b5251f5 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_BODY_NO_CALLSIGN"
  msgid "No callsign"
-@@ -1072,7 +1072,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
  msgid "Chat group"
  msgstr "Groupe chat"
  
@@ -403,7 +403,7 @@ index 792112b..b5251f5 100644
  msgctxt "APRS_LABEL_APRS_MODE"
  msgid "APRS mode"
  msgstr "Mode APRS"
-@@ -1082,6 +1082,11 @@ msgctxt "APRS_LABEL_SYMBOL"
+@@ -1097,6 +1097,11 @@ msgctxt "APRS_LABEL_SYMBOL"
  msgid "Symbol"
  msgstr "Symbole"
  
@@ -415,7 +415,7 @@ index 792112b..b5251f5 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
-@@ -1097,17 +1102,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+@@ -1112,17 +1117,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
  msgid "As channel"
  msgstr "Selon canal"
  
@@ -434,7 +434,7 @@ index 792112b..b5251f5 100644
  msgctxt "APRS_VALUE_HOLD"
  msgid "Hold"
  msgstr "Fixe"
-@@ -1118,9 +1118,9 @@ msgid " new"
+@@ -1133,9 +1133,9 @@ msgid " new"
  msgstr " nouv."
  
  #: core/ui/ui_aprs.c
@@ -447,7 +447,7 @@ index 792112b..b5251f5 100644
  
  #: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
  msgctxt "APRS_TOAST_SET_CALLSIGN_FIRST"
-@@ -1132,26 +1132,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
+@@ -1147,26 +1147,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
  msgid "Can't send now"
  msgstr "Envoi impossible"
  
@@ -474,7 +474,7 @@ index 792112b..b5251f5 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_NO_SCAN_KISS"
  msgid "No Scan while KISS is on"
-@@ -1172,6 +1152,26 @@ msgctxt "APRS_TOAST_MODE_ON"
+@@ -1187,6 +1167,26 @@ msgctxt "APRS_TOAST_MODE_ON"
  msgid "APRS mode on: Home shows it"
  msgstr "Mode APRS ON: voir Accueil"
  
@@ -501,7 +501,7 @@ index 792112b..b5251f5 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_DIGIPEATER_ON"
  msgid "Digipeater on: Home shows it"
-@@ -1192,71 +1192,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
+@@ -1207,71 +1207,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
  msgid "Last Heard"
  msgstr "Derniers reçus"
  
@@ -622,7 +622,7 @@ index 792112b..b5251f5 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_TELEM_ANALOG"
  msgid "Analog"
-@@ -1267,6 +1282,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
+@@ -1282,6 +1297,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
  msgid "Digital"
  msgstr "Numérique"
  
@@ -654,7 +654,7 @@ index 792112b..b5251f5 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
-@@ -1277,10 +1317,10 @@ msgctxt "APRS_LABEL_PACKETS"
+@@ -1292,10 +1332,10 @@ msgctxt "APRS_LABEL_PACKETS"
  msgid "Packets"
  msgstr "Paquets"
  
@@ -669,7 +669,7 @@ index 792112b..b5251f5 100644
  
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_DIGI_ON"
-@@ -2167,6 +2207,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
+@@ -2187,6 +2227,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
  msgid "No contacts: add them in qdmr"
  msgstr "Pas contact: qdmr"
  
@@ -681,7 +681,7 @@ index 792112b..b5251f5 100644
  #: core/ui/ui_menus.c
  msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
  msgid "Contacts: not in this build"
-@@ -3972,15 +4017,20 @@ msgctxt "TITLE_DIAGNOSTICS"
+@@ -4018,15 +4063,20 @@ msgctxt "TITLE_DIAGNOSTICS"
  msgid "Diagnostics"
  msgstr "Diagnostics"
  
@@ -705,7 +705,7 @@ index 792112b..b5251f5 100644
  
  #: core/ui/ui_menus.c
  msgctxt "TOOLS_ROW_PACKET_MONITOR"
-@@ -5037,6 +5087,11 @@ msgctxt "CPLUG_TITLE_OLD"
+@@ -5107,6 +5157,11 @@ msgctxt "CPLUG_TITLE_OLD"
  msgid "Old codeplug"
  msgstr "Ancien codeplug"
  
@@ -717,7 +717,7 @@ index 792112b..b5251f5 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MONITOR"
  msgid "Monitor"
-@@ -5212,16 +5267,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
+@@ -5282,16 +5337,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
  msgid "# again deletes it"
  msgstr "# encore pour supprimer"
  
@@ -735,10 +735,10 @@ index 792112b..b5251f5 100644
  msgctxt "POS_TOAST_RANGE"
  msgid "Up to 90 N/S, 180 E/W"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index cb2886a..3db4498 100644
+index 21d4975..6dbdb07 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -717,6 +717,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
+@@ -732,6 +732,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
  msgid "Talk target: DMR channels only"
  msgstr "Destinaz.: solo canali DMR"
  
@@ -750,7 +750,7 @@ index cb2886a..3db4498 100644
  #: core/ui/ui_app.c core/ui/ui_menus.c
  msgctxt "SET_LABEL_TG_NAME_FIRST"
  msgid "Talkgroup name first"
-@@ -952,11 +957,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
+@@ -967,11 +972,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
  msgid "Not listening: APRS mode off"
  msgstr "Non in ascolto: modo APRS off"
  
@@ -762,7 +762,7 @@ index cb2886a..3db4498 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_BODY_NO_CALLSIGN"
  msgid "No callsign"
-@@ -1072,7 +1072,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
  msgid "Chat group"
  msgstr "Gruppo chat"
  
@@ -771,7 +771,7 @@ index cb2886a..3db4498 100644
  msgctxt "APRS_LABEL_APRS_MODE"
  msgid "APRS mode"
  msgstr "Modo APRS"
-@@ -1082,6 +1082,11 @@ msgctxt "APRS_LABEL_SYMBOL"
+@@ -1097,6 +1097,11 @@ msgctxt "APRS_LABEL_SYMBOL"
  msgid "Symbol"
  msgstr "Simbolo"
  
@@ -783,7 +783,7 @@ index cb2886a..3db4498 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
-@@ -1097,17 +1102,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+@@ -1112,17 +1117,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
  msgid "As channel"
  msgstr "Come canale"
  
@@ -802,7 +802,7 @@ index cb2886a..3db4498 100644
  msgctxt "APRS_VALUE_HOLD"
  msgid "Hold"
  msgstr "Fisso"
-@@ -1118,9 +1118,9 @@ msgid " new"
+@@ -1133,9 +1133,9 @@ msgid " new"
  msgstr " nuovi"
  
  #: core/ui/ui_aprs.c
@@ -815,7 +815,7 @@ index cb2886a..3db4498 100644
  
  #: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
  msgctxt "APRS_TOAST_SET_CALLSIGN_FIRST"
-@@ -1132,26 +1132,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
+@@ -1147,26 +1147,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
  msgid "Can't send now"
  msgstr "Invio non possibile ora"
  
@@ -842,7 +842,7 @@ index cb2886a..3db4498 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_NO_SCAN_KISS"
  msgid "No Scan while KISS is on"
-@@ -1172,6 +1152,26 @@ msgctxt "APRS_TOAST_MODE_ON"
+@@ -1187,6 +1167,26 @@ msgctxt "APRS_TOAST_MODE_ON"
  msgid "APRS mode on: Home shows it"
  msgstr "Modo APRS on: lo vedi in Home"
  
@@ -869,7 +869,7 @@ index cb2886a..3db4498 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_DIGIPEATER_ON"
  msgid "Digipeater on: Home shows it"
-@@ -1192,71 +1192,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
+@@ -1207,71 +1207,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
  msgid "Last Heard"
  msgstr "Ultimi ascoltati"
  
@@ -990,7 +990,7 @@ index cb2886a..3db4498 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_TELEM_ANALOG"
  msgid "Analog"
-@@ -1267,6 +1282,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
+@@ -1282,6 +1297,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
  msgid "Digital"
  msgstr "Digitale"
  
@@ -1022,7 +1022,7 @@ index cb2886a..3db4498 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
-@@ -1277,10 +1317,10 @@ msgctxt "APRS_LABEL_PACKETS"
+@@ -1292,10 +1332,10 @@ msgctxt "APRS_LABEL_PACKETS"
  msgid "Packets"
  msgstr "Pacchetti"
  
@@ -1037,7 +1037,7 @@ index cb2886a..3db4498 100644
  
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_DIGI_ON"
-@@ -2167,6 +2207,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
+@@ -2187,6 +2227,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
  msgid "No contacts: add them in qdmr"
  msgstr "Nessun contatto: aggiungili in qdmr"
  
@@ -1049,7 +1049,7 @@ index cb2886a..3db4498 100644
  #: core/ui/ui_menus.c
  msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
  msgid "Contacts: not in this build"
-@@ -3972,15 +4017,20 @@ msgctxt "TITLE_DIAGNOSTICS"
+@@ -4018,15 +4063,20 @@ msgctxt "TITLE_DIAGNOSTICS"
  msgid "Diagnostics"
  msgstr "Diagnostica"
  
@@ -1073,7 +1073,7 @@ index cb2886a..3db4498 100644
  
  #: core/ui/ui_menus.c
  msgctxt "TOOLS_ROW_PACKET_MONITOR"
-@@ -5037,6 +5087,11 @@ msgctxt "CPLUG_TITLE_OLD"
+@@ -5107,6 +5157,11 @@ msgctxt "CPLUG_TITLE_OLD"
  msgid "Old codeplug"
  msgstr "Codeplug precedente"
  
@@ -1085,7 +1085,7 @@ index cb2886a..3db4498 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MONITOR"
  msgid "Monitor"
-@@ -5212,16 +5267,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
+@@ -5282,16 +5337,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
  msgid "# again deletes it"
  msgstr "# di nuovo per eliminarlo"
  
@@ -1103,10 +1103,10 @@ index cb2886a..3db4498 100644
  msgctxt "POS_TOAST_RANGE"
  msgid "Up to 90 N/S, 180 E/W"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 826b0db..1eeb320 100644
+index 4e09a00..da4c15b 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -719,6 +719,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
+@@ -734,6 +734,11 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
  msgid "Talk target: DMR channels only"
  msgstr "通话目标：仅 DMR 信道"
  
@@ -1118,7 +1118,7 @@ index 826b0db..1eeb320 100644
  #: core/ui/ui_app.c core/ui/ui_menus.c
  msgctxt "SET_LABEL_TG_NAME_FIRST"
  msgid "Talkgroup name first"
-@@ -954,11 +959,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
+@@ -969,11 +974,6 @@ msgctxt "APRS_WARN_NOT_LISTENING"
  msgid "Not listening: APRS mode off"
  msgstr "未监听：APRS模式关"
  
@@ -1130,7 +1130,7 @@ index 826b0db..1eeb320 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_BODY_NO_CALLSIGN"
  msgid "No callsign"
-@@ -1074,7 +1074,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
+@@ -1089,7 +1089,7 @@ msgctxt "APRS_LABEL_CHAT_GROUP"
  msgid "Chat group"
  msgstr "聊天组"
  
@@ -1139,7 +1139,7 @@ index 826b0db..1eeb320 100644
  msgctxt "APRS_LABEL_APRS_MODE"
  msgid "APRS mode"
  msgstr "APRS模式"
-@@ -1084,6 +1084,11 @@ msgctxt "APRS_LABEL_SYMBOL"
+@@ -1099,6 +1099,11 @@ msgctxt "APRS_LABEL_SYMBOL"
  msgid "Symbol"
  msgstr "标志"
  
@@ -1151,7 +1151,7 @@ index 826b0db..1eeb320 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
-@@ -1099,17 +1104,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+@@ -1114,17 +1119,12 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
  msgid "As channel"
  msgstr "按信道"
  
@@ -1170,7 +1170,7 @@ index 826b0db..1eeb320 100644
  msgctxt "APRS_VALUE_HOLD"
  msgid "Hold"
  msgstr "保持"
-@@ -1120,9 +1120,9 @@ msgid " new"
+@@ -1135,9 +1135,9 @@ msgid " new"
  msgstr " 新"
  
  #: core/ui/ui_aprs.c
@@ -1183,7 +1183,7 @@ index 826b0db..1eeb320 100644
  
  #: core/ui/ui_aprs.c core/ui/ui_aprs_chat.c
  msgctxt "APRS_TOAST_SET_CALLSIGN_FIRST"
-@@ -1134,26 +1134,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
+@@ -1149,26 +1149,6 @@ msgctxt "APRS_TOAST_CANT_SEND_NOW"
  msgid "Can't send now"
  msgstr "现在无法发送"
  
@@ -1210,7 +1210,7 @@ index 826b0db..1eeb320 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_NO_SCAN_KISS"
  msgid "No Scan while KISS is on"
-@@ -1174,6 +1154,26 @@ msgctxt "APRS_TOAST_MODE_ON"
+@@ -1189,6 +1169,26 @@ msgctxt "APRS_TOAST_MODE_ON"
  msgid "APRS mode on: Home shows it"
  msgstr "APRS模式开：主屏显示"
  
@@ -1237,7 +1237,7 @@ index 826b0db..1eeb320 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_DIGIPEATER_ON"
  msgid "Digipeater on: Home shows it"
-@@ -1194,71 +1194,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
+@@ -1209,71 +1209,86 @@ msgctxt "APRS_TITLE_LAST_HEARD"
  msgid "Last Heard"
  msgstr "最近收到"
  
@@ -1358,7 +1358,7 @@ index 826b0db..1eeb320 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_TELEM_ANALOG"
  msgid "Analog"
-@@ -1269,6 +1284,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
+@@ -1284,6 +1299,31 @@ msgctxt "APRS_LABEL_TELEM_DIGITAL"
  msgid "Digital"
  msgstr "数字量"
  
@@ -1390,7 +1390,7 @@ index 826b0db..1eeb320 100644
  #: core/ui/ui_aprs.c
  msgctxt "APRS_LABEL_COURSE"
  msgid "Course"
-@@ -1279,10 +1319,10 @@ msgctxt "APRS_LABEL_PACKETS"
+@@ -1294,10 +1334,10 @@ msgctxt "APRS_LABEL_PACKETS"
  msgid "Packets"
  msgstr "数据包"
  
@@ -1405,7 +1405,7 @@ index 826b0db..1eeb320 100644
  
  #: core/ui/ui_aprs.c
  msgctxt "APRS_TOAST_DIGI_ON"
-@@ -2169,6 +2209,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
+@@ -2189,6 +2229,11 @@ msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
  msgid "No contacts: add them in qdmr"
  msgstr "无联系人：请在 qdmr 添加"
  
@@ -1417,7 +1417,7 @@ index 826b0db..1eeb320 100644
  #: core/ui/ui_menus.c
  msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
  msgid "Contacts: not in this build"
-@@ -3974,15 +4019,20 @@ msgctxt "TITLE_DIAGNOSTICS"
+@@ -4020,15 +4065,20 @@ msgctxt "TITLE_DIAGNOSTICS"
  msgid "Diagnostics"
  msgstr "诊断"
  
@@ -1441,7 +1441,7 @@ index 826b0db..1eeb320 100644
  
  #: core/ui/ui_menus.c
  msgctxt "TOOLS_ROW_PACKET_MONITOR"
-@@ -5039,6 +5089,11 @@ msgctxt "CPLUG_TITLE_OLD"
+@@ -5109,6 +5159,11 @@ msgctxt "CPLUG_TITLE_OLD"
  msgid "Old codeplug"
  msgstr "旧电台频率"
  
@@ -1453,7 +1453,7 @@ index 826b0db..1eeb320 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MONITOR"
  msgid "Monitor"
-@@ -5214,16 +5269,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
+@@ -5284,16 +5339,6 @@ msgctxt "PACKET_TOAST_DELETE_AGAIN"
  msgid "# again deletes it"
  msgstr "再按 # 删除"
  
@@ -1471,7 +1471,7 @@ index 826b0db..1eeb320 100644
  msgctxt "POS_TOAST_RANGE"
  msgid "Up to 90 N/S, 180 E/W"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 99a4f13..4db3d51 100644
+index f545dbe..1fe75ff 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -11,6 +11,7 @@
@@ -1705,10 +1705,10 @@ index 99a4f13..4db3d51 100644
  #else
  static const char *station_body(void) { return NULL; }
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index e7a0abd..be88b29 100644
+index 64ececf..2d72ba0 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -6789,13 +6789,13 @@ void ui_crash_tick(uint32_t now_ms)
+@@ -6987,13 +6987,13 @@ void ui_crash_tick(uint32_t now_ms)
  #if CONFIG_PKT
  // DM32-packet (user, 2026-12-11): Send APRS Beacon 3 and Packet Monitor (the APRS page's Send position now and
  // Packet's Monitor, those pages being settings now), APRS Heard between them (user, 2026-12-15: Stations heard moved
@@ -1717,15 +1717,15 @@ index e7a0abd..be88b29 100644
  // repeater, Zones received 0. Roaming and APRS (the hub's) never show
 -enum { T_SCAN, T_POSITION, T_BEACON, T_HEARD, T_PKT_MON, T_USB_NET, T_DIAG, T_SATELLITE, T_HOTSPOT, T_SFR, T_ZONE_OFFER, T_ROAM,
 +enum { T_SCAN, T_POSITION, T_BEACON, T_HEARD, T_QUERY, T_PKT_MON, T_USB_NET, T_DIAG, T_SATELLITE, T_HOTSPOT, T_SFR, T_ZONE_OFFER, T_ROAM,
-        T_APRS, T_COUNT, T_PACKET = T_COUNT };
+        T_APRS, T_ROOMS, T_COUNT, T_PACKET = T_COUNT };
  #else
- enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_BEACON,
--       T_PKT_MON, T_HEARD, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON, T_HEARD: the packet build's only
-+       T_PKT_MON, T_HEARD, T_QUERY, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON, T_HEARD, T_QUERY: the packet build's only
+ enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
+-       T_BEACON, T_PKT_MON, T_HEARD, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON, T_HEARD: the packet build's only
++       T_BEACON, T_PKT_MON, T_HEARD, T_QUERY, T_COUNT, T_PACKET = T_COUNT };	// T_BEACON, T_PKT_MON, T_HEARD, T_QUERY: the packet build's only
  #endif
  
  // A tool this build doesn't have is left out of the list
-@@ -6807,7 +6807,7 @@ static bool tool_shown(uint16_t i)
+@@ -7005,7 +7005,7 @@ static bool tool_shown(uint16_t i)
  #endif
  	if (i == T_BEACON || i == T_PKT_MON)
  		return CONFIG_PKT;
@@ -1733,16 +1733,16 @@ index e7a0abd..be88b29 100644
 +	if (i == T_HEARD || i == T_QUERY)
  		return CONFIG_PKT && CONFIG_APRS_RX;
  	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
- 	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR) && i != T_APRS &&
-@@ -6861,6 +6861,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
+ 	       (i != T_ROOMS || CONFIG_YSF) &&
+@@ -7060,6 +7060,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
  		[T_APRS] = TRX(WORD_APRS, "APRS"), [T_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
  		[T_BEACON] = TRN(TOOLS_ROW_SEND_APRS_BEACON, "Send APRS Beacon"),
  		[T_HEARD] = TRN(TOOLS_ROW_APRS_HEARD, "APRS Heard"),
 +		[T_QUERY] = TRN(TOOLS_ROW_APRS_QUERY, "APRS Query"),
  		[T_PKT_MON] = TRN(TOOLS_ROW_PACKET_MONITOR, "Packet Monitor"),
- 		[T_ZONE_OFFER] = TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
+ 		[T_ZONE_OFFER] = TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"), [T_ROOMS] = TRN(WX_TITLE, "Rooms"),
  	};
-@@ -6959,6 +6960,7 @@ static void tools_select(uint16_t row, bool hold)
+@@ -7173,6 +7174,7 @@ static void tools_select(uint16_t row, bool hold)
  #if CONFIG_PKT
  	case T_BEACON: ui_aprs_send_position(); break;
  	case T_HEARD: ui_push(SCR_APRS_HEARD, 0); break;
@@ -1751,10 +1751,10 @@ index e7a0abd..be88b29 100644
  #endif
  	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
 diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
-index 54175c7..fb72872 100644
+index 7692b2f..82b9a07 100644
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
-@@ -195,6 +195,7 @@ void ui_focus_changed(void);
+@@ -209,6 +209,7 @@ void ui_focus_changed(void);
  // Open the actions for a target (SCR_ACTIONS)
  void ui_open_actions(const ui_target_t *t);
  void ui_aprs_compose(const char *call);
@@ -1825,10 +1825,10 @@ index 7861986..77cdb04 100644
  that callsign.
  
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 75633bb..f9d0f55 100644
+index 00a96d3..6a49561 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -846,8 +846,11 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
+@@ -1037,8 +1037,11 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
  MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail expect:shows=Packet_Terminal \
  	expect:shows=APRS_Messages expect:shows=APRS_Chat 2 expect:screen=packet-mail back 3 expect:screen=packet-terminal \
  	back 4 expect:screen=messages back 5 expect:screen=chat back \
@@ -1843,18 +1843,18 @@ index 75633bb..f9d0f55 100644
  	expect:hides=Stations_heard back \
  	2 expect:screen=packet expect:shows=Default_mode expect:hides=Monitor
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 451a68e..1e78c3e 100644
+index eb52583..3ace752 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -97,6 +97,7 @@
- #include "hotspot/hotspot.h"
+@@ -105,6 +105,7 @@
  #include "stubentry/stub_entry.h"
  #include "ui/ui_svc_aprs.h"
+ #include "dmr/dmrDataService.h"
 +#include "aprs/aprs_fmt.h"
  #include "codeplug/codeplug_tag.h"
  #if CONFIG_P25
  #include "p25/p25_codeplug.h"
-@@ -535,6 +536,7 @@ static struct {
+@@ -546,6 +547,7 @@ static struct {
  	bool on_aprs;		// "aprs:onaprs": APRS mode's Scan has the receiver on its APRS leg (kept)
  	aprs_cfg_t cfg;
  	uint32_t sent;
@@ -1862,7 +1862,7 @@ index 451a68e..1e78c3e 100644
  #if CONFIG_APRS_CHAT
  	// APRS Chat (core/ui/ui_aprs_chat.c): the engine's ring as a list, the last line sent
  	aprs_chat_t chat[24];
-@@ -908,6 +910,21 @@ bool ui_svc_aprs_send_now(void)
+@@ -919,6 +921,21 @@ bool ui_svc_aprs_send_now(void)
  	aprs_sim.sent++;
  	return true;
  }
@@ -1884,7 +1884,7 @@ index 451a68e..1e78c3e 100644
  uint8_t ui_svc_aprs_station_count(void) { return aprs_sim.off || aprs_sim.evicted ? 0 : 2; }
  bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out)
  {
-@@ -3874,6 +3891,9 @@ static bool check(const char *kv, char *err, size_t len)
+@@ -4031,6 +4048,9 @@ static bool check(const char *kv, char *err, size_t len)
  	else if (strcmp(key, "pos_source") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_SOURCE));
  	else if (strcmp(key, "aprs_power") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.power);
  	else if (strcmp(key, "aprs_path") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.path);
@@ -1895,10 +1895,10 @@ index 451a68e..1e78c3e 100644
  	else if (strcmp(key, "pos_lat") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LAT));
  	else if (strcmp(key, "pos_lon") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LON));
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 1de777a..647b64d 100644
+index 0ae867a..c1cac39 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -1148,9 +1148,9 @@ static const flow_t flows[] = {
+@@ -1306,9 +1306,9 @@ static const flow_t flows[] = {
  	// Digipeater: above Stations heard; OK steps off, fill-in, wide and wraps, a long OK steps back
  	{ "A digipeater shows Off", "ok 6 8", "up up up up", "focus=Digipeater shows=Off aprs_digi=0", 4, false },
  	// The Symbol row (aprs.md 10): the person by default, OK steps through the common symbols, long OK back
@@ -1911,7 +1911,7 @@ index 1de777a..647b64d 100644
  	  false },
  	{ "A digipeater: fill-in", "ok 6 8 up up up up", "ok", "shows=Fill-in aprs_digi=1 aprs_mode=1", 1, false },
  	{ "A digipeater: wide", "ok 6 8 up up up up ok", "ok", "shows=Wide aprs_digi=2", 1, false },
-@@ -1314,6 +1314,12 @@ static const flow_t flows[] = {
+@@ -1472,6 +1472,12 @@ static const flow_t flows[] = {
  	{ "A station message survives a newer packet", "ok 6 8 up up up ok ok aprs:reorder", "ok",
  	  "screen=compose shows=Q4WABC-15", 1, false },
  	{ "A station opens its Message action", "ok 6 8 up up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
@@ -1924,7 +1924,7 @@ index 1de777a..647b64d 100644
  	{ "A station Message fills its callsign", "ok 6 8 up up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
  	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
  	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },
-@@ -2227,37 +2233,37 @@ static void heard_checks(void)
+@@ -2449,37 +2455,37 @@ static void heard_checks(void)
  static void station_checks(void)
  {
  	static const struct { const char *name, *script; } cases[] = {

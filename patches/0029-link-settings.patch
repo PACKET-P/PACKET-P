@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index 3b4e433..d20f80b 100644
+index dd35076..034565d 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -52,6 +52,10 @@ void aprs_cfg_default(aprs_cfg_t *c)
@@ -37,7 +37,7 @@ index 3b4e433..d20f80b 100644
  	s->aprs_stored = 1;
  }
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 8996c50..af863f2 100644
+index bedc45d..3eac453 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -87,6 +87,11 @@ typedef struct {
@@ -82,10 +82,10 @@ index 8996c50..af863f2 100644
  void aprs_kiss_hold(bool on);
  // Its monitor: frames heard on the PACKET channel, a TNC2-style line each ("SRC>DST,DIGI*: text" or "<I R1 S2>")
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 7b583b7..51fb7fc 100644
+index c692b04..bca4773 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -806,6 +806,11 @@ static void l2_me(void)
+@@ -816,6 +816,11 @@ static void l2_me(void)
  			aprs_s.l2.me = me;
  		}
  	}
@@ -97,7 +97,7 @@ index 7b583b7..51fb7fc 100644
  	// Incoming links when asked for, and not while a host's KISS is the TNC (it may answer to the same call)
  	aprs_s.l2.accept = aprs_s.l2_accept && (!aprs_s.cfg.kiss || aprs_s.kiss_held);
  }
-@@ -921,16 +926,16 @@ bool aprs_l2_send_echo(const uint8_t *data, size_t n, uint32_t now_ms)
+@@ -931,16 +936,16 @@ bool aprs_l2_send_echo(const uint8_t *data, size_t n, uint32_t now_ms)
  bool aprs_l2_param_get(const char *name, uint32_t *v)
  {
  	LOCK();
@@ -119,7 +119,7 @@ index 7b583b7..51fb7fc 100644
  	} else {
  		ok = false;
  	}
-@@ -938,24 +943,27 @@ bool aprs_l2_param_get(const char *name, uint32_t *v)
+@@ -948,24 +953,27 @@ bool aprs_l2_param_get(const char *name, uint32_t *v)
  	return ok;
  }
  
@@ -175,7 +175,7 @@ index 50473c1..215a4ea 100644
  
  static void t_leave(bool to_kiss, void *ctx)
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index 9c56f1d..3a57152 100644
+index 8a5114e..ab2af05 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
 @@ -46,6 +46,8 @@ static void view_settings(dl_text_t *t)
@@ -187,7 +187,7 @@ index 9c56f1d..3a57152 100644
  #endif
  }
  
-@@ -241,6 +243,30 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+@@ -246,6 +248,30 @@ static uint8_t set_field(uint8_t field, uint32_t val)
  		}
  		c.pkt_ssid = (uint8_t)val;
  		break;
@@ -219,10 +219,10 @@ index 9c56f1d..3a57152 100644
  	case DL_APRS_F_POWER:
  		if (val > board.power_count) {
 diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
-index ac04ad1..197f9ba 100644
+index 3883bd2..a7effc9 100644
 --- a/core/debuglink/debuglink_proto.h
 +++ b/core/debuglink/debuglink_proto.h
-@@ -274,6 +274,11 @@ enum {
+@@ -307,6 +307,11 @@ enum {
  	DL_APRS_F_PKT_SLOT,
  	DL_APRS_F_PKT_HOLD_S,
  	DL_APRS_F_PKT_SSID,
@@ -235,7 +235,7 @@ index ac04ad1..197f9ba 100644
  
  // DL_CMD_SNMP operations (first payload byte; docs/spec/debuglink.md 3.17)
 diff --git a/core/settings/settings.c b/core/settings/settings.c
-index c6e8750..cf3fcc7 100644
+index ae369c9..dcaa330 100644
 --- a/core/settings/settings.c
 +++ b/core/settings/settings.c
 @@ -29,7 +29,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
@@ -248,10 +248,10 @@ index c6e8750..cf3fcc7 100644
  static settings_t live;			// under the quick lock
  static settings_t saved;		// what the newest record holds (or the defaults)
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index 633e3ea..0f1665b 100644
+index fe94038..aaced43 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -272,6 +272,11 @@ typedef struct {
+@@ -273,6 +273,11 @@ typedef struct {
  	uint8_t pkt_flags;		// 0
  	uint8_t reserved12;		// 0
  	char pkt_bbs[12];		// the Mail BBS ("GB7PKT-1", phase 6), NUL-terminated; "" (an older record) none set
@@ -326,7 +326,7 @@ index 96a4e56..5b93274 100644
  	}
  	ui_svc_aprs_set_cfg(&c);
 diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
-index 91d1453..0761b4b 100644
+index 8c9aa1c..b45fb29 100644
 --- a/docs/spec/settings-store.md
 +++ b/docs/spec/settings-store.md
 @@ -76,7 +76,7 @@ so with two pages a sector is erased once every 64 saves.
@@ -339,10 +339,10 @@ index 91d1453..0761b4b 100644
  
  | Rule | Why |
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
-index 4f0c80a..d6f66fb 100644
+index c28df7a..5d93d61 100644
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
+@@ -7202,7 +7202,7 @@ static void test_factory_reset(void)
  	CHECK(settings_flush());
  	n_ev = 0;
  	CHECK(ui_svc_factory_reset());
@@ -352,10 +352,10 @@ index 4f0c80a..d6f66fb 100644
  	sim_flash_power_on();
  	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
 diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
-index 1666041..0499ece 100644
+index 8111b50..f5c5175 100644
 --- a/tests/host/settingsTest.c
 +++ b/tests/host/settingsTest.c
-@@ -971,8 +971,14 @@ static void test_settings_layout(void)
+@@ -1045,8 +1045,14 @@ static void test_settings_layout(void)
  		{ offsetof(settings_t, pkt_ssid), 417 },
  		{ offsetof(settings_t, pkt_flags), 418 },
  		{ offsetof(settings_t, reserved12), 419 },
@@ -372,10 +372,10 @@ index 1666041..0499ece 100644
  		if (offs[i].got != offs[i].want) {
  			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 8c002dd..5aa68d9 100644
+index dbb0719..f878ad0 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -546,6 +546,10 @@ static void aprs_sim_reset(void)
+@@ -557,6 +557,10 @@ static void aprs_sim_reset(void)
  	aprs_sim.cfg.pkt_persist = 63;
  	aprs_sim.cfg.pkt_slot = 10;
  	aprs_sim.cfg.pkt_hold_s = 60;
@@ -387,12 +387,12 @@ index 8c002dd..5aa68d9 100644
  }
  #if CONFIG_PKT
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index 6ca7189..7e56452 100644
+index d512c93..a7f0c40 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -169,7 +169,8 @@ APRS_FIELDS = {name: i for i, name in enumerate(
+@@ -198,7 +198,8 @@ APRS_FIELDS = {name: i for i, name in enumerate(
       "path", "kiss", "dmr_udt", "after_ptt", "distance_m", "rx", "igate", "igate_tx", "digi", "txdelay",
-      "dmr_gps", "to_is", "power", "ambiguity", "mute", "modem", "modem_tmp",
+      "dmr_gps", "to_is", "power", "ambiguity", "mute", "ysf_gps", "modem", "modem_tmp",
       # the Packet settings (DM32-packet)
 -     "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid"])}
 +     "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid",

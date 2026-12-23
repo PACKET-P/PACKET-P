@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index 05319af..ea2ad9d 100644
+index 3981447..7776b7d 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -264,6 +264,10 @@ static void __attribute__((noinline)) load_cfg(void)
@@ -14,7 +14,7 @@ index 05319af..ea2ad9d 100644
  	UNLOCK();
  }
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 288012e..c0aa58c 100644
+index 40cc76b..e54a5a0 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -193,6 +193,10 @@ typedef struct {
@@ -29,10 +29,10 @@ index 288012e..c0aa58c 100644
  // else AX25_DISCONNECTED with the station heard last in call and how long ago in *heard_s (call "" when none)
  uint8_t aprs_pkt_activity(char call[10], uint32_t *heard_s, uint32_t now_ms);
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 37a4e85..b3f979c 100644
+index b4b7e1e..65796d3 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -777,26 +777,49 @@ static void l2_deliver(const uint8_t *d, size_t n, void *ctx)
+@@ -787,26 +787,49 @@ static void l2_deliver(const uint8_t *d, size_t n, void *ctx)
  	aprs_changed();
  }
  
@@ -94,7 +94,7 @@ index 37a4e85..b3f979c 100644
  }
  
  // A station heard on the PACKET channel (lock held): first in the heard list, the oldest dropped when it is full
-@@ -1329,16 +1352,19 @@ void aprs_ax25_poll(uint32_t now_ms)
+@@ -1339,16 +1362,19 @@ void aprs_ax25_poll(uint32_t now_ms)
  	LOCK();
  	bool writing = aprs_s.cp_writing;
  #if CONFIG_PKT
@@ -117,7 +117,7 @@ index 37a4e85..b3f979c 100644
  		settings_end(now_ms);
  	}
  #endif
-@@ -2661,6 +2687,11 @@ bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
+@@ -2711,6 +2737,11 @@ bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
  		aprs_s.out.msgno[k] = '\0';
  	}
  	aprs_s.out.next_ms = aprs_s.now;
@@ -130,10 +130,10 @@ index 37a4e85..b3f979c 100644
  	UNLOCK();
  	return true;
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index 8ca62d9..a4e6f7a 100644
+index 44b1637..906d4a2 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
-@@ -113,6 +113,8 @@ typedef struct {
+@@ -114,6 +114,8 @@ typedef struct {
  	// pkt_recent, saved by aprs_ax25_poll once recent_due), and those heard on the PACKET channel (RAM only)
  	uint8_t recent[APRS_PKT_RECENT][7];
  	bool recent_due;
@@ -143,7 +143,7 @@ index 8ca62d9..a4e6f7a 100644
  		char call[10];
  		uint32_t ms;
 diff --git a/core/settings/settings.c b/core/settings/settings.c
-index a4a5a87..dda67b2 100644
+index 445a721..0ffb482 100644
 --- a/core/settings/settings.c
 +++ b/core/settings/settings.c
 @@ -30,7 +30,7 @@ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
@@ -156,13 +156,13 @@ index a4a5a87..dda67b2 100644
  static settings_t live;			// under the quick lock
  static settings_t saved;		// what the newest record holds (or the defaults)
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index 64b5ad2..edbbbf9 100644
+index 9991edf..8d0edeb 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -286,6 +286,10 @@ typedef struct {
- 	// "CQ"): upper case letters and digits, NUL-terminated
- 	char aprs_chat_group[10];
- 	uint8_t reserved13[2];		// 0
+@@ -288,6 +288,10 @@ typedef struct {
+ 	uint8_t bt_off;			// Settings > Connections > Bluetooth off (board_bt_enable; upstream's is at reserved11[0],
+ 					// which PACKET/P's aprs_modem holds: an older record reads 0, on, as before)
+ 	uint8_t reserved13;		// 0
 +	// The stations APRS messages went to last, newest first (aprs_msg_recent, DM32-packet): as pkt_recent, the
 +	// callsign 6 characters NUL padded then the SSID; an empty callsign ends the list (appended: an older record has
 +	// none)
@@ -171,10 +171,10 @@ index 64b5ad2..edbbbf9 100644
  
  // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 5bbbc1a..79613a0 100644
+index dacda42..c9e93ed 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -1762,6 +1762,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
+@@ -1782,6 +1782,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
  msgid "1-9 open  Back"
  msgstr "1-9 abrir  Atrás"
  
@@ -187,10 +187,10 @@ index 5bbbc1a..79613a0 100644
  msgctxt "HINT_1_7_OPEN_BACK"
  msgid "1-7 open  Back"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index b78fe74..29c88d5 100644
+index 07005e1..4a07d9e 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -1762,6 +1762,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
+@@ -1782,6 +1782,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
  msgid "1-9 open  Back"
  msgstr "1-9 ouvrir  Retour"
  
@@ -203,10 +203,10 @@ index b78fe74..29c88d5 100644
  msgctxt "HINT_1_7_OPEN_BACK"
  msgid "1-7 open  Back"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 976aec9..bb1fd4a 100644
+index 72629c6..e415ef2 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -1762,6 +1762,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
+@@ -1782,6 +1782,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
  msgid "1-9 open  Back"
  msgstr "1-9 apri  Indietro"
  
@@ -219,10 +219,10 @@ index 976aec9..bb1fd4a 100644
  msgctxt "HINT_1_7_OPEN_BACK"
  msgid "1-7 open  Back"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 54d0947..5a18ebe 100644
+index 2f41096..245ec0b 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -1764,6 +1764,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
+@@ -1784,6 +1784,11 @@ msgctxt "HINT_1_9_OPEN_BACK"
  msgid "1-9 open  Back"
  msgstr "1-9 打开  返回"
  
@@ -235,7 +235,7 @@ index 54d0947..5a18ebe 100644
  msgctxt "HINT_1_7_OPEN_BACK"
  msgid "1-7 open  Back"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 1ce3301..43f97d0 100644
+index 6723781..a97cf40 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -47,6 +47,7 @@ WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg)
@@ -258,7 +258,7 @@ index 1ce3301..43f97d0 100644
  #if CONFIG_APRS_AFSK && CONFIG_APRS_RX
  	AP_MODE,	// near the top: whether the radio hears APRS at all (aprs.md 9.2)
 diff --git a/core/ui/ui_find.c b/core/ui/ui_find.c
-index 6c4e61a..24c36b8 100644
+index b1e5639..0b938ad 100644
 --- a/core/ui/ui_find.c
 +++ b/core/ui/ui_find.c
 @@ -34,9 +34,14 @@ static const struct {
@@ -290,10 +290,10 @@ index 6c4e61a..24c36b8 100644
  		cs->found++;
  	}
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 66b5a52..3f54cec 100644
+index 00e11f9..a8730eb 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -91,11 +91,17 @@ void item_num_set(ui_item_t *it, uint16_t n)
+@@ -94,11 +94,17 @@ void item_num_set(ui_item_t *it, uint16_t n)
  
  // ======================= Hub =======================
  
@@ -315,7 +315,7 @@ index 66b5a52..3f54cec 100644
  #else
  enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS, HUB_N };
  #endif
-@@ -114,8 +120,18 @@ static uint8_t hub_entry(uint16_t i)
+@@ -117,8 +123,18 @@ static uint8_t hub_entry(uint16_t i)
  
  static void hub_item(uint16_t i, ui_item_t *it)
  {
@@ -336,7 +336,7 @@ index 66b5a52..3f54cec 100644
  		TRN(TITLE_CHANNELS, "Channels"),
  #if CONFIG_PKT
  		TRX(WORD_APRS, "APRS"), TRN(TITLE_PACKET, "Packet"),
-@@ -138,11 +154,37 @@ static void hub_item(uint16_t i, ui_item_t *it)
+@@ -141,11 +157,37 @@ static void hub_item(uint16_t i, ui_item_t *it)
  	} else if (e == HUB_TOOLS && ui_st.scanning) {
  		sb_str(&b, TR(HUB_VALUE_SCANNING, "Scanning"));
  	}
@@ -375,7 +375,7 @@ index 66b5a52..3f54cec 100644
  #if CONFIG_PKT
  				       SCR_APRS, SCR_PACKET,
  #endif
-@@ -169,7 +211,7 @@ static void hub_select(uint16_t i, bool hold)
+@@ -170,7 +212,7 @@ static void hub_select(uint16_t i, bool hold)
  
  static const ui_scr_def_t hub_screen = {
  #if CONFIG_PKT
@@ -384,7 +384,7 @@ index 66b5a52..3f54cec 100644
  #else
  	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
  #endif
-@@ -181,6 +223,42 @@ static const ui_scr_def_t hub_screen = {
+@@ -182,6 +224,42 @@ static const ui_scr_def_t hub_screen = {
  enum { A_TALK, A_PRIVATE, A_MESSAGE, A_CHECK, A_ALERT, A_POSITION, A_SAVE_CONTACT, A_SPEAK, A_SAVE_CHANNEL,
         A_MAKE_DEFAULT, A_POLL };
  
@@ -427,7 +427,7 @@ index 66b5a52..3f54cec 100644
  static uint8_t act_list(uint8_t *out)
  {
  	uint8_t n = 0;
-@@ -204,6 +282,8 @@ static uint8_t act_list(uint8_t *out)
+@@ -205,6 +283,8 @@ static uint8_t act_list(uint8_t *out)
  		out[n++] = A_SAVE_CHANNEL;
  	return n;
  }
@@ -436,7 +436,7 @@ index 66b5a52..3f54cec 100644
  
  static uint16_t act_count(void)
  {
-@@ -427,7 +507,11 @@ static const char *act_title(void)
+@@ -428,7 +508,11 @@ static const char *act_title(void)
  }
  
  static const ui_scr_def_t actions_screen = {
@@ -448,7 +448,7 @@ index 66b5a52..3f54cec 100644
  	.count = act_count, .item = act_item, .select = act_select, .target = act_target, .title = act_title,
  };
  
-@@ -449,6 +533,13 @@ static void ui_text_open_to(char *target, uint8_t max);
+@@ -450,6 +534,13 @@ static void ui_text_open_to(char *target, uint8_t max);
  static void ui_text_open_message(bool aprs);
  #endif
  static bool compose_aprs(void) { return aprs_composing; }
@@ -462,7 +462,7 @@ index 66b5a52..3f54cec 100644
  
  void ui_aprs_compose(const char *call)
  {
-@@ -456,10 +547,23 @@ void ui_aprs_compose(const char *call)
+@@ -457,10 +548,23 @@ void ui_aprs_compose(const char *call)
  	ui_push(SCR_COMPOSE, 1);
  }
  
@@ -487,7 +487,7 @@ index 66b5a52..3f54cec 100644
  	if (compose_aprs()) {
  		if (i == 0) {
  			str_copy(it->label, sizeof it->label, TR(MSG_LABEL_TO_CALLSIGN, "To callsign"));
-@@ -525,6 +629,15 @@ static void send_text(const char *text, bool aprs, int reply_index)
+@@ -526,6 +630,15 @@ static void send_text(const char *text, bool aprs, int reply_id)
  static void compose_select(uint16_t i, bool hold)
  {
  	(void)hold;
@@ -503,7 +503,7 @@ index 66b5a52..3f54cec 100644
  	if (compose_aprs()) {
  		if (i == 0) {
  #if CONFIG_APRS_AFSK
-@@ -563,6 +676,9 @@ static void compose_enter(void)
+@@ -564,6 +677,9 @@ static void compose_enter(void)
  	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
  	aprs_compose_to[0] = 0;
  	aprs_message_flags = APRS_MSG_ACK;
@@ -542,7 +542,7 @@ index e087a17..8ce11e4 100644
  bool ui_svc_pkt_send_raw(const char *line);	// the same, not shown in the log (the mail client's commands)
  void ui_svc_pkt_disconnect(void);
 diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
-index ac7ea92..5a3482a 100644
+index db68e15..a102937 100644
 --- a/docs/spec/settings-store.md
 +++ b/docs/spec/settings-store.md
 @@ -76,7 +76,7 @@ so with three pages a sector is erased about once every 42 saves.
@@ -554,19 +554,19 @@ index ac7ea92..5a3482a 100644
  a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
  
  | Rule | Why |
-@@ -176,6 +176,7 @@ callsign. The own DMR ID is always the codeplug's.
- | Satellite selection | Page 1, offset 398 (`reserved10[0]`): `satellite_index`, the installed TLE record index selected in Tools > Satellite; 0 selects the first record. Older records read as 0, not `SETTINGS_UNSET8`. The selection is saved when changed. TLE records and frequency pairs are stored separately ([satellite.md](satellite.md) 5) |
- | signaling tones | Page 1, offsets 400-405: `sig_dmr[3]` and `sig_fm[3]`, where the start, end and idle tone sound in DMR and in FM (0 default, 1 off, 2 speaker, 3 on air, 4 speaker + air). Older records read these as 0, the radio's own tone. Offset 399 is `aprs_cp_freq` ([aprs.md](aprs.md) 11); offset 406 is `aprs_modem` ([aprs.md](aprs.md) 11) and 407 `aprs_flags3` (was `reserved11`, so an older record reads 0): bit 0 `SETTINGS_APRS3_SCAN`, APRS mode's Scan with `aprs_flags2` bit 7 (Hold without it; [aprs.md](aprs.md) 9.3), the other bits 0. The chains of steps are not here: each event's is its codeplug record (`CODEPLUG_KEY_SIG_BEGIN` + event, [codeplug-settings.md](codeplug-settings.md) 3.3), read at start and on every change, so `settings_t` copies on task stacks stay small. `radio_settings_t.sig_dmr`, `sig_fm`, `sig_hz`, `sig_ms` ([radio-features.md](radio-features.md) 4.3) |
+@@ -177,6 +177,7 @@ callsign. The own DMR ID is always the codeplug's.
+ | signaling tones | Page 1, offsets 400-405: `sig_dmr[3]` and `sig_fm[3]`, where the start, end and idle tone sound in DMR and in FM (0 default, 1 off, 2 speaker, 3 on air, 4 speaker + air). Offset 399 is `aprs_cp_freq` ([aprs.md](aprs.md) 11). Older records read these as 0, the radio's own tone. The chains of steps are not here: each event's is its codeplug record (`CODEPLUG_KEY_SIG_BEGIN` + event, [codeplug-settings.md](codeplug-settings.md) 3.3), read at start and on every change, so `settings_t` copies on task stacks stay small. `radio_settings_t.sig_dmr`, `sig_fm`, `sig_hz`, `sig_ms` ([radio-features.md](radio-features.md) 4.3) |
+ | Bluetooth | Page 2, offset 482, `bt_off` (upstream's `reserved11[0]` at 406 is PACKET/P's `aprs_modem`, 407 its `aprs_flags3`): Settings > Connections > Bluetooth off (`board_bt_enable`, [radio-features.md](radio-features.md) 3.8). 0 = on, as an older record reads. Offset 407 is `reserved11` (0) |
  | APRS Chat group | Page 2, offset 472: `aprs_chat_group[10]`, the group APRS Chat sends to and shows (upper case letters and digits, NUL-terminated; [aprs.md](aprs.md) 14), then `reserved13[2]` (0). An older record has no page 2 and reads "": the default, `CQ` |
 +| APRS message recipients | Page 2, offset 484: `aprs_msg_recent[8][7]`, the stations APRS messages went to last, newest first (the APRS message screen offers them), each the callsign as 6 characters NUL padded then the SSID; an empty callsign ends the list. An older record reads none |
  | DMR AES MI reservation | Page 1, offsets 408-411, appended after `aprs_flags3` (a record from before reads 0): `aes_mi_res`, u32, the end of the MI positions reserved for our AES overs ([dmr-voice.md](dmr-voice.md) 5.1.1). 0 = no position yet: the first AES channel with a key seeds one. Written between overs at first use after power-up and renewed as the reservation runs low. A restore while the radio runs can overwrite it; the radio writes back the in-memory end between overs. A restart before that save or a factory reset can still cause keystream reuse |
  | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
  
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index fbb30f2..a8c2cd1 100644
+index e0098a1..29f0e46 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -1920,6 +1920,40 @@ static void test_packet_stations(void)
+@@ -1999,6 +1999,40 @@ static void test_packet_stations(void)
  	rx_line("Q1GHI>APZTST:fm");
  	CHECK(aprs_pkt_stations(s, 13, now) == 1);
  }
@@ -607,7 +607,7 @@ index fbb30f2..a8c2cd1 100644
  #endif
  
  // The output ring holds plain frames: the serial port gets them KISS-escaped a byte at a time, net.c whole; a frame
-@@ -4081,6 +4115,7 @@ int main(void)
+@@ -4207,6 +4241,7 @@ int main(void)
  	test_packet_qpsk_diag();
  #endif
  	test_packet_stations();
@@ -616,10 +616,10 @@ index fbb30f2..a8c2cd1 100644
  #if CONFIG_APRS_CHAT
  	test_chat();
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
-index 4691a3b..aedb864 100644
+index 513ac6f..788d6de 100644
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -6686,7 +6686,7 @@ static void test_factory_reset(void)
+@@ -7202,7 +7202,7 @@ static void test_factory_reset(void)
  	CHECK(settings_flush());
  	n_ev = 0;
  	CHECK(ui_svc_factory_reset());
@@ -629,13 +629,13 @@ index 4691a3b..aedb864 100644
  	sim_flash_power_on();
  	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
 diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
-index 0da7b57..173d7aa 100644
+index 2fbfd86..9cd1b9f 100644
 --- a/tests/host/settingsTest.c
 +++ b/tests/host/settingsTest.c
-@@ -988,8 +988,10 @@ static void test_settings_layout(void)
- 		// Page 2: APRS Chat's group, appended: an older record reads "", the default
+@@ -1063,8 +1063,10 @@ static void test_settings_layout(void)
  		{ offsetof(settings_t, aprs_chat_group), 472 },
- 		{ offsetof(settings_t, reserved13), 482 },
+ 		{ offsetof(settings_t, bt_off), 482 },		// upstream has it at 406, which PACKET/P's aprs_modem holds
+ 		{ offsetof(settings_t, reserved13), 483 },
 +		// The stations APRS messages went to (DM32-packet), appended: an older record has none
 +		{ offsetof(settings_t, aprs_msg_recent), 484 },
  	};
@@ -645,10 +645,10 @@ index 0da7b57..173d7aa 100644
  		if (offs[i].got != offs[i].want) {
  			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 0cb1137..10ad78f 100644
+index e896527..9763d9e 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -602,6 +602,15 @@ uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max)
+@@ -613,6 +613,15 @@ uint8_t ui_svc_pkt_stations(aprs_pkt_station_t *out, uint8_t max)
  		out[n] = st[n];
  	return n;
  }

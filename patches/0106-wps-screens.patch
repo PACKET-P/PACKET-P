@@ -1,5 +1,5 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index b6cbc8c..39cac35 100644
+index 8caa38f..6fa3325 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
 @@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
@@ -11,7 +11,7 @@ index b6cbc8c..39cac35 100644
  msgctxt "VALUE_OFF"
  msgid "Off"
  msgstr "No"
-@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+@@ -1102,7 +1102,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
  msgstr "NMEA por USB"
  
@@ -20,7 +20,7 @@ index b6cbc8c..39cac35 100644
  msgctxt "VALUE_ON"
  msgid "On"
  msgstr "Sí"
-@@ -1192,7 +1192,7 @@ msgctxt "APRS_TITLE_HEARD"
+@@ -1207,7 +1207,7 @@ msgctxt "APRS_TITLE_HEARD"
  msgid "Heard"
  msgstr "Oídas"
  
@@ -29,7 +29,7 @@ index b6cbc8c..39cac35 100644
  msgctxt "HINT_BACK"
  msgid "Back"
  msgstr "Atrás"
-@@ -1372,7 +1372,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
+@@ -1387,7 +1387,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
  msgid "Set by"
  msgstr "Fijada por"
  
@@ -38,7 +38,7 @@ index b6cbc8c..39cac35 100644
  msgctxt "VALUE_NOT_SET"
  msgid "Not set"
  msgstr "Sin definir"
-@@ -1412,7 +1412,7 @@ msgctxt "CLOCK_TITLE"
+@@ -1427,7 +1427,7 @@ msgctxt "CLOCK_TITLE"
  msgid "Clock"
  msgstr "Reloj"
  
@@ -47,7 +47,7 @@ index b6cbc8c..39cac35 100644
  msgctxt "HINT_OK_CHANGE_BACK"
  msgid "OK change  Back"
  msgstr "OK cambiar  Atrás"
-@@ -1672,7 +1672,7 @@ msgctxt "TITLE_TOOLS"
+@@ -1692,7 +1692,7 @@ msgctxt "TITLE_TOOLS"
  msgid "Tools"
  msgstr "Herramientas"
  
@@ -56,7 +56,7 @@ index b6cbc8c..39cac35 100644
  msgctxt "TITLE_SETTINGS"
  msgid "Settings"
  msgstr "Ajustes"
-@@ -5042,6 +5042,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
+@@ -5112,6 +5112,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
  msgid "Not set"
  msgstr "Sin definir"
  
@@ -68,7 +68,7 @@ index b6cbc8c..39cac35 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_BAD_CALL"
  msgid "A callsign: letters, digits and -"
-@@ -6407,6 +6412,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
+@@ -6655,6 +6660,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "La oferta ya no existe"
  
@@ -215,7 +215,7 @@ index b6cbc8c..39cac35 100644
  #: core/ui/ui_wps.c
  msgctxt "WPS_TOAST_SET_STATION"
  msgid "Set the WhatsPac station"
-@@ -6416,8 +6561,3 @@ msgstr "Configura la estación WhatsPac"
+@@ -6664,8 +6809,3 @@ msgstr "Configura la estación WhatsPac"
  msgctxt "WPS_TOAST_NO_CALL"
  msgid "Set your callsign first"
  msgstr "Configura primero tu indicativo"
@@ -225,7 +225,7 @@ index b6cbc8c..39cac35 100644
 -msgid "Not sent"
 -msgstr "No enviado"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 22e0c0f..98f55c2 100644
+index 09d7eef..2edeed4 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
 @@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
@@ -237,7 +237,7 @@ index 22e0c0f..98f55c2 100644
  msgctxt "VALUE_OFF"
  msgid "Off"
  msgstr "Désactivé"
-@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+@@ -1102,7 +1102,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
  msgstr "NMEA sur USB"
  
@@ -246,7 +246,7 @@ index 22e0c0f..98f55c2 100644
  msgctxt "VALUE_ON"
  msgid "On"
  msgstr "Activé"
-@@ -1192,7 +1192,7 @@ msgctxt "APRS_TITLE_HEARD"
+@@ -1207,7 +1207,7 @@ msgctxt "APRS_TITLE_HEARD"
  msgid "Heard"
  msgstr "Entendu"
  
@@ -255,7 +255,7 @@ index 22e0c0f..98f55c2 100644
  msgctxt "HINT_BACK"
  msgid "Back"
  msgstr "Retour"
-@@ -1372,7 +1372,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
+@@ -1387,7 +1387,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
  msgid "Set by"
  msgstr "Réglée par"
  
@@ -264,7 +264,7 @@ index 22e0c0f..98f55c2 100644
  msgctxt "VALUE_NOT_SET"
  msgid "Not set"
  msgstr "Non défini"
-@@ -1412,7 +1412,7 @@ msgctxt "CLOCK_TITLE"
+@@ -1427,7 +1427,7 @@ msgctxt "CLOCK_TITLE"
  msgid "Clock"
  msgstr "Horloge"
  
@@ -273,7 +273,7 @@ index 22e0c0f..98f55c2 100644
  msgctxt "HINT_OK_CHANGE_BACK"
  msgid "OK change  Back"
  msgstr "OK modif  Retour"
-@@ -1672,7 +1672,7 @@ msgctxt "TITLE_TOOLS"
+@@ -1692,7 +1692,7 @@ msgctxt "TITLE_TOOLS"
  msgid "Tools"
  msgstr "Outils"
  
@@ -282,7 +282,7 @@ index 22e0c0f..98f55c2 100644
  msgctxt "TITLE_SETTINGS"
  msgid "Settings"
  msgstr "Paramètres"
-@@ -5042,6 +5042,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
+@@ -5112,6 +5112,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
  msgid "Not set"
  msgstr "Non défini"
  
@@ -294,7 +294,7 @@ index 22e0c0f..98f55c2 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_BAD_CALL"
  msgid "A callsign: letters, digits and -"
-@@ -6407,6 +6412,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
+@@ -6655,6 +6660,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "L'offre a expiré"
  
@@ -441,7 +441,7 @@ index 22e0c0f..98f55c2 100644
  #: core/ui/ui_wps.c
  msgctxt "WPS_TOAST_SET_STATION"
  msgid "Set the WhatsPac station"
-@@ -6416,8 +6561,3 @@ msgstr "Réglez la station WhatsPac"
+@@ -6664,8 +6809,3 @@ msgstr "Réglez la station WhatsPac"
  msgctxt "WPS_TOAST_NO_CALL"
  msgid "Set your callsign first"
  msgstr "Réglez d'abord votre indicatif"
@@ -451,7 +451,7 @@ index 22e0c0f..98f55c2 100644
 -msgid "Not sent"
 -msgstr "Non envoyé"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index fd7bca5..8dba92e 100644
+index aa6ddb1..0d07d28 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
 @@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
@@ -463,7 +463,7 @@ index fd7bca5..8dba92e 100644
  msgctxt "VALUE_OFF"
  msgid "Off"
  msgstr "No"
-@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+@@ -1102,7 +1102,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
  msgstr "NMEA su USB"
  
@@ -472,7 +472,7 @@ index fd7bca5..8dba92e 100644
  msgctxt "VALUE_ON"
  msgid "On"
  msgstr "Sì"
-@@ -1192,7 +1192,7 @@ msgctxt "APRS_TITLE_HEARD"
+@@ -1207,7 +1207,7 @@ msgctxt "APRS_TITLE_HEARD"
  msgid "Heard"
  msgstr "Sentite"
  
@@ -481,7 +481,7 @@ index fd7bca5..8dba92e 100644
  msgctxt "HINT_BACK"
  msgid "Back"
  msgstr "Indietro"
-@@ -1372,7 +1372,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
+@@ -1387,7 +1387,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
  msgid "Set by"
  msgstr "Impostata da"
  
@@ -490,7 +490,7 @@ index fd7bca5..8dba92e 100644
  msgctxt "VALUE_NOT_SET"
  msgid "Not set"
  msgstr "Non impostato"
-@@ -1412,7 +1412,7 @@ msgctxt "CLOCK_TITLE"
+@@ -1427,7 +1427,7 @@ msgctxt "CLOCK_TITLE"
  msgid "Clock"
  msgstr "Orologio"
  
@@ -499,7 +499,7 @@ index fd7bca5..8dba92e 100644
  msgctxt "HINT_OK_CHANGE_BACK"
  msgid "OK change  Back"
  msgstr "OK cambia  Indietro"
-@@ -1672,7 +1672,7 @@ msgctxt "TITLE_TOOLS"
+@@ -1692,7 +1692,7 @@ msgctxt "TITLE_TOOLS"
  msgid "Tools"
  msgstr "Strumenti"
  
@@ -508,7 +508,7 @@ index fd7bca5..8dba92e 100644
  msgctxt "TITLE_SETTINGS"
  msgid "Settings"
  msgstr "Impostazioni"
-@@ -5042,6 +5042,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
+@@ -5112,6 +5112,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
  msgid "Not set"
  msgstr "Non impostato"
  
@@ -520,7 +520,7 @@ index fd7bca5..8dba92e 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_BAD_CALL"
  msgid "A callsign: letters, digits and -"
-@@ -6407,6 +6412,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
+@@ -6655,6 +6660,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "L'offerta non c'è più"
  
@@ -667,7 +667,7 @@ index fd7bca5..8dba92e 100644
  #: core/ui/ui_wps.c
  msgctxt "WPS_TOAST_SET_STATION"
  msgid "Set the WhatsPac station"
-@@ -6416,8 +6561,3 @@ msgstr "Imposta la stazione WhatsPac"
+@@ -6664,8 +6809,3 @@ msgstr "Imposta la stazione WhatsPac"
  msgctxt "WPS_TOAST_NO_CALL"
  msgid "Set your callsign first"
  msgstr "Imposta prima il tuo nominativo"
@@ -677,7 +677,7 @@ index fd7bca5..8dba92e 100644
 -msgid "Not sent"
 -msgstr "Non inviato"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index b8db1c7..27380d3 100644
+index 1446b3e..8721e9a 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
 @@ -94,7 +94,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
@@ -689,7 +689,7 @@ index b8db1c7..27380d3 100644
  msgctxt "VALUE_OFF"
  msgid "Off"
  msgstr "关"
-@@ -1089,7 +1089,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+@@ -1104,7 +1104,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
  msgstr "USB NMEA"
  
@@ -698,7 +698,7 @@ index b8db1c7..27380d3 100644
  msgctxt "VALUE_ON"
  msgid "On"
  msgstr "开"
-@@ -1194,7 +1194,7 @@ msgctxt "APRS_TITLE_HEARD"
+@@ -1209,7 +1209,7 @@ msgctxt "APRS_TITLE_HEARD"
  msgid "Heard"
  msgstr "收到"
  
@@ -707,7 +707,7 @@ index b8db1c7..27380d3 100644
  msgctxt "HINT_BACK"
  msgid "Back"
  msgstr "返回"
-@@ -1374,7 +1374,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
+@@ -1389,7 +1389,7 @@ msgctxt "CLOCK_LABEL_SET_BY"
  msgid "Set by"
  msgstr "来源"
  
@@ -716,7 +716,7 @@ index b8db1c7..27380d3 100644
  msgctxt "VALUE_NOT_SET"
  msgid "Not set"
  msgstr "未设置"
-@@ -1414,7 +1414,7 @@ msgctxt "CLOCK_TITLE"
+@@ -1429,7 +1429,7 @@ msgctxt "CLOCK_TITLE"
  msgid "Clock"
  msgstr "时钟"
  
@@ -725,7 +725,7 @@ index b8db1c7..27380d3 100644
  msgctxt "HINT_OK_CHANGE_BACK"
  msgid "OK change  Back"
  msgstr "OK 改  返回"
-@@ -1674,7 +1674,7 @@ msgctxt "TITLE_TOOLS"
+@@ -1694,7 +1694,7 @@ msgctxt "TITLE_TOOLS"
  msgid "Tools"
  msgstr "工具"
  
@@ -734,7 +734,7 @@ index b8db1c7..27380d3 100644
  msgctxt "TITLE_SETTINGS"
  msgid "Settings"
  msgstr "设置"
-@@ -5044,6 +5044,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
+@@ -5114,6 +5114,11 @@ msgctxt "PACKET_VALUE_NOT_SET"
  msgid "Not set"
  msgstr "未设置"
  
@@ -746,7 +746,7 @@ index b8db1c7..27380d3 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_BAD_CALL"
  msgid "A callsign: letters, digits and -"
-@@ -6409,6 +6414,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
+@@ -6657,6 +6662,146 @@ msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "该邀请已失效"
  
@@ -893,7 +893,7 @@ index b8db1c7..27380d3 100644
  #: core/ui/ui_wps.c
  msgctxt "WPS_TOAST_SET_STATION"
  msgid "Set the WhatsPac station"
-@@ -6418,8 +6563,3 @@ msgstr "请设置 WhatsPac 站"
+@@ -6666,8 +6811,3 @@ msgstr "请设置 WhatsPac 站"
  msgctxt "WPS_TOAST_NO_CALL"
  msgid "Set your callsign first"
  msgstr "请先设置呼号"
@@ -903,7 +903,7 @@ index b8db1c7..27380d3 100644
 -msgid "Not sent"
 -msgstr "未发送"
 diff --git a/core/ui/ui.c b/core/ui/ui.c
-index 8daaf26..d7025c0 100644
+index e10e7c1..643d496 100644
 --- a/core/ui/ui.c
 +++ b/core/ui/ui.c
 @@ -9,6 +9,7 @@
@@ -914,22 +914,21 @@ index 8daaf26..d7025c0 100644
  #include "board.h"
  #include "hal_time.h"
  #include "FreeRTOS.h"
-@@ -32,7 +33,13 @@
+@@ -34,7 +35,11 @@
  // the dual Home's layout table (dual_choose) live in frames of their own to stay below it, as a 4 bpp panel's palette
  // lookup adds 48 bytes under every fill. 516 words (2064 bytes) leave the 208 byte port overhead, the 128 byte margin and 8 bytes.
  // Every word here is RAM on all radios: raise it only by what the check shows
-+#if CONFIG_PKT
+-#ifndef UI_TASK_STACK_WORDS		// a board may set more (board.mk) for a deeper chain on its platform
++#if CONFIG_PKT && !defined(UI_TASK_STACK_WORDS)
 +// DM32-packet: the packet screens' and the WhatsPac session's (ui_wps.c) paths, 2228 bytes deepest (stack check,
 +// 2026-12-11): 100 words more leave the margin and 40 bytes
 +#define UI_TASK_STACK_WORDS	616
-+#else
++#elif !defined(UI_TASK_STACK_WORDS)	// a board may set more (board.mk) for a deeper chain on its platform
  #define UI_TASK_STACK_WORDS	516
-+#endif
+ #endif
  
- #define SPLASH_MS		1000
- #define FRAME_MIN_MS		50	// at most 20 redraws a second
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 8734e55..16f84b8 100644
+index 54c780c..7485998 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
 @@ -69,6 +69,10 @@ extern const ui_scr_def_t ui_aprs_chat_screen;		// ui_aprs_chat.c
@@ -943,7 +942,7 @@ index 8734e55..16f84b8 100644
  #endif
  #if CONFIG_POSITION
  extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
-@@ -8730,6 +8734,11 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+@@ -8988,6 +8992,11 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
  	[SCR_PKT_MAIL_READ] = &ui_pkt_mail_read_screen,
  	[SCR_PKT_LINK] = &ui_pkt_link_screen,
  	[SCR_PKT_PICK] = &ui_pkt_pick_screen,
@@ -956,10 +955,10 @@ index 8734e55..16f84b8 100644
  	[SCR_APRS_STATION] = &ui_aprs_station_screen,
  #if CONFIG_APRS_RX
 diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
-index 508915d..06cd045 100644
+index 0fc8383..0ff633f 100644
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
-@@ -57,6 +57,10 @@ typedef enum {
+@@ -58,6 +58,10 @@ typedef enum {
  	SCR_PKT_LINK,			// its Link settings: FRACK, RETRY, MAXFRAME, PACLEN
  	SCR_PKT_PICK,			// a station to connect to (arg 0) or for the Mail BBS (arg 1): typed, recent, heard
  #endif
@@ -1973,10 +1972,10 @@ index 2436f57..87e61c1 100644
  // The debug link's requests (any task; done at the next UI tick). False: one still waiting
  enum {
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 43b3d06..e7f164f 100644
+index 53c07e0..61fea00 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -808,9 +808,13 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
+@@ -999,9 +999,13 @@ uiSim: uiSim.c $(UIDEPS) $(CJK)
  
  # DM32-packet: the simulator with the packet modes (PACKET channels and VFO, their quick tiles and editor rows) for the
  # screenshots in DM32-packet docs/screens
@@ -1993,7 +1992,7 @@ index 43b3d06..e7f164f 100644
  
  # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
  # commit's beeps for a before and after comparison. We copy that beep.h into out/beep/radio/ and put out/beep first on
-@@ -839,13 +843,25 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
+@@ -1030,13 +1034,25 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
  
  # The packet build's screens (DM32-packet): uiSimPkt scripts with expect: checks. Packet > Default mode steps through
  # every mode in order, and back (a step by value went 9600CI -> 9600GI -> 9600CI, the two 9600 modes only)
@@ -2021,10 +2020,10 @@ index 43b3d06..e7f164f 100644
  
  ui-gallery: uiSim
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 05a0577..a3d1b1a 100644
+index fc92d5a..526e3db 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -2827,6 +2827,181 @@ bool ui_svc_clock_set(const ui_clock_t *l)
+@@ -2954,6 +2954,181 @@ bool ui_svc_clock_set(const ui_clock_t *l)
  }
  #endif
  
@@ -2206,7 +2205,7 @@ index 05a0577..a3d1b1a 100644
  bool ui_svc_position(ui_position_t *out)
  {
  	memset(out, 0, sizeof(*out));
-@@ -4279,6 +4454,12 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4531,6 +4706,12 @@ static bool run_token(char *t, char *err, size_t len)
  			pkt_sim_monitor();
  		if (strcmp(arg, "stations") == 0)
  			pkt_sim_stations = true;

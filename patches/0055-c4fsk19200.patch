@@ -1,21 +1,21 @@
 diff --git a/Makefile b/Makefile
-index 8bdcf57..78a757d 100644
+index 6754edd..d2ff1e7 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -462,7 +462,7 @@ endif
+@@ -522,7 +522,7 @@ endif
  # Hot code builds $(OPT_HOT) where the rest is $(OPT): DSP and FEC kernels that run per sample or per burst, where
  # unrolling and scheduling pay for their flash. LTO keeps each function's level
  OPT_HOT ?= -O2
--HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c
-+HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c core/pkt/pkt_gfsk.c
+-HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c core/air/air_softmodem_tx.c
++HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c core/air/air_softmodem_tx.c core/pkt/pkt_gfsk.c
  $(filter $(HOT_SRC:%.c=$(BUILD)/%.o),$(APP_OBJ)): CFLAGS_APP += $(OPT_HOT)
  
  $(filter %.o,$(APP_SRC:%.c=$(BUILD)/%.o)): $(BUILD)/%.o: %.c
 diff --git a/core/app/watchdog.c b/core/app/watchdog.c
-index 8afad86..21509e2 100644
+index dfea0d0..14aa91c 100644
 --- a/core/app/watchdog.c
 +++ b/core/app/watchdog.c
-@@ -92,8 +92,12 @@ const watchdog_state_t *watchdog_state(void)
+@@ -129,8 +129,12 @@ const watchdog_state_t *watchdog_state(void)
  }
  
  // FreeRTOS calls it on every pass of the idle loop (configUSE_IDLE_HOOK). It must never block
@@ -29,10 +29,10 @@ index 8afad86..21509e2 100644
  	watchdog_idle(hal_millis());
  }
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index e1d3f33..3d48244 100644
+index c7ce182..89f55e7 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -1958,6 +1958,9 @@ static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint8_t limit, uint32_t
+@@ -2007,6 +2007,9 @@ static uint8_t take_il2p(uint8_t modem, uint16_t pre_ms, uint8_t limit, uint32_t
  		case PKT_MODE_C4FSK9600:
  			r = pkt_air_tx_build(&pkt_air_c4fsk9600, fp, fl, n, pre_ms, aprs_s.tones, sizeof(aprs_s.tones));
  			break;
@@ -42,7 +42,7 @@ index e1d3f33..3d48244 100644
  		default:
  			break;
  		}
-@@ -2025,7 +2028,8 @@ static bool take_pkt(aprs_rf_job_t *job, const route_t *rt)
+@@ -2074,7 +2077,8 @@ static bool take_pkt(aprs_rf_job_t *job, const route_t *rt)
  	job->modem = modem;
  	if (modem == PKT_MODE_AFSK1200_IL2P) {
  		job->nbits = (uint16_t)units;
@@ -53,10 +53,10 @@ index e1d3f33..3d48244 100644
  	} else {
  		pkt_qpsk_tx_start(&pcm_tx, aprs_s.tones, units, 0);
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 60f149f..1088c64 100644
+index 2fd1c09..f2c647e 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -13,6 +13,7 @@
+@@ -14,6 +14,7 @@
  #if CONFIG_PKT
  #include "air/air_session.h"
  #include "pkt/pkt_air.h"
@@ -64,7 +64,7 @@ index 60f149f..1088c64 100644
  #include "pkt/pkt_gfsk.h"
  #include "pkt/pkt_mode.h"
  #include "hal_baseband.h"
-@@ -6126,16 +6127,30 @@ static bool pkt_listen_held;		// the job waits for a clear channel with the base
+@@ -6483,16 +6484,30 @@ static bool pkt_listen_held;		// the job waits for a clear channel with the base
  static bool pkt_fm_c4(uint8_t modem)
  {
  	hal_air_soft_stats_t st;
@@ -97,7 +97,7 @@ index 60f149f..1088c64 100644
  }
  
  static void pkt_frame(const uint8_t *ax25, size_t n, void *ctx)
-@@ -6189,23 +6204,28 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+@@ -6546,23 +6561,28 @@ static bool pkt_air_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
  	return air_session_open(&pkt_ses, board.air, m, &pkt_rx, pkt_buf, NULL, (uint16_t)PKT_C4FSK_BUF_SYMS, &ops, sm);
  }
  
@@ -133,7 +133,7 @@ index 60f149f..1088c64 100644
  	pkt_tap_modem = modem;
  	return pkt_tap_on;
  }
-@@ -6217,10 +6237,27 @@ static void pkt_tap_poll(uint32_t now_ms)
+@@ -6574,10 +6594,27 @@ static void pkt_tap_poll(uint32_t now_ms)
  		return;
  	}
  	pkt_now = now_ms;
@@ -162,7 +162,7 @@ index 60f149f..1088c64 100644
  	}
  }
  
-@@ -6304,6 +6341,10 @@ static bool pkt_air_close(void)
+@@ -6661,6 +6698,10 @@ static bool pkt_air_close(void)
  static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
  {
  	pkt_now = now_ms;
@@ -173,7 +173,7 @@ index 60f149f..1088c64 100644
  	if (air_session_is_open(&pkt_ses)) {
  		aprs_pkt_dec_note(pkt_rx.syncs, pkt_rx.bad_headers, pkt_rx.frames, pkt_rx.bad_frames, pkt_rx.fixed);
  		air_rx_counts_t rc;
-@@ -6318,12 +6359,12 @@ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
+@@ -6675,12 +6716,12 @@ static void pkt_air_rx_service(radio_sm_t *sm, uint32_t now_ms)
  		    sm->view.ch.rx_hz == aprs_rx_freq() &&
  		    sm->aprs_phase == APRS_RF_OFF && sm->view.state != RS_TX && !sm->ptt && !sm->hotspot &&
  		    !sm->view.monitor;
@@ -189,7 +189,7 @@ index 60f149f..1088c64 100644
  	if (want && !pkt_air_held() && (!retry_wait || (int32_t)(now_ms - retry_ms) >= 0)) {
  		retry_wait = !(tap ? pkt_tap_open(sm, sm->view.ch.rx_hz, modem) : pkt_air_open(sm, sm->view.ch.rx_hz, modem));
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index b15c75a..0b1058f 100644
+index 17a856b..a15e672 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -411,7 +411,8 @@ static void aprs_select(uint16_t i, bool hold)
@@ -216,34 +216,23 @@ index 27877d0..105ed66 100644
  static const uint8_t txdelays[] = { 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 100 };	// 10 ms units
  static const uint8_t persists[] = { 31, 63, 95, 127, 191, 255 };
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 0aaf138..76bc16d 100644
+index 38c1471..5f2df78 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -144,8 +144,8 @@ run-nxdn-scramble: nxdnScrambleTest
- .PHONY: run-nxdn-scramble
- nxdnTest: nxdnTest.c $(NXDN) $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
- 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nxdnTest.c $(NXDN) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
--nxdnEngineTest: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
--	$(CC) $(CFLAGS) -DCONFIG_NXDN_SCRAMBLER=1 -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
-+nxdnEngineTest: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC)
-+	$(CC) $(CFLAGS) -DCONFIG_NXDN_SCRAMBLER=1 -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) -lm
- 
- # The MBE synthesis core and the full-rate voice decoder on it (core/mbe), against golden vectors
- MBE2400 := $(wildcard $(CORE)/mbe/mbe2400*.c)
-@@ -178,7 +178,7 @@ voice-data: imbeVoiceGen
+@@ -201,7 +201,7 @@ voice-data: imbeVoiceGen
  # The receive-only P25 trunking follower (CONFIG_P25_TRUNK): its signaling, and whole systems through the soft modem
  TESTS   += p25TrunkTest
  P25TRUNK := $(CORE)/p25/p25_tsbk.c $(CORE)/p25/p25_follow.c $(CORE)/p25/p25_engine.c $(CORE)/air/air_session.c \
 -            $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(P25) $(FEC) $(RXSEEN)
 +            $(CORE)/air/air_framer.c $(P25) $(FEC) $(RXSEEN)
  p25TrunkTest: p25TrunkTest.c $(P25TRUNK) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h) $(ROOT)/hal/hal_air.h
- 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -o $@ p25TrunkTest.c $(P25TRUNK) -lm
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_P25_PHASE2=1 -DCONFIG_DMR=1 -o $@ p25TrunkTest.c $(P25TRUNK) -lm
  
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 6d40ca7..b9c8512 100644
+index 23f227c..9c1112d 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -1550,6 +1550,61 @@ static void test_packet_gfsk9600(void)
+@@ -1629,6 +1629,61 @@ static void test_packet_gfsk9600(void)
  	fake_tap.caps = 0;
  }
  
@@ -305,7 +294,7 @@ index 6d40ca7..b9c8512 100644
  static void test_packet_stations(void)
  {
  	reset();
-@@ -2793,6 +2848,7 @@ int main(void)
+@@ -2919,6 +2974,7 @@ int main(void)
  	test_packet_fm_c4();
  	test_packet_fm_gfsk();
  	test_packet_gfsk9600();
@@ -314,10 +303,10 @@ index 6d40ca7..b9c8512 100644
  	printf("# aprsRadioTestPkt: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
  	return failures != 0;
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index 061a672..de386c1 100644
+index e6107f5..c7b2cc2 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -177,7 +177,7 @@ APRS_FIELDS = {name: i for i, name in enumerate(
+@@ -206,7 +206,7 @@ APRS_FIELDS = {name: i for i, name in enumerate(
       "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid",
       "pkt_frack", "pkt_retry", "pkt_maxframe", "pkt_paclen", "pkt_busy"])}
  # The packet modems (CONFIG_PKT; NinoTNC's mode numbers): names for "aprs set modem|modem_tmp NAME"

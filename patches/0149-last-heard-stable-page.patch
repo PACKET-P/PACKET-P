@@ -1,5 +1,5 @@
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index f66c568..99a4f13 100644
+index 64cf89c..f545dbe 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -709,6 +709,8 @@ const ui_scr_def_t ui_aprs_screen = {
@@ -147,10 +147,10 @@ index f66c568..99a4f13 100644
  		sb_str(&b, GLYPH_DEGREE " ");
  		sb_compass(&b, s.course);
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 77d0693..1de777a 100644
+index be11b4d..0ae867a 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -2185,9 +2185,8 @@ static void t3_other_checks(void)
+@@ -2407,9 +2407,8 @@ static void t3_other_checks(void)
  }
  #endif
  
@@ -162,7 +162,7 @@ index 77d0693..1de777a 100644
  // EP: our position none / fixed x the station's none / valid (QJ4XYZ has none)
  static void heard_checks(void)
  {
-@@ -2201,17 +2200,16 @@ static void heard_checks(void)
+@@ -2423,17 +2422,16 @@ static void heard_checks(void)
  			sim_reset(&sim_geoms[g], SIM_MAP_K);
  			snprintf(buf, sizeof buf, "%sok 6 8 up up up ok expect:screen=aprs-heard expect:shows=Q4WABC-15 "
  				 "expect:shows=QJ4XYZ expect:%s=14.5_km_NE", cases[i].setup,
@@ -183,7 +183,7 @@ index 77d0693..1de777a 100644
  		     sizeof err)) {
  		printf("FAIL stations heard position age [%s]: %s\n", sim_geoms[0].name, err);
  		fails++;
-@@ -2229,34 +2227,35 @@ static void heard_checks(void)
+@@ -2451,34 +2449,35 @@ static void heard_checks(void)
  static void station_checks(void)
  {
  	static const struct { const char *name, *script; } cases[] = {

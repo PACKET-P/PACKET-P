@@ -1,8 +1,8 @@
 diff --git a/Makefile b/Makefile
-index a489d44..d8f1735 100644
+index 81c9aa0..10a9f49 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -367,7 +367,7 @@ TR_USED := $(if $(strip $(foreach f,$(filter LANG_%,$(FEATURES)),$(call feature_
+@@ -427,7 +427,7 @@ TR_USED := $(if $(strip $(foreach f,$(filter LANG_%,$(FEATURES)),$(call feature_
  # No built-in suffix rules (the .S -> .s rule deletes sources on case-insensitive file systems, gotchas 13.3)
  .SUFFIXES:
  .PHONY: all codec clean size stack-check test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars
@@ -11,11 +11,11 @@ index a489d44..d8f1735 100644
  
  # The codec: merged into $(TARGET)_codec.bin when the radio's stock firmware is in codecs/ (codecs/README.md)
  # A board with a first stage (BOOT_STAGE) merges the codec into the install image, so the merged file starts with the stage
-diff --git a/boards/dm32/board.c b/boards/dm32/board.c
-index 16447b9..9c6ccf1 100644
---- a/boards/dm32/board.c
-+++ b/boards/dm32/board.c
-@@ -135,7 +135,9 @@ const board_t board = {
+diff --git a/boards/dm32/board_fields.h b/boards/dm32/board_fields.h
+index e191821..f4bf7c2 100644
+--- a/boards/dm32/board_fields.h
++++ b/boards/dm32/board_fields.h
+@@ -31,7 +31,9 @@
  #if CONFIG_DMR
  	.dmr = &hrc_dmr,
  	.audio = &hrc_audio_pcm,
@@ -24,15 +24,15 @@ index 16447b9..9c6ccf1 100644
 +#endif
  #if CONFIG_AIR
  	.air = &hrc_air,		// the physical layer and the receive copy (modem-hrc7000.md 10)
- 	.baseband = &hrc_baseband,
+ #endif
 diff --git a/boards/dm32/config.mk b/boards/dm32/config.mk
-index 9962c96..0e8e70f 100644
+index c48c390..2123817 100644
 --- a/boards/dm32/config.mk
 +++ b/boards/dm32/config.mk
-@@ -42,3 +42,11 @@ BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (d
- BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
- BOARD_NOT_WRITTEN += AUDIO_PROBE	# no board.audio_tap yet
- BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud
+@@ -54,3 +54,11 @@ endif
+ MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
+ # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
+ BOARD_SYNTH_LOCK := y
 +
 +# Without the codec host (CONFIG_CODEC_HOST=n, DM32-packet) the codec's RAM window is the image's: memory_nocodec.ld runs
 +# RAM to 0x56000 (75,264 B more) and the runtime stub's load span takes the top 8 KB, 0x56000..0x58000 (the universal
@@ -42,10 +42,10 @@ index 9962c96..0e8e70f 100644
 +MCU_DEFS += -DHRC_STUB_BASE=0x00056000u -DHRC_STUB_SIZE=0x00002000u
 +endif
 diff --git a/boards/dm32/diag_dm32.c b/boards/dm32/diag_dm32.c
-index 45b8105..bd65a22 100644
+index 3156d91..a100d43 100644
 --- a/boards/dm32/diag_dm32.c
 +++ b/boards/dm32/diag_dm32.c
-@@ -166,7 +166,7 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
+@@ -174,7 +174,7 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
  	}
  	case 11:
  		put(&o, "codec ");
@@ -105,7 +105,7 @@ index 0000000..9c8f9d9
 +
 +INCLUDE common.ld
 diff --git a/config/features.mk b/config/features.mk
-index 443f5c8..41e7ff4 100644
+index 7385c79..7125aeb 100644
 --- a/config/features.mk
 +++ b/config/features.mk
 @@ -19,6 +19,9 @@ CONFIG_FM ?= y
@@ -118,17 +118,17 @@ index 443f5c8..41e7ff4 100644
  # basic privacy, 8-bit and 16-bit keys, on the voice path (needs DMR)
  CONFIG_DMR_PRIVACY ?= $(CONFIG_DMR)
  # AES-256 voice encryption, the DMRA scheme (PI header ALG 0x25, docs/spec/dmr-voice.md 5.1): calls with a PI header
-@@ -382,7 +385,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+@@ -385,7 +388,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
  
- FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
- 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
--	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP MBE2400
-+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE APRS_CHAT PKT GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP MBE2400 CODEC_HOST
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
++	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
  
  # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
  # first). Empty when it names none, which counts as a narrow panel
-@@ -455,6 +458,8 @@ $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,DEBUGLINK),,x)),$(e
- $(if $(and $(call feature_on,APRS_CHAT),$(if $(call feature_on,APRS_RX),,x)),$(error CONFIG_APRS_CHAT=y needs CONFIG_APRS_RX=y))
+@@ -484,6 +487,8 @@ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,AIR),,x)),$(er
+ $(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,SUBTONE),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_SUBTONE=y (the standard tone and code lists, core/radio/tones.c)))
  $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_PKT=y))
  $(if $(and $(call feature_on,PKT_DIAG),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_DIAG=y needs CONFIG_PKT=y))
 +$(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_CODEC_HOST=y (its PCM goes in the codec window)))
@@ -137,10 +137,10 @@ index 443f5c8..41e7ff4 100644
  $(if $(and $(call feature_on,PKT_C4_TAP),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_C4_TAP=y needs CONFIG_PKT=y))
  ifneq ($(call feature_on,DEBUGLINK),)
 diff --git a/core/config.h b/core/config.h
-index 8518b36..251c497 100644
+index 6296735..e242d5d 100644
 --- a/core/config.h
 +++ b/core/config.h
-@@ -356,6 +356,9 @@
+@@ -370,6 +370,9 @@
  #define CONFIG_PKT_DIAG			0
  #endif
  // DM32-packet: 4800GI by the software modulator keyed in FM (as 9600CI), not the chip's physical layer; off by default
@@ -5194,23 +5194,23 @@ index 0000000..880a383
 +
 +#endif
 diff --git a/platform/hrc7000/platform.mk b/platform/hrc7000/platform.mk
-index d70114c..6ca47da 100644
+index aa90a01..1f77fdc 100644
 --- a/platform/hrc7000/platform.mk
 +++ b/platform/hrc7000/platform.mk
-@@ -35,7 +35,7 @@ MCU_DEFS += $(if $(CPU_RAM_SECTION),-DRFOUNDRY_CPU_RAM_SECTION='"$(CPU_RAM_SECTI
- MCU_DEFS += -DRFOUNDRY_COLD_RAM_SECTION='".modem_bss"'
+@@ -40,7 +40,7 @@ MCU_DEFS += -DRFOUNDRY_HOT_CODE_SECTION='".ramfunc"'
+ MCU_DEFS += -DHAL_HOST_PORT_UART=1
  LDSCRIPT ?= boards/$(BOARD)/memory.ld
  # The DMR vocoder lends its one codec state block (vocoder.c) to P25 voice while no DMR voice runs (hal_vocoder.h lend)
 -MCU_DEFS += $(if $(filter y,$(CONFIG_DMR)),-DHAL_VOCODER_LEND_BYTES=0x1C00)
 +MCU_DEFS += $(if $(and $(filter y,$(CONFIG_DMR)),$(filter-out n,$(CONFIG_CODEC_HOST))),-DHAL_VOCODER_LEND_BYTES=0x1C00)
+ MCU_DEFS += $(if $(filter y,$(CONFIG_DMR)),-DHAL_VOCODER_DECODE_BYTES=0x1400)
  
  # drivers/gps/*: the shared GPS receive ring under gps_hrc.c (unreferenced, so linked out, on a radio without a GPS)
- PLATFORM_DIRS := platform/hrc7000 platform/hrc7000/freertos drivers/gps/nmea_line drivers/gps/gps_rx
 diff --git a/platform/hrc7000/system.c b/platform/hrc7000/system.c
-index 0164dad..4682bcc 100644
+index a5b163d..b50e51e 100644
 --- a/platform/hrc7000/system.c
 +++ b/platform/hrc7000/system.c
-@@ -159,7 +159,7 @@ static void (*scratch_revoke)(void);	// its user (DM32-packet's receive capture)
+@@ -162,7 +162,7 @@ static void (*scratch_revoke)(void);	// its user (DM32-packet's receive capture)
  // radio on a DMR channel)
  static uint8_t *stub_region(uint32_t *size)
  {
@@ -5219,7 +5219,7 @@ index 0164dad..4682bcc 100644
  	hrc_vocoder_park();
  #endif
  #if CONFIG_PKT_DIAG
-@@ -223,11 +223,16 @@ extern uint8_t __codec_run_lo[], __codec_run_hi[];
+@@ -240,11 +240,16 @@ extern uint8_t __codec_run_lo[], __codec_run_hi[];
  static void *scratch(uint32_t *size, void (*revoke)(void))
  {
  	scratch_revoke = revoke;
@@ -5238,7 +5238,7 @@ index 0164dad..4682bcc 100644
  #endif
  
 diff --git a/platform/hrc7000/vocoder.c b/platform/hrc7000/vocoder.c
-index ee292c9..e3cc1d5 100644
+index 0285d5c..c15fee6 100644
 --- a/platform/hrc7000/vocoder.c
 +++ b/platform/hrc7000/vocoder.c
 @@ -20,7 +20,7 @@

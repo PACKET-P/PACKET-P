@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index d677f67..172dd45 100644
+index 6361373..7b2beb5 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -151,6 +151,7 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
@@ -31,7 +31,7 @@ index d677f67..172dd45 100644
  	cfg_to_settings(&v, s);
  	settings_end(now_ms);
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 513cd2f..c968c3f 100644
+index b15ad04..3d39ce2 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -101,6 +101,10 @@ typedef struct {
@@ -171,7 +171,7 @@ index 9d44bec..db659be 100644
  void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms);
  
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index c500ad2..89a1d8d 100644
+index 73bf33c..4b4b85a 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
 @@ -116,7 +116,7 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
@@ -183,7 +183,7 @@ index c500ad2..89a1d8d 100644
  		dl_text(t, "pkt.l2_state=%s\npkt.l2_me=%s\npkt.l2_peer=%s\npkt.l2_accept=%u\npkt.l2_unread=%u\n",
  			l2.state < 5 ? l2s[l2.state] : "?", l2.me, l2.peer, l2.accept, l2.unread);
  		dl_text(t, "pkt.l2_i_in=%u\npkt.l2_i_out=%u\npkt.l2_retries=%u\npkt.l2_lost=%u\n", (unsigned)l2.i_in,
-@@ -337,6 +337,13 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+@@ -342,6 +342,13 @@ static uint8_t set_field(uint8_t field, uint32_t val)
  		}
  		c.pkt_busy_carrier = val != 0;
  		break;
@@ -198,10 +198,10 @@ index c500ad2..89a1d8d 100644
  	case DL_APRS_F_QPSK_TX_FLAT:
  		return val <= 1u && aprs_qdiag_set((uint8_t)(field - DL_APRS_F_QPSK_RX_FLAT), val != 0) ? DL_ST_OK
 diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
-index 4dc5703..9f25d53 100644
+index f14a2e2..3551654 100644
 --- a/core/debuglink/debuglink_proto.h
 +++ b/core/debuglink/debuglink_proto.h
-@@ -296,6 +296,7 @@ enum {
+@@ -329,6 +329,7 @@ enum {
  	// CONFIG_PKT_DIAG (DM32-packet's QPSK receive diagnostics, RAM only; view section pkt_diag): 0/1
  	DL_APRS_F_QPSK_RX_FLAT,		// the receive band-pass off while QPSK 3600 listens (hal_afsk_t.rx_flat)
  	DL_APRS_F_QPSK_TX_FLAT,		// QPSK 3600 sent with no band-pass and no pre-emphasis (aprs_rf_job_t.flat)
@@ -210,10 +210,10 @@ index 4dc5703..9f25d53 100644
  
  // DL_CMD_SNMP operations (first payload byte; docs/spec/debuglink.md 3.17)
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index edbbbf9..2f22e97 100644
+index 8d0edeb..3e14a06 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -302,6 +302,7 @@ typedef struct {
+@@ -304,6 +304,7 @@ typedef struct {
  // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
  // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
  #define SETTINGS_PKT_BUSY_CARRIER	0x01u	// pkt_flags: a baseband mode's CSMA also waits for a carrier
@@ -222,10 +222,10 @@ index edbbbf9..2f22e97 100644
  #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
  #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index fab1083..40ef14e 100644
+index 5a320d2..0206c66 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -1037,7 +1037,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+@@ -1052,7 +1052,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
  msgid "Send via"
  msgstr "Enviar por"
  
@@ -234,7 +234,7 @@ index fab1083..40ef14e 100644
  msgctxt "APRS_LABEL_KISS_ON_USB"
  msgid "KISS on USB"
  msgstr "KISS por USB"
-@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+@@ -1102,7 +1102,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
  msgstr "NMEA por USB"
  
@@ -243,7 +243,7 @@ index fab1083..40ef14e 100644
  msgctxt "VALUE_ON"
  msgid "On"
  msgstr "Sí"
-@@ -1097,6 +1097,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+@@ -1112,6 +1112,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
  msgid "As channel"
  msgstr "Como canal"
  
@@ -255,7 +255,7 @@ index fab1083..40ef14e 100644
  #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
  msgctxt "WORD_SCAN"
  msgid "Scan"
-@@ -4877,11 +4882,6 @@ msgctxt "CPLUG_TITLE_OLD"
+@@ -4947,11 +4952,6 @@ msgctxt "CPLUG_TITLE_OLD"
  msgid "Old codeplug"
  msgstr "Codeplug anterior"
  
@@ -267,7 +267,7 @@ index fab1083..40ef14e 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MONITOR"
  msgid "Monitor"
-@@ -4897,6 +4897,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+@@ -4967,6 +4967,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
  msgid "Default mode"
  msgstr "Modo predeterminado"
  
@@ -280,10 +280,10 @@ index fab1083..40ef14e 100644
  msgctxt "PACKET_LABEL_BEACON_PAUSE"
  msgid "KISS beacon pause"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index fd246d7..0fb473b 100644
+index e6ed5df..7112917 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -1037,7 +1037,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+@@ -1052,7 +1052,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
  msgid "Send via"
  msgstr "Envoyer via"
  
@@ -292,7 +292,7 @@ index fd246d7..0fb473b 100644
  msgctxt "APRS_LABEL_KISS_ON_USB"
  msgid "KISS on USB"
  msgstr "KISS via USB"
-@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+@@ -1102,7 +1102,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
  msgstr "NMEA sur USB"
  
@@ -301,7 +301,7 @@ index fd246d7..0fb473b 100644
  msgctxt "VALUE_ON"
  msgid "On"
  msgstr "Activé"
-@@ -1097,6 +1097,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+@@ -1112,6 +1112,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
  msgid "As channel"
  msgstr "Selon canal"
  
@@ -313,7 +313,7 @@ index fd246d7..0fb473b 100644
  #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
  msgctxt "WORD_SCAN"
  msgid "Scan"
-@@ -4877,11 +4882,6 @@ msgctxt "CPLUG_TITLE_OLD"
+@@ -4947,11 +4952,6 @@ msgctxt "CPLUG_TITLE_OLD"
  msgid "Old codeplug"
  msgstr "Ancien codeplug"
  
@@ -325,7 +325,7 @@ index fd246d7..0fb473b 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MONITOR"
  msgid "Monitor"
-@@ -4897,6 +4897,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+@@ -4967,6 +4967,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
  msgid "Default mode"
  msgstr "Mode par défaut"
  
@@ -338,10 +338,10 @@ index fd246d7..0fb473b 100644
  msgctxt "PACKET_LABEL_BEACON_PAUSE"
  msgid "KISS beacon pause"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 8472a2c..b3d2469 100644
+index d937a67..e2a7313 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -1037,7 +1037,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+@@ -1052,7 +1052,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
  msgid "Send via"
  msgstr "Invia via"
  
@@ -350,7 +350,7 @@ index 8472a2c..b3d2469 100644
  msgctxt "APRS_LABEL_KISS_ON_USB"
  msgid "KISS on USB"
  msgstr "KISS su USB"
-@@ -1087,7 +1087,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+@@ -1102,7 +1102,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
  msgstr "NMEA su USB"
  
@@ -359,7 +359,7 @@ index 8472a2c..b3d2469 100644
  msgctxt "VALUE_ON"
  msgid "On"
  msgstr "Sì"
-@@ -1097,6 +1097,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+@@ -1112,6 +1112,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
  msgid "As channel"
  msgstr "Come canale"
  
@@ -371,7 +371,7 @@ index 8472a2c..b3d2469 100644
  #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
  msgctxt "WORD_SCAN"
  msgid "Scan"
-@@ -4877,11 +4882,6 @@ msgctxt "CPLUG_TITLE_OLD"
+@@ -4947,11 +4952,6 @@ msgctxt "CPLUG_TITLE_OLD"
  msgid "Old codeplug"
  msgstr "Codeplug precedente"
  
@@ -383,7 +383,7 @@ index 8472a2c..b3d2469 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MONITOR"
  msgid "Monitor"
-@@ -4897,6 +4897,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+@@ -4967,6 +4967,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
  msgid "Default mode"
  msgstr "Modo predefinito"
  
@@ -396,10 +396,10 @@ index 8472a2c..b3d2469 100644
  msgctxt "PACKET_LABEL_BEACON_PAUSE"
  msgid "KISS beacon pause"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index d2fa6bf..8d8aea7 100644
+index 1857876..d40b582 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -1039,7 +1039,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
+@@ -1054,7 +1054,7 @@ msgctxt "APRS_LABEL_SEND_VIA"
  msgid "Send via"
  msgstr "发送方式"
  
@@ -408,7 +408,7 @@ index d2fa6bf..8d8aea7 100644
  msgctxt "APRS_LABEL_KISS_ON_USB"
  msgid "KISS on USB"
  msgstr "USB KISS"
-@@ -1089,7 +1089,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
+@@ -1104,7 +1104,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
  msgid "NMEA on USB"
  msgstr "USB NMEA"
  
@@ -417,7 +417,7 @@ index d2fa6bf..8d8aea7 100644
  msgctxt "VALUE_ON"
  msgid "On"
  msgstr "开"
-@@ -1099,6 +1099,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
+@@ -1114,6 +1114,11 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
  msgid "As channel"
  msgstr "按信道"
  
@@ -429,7 +429,7 @@ index d2fa6bf..8d8aea7 100644
  #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
  msgctxt "WORD_SCAN"
  msgid "Scan"
-@@ -4879,11 +4884,6 @@ msgctxt "CPLUG_TITLE_OLD"
+@@ -4949,11 +4954,6 @@ msgctxt "CPLUG_TITLE_OLD"
  msgid "Old codeplug"
  msgstr "旧电台频率"
  
@@ -441,7 +441,7 @@ index d2fa6bf..8d8aea7 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_LABEL_MONITOR"
  msgid "Monitor"
-@@ -4899,6 +4899,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
+@@ -4969,6 +4969,11 @@ msgctxt "PACKET_LABEL_DEFAULT_MODE"
  msgid "Default mode"
  msgstr "默认模式"
  
@@ -454,7 +454,7 @@ index d2fa6bf..8d8aea7 100644
  msgctxt "PACKET_LABEL_BEACON_PAUSE"
  msgid "KISS beacon pause"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index fbb26bc..d6a2b3c 100644
+index c6b9951..e79013e 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -415,7 +415,14 @@ static void aprs_item(uint16_t i, ui_item_t *it)
@@ -525,10 +525,10 @@ index ee7ddf0..4e71cc6 100644
  | Digipeater | Pass on other stations' packets (radios that can receive APRS): Off (the default), Fill-in (only packets asking for WIDE1-1, for filling a gap near you) or Wide (WIDE1-1 and WIDE2-1 or WIDE2-2). Fill-in or Wide sets APRS mode to Hold too, from Scan as well: the digipeater runs inside Hold (see Digipeater mode below). Off leaves APRS mode on. It adds its callsign to the path and sends each packet once. **OK** steps on, holding **OK** steps back. Dimmed on radios that can't send APRS over the air |
  | Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign. On the message screen, start typing with the digit keys to write the callsign (while there is none) or the text. Below an empty callsign it lists the stations you messaged last, then those whose messages are in Messages, then those heard in Chat, to pick one |
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 587c427..3bfce9b 100644
+index edc21fc..9607377 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -2015,6 +2015,68 @@ static void test_packet_stations(void)
+@@ -2094,6 +2094,68 @@ static void test_packet_stations(void)
  
  // The stations APRS messages went to (aprs_msg_recent, DM32-packet): newest first, each once, the oldest dropped past
  // APRS_MSG_RECENT, saved with the settings and back after a restart
@@ -597,7 +597,7 @@ index 587c427..3bfce9b 100644
  static void test_msg_recent(void)
  {
  	reset();
-@@ -4229,6 +4291,7 @@ int main(void)
+@@ -4355,6 +4417,7 @@ int main(void)
  #endif
  	test_packet_stations();
  	test_msg_recent();
@@ -606,10 +606,10 @@ index 587c427..3bfce9b 100644
  #if CONFIG_APRS_CHAT
  	test_chat();
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index f1ccd2f..ecc036c 100644
+index c0ba20a..8d28dd9 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -180,7 +180,9 @@ APRS_FIELDS = {name: i for i, name in enumerate(
+@@ -209,7 +209,9 @@ APRS_FIELDS = {name: i for i, name in enumerate(
       # APRS mode (aprs.md 9.2, 9.3): 0 off, 1 Hold, 2 Scan (APRS_MODES); off and Scan turn the digipeater off
       "mode",
       # QPSK 3600's receive diagnostics (DM32-packet, CONFIG_PKT_DIAG=y images; RAM only): 0/1

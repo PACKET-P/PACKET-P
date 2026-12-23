@@ -1,8 +1,8 @@
 diff --git a/Makefile b/Makefile
-index 78a757d..a489d44 100644
+index d2ff1e7..81c9aa0 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -452,6 +452,7 @@ $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
+@@ -512,6 +512,7 @@ $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
  	$(CC) $(LDFLAGS) -o $@ $(OBJ) -lm
  $(TARGET).bin: $(TARGET).elf
  	$(OBJCOPY) -O binary $(addprefix -j ,$(BIN_SECTIONS)) $< $@
@@ -65,7 +65,7 @@ index e3d092e..f50cb53 100644
  	{
  		. = ALIGN(8);
 diff --git a/platform/hrc7000/freertos/port.c b/platform/hrc7000/freertos/port.c
-index 8229a6a..12e9c1a 100644
+index 26fb2c9..f755f11 100644
 --- a/platform/hrc7000/freertos/port.c
 +++ b/platform/hrc7000/freertos/port.c
 @@ -102,8 +102,9 @@ void vPortExitCritical(void)
@@ -79,12 +79,12 @@ index 8229a6a..12e9c1a 100644
 +HRC_RAMFUNC void vPortTickHandler(void)
  {
  	hrc_timer_ack(TIMER_TICK);
- #if CONFIG_WATCHDOG && CONFIG_CRASH_LOG
+ #if CONFIG_CRASH_LOG
 diff --git a/platform/hrc7000/irq.c b/platform/hrc7000/irq.c
-index 0b67ff1..ab98618 100644
+index 418faa6..89b19df 100644
 --- a/platform/hrc7000/irq.c
 +++ b/platform/hrc7000/irq.c
-@@ -167,8 +167,9 @@ void hal_crash_hang(uint8_t kind, uint32_t ms)
+@@ -171,8 +171,9 @@ void hal_crash_hang(uint8_t kind, uint32_t ms)
  }
  #endif
  
@@ -97,10 +97,10 @@ index 0b67ff1..ab98618 100644
  	if (!irq_stack_canary_ok(__irq_stack_bottom)) {
  		// From the tick hook: the tick interrupt alone on this stack, or a task catching up on ticks. Either way
 diff --git a/platform/hrc7000/platform.mk b/platform/hrc7000/platform.mk
-index 2f1c8ba..d70114c 100644
+index 54554d4..aa90a01 100644
 --- a/platform/hrc7000/platform.mk
 +++ b/platform/hrc7000/platform.mk
-@@ -46,4 +46,10 @@ PLATFORM_3P_SRC := $(RTOS)/tasks.c $(RTOS)/queue.c $(RTOS)/list.c $(RTOS)/timers
+@@ -52,4 +52,10 @@ PLATFORM_3P_SRC := $(RTOS)/tasks.c $(RTOS)/queue.c $(RTOS)/list.c $(RTOS)/timers
  
  # Our own start-up (crt0.S) and syscalls; newlib for memcpy / snprintf and friends
  LDSPECS := -nostartfiles --specs=nosys.specs -Wl,--no-warn-rwx-segments
@@ -113,7 +113,7 @@ index 2f1c8ba..d70114c 100644
 +BIN_CHECK = $(OBJCOPY) -O binary $< $@.all && if cmp -s $@ $@.all; then rm -f $@.all; else \
 +	rm -f $@ $@.all; echo "$@: the ELF has a section with contents that BIN_SECTIONS leaves out"; exit 1; fi
 diff --git a/platform/hrc7000/time.c b/platform/hrc7000/time.c
-index 5b41c8a..5f15957 100644
+index 45f1a4d..068f4ee 100644
 --- a/platform/hrc7000/time.c
 +++ b/platform/hrc7000/time.c
 @@ -22,8 +22,10 @@ static uint32_t last;		// the cycle count at the last read
@@ -138,8 +138,8 @@ index 5b41c8a..5f15957 100644
  {
  	fold();
  	return now_ms;
-@@ -133,7 +135,7 @@ void hrc_timer_stop(uint8_t n)
- 	hrc_timer_ack(n);
+@@ -164,7 +166,7 @@ void hrc_symbol_timer_stop(void)
+ 	hrc_irq_enable(IRQ_TIMER4, false);
  }
  
 -void vApplicationTickHook(void)
@@ -148,10 +148,10 @@ index 5b41c8a..5f15957 100644
  	fold();
  	hrc_irq_stack_check();
 diff --git a/platform/hrc7000/watchdog.c b/platform/hrc7000/watchdog.c
-index f402503..9e203d1 100644
+index 9d5843e..356aee1 100644
 --- a/platform/hrc7000/watchdog.c
 +++ b/platform/hrc7000/watchdog.c
-@@ -100,7 +100,7 @@ HRC_RAMFUNC void hrc_watchdog_stretch(void)
+@@ -99,7 +99,7 @@ HRC_RAMFUNC void hrc_watchdog_stretch(void)
  	WDT_LOCK = 0;
  }
  

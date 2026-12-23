@@ -15,10 +15,10 @@ cd "$(dirname "$0")/.."
 . tools/pin.sh
 case ${1:-} in BOARD=*) BOARD=${1#BOARD=}; shift ;; esac
 BOARD=${BOARD:-dm32}
-IMAGE=ghcr.io/radiofoundry/rfoundry-csky-gcc14:20261011b
+IMAGE=ghcr.io/radiofoundry/rfoundry-csky-gcc15:15.2.0-20261214@sha256:3e889f4f393914899acc634732a4c609a9e216272acc6923eb879afc14089055
 # The Arm toolchain RadioFoundry's pin builds the STM32F4 radios with (platform/stm32f4/platform.toml [toolchain]):
 # ci/Dockerfile copies it into the development container
-ARM_IMAGE=ghcr.io/radiofoundry/rfoundry-arm-ci:13.3.rel1-20261117@sha256:9cc22ddf202dd7f10c133be9d69770e133be5071738b676027df86710ad41971
+ARM_IMAGE=ghcr.io/radiofoundry/rfoundry-arm-ci:15.2.rel1-20261214@sha256:2b2facbbfb982e16c4373ca354703446d1842531abe8e91a7a0983222a1dcc21
 # The image: packet modes on; P25, NXDN and Spanish out for flash and RAM (the DM-32's RAM is nearly full);
 # dual watch out (one receiver: packet listening wants the APRS channel). Room for connected packet
 # (docs/CONNECTED-PACKET-PLAN.md phase 0, the user's order): the MMDVM hotspot, the single-frequency repeater,
@@ -35,6 +35,9 @@ ARM_IMAGE=ghcr.io/radiofoundry/rfoundry-arm-ci:13.3.rel1-20261117@sha256:9cc22dd
 # messaged last instead
 # No DMR settings (user, 2026-12-09, patch 0077): privacy, emergency, roaming, Tier III trunking, GPS in calls and
 # talker alias out; the DMR-only rows (hotspot, radio checks, call alerts, data services, DMR key functions) hidden.
+# Since the RadioFoundry 2bb59fe1 pin, talker alias, radio check / call alert (DMR_SIGNALING) and APRS over DMR are
+# parts of DMR and APRS, no longer switches (upstream #1882), so they are built; their rows stay hidden as before.
+# YSF out (CONFIG_YSF=n): APRS mode keeps settings bit aprs_flags2 7, which upstream's YSF position took (config.h)
 # APRS starts on Europe's 144.800 (CONFIG_APRS_REGION_EU)
 # APRS transmits at 5 W until the user picks a power (CONFIG_APRS_POWER_DEFAULT=4: the DM-32's level 3, 5 W on both
 # bands; user, 2026-12-09), not at the channel's
@@ -47,11 +50,11 @@ ARM_IMAGE=ghcr.io/radiofoundry/rfoundry-arm-ci:13.3.rel1-20261117@sha256:9cc22dd
 # FRAMES or ACHAT at the TNC prompt; plain ASCII or ANSI with a status bar
 # No codec host (patch 0073): DMR voice off, the stock codec's 83 KB RAM window given back to the image (75 KB of it
 # usable: the top 8 KB is the flashing stub's load span); DMR data, APRS over DMR and the packet modes unchanged
-CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_LANG_ES=n CONFIG_DUAL_WATCH=n CONFIG_STUB_ENTRY=y \
+CONFIG="CONFIG_PKT=y CONFIG_APRS_CHAT=y CONFIG_P25=n CONFIG_NXDN=n CONFIG_YSF=n CONFIG_LANG_ES=n CONFIG_DUAL_WATCH=n CONFIG_STUB_ENTRY=y \
 CONFIG_HOTSPOT=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=n CONFIG_BCAST_FM=n CONFIG_PKT_GFSK_SOFT=y CONFIG_PKT_C4_TAP=y CONFIG_CODEC_HOST=n \
-CONFIG_DMR_SMS=n CONFIG_DMR_ARS=n CONFIG_DMR_LRRP=n CONFIG_DMR_SIGNALING=n CONFIG_ZONE_SHARE=n CONFIG_APRS_DMR=n \
+CONFIG_DMR_SMS=n CONFIG_DMR_ARS=n CONFIG_DMR_LRRP=n CONFIG_ZONE_SHARE=n \
 CONFIG_CONTACT_EDIT=n CONFIG_DMR_PRIVACY=n CONFIG_DMR_EMERGENCY=n CONFIG_DMR_ROAMING=n CONFIG_DMR_TRUNK=n CONFIG_DMR_GPS=n \
-CONFIG_DMR_TALKER_ALIAS=n CONFIG_APRS_REGION_EU=y CONFIG_SCREEN_STREAM=y CONFIG_APRS_POWER_DEFAULT=4 CONFIG_CLOCK=y CONFIG_PKT_WPS=y CONFIG_PKT_CHAT_TERM=y"
+CONFIG_APRS_REGION_EU=y CONFIG_SCREEN_STREAM=y CONFIG_APRS_POWER_DEFAULT=4 CONFIG_CLOCK=y CONFIG_PKT_WPS=y CONFIG_PKT_CHAT_TERM=y"
 # The RT3S (docs/RT3S-PORT-PLAN.md): no 9600 symbol/s modes (CONFIG_PKT_FAST=n: its FM receive copy is 8 kHz and it has
 # no FM-keyed software modulator yet); 4800GI and 9600CI go through the HR_C6000's physical layer, as the core does
 # for a board without c4_start. No RTC driver yet: the clock runs from GPS, the CPS or the debug link until power-off.

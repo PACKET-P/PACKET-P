@@ -1,8 +1,8 @@
 diff --git a/core/air/air_framer.c b/core/air/air_framer.c
-index f053a98..6c8645b 100644
+index c81aa3f..45bb26b 100644
 --- a/core/air/air_framer.c
 +++ b/core/air/air_framer.c
-@@ -503,9 +503,27 @@ void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
+@@ -509,9 +509,27 @@ __attribute__((hot)) void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
  	}
  	fr->soft_in = fr->soft_out = c->soft != NULL;
  	fr->rssi_dbm = c->rssi_dbm;
@@ -32,7 +32,7 @@ index f053a98..6c8645b 100644
  }
  
 diff --git a/core/air/air_framer.h b/core/air/air_framer.h
-index ef47630..1d69ab1 100644
+index 4bcd03c..8d6fd0b 100644
 --- a/core/air/air_framer.h
 +++ b/core/air/air_framer.h
 @@ -63,6 +63,8 @@ typedef struct {
@@ -44,7 +44,7 @@ index ef47630..1d69ab1 100644
  	void *ctx;
  	uint8_t *hard;			// the mode's frame buffer: buf_syms dibits
  	int8_t *soft;			// buf_syms soft values, or NULL
-@@ -109,6 +111,9 @@ void air_framer_rx_reset(air_framer_t *fr);
+@@ -111,6 +113,9 @@ void air_framer_rx_end(air_framer_t *fr);
  void air_framer_rx(air_framer_t *fr, const air_chunk_t *c);
  // True while frames are being cut (a sync was found and the signal is not lost)
  bool air_framer_locked(const air_framer_t *fr);
@@ -55,7 +55,7 @@ index ef47630..1d69ab1 100644
  // Transmit. The mode sends everything on air as symbols, its preamble and end marker included; the framer packs
  // them into the provider's chunks. air_framer_tx_start before the first symbol (fit: the provider's answer for the
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index 2aea1ee..b369759 100644
+index 860d31e..ac92128 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -124,6 +124,7 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
@@ -75,7 +75,7 @@ index 2aea1ee..b369759 100644
  	s->aprs_stored = 1;
  }
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 30b12ff..692618c 100644
+index c9c4f45..6221475 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -92,6 +92,7 @@ typedef struct {
@@ -95,10 +95,10 @@ index 30b12ff..692618c 100644
  #if CONFIG_PKT
  // A PCM job's audio (8 kHz), amp = the counts the board gives the job's level (interrupt context): 0 when done
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 1f1eebd..6a8f283 100644
+index 22a7d55..348d9d7 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -2084,6 +2084,9 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
+@@ -2133,6 +2133,9 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
  	job->nbits = (uint16_t)e.nbits;
  	job->persist = persist;
  	job->slot_ms = slot_ms;
@@ -109,7 +109,7 @@ index 1f1eebd..6a8f283 100644
  	aprs_changed();
  	UNLOCK();
 diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
-index 3a57152..c94c7fb 100644
+index ab2af05..f51ee63 100644
 --- a/core/debuglink/debuglink_aprs.c
 +++ b/core/debuglink/debuglink_aprs.c
 @@ -48,6 +48,7 @@ static void view_settings(dl_text_t *t)
@@ -120,7 +120,7 @@ index 3a57152..c94c7fb 100644
  #endif
  }
  
-@@ -267,6 +268,12 @@ static uint8_t set_field(uint8_t field, uint32_t val)
+@@ -272,6 +273,12 @@ static uint8_t set_field(uint8_t field, uint32_t val)
  		}
  		c.pkt_paclen = (uint8_t)val;
  		break;
@@ -134,10 +134,10 @@ index 3a57152..c94c7fb 100644
  	case DL_APRS_F_POWER:
  		if (val > board.power_count) {
 diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
-index 84380ab..8bae687 100644
+index 305f65a..a6bf89b 100644
 --- a/core/debuglink/debuglink_proto.h
 +++ b/core/debuglink/debuglink_proto.h
-@@ -282,6 +282,7 @@ enum {
+@@ -315,6 +315,7 @@ enum {
  	DL_APRS_F_PKT_RETRY,
  	DL_APRS_F_PKT_MAXFRAME,
  	DL_APRS_F_PKT_PACLEN,
@@ -146,10 +146,10 @@ index 84380ab..8bae687 100644
  
  // DL_CMD_SNMP operations (first payload byte; docs/spec/debuglink.md 3.17)
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 29a5684..61d4b6e 100644
+index 62554cd..3594fed 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -6107,6 +6107,8 @@ static const uint8_t *pkt_tx_syms;
+@@ -6464,6 +6464,8 @@ static const uint8_t *pkt_tx_syms;
  static uint16_t pkt_tx_n, pkt_tx_at;
  static volatile uint32_t pkt_now;	// the radio task's clock, for frames the provider's task delivers
  static bool pkt_tap_on;			// GFSK receive: the tap is open
@@ -158,7 +158,7 @@ index 29a5684..61d4b6e 100644
  static pkt_gfsk_rx_t pkt_grx;
  
  static const air_mode_t *pkt_air_mode(uint8_t modem)
-@@ -6194,6 +6196,26 @@ static void pkt_tap_poll(uint32_t now_ms)
+@@ -6551,6 +6553,26 @@ static void pkt_tap_poll(uint32_t now_ms)
  	}
  }
  
@@ -185,13 +185,13 @@ index 29a5684..61d4b6e 100644
  static bool pkt_air_held(void)
  {
  	return air_session_is_open(&pkt_ses) || pkt_tap_on;
-@@ -6350,8 +6372,18 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+@@ -6707,8 +6729,18 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
  			return;
  		}
  		sm->aprs_ms = now_ms - APRS_SETTLE_MS;	// the next check a slot later
--		if (st->noise < radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT)) {
+-		if (st->noise < radio_squelch_open_below(RADIO_SQUELCH_DEFAULT)) {
 -			return;		// a carrier: wait
-+		bool busy = st->noise < radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);	// a carrier
++		bool busy = st->noise < radio_squelch_open_below(RADIO_SQUELCH_DEFAULT);	// a carrier
 +#if CONFIG_PKT
 +		if (sm->aprs_job.nsyms != 0) {
 +			// A baseband mode (C4FSK, GFSK): busy by the decoder, as packet TNCs judge it (NinoTNC, MMDVM-TNC): a
@@ -206,7 +206,7 @@ index 29a5684..61d4b6e 100644
  		}
  		sm->aprs_rand = sm->aprs_rand * 1103515245u + 12345u;
  		if ((sm->aprs_rand >> 24) > persist) {
-@@ -10630,6 +10662,7 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
+@@ -11379,6 +11411,7 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
  	sm->led_now = now_ms;
  #if CONFIG_PKT
  	pkt_tap_poll(now_ms);
@@ -215,10 +215,10 @@ index 29a5684..61d4b6e 100644
  	if (codeplug_kv_serial() != kv_seen) {
  #if CONFIG_DMR_AES
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index f33117b..cbd27a5 100644
+index f6e894d..8682bf3 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -269,7 +269,7 @@ typedef struct {
+@@ -270,7 +270,7 @@ typedef struct {
  	uint8_t pkt_slot;		// the CSMA slot, 10 ms units, 0 = 100 ms
  	uint8_t pkt_hold_s;		// a packet session holds beacons this long after its last traffic, 0 = 60 s
  	uint8_t pkt_ssid;		// the packet SSID 0-15 (connected mode's own address)
@@ -227,7 +227,7 @@ index f33117b..cbd27a5 100644
  	uint8_t reserved12;		// 0
  	char pkt_bbs[12];		// the Mail BBS ("GB7PKT-1", phase 6), NUL-terminated; "" (an older record) none set
  	// The radio's connected-mode link (aprs_cfg_t.pkt_frack_s ...; appended: an older record reads 0, each one's default)
-@@ -293,6 +293,7 @@ typedef struct {
+@@ -294,6 +294,7 @@ typedef struct {
  #define SETTINGS_PAGE_SHIFT	12	// a record's layout field: the page in bits 12-15, the layout in bits 0-11
  // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
  // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
@@ -236,10 +236,10 @@ index f33117b..cbd27a5 100644
  #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
  #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 5f75656..b5a385b 100644
+index de6db4c..679b228 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -4667,6 +4667,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+@@ -4736,6 +4736,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
  msgid "Link settings"
  msgstr "Ajustes de enlace"
  
@@ -262,10 +262,10 @@ index 5f75656..b5a385b 100644
  msgctxt "PACKET_VALUE_NOT_SET"
  msgid "Not set"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 991cbf3..a61fc25 100644
+index 3264d9d..df99351 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -4667,6 +4667,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+@@ -4736,6 +4736,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
  msgid "Link settings"
  msgstr "Réglages liaison"
  
@@ -288,10 +288,10 @@ index 991cbf3..a61fc25 100644
  msgctxt "PACKET_VALUE_NOT_SET"
  msgid "Not set"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 78951cb..9f94982 100644
+index 6ba4024..c14bb71 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -4667,6 +4667,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+@@ -4736,6 +4736,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
  msgid "Link settings"
  msgstr "Impostazioni link"
  
@@ -314,10 +314,10 @@ index 78951cb..9f94982 100644
  msgctxt "PACKET_VALUE_NOT_SET"
  msgid "Not set"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 5e1e814..862c842 100644
+index 6d5ff9c..37ef563 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -4669,6 +4669,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
+@@ -4738,6 +4738,21 @@ msgctxt "PACKET_LABEL_LINK_SETTINGS"
  msgid "Link settings"
  msgstr "链路设置"
  
@@ -391,10 +391,10 @@ index 75c0607..bf1a45a 100644
  static void link_item(uint16_t i, ui_item_t *it) { row_item((uint16_t)(PK_FRACK + i), (uint16_t)(i + 1u), it); }
  static void link_select(uint16_t i, bool hold)
 diff --git a/tests/host/airFramerTest.c b/tests/host/airFramerTest.c
-index b5b9dd9..1f65474 100644
+index 47af87d..e911d96 100644
 --- a/tests/host/airFramerTest.c
 +++ b/tests/host/airFramerTest.c
-@@ -657,8 +657,37 @@ static void testTx(void)
+@@ -679,8 +679,37 @@ static void testTx(void)
  		}
  }
  
@@ -433,11 +433,11 @@ index b5b9dd9..1f65474 100644
  	testLevels();
  	testLowLevel();
 diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
-index 4224a4c..961b549 100644
+index 1c98680..793e491 100644
 --- a/tools/rfoundry_debug.py
 +++ b/tools/rfoundry_debug.py
-@@ -173,7 +173,7 @@ APRS_FIELDS = {name: i for i, name in enumerate(
-      "dmr_gps", "to_is", "power", "ambiguity", "mute", "modem", "modem_tmp",
+@@ -202,7 +202,7 @@ APRS_FIELDS = {name: i for i, name in enumerate(
+      "dmr_gps", "to_is", "power", "ambiguity", "mute", "ysf_gps", "modem", "modem_tmp",
       # the Packet settings (DM32-packet)
       "pkt_mode", "pkt_txdelay", "pkt_persist", "pkt_slot", "pkt_hold_s", "pkt_ssid",
 -     "pkt_frack", "pkt_retry", "pkt_maxframe", "pkt_paclen"])}

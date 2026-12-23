@@ -1,20 +1,18 @@
 diff --git a/config/features.mk b/config/features.mk
-index b0a4e87..b715b72 100644
+index 031c1f7..2037422 100644
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -637,6 +637,9 @@ CONFIG_DMR_AIR_QUEUE_BYTES ?= 2048
- # docs/spec/dmr-data.md 12.6). A workaround: receivers lost a packet that came in a new transmission right after
- # ours ended, cause not yet known; packets to the same destination go in one transmission instead, with no gap
- CONFIG_DMR_DATA_TX_GUARD_MS ?= 250
-+# APRS's own transmit power before the user picks one (aprs_cfg_t.power, docs/spec/aprs.md 10): 0 as the channel, n the
-+# board's power level n - 1 (capped at its highest). A build for one radio can name a level of that radio's
+@@ -644,3 +644,8 @@ CONFIG_DMR_DATA_CORE := $(if $(strip $(foreach f,DMR_SMS DMR_ARS DMR_LRRP DMR_SI
+ CONFIG_POSITION := $(if $(strip $(foreach f,GPS APRS DMR_LRRP DMR_GPS YSF,$(call feature_on,$(f)))),y,n)
+ 
+ FEATURE_DEFS := $(foreach f,$(FEATURES) DMR_TALKER_ALIAS DMR_SIGNALING BATTERY_SAVE CRASH_REPORT AUDIO_PROBE AIR_RAW BACKLIGHT_TEST DMR_DATA_CORE POSITION AIR IMBE MBE SYNTH_LOCK,-DCONFIG_$(f)=$(if $(call feature_on,$(f)),1,0))
++
++# DM32-packet: APRS's own transmit power before the user picks one (aprs_cfg_t.power, docs/spec/aprs.md 10): 0 as the
++# channel, n the board's power level n - 1 (capped at its highest). A build for one radio can name a level of that radio's
 +CONFIG_APRS_POWER_DEFAULT ?= 0
- VALUES := DISPLAY_INSET_TOP DISPLAY_INSET_BOTTOM DISPLAY_INSET_LEFT DISPLAY_INSET_RIGHT DMR_AIR_QUEUE_BYTES \
--	  DMR_DATA_TX_GUARD_MS
-+	  DMR_DATA_TX_GUARD_MS APRS_POWER_DEFAULT
- FEATURE_DEFS += $(foreach v,$(VALUES),-DCONFIG_$(v)=$(strip $(CONFIG_$(v))))
++FEATURE_DEFS += -DCONFIG_APRS_POWER_DEFAULT=$(strip $(CONFIG_APRS_POWER_DEFAULT))
 diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
-index 6115892..d677f67 100644
+index eb13514..6361373 100644
 --- a/core/aprs/aprs.c
 +++ b/core/aprs/aprs.c
 @@ -40,6 +40,7 @@ void aprs_cfg_default(aprs_cfg_t *c)
@@ -26,21 +24,21 @@ index 6115892..d677f67 100644
  	c->via = APRS_VIA_RF;
  	c->dmr_dst = APRS_DMR_DST_DEFAULT;
 diff --git a/core/config.h b/core/config.h
-index 713076e..46c6cfa 100644
+index 7585003..5df60b7 100644
 --- a/core/config.h
 +++ b/core/config.h
-@@ -490,6 +490,9 @@
- #ifndef CONFIG_DMR_AIR_QUEUE_BYTES
- #define CONFIG_DMR_AIR_QUEUE_BYTES	2048
+@@ -526,6 +526,9 @@
+ #ifndef DMR_AIR_QUEUE_BYTES
+ #define DMR_AIR_QUEUE_BYTES	2048
  #endif
 +#ifndef CONFIG_APRS_POWER_DEFAULT
 +#define CONFIG_APRS_POWER_DEFAULT	0	// APRS's own power before one is picked: 0 as the channel, n level n - 1
 +#endif
- #ifndef CONFIG_DMR_DATA_TX_GUARD_MS
- #define CONFIG_DMR_DATA_TX_GUARD_MS	250
+ #ifndef DMR_DATA_TX_GUARD_MS
+ #define DMR_DATA_TX_GUARD_MS	250
  #endif
 diff --git a/core/settings/settings.c b/core/settings/settings.c
-index dda67b2..4dc774c 100644
+index 0ffb482..2ebf51a 100644
 --- a/core/settings/settings.c
 +++ b/core/settings/settings.c
 @@ -84,7 +84,7 @@ static void power_levels_check(settings_t *s)
@@ -53,22 +51,25 @@ index dda67b2..4dc774c 100644
  }
  
 diff --git a/docs/build-config.md b/docs/build-config.md
-index 9b548bf..08a348c 100644
+index c5f99a7..01649bb 100644
 --- a/docs/build-config.md
 +++ b/docs/build-config.md
-@@ -223,6 +223,7 @@ carries channels of a kind and their systems (`docs/spec/zone-share.md` 4.2), on
- | Value | Default | Meaning |
- |---|---|---|
- | `CONFIG_DMR_AIR_QUEUE_BYTES` | 2048 | octets in the data service's TX queue: each queued packet takes its length plus a 36-octet record header, rounded up to 4 (`docs/spec/dmr-data.md` 12.6.1). At least 1296 (two longest packets) |
+@@ -226,6 +226,10 @@ down).
+ | `CONFIG_CRASH_REPORT` | `CRASH_SCREEN` and DMR, on a radio that transmits: the crash log's packed record as one UDP datagram (port 4090) to a codeplug contact (`docs/spec/crash-log.md` 5); brings in the DMR data core |
+ | `CONFIG_AUDIO_PROBE`, `CONFIG_AIR_RAW`, `CONFIG_BACKLIGHT_TEST` | `BENCH_DIAG`, as its row above says |
+ 
++| Value | Default | Meaning |
++|---|---|---|
 +| `CONFIG_APRS_POWER_DEFAULT` | 0 | APRS's own transmit power before the user picks one (the APRS page's Power, `aprs_cfg_t.power`): 0 as the channel, n the board's power level n - 1, capped at its highest. Kept in saved settings: it applies to a radio without APRS settings saved, or after a reset |
- | `CONFIG_DMR_DATA_TX_GUARD_MS` | 250 | the gap the data service leaves after our own transmission before it starts another that isn't a reply. A workaround for receivers that lose a packet sent right after ours ended; the cause is open (`docs/spec/dmr-data.md` 12.6.3). 0 turns it off |
- | `CONFIG_DISPLAY_INSET` | 0 (a board sets its own) | pixels hidden by the bezel or lens at each edge; the UI draws inside them. A board may set the top and bottom to 0 when only the sides are covered |
- | `CONFIG_DISPLAY_INSET_TOP` / `_BOTTOM` / `_LEFT` / `_RIGHT` | = `CONFIG_DISPLAY_INSET` | one edge |
++
+ ## Board values and variables
+ 
+ Not feature switches: they pick the hardware variant, size a buffer or set bench knobs, and `print-config` doesn't list
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index 61f0884..f525c71 100644
+index bc016ef..6152a70 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
-@@ -614,7 +614,7 @@ on the row, with the VFO's digit rules (`ui_freq_entry_*`, the board's receive b
+@@ -625,7 +625,7 @@ on the row, with the VFO's digit rules (`ui_freq_entry_*`, the board's receive b
  settings can open over the page, and Split types into the VFO's), and the hint "0-9 type  OK set  Back": OK sets the
  typed frequency and Custom; OK with nothing typed keeps the custom frequency set before, or with none steps on to
  N America; Back takes back a digit, then leaves the entry with the region unchanged; another key leaves the entry

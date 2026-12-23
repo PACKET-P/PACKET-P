@@ -35,10 +35,10 @@ index c584183..c02a84f 100644
  		return true;
  	}
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index c44fafd..9fbabf4 100644
+index 890afb0..3ed4010 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -883,6 +883,11 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \
+@@ -1074,6 +1074,11 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \
  WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=Frames_from_M7DEF \
  	expect:shows=on_air_tonight ctx expect:screen=wps-chat expect:shows=on_air_tonight \
  	pkt:wpslate expect:shows=Earlier_message_from_M7DEF expect:shows=Hi_Matt back expect:screen=wps
@@ -50,7 +50,7 @@ index c44fafd..9fbabf4 100644
  # Frames on a radio without Left / Right (map K: Up / Down and the channel knob, as the RT3S) at 160x128: the knob steps
  # chats, Up / Down scroll
  WPS_KNOB_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps ok expect:screen=wps-chat \
-@@ -901,6 +906,7 @@ run-packet-ui: uiSimPkt
+@@ -1092,6 +1097,7 @@ run-packet-ui: uiSimPkt
  	done
  	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
  	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"
@@ -59,10 +59,10 @@ index c44fafd..9fbabf4 100644
  .PHONY: run-packet-ui
  
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 3404aee..71f4a41 100644
+index c8503ce..f89d2f0 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -4477,6 +4477,17 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4729,6 +4729,17 @@ static bool run_token(char *t, char *err, size_t len)
  			sw_feed("{\"t\":\"m\",\"fc\":\"M7DEF\",\"tc\":\"2E0SIP\",\"m\":\"Are you on air tonight?\",\"ts\":1796912000}\r");
  		if (strcmp(arg, "wpslate") == 0)	// one M7DEF sent before that, come late
  			sw_feed("{\"t\":\"m\",\"fc\":\"M7DEF\",\"tc\":\"2E0SIP\",\"m\":\"Hi Matt\",\"ts\":1796911900}\r");

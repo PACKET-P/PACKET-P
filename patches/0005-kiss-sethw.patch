@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 1567ff7..b0decb1 100644
+index cefbcf2..27b8309 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -77,9 +77,12 @@ typedef struct {
@@ -17,7 +17,7 @@ index 1567ff7..b0decb1 100644
  
  void aprs_cfg_default(aprs_cfg_t *c);
  // The APRS frequency c selects (0 = none)
-@@ -274,6 +277,11 @@ void aprs_set_test_call(const char *call);
+@@ -277,6 +280,11 @@ void aprs_set_test_call(const char *call);
  bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
  // An APRS-IS line from the host helper (KISS SetHardware 'G')
  void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms);
@@ -30,7 +30,7 @@ index 1567ff7..b0decb1 100644
  size_t aprs_host_output(uint8_t *out, size_t max);
  // Or the same output a frame at a time, not KISS-encoded (type byte first): the next frame into out, its length (0
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index cc99180..8bcef0d 100644
+index 9ef48a9..1486867 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
 @@ -15,6 +15,9 @@
@@ -43,7 +43,7 @@ index cc99180..8bcef0d 100644
  
  #define TAIL_FLAGS	3
  #define MIN_FLAGS	8
-@@ -500,6 +503,52 @@ static void host_emit(uint8_t type, const uint8_t *data, size_t n)
+@@ -510,6 +513,52 @@ static void host_emit(uint8_t type, const uint8_t *data, size_t n)
  	aprs_s.v.host_out++;
  }
  
@@ -113,7 +113,7 @@ index 35b828f..9f69fab 100644
  			aprs_host_is_line((const char *)f + 2, n - 2u, now_ms);
  		} else if (n >= 2 && f[1] == KISS_TAG_NMEA) {
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index f200f4a..0e4dd31 100644
+index b7d05a8..7b51fb6 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
 @@ -49,6 +49,7 @@ typedef struct {
@@ -122,5 +122,5 @@ index f200f4a..0e4dd31 100644
  	uint8_t taken;		// frames in the transmission under way
 +	uint8_t modem_tmp;	// KISS SETHW 16-30 (NinoTNC's "temporary"): the modem until restart, 0 none
  	uint32_t rf_next_ms;	// no transmission before
+ 	bool rf_wait;		// the last try was busy or failed: wait for rf_next_ms
  	uint8_t tones[TONES_BYTES];
- 	struct {

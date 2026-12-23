@@ -1,8 +1,8 @@
 diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
-index a24880b..4154214 100644
+index 8ee8722..ff81721 100644
 --- a/core/ui/ui_packet.c
 +++ b/core/ui/ui_packet.c
-@@ -48,7 +48,20 @@ static const uint8_t retries[] = { 1, 2, 3, 5, 7, 10, 15, 20 };
+@@ -49,7 +49,20 @@ static const uint8_t retries[] = { 1, 2, 3, 5, 7, 10, 15, 20 };
  static const uint8_t maxframes[] = { 1, 2, 3, 4, 5, 6, 7 };
  static const uint8_t paclens[] = { 32, 64, 96, 128 };
  
@@ -24,7 +24,7 @@ index a24880b..4154214 100644
  static uint8_t step(const uint8_t *list, uint8_t n, uint8_t v, bool back)
  {
  	uint8_t at = 0;
-@@ -163,7 +176,7 @@ static void row_select(uint16_t i, bool hold)
+@@ -166,7 +179,7 @@ static void row_select(uint16_t i, bool hold)
  		return;
  	}
  	switch (i) {
@@ -34,10 +34,10 @@ index a24880b..4154214 100644
  	case PK_PERSIST: c.pkt_persist = step(persists, sizeof persists, c.pkt_persist, hold); break;
  	case PK_SLOT: c.pkt_slot = step(slots, sizeof slots, c.pkt_slot, hold); break;
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index f69b5dd..e70b5dc 100644
+index bdd671b..60dcf86 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -837,6 +837,17 @@ beepReel: beepReel.c beep_names.awk $(UIDEPS) $(BEEP_DIR)/beep.c $(BEEP_DIR)/bee
+@@ -1028,6 +1028,17 @@ beepReel: beepReel.c beep_names.awk $(UIDEPS) $(BEEP_DIR)/beep.c $(BEEP_DIR)/bee
  # committed gallery and a pull request's before / after pictures show the same colors
  UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p' $(ROOT)/.github/workflows/ui-gallery.yml)
  
@@ -56,10 +56,10 @@ index f69b5dd..e70b5dc 100644
  	rm -rf $(ROOT)/docs/ux/screens/*/
  	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --gallery $(ROOT)/docs/ux/screens
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 4afb9c1..2be8f57 100644
+index 8a89fdf..ec14376 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -3635,8 +3635,13 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -3813,8 +3813,13 @@ static bool run_token(char *t, char *err, size_t len)
  	char *arg = strchr(t, ':');
  	if (arg != NULL)
  		*arg++ = 0;

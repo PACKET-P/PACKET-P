@@ -1,8 +1,8 @@
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index b92b5fa..74b5085 100644
+index 694bf2c..893cc51 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -4708,9 +4708,9 @@ msgid "Disconnecting"
+@@ -4777,9 +4777,9 @@ msgid "Disconnecting"
  msgstr "Desconectando"
  
  #: core/ui/ui_packet.c
@@ -16,10 +16,10 @@ index b92b5fa..74b5085 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TERM_EMPTY"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 728af89..8af623a 100644
+index 97685a3..94cc16d 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -4708,9 +4708,9 @@ msgid "Disconnecting"
+@@ -4777,9 +4777,9 @@ msgid "Disconnecting"
  msgstr "Déconnexion"
  
  #: core/ui/ui_packet.c
@@ -33,10 +33,10 @@ index 728af89..8af623a 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TERM_EMPTY"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 9100eb7..20da21b 100644
+index 40b6466..0824596 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -4708,9 +4708,9 @@ msgid "Disconnecting"
+@@ -4777,9 +4777,9 @@ msgid "Disconnecting"
  msgstr "Disconnessione"
  
  #: core/ui/ui_packet.c
@@ -50,10 +50,10 @@ index 9100eb7..20da21b 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TERM_EMPTY"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index dde536f..4f6fa3a 100644
+index 4a2d1fd..fde2155 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -4710,9 +4710,9 @@ msgid "Disconnecting"
+@@ -4779,9 +4779,9 @@ msgid "Disconnecting"
  msgstr "正在断开"
  
  #: core/ui/ui_packet.c
@@ -67,10 +67,10 @@ index dde536f..4f6fa3a 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TERM_EMPTY"
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 62b5bf7..e608276 100644
+index 706e92d..f300b96 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -2236,6 +2236,14 @@ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)
+@@ -2276,6 +2276,14 @@ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)
  	text_open(target, max, callsign ? SCR_APRS_TO : SCR_MESSAGE_TEXT);
  	text_done = done;
  }

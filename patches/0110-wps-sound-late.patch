@@ -1,8 +1,8 @@
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index 7c19d82..f990805 100644
+index d5cf334..1ff6c5d 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -300,7 +300,7 @@ typedef struct {
+@@ -302,7 +302,7 @@ typedef struct {
  	char wps_app[8];		// the node's command for WPS: "" the default, "WPS"; "-" none (WPS has its own call)
  	char wps_name[16];		// the name WPS shows for us: "" our callsign
  	uint8_t wps_keepalive_min;	// a keep-alive after this many minutes with nothing sent: 0 never
@@ -11,7 +11,7 @@ index 7c19d82..f990805 100644
  	uint8_t reserved14[2];		// 0
  	// What the client last held, sent at the next connect so WPS sends only what's newer (ui_wps.c packs it, little
  	// endian: lm, lhts, lcts (s64 each), the channel count, then per channel (up to 6) cid (s32) and lp (s64). The
-@@ -322,6 +322,11 @@ typedef struct {
+@@ -324,6 +324,11 @@ typedef struct {
  // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
  // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
  #define SETTINGS_CLOCK_NO_GPS		0x01u	// clock_flags: GPS doesn't set the clock (Settings > Clock > Sync from GPS off)
@@ -24,10 +24,10 @@ index 7c19d82..f990805 100644
  #define SETTINGS_PKT_TERM		0x02u	// pkt_flags: the serial port is the TNC2-like terminal (USB serial: Terminal)
  #define SETTINGS_CP_ACCEPTED		0x01u
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index ea06832..d284cb0 100644
+index 36a31f3..f7fc7fd 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -6542,6 +6542,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
+@@ -6790,6 +6790,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
  msgid "Keep-alive"
  msgstr "Mantener vivo"
  
@@ -39,7 +39,7 @@ index ea06832..d284cb0 100644
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_VALUE_NONE"
  msgid "None"
-@@ -6552,17 +6557,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
+@@ -6800,17 +6805,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
  msgid "My callsign"
  msgstr "Mi indicativo"
  
@@ -80,10 +80,10 @@ index ea06832..d284cb0 100644
  msgid "WhatsPac from "
  msgstr "WhatsPac de "
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index ff324a8..d61ad71 100644
+index 7b10871..67bae59 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -6542,6 +6542,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
+@@ -6790,6 +6790,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
  msgid "Keep-alive"
  msgstr "Maintien"
  
@@ -95,7 +95,7 @@ index ff324a8..d61ad71 100644
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_VALUE_NONE"
  msgid "None"
-@@ -6552,17 +6557,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
+@@ -6800,17 +6805,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
  msgid "My callsign"
  msgstr "Mon indicatif"
  
@@ -136,10 +136,10 @@ index ff324a8..d61ad71 100644
  msgid "WhatsPac from "
  msgstr "WhatsPac de "
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index d2fca75..7bbdc88 100644
+index d81e3b0..fb8ee04 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -6542,6 +6542,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
+@@ -6790,6 +6790,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
  msgid "Keep-alive"
  msgstr "Keep-alive"
  
@@ -151,7 +151,7 @@ index d2fca75..7bbdc88 100644
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_VALUE_NONE"
  msgid "None"
-@@ -6552,17 +6557,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
+@@ -6800,17 +6805,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
  msgid "My callsign"
  msgstr "Il mio nominativo"
  
@@ -192,10 +192,10 @@ index d2fca75..7bbdc88 100644
  msgid "WhatsPac from "
  msgstr "WhatsPac da "
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 6cd043b..20a43e6 100644
+index f2067c3..b61ac40 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -6544,6 +6544,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
+@@ -6792,6 +6792,11 @@ msgctxt "WPS_LABEL_KEEPALIVE"
  msgid "Keep-alive"
  msgstr "保持连接"
  
@@ -207,7 +207,7 @@ index 6cd043b..20a43e6 100644
  #: core/ui/ui_whatspac.c
  msgctxt "WPS_VALUE_NONE"
  msgid "None"
-@@ -6554,17 +6559,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
+@@ -6802,17 +6807,37 @@ msgctxt "WPS_VALUE_CALLSIGN"
  msgid "My callsign"
  msgstr "我的呼号"
  
@@ -248,10 +248,10 @@ index 6cd043b..20a43e6 100644
  msgid "WhatsPac from "
  msgstr "WhatsPac 来自 "
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index edeb34e..b44d494 100644
+index 10587c8..744e99a 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -679,11 +679,11 @@ static void vibrate(uint8_t vibe)
+@@ -748,11 +748,11 @@ static void vibrate(uint8_t vibe)
  }
  
  #if CONFIG_PKT_WPS
@@ -266,10 +266,10 @@ index edeb34e..b44d494 100644
  	vibrate(UI_VIBE_MESSAGE);
  }
 diff --git a/core/ui/ui_app.h b/core/ui/ui_app.h
-index 73590d6..829a380 100644
+index c584fdb..7c893f1 100644
 --- a/core/ui/ui_app.h
 +++ b/core/ui/ui_app.h
-@@ -37,8 +37,9 @@ bool ui_app_take_backlight_reapply(void);
+@@ -39,8 +39,9 @@ bool ui_app_take_backlight_reapply(void);
  // A banner or the emergency screen came up since the last call (then cleared): the backlight comes on for it
  bool ui_app_take_wake(void);
  #if CONFIG_PKT_WPS
@@ -404,10 +404,10 @@ index c1f73f0..4e88375 100644
  void ui_wps_get_cfg(ui_wps_cfg_t *c);
  void ui_wps_set_cfg(const ui_wps_cfg_t *c);
 diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
-index 9b104a5..81e4b8e 100644
+index de11f0c..52e558b 100644
 --- a/docs/spec/settings-store.md
 +++ b/docs/spec/settings-store.md
-@@ -178,7 +178,7 @@ callsign. The own DMR ID is always the codeplug's.
+@@ -179,7 +179,7 @@ callsign. The own DMR ID is always the codeplug's.
  | APRS Chat group | Page 2, offset 472: `aprs_chat_group[10]`, the group APRS Chat sends to and shows (upper case letters and digits, NUL-terminated; [aprs.md](aprs.md) 14), then `reserved13[2]` (0). An older record has no page 2 and reads "": the default, `CQ` |
  | APRS message recipients | Page 2, offset 484: `aprs_msg_recent[8][7]`, the stations APRS messages went to last, newest first (the APRS message screen offers them), each the callsign as 6 characters NUL padded then the SSID; an empty callsign ends the list. An older record reads none |
  | Clock | Page 2, offsets 540-543 (DM32-packet): `clock_tz_min` (s16, the time zone in minutes east of UTC in standard time, -720..840 in 15-minute steps), `clock_dst` (the daylight saving rule: 0 off, 1 EU, 2 US), `clock_flags` (bit 0 `SETTINGS_CLOCK_NO_GPS`: GPS doesn't set the clock). An older record reads UTC, no daylight saving, GPS sync on. The time itself is in the RTC, never here |
@@ -417,10 +417,10 @@ index 9b104a5..81e4b8e 100644
  | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
  
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 4e7bc05..22343e0 100644
+index 654e232..afc6a02 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -860,7 +860,8 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 6 down down down ok expect
+@@ -1051,7 +1051,8 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 6 down down down ok expect
  	ctx 6 expect:screen=wps-chat back expect:screen=wps expect:shows=Not_connected expect:shows=Connect
  # A WhatsPac message over Home: its banner, # opens its chat over the list
  WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=WhatsPac_from_M7DEF \
@@ -431,10 +431,10 @@ index 4e7bc05..22343e0 100644
  run-packet-ui: uiSimPkt
  	./uiSimPkt --geom 240x320 --script "$(PKT_MODE_STEPS)"
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 3bc047a..9f47b4b 100644
+index 5163abc..357a563 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -4470,6 +4470,8 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4722,6 +4722,8 @@ static bool run_token(char *t, char *err, size_t len)
  			(void)ui_wps_open();
  		if (strcmp(arg, "wpsdm") == 0)		// a live direct message, with its banner
  			sw_feed("{\"t\":\"m\",\"fc\":\"M7DEF\",\"tc\":\"2E0SIP\",\"m\":\"Are you on air tonight?\",\"ts\":1796912000}\r");

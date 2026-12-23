@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index c968c3f..74d1d74 100644
+index 3d39ce2..da72b73 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -168,6 +168,13 @@ uint16_t aprs_mon_log(uint32_t *pos, uint8_t *out, uint16_t max);
@@ -17,10 +17,10 @@ index c968c3f..74d1d74 100644
  // The link's parameters, the Packet settings (saved): "PACLEN" 1-128, "MAXFRAME" 1-7, "FRACK" s 1-30, "RETRY" 1-20
  bool aprs_l2_param_get(const char *name, uint32_t *v);
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index ea2393c..a13970d 100644
+index 95bfff6..43521d7 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -949,10 +949,14 @@ static void l2_me(void)
+@@ -959,10 +959,14 @@ static void l2_me(void)
  	}
  	if (aprs_s.l2.state == AX25_DISCONNECTED && aprs_s.me_ok) {
  		ax25l_addr_t me;
@@ -36,7 +36,7 @@ index ea2393c..a13970d 100644
  	}
  	// The Packet settings' link parameters (they take effect at once, on a link that is up too)
  	aprs_s.l2.t1_ms = (uint32_t)aprs_s.cfg.pkt_frack_s * 1000u;
-@@ -1058,6 +1062,54 @@ void aprs_pkt_log_totals(uint32_t *l2, uint32_t *mon)
+@@ -1068,6 +1072,54 @@ void aprs_pkt_log_totals(uint32_t *l2, uint32_t *mon)
  	UNLOCK();
  }
  
@@ -191,10 +191,10 @@ index db659be..a0034f1 100644
  size_t aprs_host_port_output(uint8_t *out, size_t max);
  // One decoded KISS frame (type byte first) from any transport: the serial / UDP port, or KISS over TCP (core/net)
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index efcb9bf..e5750fa 100644
+index 5a73cd9..124513b 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
-@@ -93,6 +93,10 @@ typedef struct {
+@@ -94,6 +94,10 @@ typedef struct {
  	// "*** " lines) for the terminal, the serial TNC and the debug link to read
  	ax25_link_t l2;
  	bool l2_accept;
@@ -206,10 +206,10 @@ index efcb9bf..e5750fa 100644
  	// where it is (the serial terminal and the debug link share l2_rd / mon_rd; the radio's screens their own)
  	uint8_t l2_ring[2048];
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 40ef14e..5af9fb7 100644
+index 0206c66..9aa6f59 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -2412,6 +2412,11 @@ msgctxt "SATELLITE_2"
+@@ -2432,6 +2432,11 @@ msgctxt "SATELLITE_2"
  msgid "Satellite"
  msgstr "Satélite"
  
@@ -221,7 +221,7 @@ index 40ef14e..5af9fb7 100644
  #: core/ui/ui_menus.c
  msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
  msgid "1 ABC"
-@@ -2442,6 +2447,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
+@@ -2462,6 +2467,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
  msgid "2 abc"
  msgstr "2 abc"
  
@@ -233,7 +233,7 @@ index 40ef14e..5af9fb7 100644
  #: core/ui/ui_menus.c
  msgctxt "TEXT_HINT_KEEP"
  msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
-@@ -4968,9 +4978,9 @@ msgid "Disconnected"
+@@ -5038,9 +5048,9 @@ msgid "Disconnected"
  msgstr "Desconectado"
  
  #: core/ui/ui_packet.c
@@ -247,10 +247,10 @@ index 40ef14e..5af9fb7 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_HINT_CANCEL"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 0fb473b..d4fcbee 100644
+index 7112917..531ffe9 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -2412,6 +2412,11 @@ msgctxt "SATELLITE_2"
+@@ -2432,6 +2432,11 @@ msgctxt "SATELLITE_2"
  msgid "Satellite"
  msgstr "Satellite"
  
@@ -262,7 +262,7 @@ index 0fb473b..d4fcbee 100644
  #: core/ui/ui_menus.c
  msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
  msgid "1 ABC"
-@@ -2442,6 +2447,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
+@@ -2462,6 +2467,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
  msgid "2 abc"
  msgstr "2 abc"
  
@@ -274,7 +274,7 @@ index 0fb473b..d4fcbee 100644
  #: core/ui/ui_menus.c
  msgctxt "TEXT_HINT_KEEP"
  msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
-@@ -4968,9 +4978,9 @@ msgid "Disconnected"
+@@ -5038,9 +5048,9 @@ msgid "Disconnected"
  msgstr "Déconnecté"
  
  #: core/ui/ui_packet.c
@@ -288,10 +288,10 @@ index 0fb473b..d4fcbee 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_HINT_CANCEL"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index b3d2469..6ba981f 100644
+index e2a7313..23cebfc 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -2412,6 +2412,11 @@ msgctxt "SATELLITE_2"
+@@ -2432,6 +2432,11 @@ msgctxt "SATELLITE_2"
  msgid "Satellite"
  msgstr "Satellite"
  
@@ -303,7 +303,7 @@ index b3d2469..6ba981f 100644
  #: core/ui/ui_menus.c
  msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
  msgid "1 ABC"
-@@ -2442,6 +2447,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
+@@ -2462,6 +2467,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
  msgid "2 abc"
  msgstr "2 abc"
  
@@ -315,7 +315,7 @@ index b3d2469..6ba981f 100644
  #: core/ui/ui_menus.c
  msgctxt "TEXT_HINT_KEEP"
  msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
-@@ -4968,9 +4978,9 @@ msgid "Disconnected"
+@@ -5038,9 +5048,9 @@ msgid "Disconnected"
  msgstr "Disconnesso"
  
  #: core/ui/ui_packet.c
@@ -329,10 +329,10 @@ index b3d2469..6ba981f 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_HINT_CANCEL"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 8d8aea7..9296805 100644
+index d40b582..2a327a9 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -2414,6 +2414,11 @@ msgctxt "SATELLITE_2"
+@@ -2434,6 +2434,11 @@ msgctxt "SATELLITE_2"
  msgid "Satellite"
  msgstr "卫星"
  
@@ -344,7 +344,7 @@ index 8d8aea7..9296805 100644
  #: core/ui/ui_menus.c
  msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
  msgid "1 ABC"
-@@ -2444,6 +2449,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
+@@ -2464,6 +2469,11 @@ msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
  msgid "2 abc"
  msgstr "2 abc"
  
@@ -356,7 +356,7 @@ index 8d8aea7..9296805 100644
  #: core/ui/ui_menus.c
  msgctxt "TEXT_HINT_KEEP"
  msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
-@@ -4970,9 +4980,9 @@ msgid "Disconnected"
+@@ -5040,9 +5050,9 @@ msgid "Disconnected"
  msgstr "未连接"
  
  #: core/ui/ui_packet.c
@@ -370,7 +370,7 @@ index 8d8aea7..9296805 100644
  #: core/ui/ui_packet.c
  msgctxt "PACKET_HINT_CANCEL"
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index d6a2b3c..a63a6f7 100644
+index e79013e..320d2d4 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -51,6 +51,7 @@ WEAK uint8_t ui_svc_aprs_msg_recent(char out[][10], uint8_t max) { (void)out; (v
@@ -382,10 +382,10 @@ index d6a2b3c..a63a6f7 100644
  WEAK uint16_t ui_svc_pkt_log(bool mon, uint32_t *pos, uint8_t *out, uint16_t max)
  {
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index f360cef..612270f 100644
+index 396336c..ecdca9a 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -2368,6 +2368,9 @@ static uint8_t satellite_text_line;
+@@ -2402,6 +2402,9 @@ static uint8_t satellite_text_line;
  enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
  #if CONFIG_SATELLITE_TLE
  	TEXT_SATELLITE,
@@ -395,7 +395,7 @@ index f360cef..612270f 100644
  #endif
  	TEXT_PREFIXES };
  static uint8_t text_prefix;
-@@ -2447,6 +2450,15 @@ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)
+@@ -2487,6 +2490,15 @@ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)
  	text_done = done;
  }
  
@@ -411,7 +411,7 @@ index f360cef..612270f 100644
  static bool text_key_fn(const input_event_t *ev);
  
  // The key that opened the editor, typed in it (the Terminal opens it on a digit key: that press is the first letter)
-@@ -2501,12 +2513,15 @@ static void text_append(char c)
+@@ -2541,12 +2553,15 @@ static void text_append(char c)
  
  static void text_draw(void)
  {
@@ -431,7 +431,7 @@ index f360cef..612270f 100644
  	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
  #if CONFIG_SATELLITE_TLE
  	static const tr_id_t satellite_titles[2][TEXT_MODES] = {
-@@ -2566,6 +2581,11 @@ static void text_draw(void)
+@@ -2606,6 +2621,11 @@ static void text_draw(void)
  	} while (start_char < text_len + 1);
  
  	// TRN only marks the text for the catalog: tr() translates it where it is shown (list_draw did this before)
@@ -544,10 +544,10 @@ index 8ce11e4..1314e08 100644
  uint8_t ui_svc_aprs_msg_recent(char out[][10], uint8_t max);	// aprs_msg_recent: the stations messaged last
  bool ui_svc_pkt_send(const char *line);
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 3bfce9b..2f6edb8 100644
+index 9607377..6845e7d 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -2077,6 +2077,57 @@ static void test_serial_terminal_mode(void)
+@@ -2156,6 +2156,57 @@ static void test_serial_terminal_mode(void)
  	(void)port_out_has("");
  }
  
@@ -605,7 +605,7 @@ index 3bfce9b..2f6edb8 100644
  static void test_msg_recent(void)
  {
  	reset();
-@@ -4292,6 +4343,7 @@ int main(void)
+@@ -4418,6 +4469,7 @@ int main(void)
  	test_packet_stations();
  	test_msg_recent();
  	test_serial_terminal_mode();
@@ -614,10 +614,10 @@ index 3bfce9b..2f6edb8 100644
  #if CONFIG_APRS_CHAT
  	test_chat();
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 4afb9c1..b0ede9e 100644
+index 878e185..831a7e6 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -643,6 +643,23 @@ bool ui_svc_pkt_connect(const char *target)
+@@ -654,6 +654,23 @@ bool ui_svc_pkt_connect(const char *target)
  	return true;
  }
  

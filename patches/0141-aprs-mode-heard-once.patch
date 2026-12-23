@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 8b41976..7904705 100644
+index 7f8a855..be1d01f 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -316,8 +316,8 @@ typedef struct {
@@ -14,10 +14,10 @@ index 8b41976..7904705 100644
  typedef struct {
  	uint32_t ms;		// when it was heard
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index e7ca4ce..911a00b 100644
+index 4c8384f..e0dc135 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -1864,17 +1864,27 @@ static void third_party_in(const ax25_frame_t *f)
+@@ -1902,17 +1902,27 @@ static void third_party_in(const ax25_frame_t *f)
  	}
  }
  
@@ -54,10 +54,10 @@ index e7ca4ce..911a00b 100644
  
  uint8_t aprs_digi_log(aprs_digi_log_t *out, uint8_t max)
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index 23ac603..69db302 100644
+index d8419d1..fa613ac 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
-@@ -3691,6 +3691,14 @@ static void test_digi_mode(void)
+@@ -3817,6 +3817,14 @@ static void test_digi_mode(void)
  	rx_line("Q2DEF>APZTST,WIDE2-2:>status");
  	CHECK(aprs_digi_log(lg, APRS_DIGI_LOG) == 2 && strcmp(lg[0].call, "Q2DEF") == 0 && !lg[0].repeated &&
  	      lg[1].repeated);

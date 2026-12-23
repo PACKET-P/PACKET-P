@@ -1,8 +1,8 @@
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index 2da58e1..9b8fe71 100644
+index a92a97b..e97dc77 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -1265,13 +1265,12 @@ static bool aprs_home_key(const input_event_t *ev)
+@@ -1334,13 +1334,12 @@ static bool aprs_home_key(const input_event_t *ev)
  	if (ev->action == ACT_BACK) {
  		if (press && ui_st.banner.kind != UI_BANNER_NONE)
  			ui_st.banner.kind = UI_BANNER_NONE;
@@ -19,7 +19,7 @@ index 2da58e1..9b8fe71 100644
  	if (is_nav(ev) || digit_of(ev) >= 0 || ev->action == ACT_CONTEXT || ev->action == ACT_USER_1 ||
  	    ev->action == ACT_USER_4 || ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT) {
  		if (press || ev->gesture == GESTURE_LONG || ev->action == ACT_ENC_STEP)
-@@ -1366,6 +1365,10 @@ bool ui_home_key(const input_event_t *ev)
+@@ -1435,6 +1434,10 @@ bool ui_home_key(const input_event_t *ev)
  				ui_st.entry_digits[ui_st.entry_len] = 0;
  		} else if (ui_st.banner.kind != UI_BANNER_NONE) {
  			ui_st.banner.kind = UI_BANNER_NONE;
@@ -30,7 +30,7 @@ index 2da58e1..9b8fe71 100644
  		} else if (ui_st.scanning) {
  			ui_svc_scan(false);
  			ui_st.scanning = false;
-@@ -1398,10 +1401,6 @@ bool ui_home_key(const input_event_t *ev)
+@@ -1467,10 +1470,6 @@ bool ui_home_key(const input_event_t *ev)
  	case ACT_CONTEXT:
  		if (ui_st.entry)
  			entry_commit();		// # tunes the typed frequency, like OK
@@ -40,9 +40,9 @@ index 2da58e1..9b8fe71 100644
 -#endif
  		else if (ui_st.scanning)
  			ui_push(SCR_SCAN, 0);	// skip / stay / always skip (task-flows.md 11)
- 		else if (!CONFIG_PKT)
+ #if CONFIG_YSF
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index c64efb1..3387943 100644
+index 311535b..6bcf2f8 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -941,7 +941,7 @@ const ui_scr_def_t ui_aprs_station_screen = {
@@ -55,10 +55,10 @@ index c64efb1..3387943 100644
  void ui_aprs_open_heard(void)
  {
 diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
-index b3e9cce..54175c7 100644
+index 4dd38c3..7692b2f 100644
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
-@@ -166,7 +166,7 @@ bool ui_aprs_refuse(void);
+@@ -180,7 +180,7 @@ bool ui_aprs_refuse(void);
  // APRS mode's Home in place of the channel's, and why a change is refused (the hold's reason; ui_aprs.c)
  void ui_aprs_mode_draw(void);
  const char *ui_aprs_hold_why(void);
@@ -68,10 +68,10 @@ index b3e9cce..54175c7 100644
  const char *ui_aprs_listen_warning(void);
  // Send the position now, with the toast that says it went or why not (the APRS page's former row; with the packet
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index e9b4898..90977e2 100644
+index 7485c27..f2019d7 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -857,14 +857,14 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
+@@ -1048,14 +1048,14 @@ MENU_STEPS := ok expect:screen=hub expect:shows=Frames expect:shows=Packet_Mail
  QUICK_APRS_STEPS := quick expect:screen=quick expect:shows=APRS expect:hides=Bright 9 wait:2000 expect:shows=Hold \
  	9 wait:2000 expect:shows=Off back ok 9 2 2 expect:shows=Terminal back back back \
  	quick 9 wait:2000 expect:shows=Hold 9 wait:2000 expect:shows=Scan back \

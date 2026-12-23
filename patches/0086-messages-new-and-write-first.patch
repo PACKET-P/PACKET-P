@@ -1,8 +1,8 @@
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 804982c..f360cef 100644
+index 0c97f4a..396336c 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -518,7 +518,7 @@ static const ui_scr_def_t actions_screen = {
+@@ -519,7 +519,7 @@ static const ui_scr_def_t actions_screen = {
  	.count = act_count, .item = act_item, .select = act_select, .target = act_target, .title = act_title,
  };
  
@@ -11,7 +11,7 @@ index 804982c..f360cef 100644
  
  static const tr_id_t canned[] = { TRN(MSG_BODY_CANNED_OK, "OK"), TRN(MSG_BODY_CANNED_ON_MY_WAY, "On my way"),
  	TRN(MSG_BODY_CANNED_CALL_ME, "Call me"), TRN(MSG_BODY_CANNED_CANT_TALK, "Can't talk now") };
-@@ -607,14 +607,15 @@ static void compose_item(uint16_t i, ui_item_t *it)
+@@ -608,14 +608,15 @@ static void compose_item(uint16_t i, ui_item_t *it)
  		}
  		i--;
  	}
@@ -31,7 +31,7 @@ index 804982c..f360cef 100644
  	} else if (i == CANNED_N + 1u) {
  		str_copy(it->label, sizeof it->label, TR(MSG_LABEL_REQUEST_ACK, TEXT_ALT_OPEN "Request acknowledgment" TEXT_ALT_NEXT "Request ack" TEXT_ALT_CLOSE));
  		str_copy(it->value, sizeof it->value, tr((aprs_message_flags & APRS_MSG_ACK) ? TRN(VALUE_ON, "On") :
-@@ -682,14 +683,12 @@ static void compose_select(uint16_t i, bool hold)
+@@ -683,14 +684,12 @@ static void compose_select(uint16_t i, bool hold)
  		}
  		i--;
  	}
@@ -50,7 +50,7 @@ index 804982c..f360cef 100644
  	} else if (compose_aprs()) {
  		aprs_message_flags ^= i == CANNED_N + 1u ? APRS_MSG_ACK : APRS_MSG_POSITION;
  	}
-@@ -978,9 +977,16 @@ static bool aprs_new_available(void)
+@@ -980,9 +979,16 @@ static bool aprs_new_available(void)
  #endif
  }
  
@@ -68,7 +68,7 @@ index 804982c..f360cef 100644
  }
  
  // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
-@@ -1014,15 +1020,14 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
+@@ -1016,15 +1022,14 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
  
  static void msgs_item(uint16_t i, ui_item_t *it)
  {
@@ -87,7 +87,7 @@ index 804982c..f360cef 100644
  		return;
  	if (aprs) {
  		aprs_msg_t m;
-@@ -1061,12 +1066,13 @@ static void msgs_item(uint16_t i, ui_item_t *it)
+@@ -1063,12 +1068,13 @@ static void msgs_item(uint16_t i, ui_item_t *it)
  static void msgs_select(uint16_t i, bool hold)
  {
  	(void)hold;
@@ -98,12 +98,12 @@ index 804982c..f360cef 100644
  	else {
  		bool aprs;
  		uint16_t index;
--		if (msg_row(i, &aprs, &index))
-+		if (msg_row(i - first, &aprs, &index))
- 			ui_push(SCR_MESSAGE, aprs ? (uint16_t)(MSG_APRS_ARG | index) : index);
- 	}
- }
-@@ -1086,7 +1092,8 @@ static void msgs_context(uint16_t i)
+-		if (msg_row(i, &aprs, &index)) {
++		if (msg_row(i - first, &aprs, &index)) {
+ 			uint16_t arg = aprs ? (uint16_t)(MSG_APRS_ARG | index) : ui_svc_msg_get(index, NULL);
+ 			if (arg != 0)
+ 				ui_push(SCR_MESSAGE, arg);
+@@ -1092,7 +1098,8 @@ static void msgs_context(uint16_t i)
  {
  	bool aprs;
  	uint16_t index;
@@ -114,7 +114,7 @@ index 804982c..f360cef 100644
  	if (aprs) {
  		aprs_msg_t m;
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index dea5fe4..1b434af 100644
+index 9215761..b3c8b77 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
 @@ -123,16 +123,17 @@ with the DMR backend alone.
@@ -146,10 +146,10 @@ index dea5fe4..1b434af 100644
    debug link, or in the codeplug's APRS record (section 11).
  
 diff --git a/docs/user/10-messages-and-signaling.md b/docs/user/10-messages-and-signaling.md
-index 367b944..81c0835 100644
+index 65f3623..420409d 100644
 --- a/docs/user/10-messages-and-signaling.md
 +++ b/docs/user/10-messages-and-signaling.md
-@@ -49,7 +49,8 @@ The radio keeps DMR and APRS messages in memory. They are lost when the radio tu
+@@ -52,7 +52,8 @@ The radio keeps DMR and APRS messages in memory. They are lost when the radio tu
  
  1. Open the actions for the person or talkgroup. Press **#** on Home for the last caller, or **#** on a contact.
  2. Press **3** (Message).
@@ -159,7 +159,7 @@ index 367b944..81c0835 100644
     Press **OK** to send. Presets are sent in the radio's language (Settings > Display > Language).
  
  <img src="../ux/screens/160x120i5/compose.png" width="200" alt="The message composer">
-@@ -71,11 +72,11 @@ delete. A DMR message can hold up to 143 characters. Messages you send aren't st
+@@ -74,11 +75,11 @@ delete. A DMR message can hold up to 143 characters. Messages you send aren't st
  
  ### Sending over APRS
  
@@ -174,10 +174,10 @@ index 367b944..81c0835 100644
     radio's language; accented letters are sent without accents to keep the AX.25 text printable. The radio queues
     the APRS message on the configured FM frequency. "Sending to ..." means queued, not delivered.
 diff --git a/tests/hil/test_ui.py b/tests/hil/test_ui.py
-index 4a34137..e81d532 100644
+index 53cbf35..d6f7dbf 100644
 --- a/tests/hil/test_ui.py
 +++ b/tests/hil/test_ui.py
-@@ -785,6 +785,12 @@ def test_delete_message(home, request, pytestconfig):
+@@ -797,6 +797,12 @@ def test_delete_message(home, request, pytestconfig):
      r.press("2")
      if as_int(wait_screen(r, "messages").get("ui.focus")) != 0:
          skip("state", "the first Messages row is not selected")
@@ -191,7 +191,7 @@ index 4a34137..e81d532 100644
      s = wait_screen(r, "message")
      last = as_int(s.get("ui.count")) - 1     # Delete is the last row: a long message has Full message first
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 493f28c..551f5c1 100644
+index 69b6d87..5e654cc 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -48,13 +48,13 @@ typedef struct {
@@ -212,7 +212,7 @@ index 493f28c..551f5c1 100644
  	  "txid=9991234 txpriv=1", 1, false },
  #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
  
-@@ -307,21 +307,21 @@ static const flow_t flows[] = {
+@@ -401,21 +401,21 @@ static const flow_t flows[] = {
  	  "ok 3 down down ptt", "txid=91", 5, false },
  	{ "5 private call by name", "", "5 6 3 ptt", "txid=9991234 txpriv=1", 4, false },
  	{ "5 private call by ID", "", "9 9 9 9 9 9 9 down ptt", "txid=9999999 txpriv=1", 9, false },
@@ -244,16 +244,16 @@ index 493f28c..551f5c1 100644
  	  "focus=Reply hides=Full_message", 0, false },
  #if CONFIG_ZONE_SHARE
  	// An offer's banner has no timer: it waits for #, BACK or the offer's end (zone-share.md 5.2)
-@@ -625,7 +625,7 @@ static const flow_t flows[] = {
- 	{ "21 discard goes back to Channels", "ok 5 ok down down down down down down down down ok back", "down ok", "screen=channels", 2, false },
+@@ -755,7 +755,7 @@ static const flow_t flows[] = {
  	{ "21 the name opens text entry", "ok 5 ok", "ok", "screen=text", 1, false },
  	{ "21 text entry counts the characters", "ok 5 ok", "ok", "screen=text shows=10/16 hides=010", 1, false },
+ 	// Long enough to wrap on the widest panel (320 pixels)
 -	{ "21 a long message wraps", "5 6 3 ctx 3 down down down down ok ctx",
 +	{ "21 a long message wraps", "5 6 3 ctx 3 ok ctx",
- 	  "1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1",
- 	  "screen=message-text shows=31/143 hides=1234567890123456789012345678901", 31, false },
+ 	  "1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7",
+ 	  "screen=message-text shows=47/143 hides=12345678901234567890123456789012345678901234567", 47, false },
  	// Back deletes in text entry, and leaves once the field is empty (principles 4's one exception)
-@@ -1284,24 +1284,24 @@ static const flow_t flows[] = {
+@@ -1442,34 +1442,34 @@ static const flow_t flows[] = {
  	// The To list offers the stations messaged before, then those messages came from, then those heard in Chat, once each
  	{ "A compose offers Chat stations, each once", "chat:G4ABC-9,Hi chat:G4ABC-9,Again chat:M0XYZ,Yo ok 2", "ok down",
  	  "screen=compose focus=M0XYZ count=3", 2, false },
@@ -282,6 +282,19 @@ index 493f28c..551f5c1 100644
 -	{ "A newer DMR message sorts before APRS", "aprs:message wait:1100 msg:9991234,Newer wait:9000 ok 2", "ok",
 +	{ "A newer DMR message sorts before APRS", "aprs:message wait:1100 msg:9991234,Newer wait:9000 ok 2 down", "ok",
  	  "screen=message shows=Newer", 1, false },
+ 	{ "DMR arrivals keep the open reply target",
+-	  "msg:9991234,Opened wait:9000 ok 2 ok msg:9995678,Newer msg:9992222,Newest wait:9000", "ok",
++	  "msg:9991234,Opened wait:9000 ok 2 down ok msg:9995678,Newer msg:9992222,Newest wait:9000", "ok",
+ 	  "sent=1 txid=9991234 text=OK", 1, false },
+ 	{ "DMR arrivals keep the open delete target",
+-	  "msg:9991234,Opened wait:9000 ok 2 ok msg:9995678,Newer msg:9992222,Newest wait:9000",
++	  "msg:9991234,Opened wait:9000 ok 2 down ok msg:9995678,Newer msg:9992222,Newest wait:9000",
+ 	  "down down down ok ok", "screen=message shows=Newest", 5, false },
+ 	{ "Deleting an evicted DMR message returns to Messages",
+-	  "msg:9991234,Opened wait:9000 ok 2 ok msg:1,One msg:2,Two msg:3,Three msg:4,Four "
++	  "msg:9991234,Opened wait:9000 ok 2 down ok msg:1,One msg:2,Two msg:3,Three msg:4,Four "
+ 	  "msg:5,Five msg:6,Six msg:7,Seven msg:8,Eight wait:9000",
+ 	  "down down down ok", "screen=messages toast=Message_deleted", 4, false },
 -	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
 +	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 down ok msg:9991234,Newer wait:9000", "ok",
  	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },

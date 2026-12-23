@@ -1,8 +1,8 @@
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index 0deeb7d..2de660c 100644
+index 9f5a2a9..a3db5ee 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -3313,17 +3313,23 @@ void ui_draw_banner(const ui_state_t *s)
+@@ -3517,17 +3517,23 @@ void ui_draw_banner(const ui_state_t *s)
  	int y = L->hint_y - h;
  	int top = overlay_top(y);	// the box grows up to a gap between lines; its text stays at the bottom
  	color_t edge = bn->warn ? ui_col.warn : ui_col.focus;
@@ -28,10 +28,10 @@ index 0deeb7d..2de660c 100644
  		gfx_text(f, 2, ty, text[i], fg);
  	const char *act = (bn->kind == UI_BANNER_MESSAGE || bn->kind == UI_BANNER_ZONE_OFFER || bn->kind == UI_BANNER_APRS_MESSAGE ||
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index dea4ed1..dfb1df4 100644
+index 0efa90a..b4a0d7b 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -64,6 +64,7 @@
+@@ -71,6 +71,7 @@
  //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
  //   color:<name>        the highlight color (sim_color_find); strip:on|off  the filled status bar (Settings > Display)
  //   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast, night)
@@ -39,7 +39,7 @@ index dea4ed1..dfb1df4 100644
  //   splash              draw the boot screen (put it last: nothing redraws over it)
  //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
  //   shot:<name>         save the screen (sim_set_shot_dir)
-@@ -4207,6 +4208,29 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4459,6 +4460,29 @@ static bool run_token(char *t, char *err, size_t len)
  		return true;
  	}
  #endif
@@ -70,10 +70,10 @@ index dea4ed1..dfb1df4 100644
  	if (strcmp(t, "chat") == 0 && arg != NULL) {	// chat:<from>,<text> (_ = space): a message to the group arrives;
  							// chat:me,<text> one of ours; chat:fill five stations and ours
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 378a12d..493f28c 100644
+index cf7a26f..69b6d87 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -1289,6 +1289,8 @@ static const flow_t flows[] = {
+@@ -1447,6 +1447,8 @@ static const flow_t flows[] = {
  	{ "A compose: a digit types the message", "chat:G4ABC-9,Hello ok 6 8 1 long:ok", "4",
  	  "screen=message-text showsraw=G_", 1, false },
  	{ "A new APRS message needs our callsign", "aprs:nocall ok 2", "", "hides=New_APRS_message", 0, false },
@@ -83,7 +83,7 @@ index 378a12d..493f28c 100644
  	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
  	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
 diff --git a/tests/host/uiSim.c b/tests/host/uiSim.c
-index 0d93064..d2ae0b8 100644
+index 245ff96..e4e349f 100644
 --- a/tests/host/uiSim.c
 +++ b/tests/host/uiSim.c
 @@ -67,6 +67,9 @@ static const struct { const char *name, *script; } gallery[] = {
@@ -96,7 +96,7 @@ index 0d93064..d2ae0b8 100644
  	{ "banner_radio_check", "call:9991234,91,g wait:11000 ctx 4 wait:1000" },
  	{ "message_view", "msg:9991234,Meet_at_the_north_lot_in_15_minutes._Bring_the_spare_battery. ctx" },
  	// a text the message screen shortens: Full message, and the whole text on its own page
-@@ -321,6 +324,9 @@ static const struct { const char *name, *script; } worst_screens[] = {
+@@ -327,6 +330,9 @@ static const struct { const char *name, *script; } worst_screens[] = {
  	{ "w_aprs_chat_empty", "ok 6 8 1" },
  	{ "w_aprs_chat_compose", "ok 6 8 1 ok 9 9 9 9" },
  	{ "w_banner_chat", "chat:QD9ABC-15," LONG_MSG },

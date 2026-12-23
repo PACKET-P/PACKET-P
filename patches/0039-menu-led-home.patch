@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index 692618c..c2275a6 100644
+index 6221475..b35d5e7 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -176,6 +176,9 @@ typedef struct {
@@ -13,10 +13,10 @@ index 692618c..c2275a6 100644
  void aprs_pkt_dec_note(uint32_t syncs, uint32_t bad_headers, uint32_t frames, uint32_t bad_frames, uint32_t fixed);
  // The open C4FSK session's receive counters (hal_air_t.rx_counts), for the debug view pkt.ses_*
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index 6a8f283..c898ad3 100644
+index 348d9d7..d793d8c 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -863,6 +863,29 @@ uint8_t aprs_pkt_stations(aprs_pkt_station_t *out, uint8_t max, uint32_t now_ms)
+@@ -873,6 +873,29 @@ uint8_t aprs_pkt_stations(aprs_pkt_station_t *out, uint8_t max, uint32_t now_ms)
  	return n;
  }
  
@@ -47,10 +47,10 @@ index 6a8f283..c898ad3 100644
  {
  	(void)ctx;
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 61d4b6e..dec53d0 100644
+index 3594fed..28b98d5 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -809,6 +809,10 @@ static bool channel_read(uint16_t number, channel_t *ch)
+@@ -837,6 +837,10 @@ static bool channel_read(uint16_t number, channel_t *ch)
  	return true;
  }
  
@@ -60,8 +60,8 @@ index 61d4b6e..dec53d0 100644
 +
  // Speaker and LEDs follow the state; only changes go to the board
  // FM: the board's speaker path follows the squelch (or the monitor). DMR voice goes out as PCM from the vocoder
- // (core/dmr/ambe routes the speaker itself); the green LED shows a call being played
-@@ -912,7 +916,7 @@ static void outputs(radio_sm_t *sm)
+ // (core/dmr/ambe routes the speaker itself), except with a modem that plays the voice itself (CAP_MODEM_VOICE): its
+@@ -957,7 +961,7 @@ static void outputs(radio_sm_t *sm)
  	// A PACKET channel's carrier (its squelch open, as FM's opens) lights the LED; the speaker stays silent, so the LED
  	// alone, not the receive audio, the dual watch hold or rx_open above
  	if (sm->view.ch.mode == RADIO_MODE_PACKET && !tx && !sm->hotspot && !parked(&sm->view.ch) &&
@@ -70,7 +70,7 @@ index 61d4b6e..dec53d0 100644
  		green = true;
  	}
  #endif
-@@ -6099,6 +6103,8 @@ static bool aprs_can_start(const radio_sm_t *sm)
+@@ -6456,6 +6460,8 @@ static bool aprs_can_start(const radio_sm_t *sm)
  // it, since the soft modem needs the copy's gain to find 2-level syncs and this board doesn't know it. tune() closes
  // either first thing, so every way off the channel (a retune, a mode change, the end of a transmission) puts the
  // board back
@@ -79,7 +79,7 @@ index 61d4b6e..dec53d0 100644
  #define PKT_C4FSK_BUF_SYMS	(PKT_C4FSK_SYNC_SYMS + 4u * PKT_IL2P_ENC_MAX)
  static air_session_t pkt_ses;
  static pkt_air_rx_t pkt_rx;
-@@ -6109,6 +6115,7 @@ static volatile uint32_t pkt_now;	// the radio task's clock, for frames the prov
+@@ -6466,6 +6472,7 @@ static volatile uint32_t pkt_now;	// the radio task's clock, for frames the prov
  static bool pkt_tap_on;			// GFSK receive: the tap is open
  static uint32_t pkt_dcd_ms;		// the packet receivers' last sign of traffic: a frame or a preamble (CSMA)
  static uint32_t pkt_pre_seen;
@@ -87,7 +87,7 @@ index 61d4b6e..dec53d0 100644
  static pkt_gfsk_rx_t pkt_grx;
  
  static const air_mode_t *pkt_air_mode(uint8_t modem)
-@@ -6212,6 +6219,7 @@ static void pkt_dcd_poll(uint32_t now_ms)
+@@ -6569,6 +6576,7 @@ static void pkt_dcd_poll(uint32_t now_ms)
  	}
  	if (frame || hits != pkt_pre_seen) {
  		pkt_dcd_ms = now_ms != 0 ? now_ms : 1u;
@@ -95,7 +95,7 @@ index 61d4b6e..dec53d0 100644
  	}
  	pkt_pre_seen = hits;
  }
-@@ -6221,6 +6229,34 @@ static bool pkt_air_held(void)
+@@ -6578,6 +6586,34 @@ static bool pkt_air_held(void)
  	return air_session_is_open(&pkt_ses) || pkt_tap_on;
  }
  
@@ -130,10 +130,10 @@ index 61d4b6e..dec53d0 100644
  // True when a session or the tap was open (the board is in its DMR set-up: the caller tunes)
  static bool pkt_air_close(void)
  {
-@@ -10411,6 +10447,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+@@ -11142,6 +11178,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+ 		changed(sm);
+ 	}
  #endif
- 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
- 	sm->view.noise = st.noise;
 +#if CONFIG_PKT
 +	pkt_led_poll(sm, &st, now_ms);
 +#endif
@@ -141,10 +141,10 @@ index 61d4b6e..dec53d0 100644
  	// The modem may not report a level per burst: then the call's level is the held one while a call is heard. A
  	// finished call keeps its last value (dmr_publish leaves it alone once the stack's own is 0 and the state is idle).
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index b5a385b..350a237 100644
+index 679b228..012f375 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -1582,6 +1582,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
+@@ -1602,6 +1602,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
  msgid "1-7 open  Back"
  msgstr "1-7 abrir  Atrás"
  
@@ -156,7 +156,7 @@ index b5a385b..350a237 100644
  #: core/ui/ui_menus.c
  msgctxt "ACT_ROW_TALK_TO"
  msgid "Talk to "
-@@ -4759,8 +4764,8 @@ msgstr "Arr/Ab más  Atrás"
+@@ -4828,8 +4833,8 @@ msgstr "Arr/Ab más  Atrás"
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_SET_BBS"
@@ -167,7 +167,7 @@ index b5a385b..350a237 100644
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_LINK_BUSY"
-@@ -5986,3 +5991,23 @@ msgstr "Zona no legible por esta radio"
+@@ -6235,3 +6240,23 @@ msgstr "Zona no legible por esta radio"
  msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "La oferta ya no existe"
@@ -192,10 +192,10 @@ index b5a385b..350a237 100644
 +msgid "Heard "
 +msgstr "Oído "
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index a61fc25..8f7c717 100644
+index df99351..fa00a1d 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -1582,6 +1582,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
+@@ -1602,6 +1602,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
  msgid "1-7 open  Back"
  msgstr "1-7 ouvrir  Retour"
  
@@ -207,7 +207,7 @@ index a61fc25..8f7c717 100644
  #: core/ui/ui_menus.c
  msgctxt "ACT_ROW_TALK_TO"
  msgid "Talk to "
-@@ -4759,8 +4764,8 @@ msgstr "Ht/Bas plus Ret."
+@@ -4828,8 +4833,8 @@ msgstr "Ht/Bas plus Ret."
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_SET_BBS"
@@ -218,7 +218,7 @@ index a61fc25..8f7c717 100644
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_LINK_BUSY"
-@@ -5986,3 +5991,23 @@ msgstr "Zone non lue radio"
+@@ -6235,3 +6240,23 @@ msgstr "Zone non lue radio"
  msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "L'offre a expiré"
@@ -243,10 +243,10 @@ index a61fc25..8f7c717 100644
 +msgid "Heard "
 +msgstr "Entendu "
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 9f94982..5591795 100644
+index c14bb71..dde7feb 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -1582,6 +1582,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
+@@ -1602,6 +1602,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
  msgid "1-7 open  Back"
  msgstr "1-7 apri  Indietro"
  
@@ -258,7 +258,7 @@ index 9f94982..5591795 100644
  #: core/ui/ui_menus.c
  msgctxt "ACT_ROW_TALK_TO"
  msgid "Talk to "
-@@ -4759,8 +4764,8 @@ msgstr "Su/Giù altro  Indietro"
+@@ -4828,8 +4833,8 @@ msgstr "Su/Giù altro  Indietro"
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_SET_BBS"
@@ -269,7 +269,7 @@ index 9f94982..5591795 100644
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_LINK_BUSY"
-@@ -5986,3 +5991,23 @@ msgstr "Zona non leggibile qui"
+@@ -6235,3 +6240,23 @@ msgstr "Zona non leggibile qui"
  msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "L'offerta non c'è più"
@@ -294,10 +294,10 @@ index 9f94982..5591795 100644
 +msgid "Heard "
 +msgstr "Sentito "
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 862c842..61e6c34 100644
+index 37ef563..8b57dd1 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -1584,6 +1584,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
+@@ -1604,6 +1604,11 @@ msgctxt "HINT_1_7_OPEN_BACK"
  msgid "1-7 open  Back"
  msgstr "1-7 打开  返回"
  
@@ -309,7 +309,7 @@ index 862c842..61e6c34 100644
  #: core/ui/ui_menus.c
  msgctxt "ACT_ROW_TALK_TO"
  msgid "Talk to "
-@@ -4761,8 +4766,8 @@ msgstr "上下 更多  返回"
+@@ -4830,8 +4835,8 @@ msgstr "上下 更多  返回"
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_SET_BBS"
@@ -320,7 +320,7 @@ index 862c842..61e6c34 100644
  
  #: core/ui/ui_packet.c
  msgctxt "PACKET_TOAST_LINK_BUSY"
-@@ -5988,3 +5993,23 @@ msgstr "本机无法识别该区域"
+@@ -6237,3 +6242,23 @@ msgstr "本机无法识别该区域"
  msgctxt "SHARE_ERR_OFFER_GONE"
  msgid "The offer is gone"
  msgstr "该邀请已失效"
@@ -345,7 +345,7 @@ index 862c842..61e6c34 100644
 +msgid "Heard "
 +msgstr "听到 "
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
-index 8ba40f4..e34b96c 100644
+index 5f4c3a2..fa8c99b 100644
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -1,6 +1,6 @@
@@ -365,7 +365,7 @@ index 8ba40f4..e34b96c 100644
  {
  	(void)mon; (void)pos; (void)out; (void)max; return 0;
 diff --git a/core/ui/ui_find.c b/core/ui/ui_find.c
-index 14f2bee..6c4e61a 100644
+index 340b429..b1e5639 100644
 --- a/core/ui/ui_find.c
 +++ b/core/ui/ui_find.c
 @@ -46,6 +46,9 @@ static const struct {
@@ -379,10 +379,10 @@ index 14f2bee..6c4e61a 100644
  #define PLACES_N	((uint8_t)(sizeof places / sizeof places[0]))
  
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 3234227..2daddc2 100644
+index bcd14d0..83e0f66 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -89,14 +89,21 @@ void item_num_set(ui_item_t *it, uint16_t n)
+@@ -92,14 +92,21 @@ void item_num_set(ui_item_t *it, uint16_t n)
  
  // ======================= Hub =======================
  
@@ -406,7 +406,7 @@ index 3234227..2daddc2 100644
  
  static uint8_t hub_entry(uint16_t i)
  {
-@@ -107,7 +114,11 @@ static void hub_item(uint16_t i, ui_item_t *it)
+@@ -110,7 +117,11 @@ static void hub_item(uint16_t i, ui_item_t *it)
  {
  	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
  		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
@@ -419,7 +419,7 @@ index 3234227..2daddc2 100644
  	uint8_t e = hub_entry(i);
  	str_copy(it->label, sizeof it->label, tr(names[e]));
  	item_num(it, e);
-@@ -130,6 +141,9 @@ static void hub_item(uint16_t i, ui_item_t *it)
+@@ -133,6 +144,9 @@ static void hub_item(uint16_t i, ui_item_t *it)
  static void hub_select(uint16_t i, bool hold)
  {
  	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, SCR_ZONES, SCR_CHANNELS,
@@ -429,7 +429,7 @@ index 3234227..2daddc2 100644
  				       SCR_TOOLS, SCR_SETTINGS };
  	(void)hold;
  	uint8_t e = hub_entry(i);
-@@ -152,7 +166,11 @@ static void hub_select(uint16_t i, bool hold)
+@@ -153,7 +167,11 @@ static void hub_select(uint16_t i, bool hold)
  }
  
  static const ui_scr_def_t hub_screen = {
@@ -441,7 +441,7 @@ index 3234227..2daddc2 100644
  	.count = hub_count, .item = hub_item, .select = hub_select,
  };
  
-@@ -6483,11 +6501,12 @@ void ui_crash_tick(uint32_t now_ms)
+@@ -6682,11 +6700,12 @@ void ui_crash_tick(uint32_t now_ms)
  
  // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
  // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
@@ -452,32 +452,33 @@ index 3234227..2daddc2 100644
 +// it was
  #if CONFIG_PKT
 -enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_PACKET, T_ZONE_OFFER, T_SATELLITE,
--       T_COUNT };
-+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_SATELLITE, T_APRS, T_ZONE_OFFER, T_COUNT,
-+       T_PACKET = T_COUNT };
+-       T_ROOMS, T_COUNT };
++enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_SATELLITE, T_APRS, T_ZONE_OFFER, T_ROOMS,
++       T_COUNT, T_PACKET = T_COUNT };
  #else
- enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_COUNT,
-        T_PACKET = T_COUNT };
-@@ -6501,7 +6520,7 @@ static bool tool_shown(uint16_t i)
+ enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
+        T_COUNT, T_PACKET = T_COUNT };
+@@ -6700,7 +6719,8 @@ static bool tool_shown(uint16_t i)
  		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
  #endif
  	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
--	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR)));
+-	       (i != T_ROOMS || CONFIG_YSF) && (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR)));
++	       (i != T_ROOMS || CONFIG_YSF) &&
 +	       (!CONFIG_PKT || ((i != T_HOTSPOT || CONFIG_HOTSPOT) && (i != T_SFR || CONFIG_SFR) && i != T_APRS));
  }
  
  static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
-@@ -6550,9 +6569,6 @@ static void tools_item(uint16_t row, ui_item_t *it)
+@@ -6749,9 +6769,6 @@ static void tools_item(uint16_t row, ui_item_t *it)
  		[T_ROAM] = TRN(TITLE_ROAMING, "Roaming"), [T_DIAG] = TRN(TITLE_DIAGNOSTICS, "Diagnostics"),
  		[T_APRS] = TRX(WORD_APRS, "APRS"), [T_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
- 		[T_ZONE_OFFER] = TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
+ 		[T_ZONE_OFFER] = TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"), [T_ROOMS] = TRN(WX_TITLE, "Rooms"),
 -#if CONFIG_PKT
 -		[T_PACKET] = TRN(TITLE_PACKET, "Packet"),
 -#endif
  	};
  	uint16_t i = tools_row(row);
  	if (i >= T_COUNT)
-@@ -6642,9 +6658,6 @@ static void tools_select(uint16_t row, bool hold)
+@@ -6856,9 +6873,6 @@ static void tools_select(uint16_t row, bool hold)
  	case T_DIAG: ui_push(SCR_DIAG, 0); break;
  	case T_ROAM: ui_push(SCR_ROAM, 0); break;
  	case T_APRS: ui_push(SCR_APRS, 0); break;
@@ -486,7 +487,7 @@ index 3234227..2daddc2 100644
 -#endif
  	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
  	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
- 	default: break;
+ #if CONFIG_YSF
 diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
 index bf1a45a..0c8fedf 100644
 --- a/core/ui/ui_packet.c
@@ -509,7 +510,7 @@ index bf1a45a..0c8fedf 100644
  	}
  	aprs_l2_view_t l;
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index 09a9b50..c368f5b 100644
+index e580940..4d7c17a 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
 @@ -10,6 +10,9 @@
@@ -522,7 +523,7 @@ index 09a9b50..c368f5b 100644
  #include "cjk_font.h"	// CJK_FONT_H: the line height a CJK language needs (CONFIG_LANG_ZH)
  #include "config.h"
  #if CONFIG_PKT
-@@ -2371,6 +2374,29 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+@@ -2558,6 +2561,29 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
  			break;
  		}
  #endif

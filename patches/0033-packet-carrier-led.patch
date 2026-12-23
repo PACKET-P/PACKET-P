@@ -1,8 +1,8 @@
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 2051d7d..29a5684 100644
+index 675dec2..62554cd 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -908,6 +908,14 @@ static void outputs(radio_sm_t *sm)
+@@ -953,6 +953,14 @@ static void outputs(radio_sm_t *sm)
  	if (bcast) {
  		green = false;	// a broadcast station playing isn't a call: the LED stays dark (after dual watch's use above)
  	}
@@ -15,13 +15,13 @@ index 2051d7d..29a5684 100644
 +	}
 +#endif
  	led_signals(sm, &red, &green);
- 	if (sm->green_out != (int8_t)green) {
- 		sm->green_out = (int8_t)green;
+ 	bool blue = false;
+ 	if ((board.caps & CAP_LED_RGB) != 0) {
 diff --git a/tests/host/Makefile b/tests/host/Makefile
-index 57fbca4..c007cee 100644
+index 1f66665..3c8ba33 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -466,6 +466,12 @@ APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_ke
+@@ -573,6 +573,12 @@ APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_ke
  aprsRadioTest: $(APRSRT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
  	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -o $@ $(APRSRT) -lm
  
@@ -34,20 +34,20 @@ index 57fbca4..c007cee 100644
  # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
  TESTS   += radioListenBandsTest
  AMTEST  := radioListenBandsTest.c $(filter-out radioFeaturesTest.c,$(RFTEST))
-@@ -523,9 +529,10 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
+@@ -662,9 +668,10 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
  	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
  
  run: run-core
--run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
-+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt quadratureTest serialmicTest miclevelTest resampleTest \
-           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
+-run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
++run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioTestPkt quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest radioCoreTestYsfAprs
  	./aprsRadioTest
 +	./aprsRadioTestPkt
+ 	./afskTonegenTest
  	./radioCoreTest
- 	./radioCoreTestNoVfoDmr
- 	./radioCoreTestNoAm
+ 	./radioCoreTestModemVoice
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index f4b76ef..d1b49cc 100644
+index a0159ae..d0f3e29 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -42,6 +42,8 @@ static struct {
@@ -81,7 +81,7 @@ index f4b76ef..d1b49cc 100644
  static uint16_t p_battery_mv(void) { return 7600; }
  static uint8_t p_battery_pct(void) { return 80; }
  static uint8_t p_mic(void) { return 0; }
-@@ -1269,6 +1275,32 @@ static void test_queue_refused_counted(void)
+@@ -1348,6 +1354,32 @@ static void test_queue_refused_counted(void)
  	CHECK(v1.txq_dropped == v0.txq_dropped + 1u);
  }
  
@@ -114,7 +114,7 @@ index f4b76ef..d1b49cc 100644
  // The output ring holds plain frames: the serial port gets them KISS-escaped a byte at a time, net.c whole; a frame
  // the serial port had begun is lost to the other, never passed on in part
  static void test_host_output_framing(void)
-@@ -2451,6 +2483,13 @@ static void test_kiss_shared_decoder(void)
+@@ -2577,6 +2609,13 @@ static void test_kiss_shared_decoder(void)
  
  int main(void)
  {

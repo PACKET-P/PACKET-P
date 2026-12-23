@@ -69,7 +69,7 @@ int main(int argc, char **argv)
 		frames = 0;
 		pkt_air_rx_init(&prx, on_frame, NULL);
 		air_framer_init(&fr, m, &prx, fbuf, NULL, PKT_AIR_BUF_SYMS);
-		if (!air_softmodem_rx_open(&sm, &m->profile, 8000, cpk, on_chunk, NULL)) {
+		if (!air_softmodem_rx_open(&sm, &m->profile, 8000, cpk, 0, on_chunk, NULL)) {
 			printf("softmodem refused the profile\n");
 			return 1;
 		}

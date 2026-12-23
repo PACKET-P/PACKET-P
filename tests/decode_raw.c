@@ -100,7 +100,7 @@ int main(int argc, char **argv)
 	const air_mode_t *am = c19sm ? &pkt_air_c4fsk19200 : &pkt_air_c4fsk9600;
 	uint32_t rate = c19sm ? 24000u : 8000u;
 	air_framer_init(&fr, am, &a, fbuf, NULL, PKT_AIR_BUF_SYMS);
-	air_softmodem_rx_open(&sm, &am->profile, rate, 0, on_chunk, NULL);
+	air_softmodem_rx_open(&sm, &am->profile, rate, 0, 0, on_chunk, NULL);
 	int16_t buf[256];
 	size_t k;
 	uint32_t t = 0;

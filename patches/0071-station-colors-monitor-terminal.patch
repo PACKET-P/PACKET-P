@@ -159,10 +159,10 @@ index 59f3fee..f631e1a 100644
  	if (pt_first > 0)
  		gfx_fill(w - 3, y, 3, 2, ui_col.dim);
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index ebe50bb..7fb138e 100644
+index 3b1a88c..0d613ad 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -4239,3 +4239,49 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
+@@ -4495,3 +4495,49 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
  		ui_col.idle);
  }
  #endif
@@ -213,17 +213,17 @@ index ebe50bb..7fb138e 100644
 +	return pal[i];
 +}
 diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
-index 542bead..3b6c0da 100644
+index d393307..3331228 100644
 --- a/core/ui/ui_screens.h
 +++ b/core/ui/ui_screens.h
-@@ -311,4 +311,10 @@ const char *ui_power_name(uint8_t level, uint32_t tx_hz);
- // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
- bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
- 
+@@ -340,5 +340,10 @@ bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
+ // has the callsign alone)
+ void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call);
+ #endif
 +// Station colors (ui_screens.c): APRS Chat, the packet Monitor and Terminal give each station the same color, from a
 +// hash of its callsign with SSID; ours the accent. Off on a monochrome screen and in the night theme (then fg)
 +bool ui_station_colors(void);
 +color_t ui_own_color(void);
 +color_t ui_station_color(const char *call);
-+
+ 
  #endif

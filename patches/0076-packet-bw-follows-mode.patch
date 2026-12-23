@@ -1,5 +1,5 @@
 diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
-index c0aa58c..11e8e77 100644
+index e54a5a0..b97b4b0 100644
 --- a/core/aprs/aprs.h
 +++ b/core/aprs/aprs.h
 @@ -333,7 +333,6 @@ typedef struct {
@@ -11,10 +11,10 @@ index c0aa58c..11e8e77 100644
  #endif
  } aprs_radio_t;
 diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
-index b3f979c..7847fa7 100644
+index 65796d3..932c61a 100644
 --- a/core/aprs/aprs_ax25.c
 +++ b/core/aprs/aprs_ax25.c
-@@ -563,7 +563,6 @@ void aprs_ax25_channel(const aprs_radio_t *r)
+@@ -573,7 +573,6 @@ void aprs_ax25_channel(const aprs_radio_t *r)
  	aprs_s.ch_mode = r->pkt_mode;
  	aprs_s.ch_rx_hz = r->ch_rx_hz;
  	aprs_s.ch_tx_hz = r->ch_tx_hz != 0 ? r->ch_tx_hz : r->ch_rx_hz;
@@ -22,7 +22,7 @@ index b3f979c..7847fa7 100644
  	aprs_s.ch_id = r->ch_id;
  	aprs_s.v.pkt_ch = pkt;
  	aprs_s.v.pkt_mode = pkt ? modem_channel() : 0;
-@@ -2423,7 +2422,7 @@ static void route_head(route_t *r)
+@@ -2472,7 +2471,7 @@ static void route_head(route_t *r)
  	}
  	r->modem = r->ch ? modem_channel() : modem_aprs();
  	r->hz = r->ch ? aprs_s.ch_tx_hz : aprs_cfg_freq(&aprs_s.cfg);
@@ -32,10 +32,10 @@ index b3f979c..7847fa7 100644
  	r->persist = r->ch ? aprs_s.cfg.pkt_persist : 0u;
  	r->slot_ms = r->ch ? (uint16_t)(aprs_s.cfg.pkt_slot * 10u) : 0u;
 diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
-index a4e6f7a..efcb9bf 100644
+index 906d4a2..5a73cd9 100644
 --- a/core/aprs/aprs_int.h
 +++ b/core/aprs/aprs_int.h
-@@ -87,7 +87,6 @@ typedef struct {
+@@ -88,7 +88,6 @@ typedef struct {
  	bool ch_pkt;			// aprs_radio_t.pkt_ch, and the rest of it (aprs_ax25_channel)
  	uint8_t ch_mode, ch_override;	// the channel's packet mode; a SETHW override (0: none)
  	uint32_t ch_rx_hz, ch_tx_hz;
@@ -44,10 +44,10 @@ index a4e6f7a..efcb9bf 100644
  	uint32_t host_ms;	// the last KISS data frame from the host (0: none yet): a KISS session holds beacons
  	// Connected mode (DM32-packet phase 4): the radio's own AX.25 link, and what it received (and its events, as
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 17a1c56..9bbb075 100644
+index 7ee881e..6453b80 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -1389,12 +1389,26 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch);
+@@ -1451,12 +1451,26 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch);
  static void t3_off(radio_sm_t *sm);
  #endif
  
@@ -74,7 +74,7 @@ index 17a1c56..9bbb075 100644
  #if !CONFIG_SUBTONE
  	sm->view.ch.rx_tone = sm->view.ch.tx_tone = (subtone_t){ TONE_NONE, 0 };	// built without CTCSS / DCS
  #endif
-@@ -6381,7 +6395,7 @@ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
+@@ -6738,7 +6752,7 @@ static bool pkt_tap_open(radio_sm_t *sm, uint32_t hz, uint8_t modem)
  	} else {
  		pkt_gfsk_rx_init_baud(&pkt_grx, fast ? PKT_GFSK9600_BAUD : PKT_GFSK_BAUD, pkt_frame, NULL);
  	}
@@ -83,7 +83,7 @@ index 17a1c56..9bbb075 100644
  	pkt_tap_on = fast ? bb->rx_start_at(rate) : bb->rx_start();
  	pkt_tap_modem = modem;
  	return pkt_tap_on;
-@@ -7019,7 +7033,6 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
+@@ -7376,7 +7390,6 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
  	r.pkt_mode = sm->view.ch.color_code;	// a channel's or the VFO's own (not a packet mode: the setting's)
  	r.ch_rx_hz = sm->view.ch.rx_hz;
  	r.ch_tx_hz = sm->view.ch.tx_hz;
@@ -91,7 +91,7 @@ index 17a1c56..9bbb075 100644
  	r.ch_id = sm->view.vfo ? 0xFFFFu : sm->view.channel_number;
  #endif
  #if CONFIG_DMR
-@@ -8668,6 +8681,7 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
+@@ -9204,6 +9217,7 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
  	sm->vfo_ch.rx_tone = tones_valid(&rx) ? rx : (subtone_t){ TONE_NONE, 0 };
  	sm->vfo_ch.tx_tone = tones_valid(&tx) ? tx : (subtone_t){ TONE_NONE, 0 };
  	vfo_sfr_set(&sm->vfo_ch, v.sfr_a);
@@ -99,7 +99,7 @@ index 17a1c56..9bbb075 100644
  	sm->vfo_seeded = true;
  }
  
-@@ -9994,8 +10008,8 @@ static void split_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uin
+@@ -10576,8 +10590,8 @@ static void split_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uin
  
  static void bandwidth_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
  {
@@ -110,7 +110,7 @@ index 17a1c56..9bbb075 100644
  			req->arg == sm->view.ch.bw) {
  		return;
  	}
-@@ -10007,6 +10021,31 @@ static void bandwidth_request(radio_sm_t *sm, const radio_req_t *req, bool busy,
+@@ -10589,6 +10603,31 @@ static void bandwidth_request(radio_sm_t *sm, const radio_req_t *req, bool busy,
  	tune(sm, now_ms);
  }
  
@@ -142,7 +142,7 @@ index 17a1c56..9bbb075 100644
  static void tone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
  {
  	uint8_t which = (uint8_t)(((uint32_t)req->arg >> 24) & 3u);
-@@ -10070,24 +10109,6 @@ static void dmr_target_clear_request(radio_sm_t *sm)
+@@ -10652,24 +10691,6 @@ static void dmr_target_clear_request(radio_sm_t *sm)
  	changed(sm);
  }
  
@@ -167,7 +167,7 @@ index 17a1c56..9bbb075 100644
  static void dmr_cc_request(radio_sm_t *sm, const radio_req_t *req, bool busy)
  {
  	if (busy || sm->view.ch.mode != RADIO_MODE_DMR || req->arg < 0 || req->arg > 15 ||
-@@ -10156,8 +10177,10 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
+@@ -10740,8 +10761,10 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
  		sm->view.ch.color_code = aprs_pkt_mode_default();	// into PACKET with no packet mode yet: the default
  	}
  #endif
@@ -178,7 +178,7 @@ index 17a1c56..9bbb075 100644
  		sm->vfo_ch.mode = sm->view.ch.mode;	// the VFO's own mode, not a temporary change
  		sm->vfo_ch.timeslot = sm->view.ch.timeslot;
  		sm->vfo_ch.color_code = sm->view.ch.color_code;
-@@ -10424,6 +10447,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+@@ -11068,6 +11091,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
  		sm->retune_due_ms = now_ms + RADIO_RETUNE_SETTLE_MS;
  		break;
  	case RREQ_BANDWIDTH: bandwidth_request(sm, req, busy, now_ms); break;
@@ -188,7 +188,7 @@ index 17a1c56..9bbb075 100644
  	case RREQ_TONE: tone_request(sm, req, busy, now_ms); break;
  #if CONFIG_DMR
  	case RREQ_REPLY_CANCEL:
-@@ -10442,9 +10468,6 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+@@ -11100,9 +11126,6 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
  	case RREQ_VFO_SFR: vfo_sfr_request(sm, req, busy, now_ms); break;
  #endif
  	case RREQ_MODE: mode_request(sm, req, busy, now_ms); break;
@@ -199,10 +199,10 @@ index 17a1c56..9bbb075 100644
  	case RREQ_DMR_FOCUS: dmr_focus_request(sm, req); break;
  #if CONFIG_DMR_PRIVACY
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index 79613a0..53aa0a4 100644
+index c9e93ed..cbb1280 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -522,6 +522,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
+@@ -527,6 +527,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
  msgid "Not used here"
  msgstr "No se usa aquí"
  
@@ -214,7 +214,7 @@ index 79613a0..53aa0a4 100644
  #: core/ui/ui_app.c
  msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
  msgid "Bandwidth 25 kHz"
-@@ -1002,7 +1007,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+@@ -1017,7 +1022,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
  msgid "Digipeater"
  msgstr "Digirrepetidor"
  
@@ -223,7 +223,7 @@ index 79613a0..53aa0a4 100644
  msgctxt "APRS_TITLE_CHAT"
  msgid "Chat"
  msgstr "Chat"
-@@ -1757,11 +1762,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
+@@ -1777,11 +1782,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
  msgid "Channels: not in this build"
  msgstr "Canales: no disponible"
  
@@ -235,7 +235,7 @@ index 79613a0..53aa0a4 100644
  #: core/ui/ui_menus.c
  msgctxt "HINT_1_8_OPEN_BACK"
  msgid "1-8 open  Back"
-@@ -1877,6 +1877,11 @@ msgctxt "TRUNK_TOAST_POLLING"
+@@ -1897,6 +1897,11 @@ msgctxt "TRUNK_TOAST_POLLING"
  msgid "Polling "
  msgstr "Consultando a "
  
@@ -248,10 +248,10 @@ index 79613a0..53aa0a4 100644
  msgctxt "ACT_HINT"
  msgid "1-9 pick  PTT talk  Back"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 29c88d5..f76ea25 100644
+index 4a07d9e..54112aa 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -522,6 +522,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
+@@ -527,6 +527,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
  msgid "Not used here"
  msgstr "Non utilisé ici"
  
@@ -263,7 +263,7 @@ index 29c88d5..f76ea25 100644
  #: core/ui/ui_app.c
  msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
  msgid "Bandwidth 25 kHz"
-@@ -1002,7 +1007,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+@@ -1017,7 +1022,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
  msgid "Digipeater"
  msgstr "Digipéteur"
  
@@ -272,7 +272,7 @@ index 29c88d5..f76ea25 100644
  msgctxt "APRS_TITLE_CHAT"
  msgid "Chat"
  msgstr "Chat"
-@@ -1757,11 +1762,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
+@@ -1777,11 +1782,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
  msgid "Channels: not in this build"
  msgstr "Canaux non supportés"
  
@@ -284,7 +284,7 @@ index 29c88d5..f76ea25 100644
  #: core/ui/ui_menus.c
  msgctxt "HINT_1_8_OPEN_BACK"
  msgid "1-8 open  Back"
-@@ -1877,6 +1877,11 @@ msgctxt "TRUNK_TOAST_POLLING"
+@@ -1897,6 +1897,11 @@ msgctxt "TRUNK_TOAST_POLLING"
  msgid "Polling "
  msgstr "Interrogation "
  
@@ -297,10 +297,10 @@ index 29c88d5..f76ea25 100644
  msgctxt "ACT_HINT"
  msgid "1-9 pick  PTT talk  Back"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index bb1fd4a..e4c2836 100644
+index e415ef2..9eab512 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -522,6 +522,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
+@@ -527,6 +527,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
  msgid "Not used here"
  msgstr "Non usato qui"
  
@@ -312,7 +312,7 @@ index bb1fd4a..e4c2836 100644
  #: core/ui/ui_app.c
  msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
  msgid "Bandwidth 25 kHz"
-@@ -1002,7 +1007,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+@@ -1017,7 +1022,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
  msgid "Digipeater"
  msgstr "Digipeater"
  
@@ -321,7 +321,7 @@ index bb1fd4a..e4c2836 100644
  msgctxt "APRS_TITLE_CHAT"
  msgid "Chat"
  msgstr "Chat"
-@@ -1757,11 +1762,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
+@@ -1777,11 +1782,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
  msgid "Channels: not in this build"
  msgstr "Canali: non in questa build"
  
@@ -333,7 +333,7 @@ index bb1fd4a..e4c2836 100644
  #: core/ui/ui_menus.c
  msgctxt "HINT_1_8_OPEN_BACK"
  msgid "1-8 open  Back"
-@@ -1877,6 +1877,11 @@ msgctxt "TRUNK_TOAST_POLLING"
+@@ -1897,6 +1897,11 @@ msgctxt "TRUNK_TOAST_POLLING"
  msgid "Polling "
  msgstr "Interrogo "
  
@@ -346,10 +346,10 @@ index bb1fd4a..e4c2836 100644
  msgctxt "ACT_HINT"
  msgid "1-9 pick  PTT talk  Back"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 5a18ebe..b5e10f3 100644
+index 245ec0b..0273642 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -524,6 +524,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
+@@ -529,6 +529,11 @@ msgctxt "HOME_TOAST_KEY_NOT_USED"
  msgid "Not used here"
  msgstr "此处未使用"
  
@@ -361,7 +361,7 @@ index 5a18ebe..b5e10f3 100644
  #: core/ui/ui_app.c
  msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
  msgid "Bandwidth 25 kHz"
-@@ -1004,7 +1009,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
+@@ -1019,7 +1024,7 @@ msgctxt "APRS_LABEL_DIGIPEATER"
  msgid "Digipeater"
  msgstr "数字中继"
  
@@ -370,7 +370,7 @@ index 5a18ebe..b5e10f3 100644
  msgctxt "APRS_TITLE_CHAT"
  msgid "Chat"
  msgstr "聊天"
-@@ -1759,11 +1764,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
+@@ -1779,11 +1784,6 @@ msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
  msgid "Channels: not in this build"
  msgstr "信道：本版本无"
  
@@ -382,7 +382,7 @@ index 5a18ebe..b5e10f3 100644
  #: core/ui/ui_menus.c
  msgctxt "HINT_1_8_OPEN_BACK"
  msgid "1-8 open  Back"
-@@ -1879,6 +1879,11 @@ msgctxt "TRUNK_TOAST_POLLING"
+@@ -1899,6 +1899,11 @@ msgctxt "TRUNK_TOAST_POLLING"
  msgid "Polling "
  msgstr "正在请求 "
  
@@ -395,10 +395,10 @@ index 5a18ebe..b5e10f3 100644
  msgctxt "ACT_HINT"
  msgid "1-9 pick  PTT talk  Back"
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index a658e51..c5baa2f 100644
+index 22a9158..122ce45 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -1598,6 +1598,10 @@ static void quick_activate(int tile)
+@@ -1686,6 +1686,10 @@ static void quick_activate(int tile)
  	}
  	switch (kind) {
  	case QT_BANDWIDTH: {
@@ -410,12 +410,12 @@ index a658e51..c5baa2f 100644
  		radio_req_bandwidth(wide ? RADIO_BW_25K : RADIO_BW_12K5);
  		ui_toast(wide ? TR(QUICK_TOAST_BANDWIDTH_25_KHZ, "Bandwidth 25 kHz") :
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 3f54cec..85b4716 100644
+index a8730eb..66f65a7 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -2891,6 +2891,15 @@ static const struct { uint8_t off, len, bit; } ced_fields[CE_ZONES] = {
+@@ -2939,6 +2939,15 @@ static const struct { uint8_t off, len, bit; } ced_fields[CE_ZONES] = {
  // opened with restores it as stored (its system, its NAC or RAN), so a slip never costs a channel its mode
- enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_PACKET, CED_KIND, CED_STEPS };
+ enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_YSF, CED_PACKET, CED_KIND, CED_STEPS };
  
 +#if CONFIG_PKT
 +// A PACKET channel's bandwidth is its packet mode's (pkt_mode_wide): saved so, as the radio core uses it
@@ -429,7 +429,7 @@ index 3f54cec..85b4716 100644
  static uint8_t ced_step_of(const channel_t *ch)
  {
  	if (ced_is_p25(ch))
-@@ -2951,6 +2960,7 @@ static void ced_step_set(channel_t *c, uint8_t s)
+@@ -3003,6 +3012,7 @@ static void ced_step_set(channel_t *c, uint8_t s)
  		c->mode = RADIO_MODE_PACKET;
  		if (!pkt_mode_ok(c->color_code))
  			c->color_code = aprs_pkt_mode_default();	// a new PACKET channel: the Packet settings' mode
@@ -437,7 +437,7 @@ index 3f54cec..85b4716 100644
  	}
  #endif
  #if CONFIG_P25
-@@ -3443,6 +3453,13 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
+@@ -3537,6 +3547,13 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
  		sb_str(&b, ch->rx_only ? TR(VALUE_YES, "Yes") : TR(VALUE_NO, "No"));
  		break;
  	case CE_BW:
@@ -451,7 +451,7 @@ index 3f54cec..85b4716 100644
  		sb_str(&b, ch->bw == RADIO_BW_25K ? "25 kHz" : "12.5 kHz");
  		break;
  	case CE_RX_TONE:
-@@ -3974,9 +3991,18 @@ static void chinfo_select(uint16_t i, bool hold)
+@@ -4086,9 +4103,18 @@ static void chinfo_select(uint16_t i, bool hold)
  				break;
  			}
  		}
@@ -472,10 +472,10 @@ index 3f54cec..85b4716 100644
  	case CE_TX_TONE:
  		if (!CONFIG_SUBTONE) {
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
-index 07be3c7..a9e5ace 100644
+index b3c2fac..6047150 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
-@@ -432,6 +432,12 @@ there. Off, the channel comes back exactly as it was. Outside APRS mode the radi
+@@ -443,6 +443,12 @@ there. Off, the channel comes back exactly as it was. Outside APRS mode the radi
  happens to be FM on the APRS frequency with receive on; a PACKET channel never does (its receive is the channel's own
  packet mode).
  
@@ -489,7 +489,7 @@ index 07be3c7..a9e5ace 100644
  
  | Reason | When the engine asks |
 diff --git a/docs/user/07-channels-zones-vfo.md b/docs/user/07-channels-zones-vfo.md
-index cf848b3..56edba0 100644
+index 7ef623e..9591f11 100644
 --- a/docs/user/07-channels-zones-vfo.md
 +++ b/docs/user/07-channels-zones-vfo.md
 @@ -145,6 +145,7 @@ Focus a row and press **OK**:
@@ -501,7 +501,7 @@ index cf848b3..56edba0 100644
  | RX CTCSS/DCS, TX CTCSS/DCS, typed | type a CTCSS tone with its tenths digit: **8 8 5** is 88.5, **1 3 1 8** is 131.8. Under 60 the digits are whole Hz: **6 7** is 67.0, **1 0 0** is 100.0. Start with **0** for a DCS code: **0 2 3** is D023N. **Back** takes the last digit back. For an inverted DCS code, turn the knob one step: each code's I follows its N (D023N, D023I, D025N) |
  | Zones | opens every zone, marked "In" where the channel is. **OK** puts the channel in a zone or takes it out, saved at once. A new channel shows the row once saved |
 diff --git a/docs/user/08-fm.md b/docs/user/08-fm.md
-index e9c6673..012fa5a 100644
+index aae0351..40894e9 100644
 --- a/docs/user/08-fm.md
 +++ b/docs/user/08-fm.md
 @@ -19,7 +19,7 @@ Press **\*** on Home. The tiles are laid out like the keypad. A number key acts
@@ -514,7 +514,7 @@ index e9c6673..012fa5a 100644
  | **0** | | Opens Settings |
  
 diff --git a/site/static/js/codeplug/csv.js b/site/static/js/codeplug/csv.js
-index 6ed60e8..c7ad17f 100644
+index 80287f5..654da95 100644
 --- a/site/static/js/codeplug/csv.js
 +++ b/site/static/js/codeplug/csv.js
 @@ -6,7 +6,7 @@
@@ -590,7 +590,7 @@ index 597e603..9df1be0 100644
  	r[0x37] = clamp(c.squelch, 0, 21);
  	r[0x2C] = (r[0x2C] & 0xF0) | (c.colorCode & 0x0F);
 diff --git a/site/static/js/editor/views.js b/site/static/js/editor/views.js
-index 868893b..57e14a9 100644
+index fc5ee9e..34b949d 100644
 --- a/site/static/js/editor/views.js
 +++ b/site/static/js/editor/views.js
 @@ -4,7 +4,7 @@
@@ -616,7 +616,7 @@ index 868893b..57e14a9 100644
  		},
  	};
  }
-@@ -208,7 +211,9 @@ export function columns(table, m, t, { features = null } = {}) {
+@@ -212,7 +215,9 @@ export function columns(table, m, t, { features = null } = {}) {
  			}, { format: mhz, numeric: true })),
  			tx(own(col("txHz", "editor.col.tx", "text", txFreq(t), { format: mhz, numeric: true }))),
  			tx(col("power", "editor.col.power", "select", pick, { options: () => powerOptions(t) })),
@@ -627,7 +627,7 @@ index 868893b..57e14a9 100644
  			only("fm", col("rxTone", "editor.col.rx_tone", "text", tone(t), { format: (v) => toneText(v, t), editValue: (v) => v, combo: toneCombo(t) })),
  			tx(only("fm", col("txTone", "editor.col.tx_tone", "text", tone(t), { format: (v) => toneText(v, t), editValue: (v) => v, combo: toneCombo(t) }))),
  			only("dmr", col("colorCode", "editor.col.cc", "select", pick, { options: () => [...Array(16).keys()].map((n) => [n, String(n)]) })),
-@@ -374,16 +379,21 @@ export function channelForm(m, t, { features = null } = {}) {
+@@ -378,16 +383,21 @@ export function channelForm(m, t, { features = null } = {}) {
  		{ group: t("editor.form.mode_params"), show: (r) => !!r.kind },
  		...kindFields,
  		pkt({ group: t("editor.form.packet") }),
@@ -725,7 +725,7 @@ index 5676d1d..481840e 100644
 +	assert.equal(bw.format(d.bw, d), "");
 +});
 diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
-index a8c2cd1..7cba8d3 100644
+index 29f0e46..74206e7 100644
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -44,6 +44,7 @@ static int checks;
@@ -749,7 +749,7 @@ index a8c2cd1..7cba8d3 100644
  	hw.tx_calls++;
  	hw.tx_hz = hz;
  	hw.tx_power = p;
-@@ -1516,6 +1517,68 @@ static void test_packet_rx_wide(void)
+@@ -1595,6 +1596,68 @@ static void test_packet_rx_wide(void)
  	fake_tap.caps = 0;
  }
  
@@ -818,7 +818,7 @@ index a8c2cd1..7cba8d3 100644
  // The stations offered for a connect (aprs_pkt_stations): heard on the PACKET channel (RAM), connected to (saved with
  // the settings, newest first), each once
  // 9600CI keyed in plain FM by the software modulator (the switch's default): the job keys in FM with no sub-tone, hands
-@@ -3511,7 +3574,9 @@ static void aprs_mode_over(bool packet)
+@@ -3637,7 +3700,9 @@ static void aprs_mode_over(bool packet)
  	CHECK(!c.mode && c.digi == APRS_DIGI_OFF);
  	settings_read(&st);
  	CHECK((st.aprs_flags2 & SETTINGS_APRS2_MODE) == 0 && ((st.aprs_misc >> 2) & 3u) == APRS_DIGI_OFF);
@@ -829,7 +829,7 @@ index a8c2cd1..7cba8d3 100644
  	CHECK(sm.view.ch.tx_hz == chan.tx_hz && sm.view.ch.rx_tone.value == chan.rx_tone.value && !sm.view.temporary);
  	CHECK(!aprs_rx_listening() || packet);	// a PACKET channel listens on its own frequency
  	aprs_get_view(&v);
-@@ -4106,6 +4171,7 @@ int main(void)
+@@ -4232,6 +4297,7 @@ int main(void)
  	// KISS frame from the host opens one, which holds beacons and the digipeater
  	test_packet_carrier_led();
  	test_packet_rx_wide();
