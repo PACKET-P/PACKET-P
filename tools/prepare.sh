@@ -26,7 +26,8 @@ dm32 | dm36) ;;
 esac
 cd build/rf
 git init -q && git add -A && git -c user.name=b -c user.email=b@b commit -qm pin
-for p in ../../patches/*.patch; do
+# Upstream's fixes later than the pin first (docs/UPSTREAM-STRATEGY.md), so our patches sit on the pin and its fixes
+for p in ../../patches/upstream/*.patch ../../patches/*.patch; do
 	[ -e "$p" ] || continue
 	git apply --index "$p" || { echo "patch $p failed"; exit 1; }
 	git -c user.name=b -c user.email=b@b commit -qm "$(basename "$p")"
