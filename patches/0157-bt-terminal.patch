@@ -1,0 +1,500 @@
+diff --git a/core/aprs/aprs_host.c b/core/aprs/aprs_host.c
+index 81660ea..f10356d 100644
+--- a/core/aprs/aprs_host.c
++++ b/core/aprs/aprs_host.c
+@@ -48,6 +48,39 @@ static pkt_term_t term;
+ static uint8_t term_out[1024];
+ static uint16_t term_head, term_len;
+ static uint32_t term_ms;
++#define PKT_BT_TERM	(CONFIG_PKT_BT)	// the Bluetooth terminal (aprs_host.h)
++// Which terminal a thing is (pkt_term_t.ctx): the radio's own (NULL, 0), the serial port's, the Bluetooth one's
++enum { WHO_RADIO, WHO_SERIAL, WHO_BT };
++static uint8_t who_serial = WHO_SERIAL;
++#define WHO(ctx)	((ctx) != NULL ? *(const uint8_t *)(ctx) : (uint8_t)WHO_RADIO)
++// The terminal whose Connect made the link (or which took an incoming one): its data goes there; WHO_RADIO (none) is
++// the serial port's, as before Bluetooth. The monitor's the same, from MONITOR ON
++static uint8_t l2_owner, mon_owner;
++static uint32_t l2_owner_ms;
++#define L2_OWNER_HOLD_MS	3000u	// a Connect's link not up yet keeps its owner this long
++#if PKT_BT_TERM
++static uint8_t who_bt = WHO_BT;
++static pkt_term_t bt_term;
++static uint8_t bt_out[1024];
++static uint16_t bt_head, bt_len;
++static bool bt_seen;		// the session's first write came (it chose the echo)
++static bool bt_kiss_req;	// KISS ON typed
++#endif
++
++static uint8_t l2_state(void)
++{
++	aprs_l2_view_t v;
++	aprs_l2_view(&v);
++	return v.state;
++}
++
++// A link down: nobody's (after a Connect's hold)
++static void l2_owner_tick(void)
++{
++	if (l2_owner != WHO_RADIO && l2_state() == 0 && term_ms - l2_owner_ms > L2_OWNER_HOLD_MS) {
++		l2_owner = WHO_RADIO;
++	}
++}
+ 
+ static void t_write(const char *s, size_t n, void *ctx)
+ {
+@@ -58,7 +91,16 @@ static void t_write(const char *s, size_t n, void *ctx)
+ 	}
+ }
+ 
+-static bool t_connect(const char *target, void *ctx) { (void)ctx; return aprs_l2_connect(target, term_ms); }
++static bool t_connect(const char *target, void *ctx)
++{
++	if (!aprs_l2_connect(target, term_ms)) {
++		return false;
++	}
++	l2_owner = WHO(ctx);
++	l2_owner_ms = term_ms;
++	return true;
++}
++
+ static void t_disconnect(void *ctx) { (void)ctx; aprs_l2_disconnect(term_ms); }
+ static bool t_send(const uint8_t *d, size_t n, void *ctx) { (void)ctx; return aprs_l2_send(d, n, term_ms); }
+ 
+@@ -81,10 +123,21 @@ static const char *l2_app_name(void)
+ // The link is up for one of those: not the serial terminal's (pkt_term_ops_t.busy)
+ static const char *t_busy(void *ctx)
+ {
+-	(void)ctx;
+ 	aprs_l2_view_t v;
+ 	aprs_l2_view(&v);
+-	return v.state != 0 ? l2_app_name() : NULL;	// AX25_DISCONNECTED
++	if (v.state == 0) {
++		return NULL;	// AX25_DISCONNECTED
++	}
++	const char *app = l2_app_name();
++	if (app != NULL) {
++		return app;
++	}
++	uint8_t me = WHO(ctx);
++	// The Bluetooth terminal's link isn't the others' and theirs isn't its (the radio's and the serial port's share)
++	if (l2_owner != me && (l2_owner == WHO_BT || me == WHO_BT)) {
++		return l2_owner == WHO_BT ? "Bluetooth" : "USB serial";
++	}
++	return NULL;
+ }
+ 
+ static void put_u(char *out, size_t max, uint32_t v)
+@@ -141,7 +194,6 @@ static bool t_get(const char *name, char *out, size_t max, void *ctx)
+ // What a terminal may set (pkt_term.c): MYCALL for this session and the serial monitor. The rest is read only
+ static bool t_set(const char *name, const char *value, void *ctx)
+ {
+-	(void)ctx;
+ 	if (strcmp(name, "MYCALL") == 0) {
+ 		// For this session only (user, 2026-12-10): CALL, CALL-n or n (the radio's callsign, SSID n); OFF back to
+ 		// the radio's callsign and the Packet SSID (the saved setting, Packet > SSID)
+@@ -151,6 +203,7 @@ static bool t_set(const char *name, const char *value, void *ctx)
+ 		if (strcmp(value, "ON") != 0 && strcmp(value, "OFF") != 0)
+ 			return false;
+ 		aprs_mon(value[1] == 'N');
++		mon_owner = value[1] == 'N' ? WHO(ctx) : (uint8_t)WHO_RADIO;
+ 		return true;
+ 	}
+ 	return false;
+@@ -159,7 +212,10 @@ static bool t_set(const char *name, const char *value, void *ctx)
+ static void t_leave(bool to_kiss, void *ctx)
+ {
+ 	(void)ctx;
+-	aprs_mon(false);
++	if (mon_owner != WHO_BT) {
++		aprs_mon(false);
++		mon_owner = WHO_RADIO;
++	}
+ 	if (to_kiss) {
+ 		aprs_kiss_session(true);	// KISS ON: for this session, the setting stays Terminal (Ctrl-C or C0 FF C0 back)
+ 	}
+@@ -177,15 +233,23 @@ static volatile uint16_t chat_in_w, chat_in_r, chat_out_w, chat_out_r;
+ static volatile uint32_t chat_opens, chat_closes;
+ static volatile uint8_t chat_source;	// PKT_TERM_CHAT_*: set before chat_opens moves
+ static bool chat_was_on;	// this task's: the prompt back once the client quits
++static uint8_t chat_owner;	// the terminal that started it (WHO_*)
++static pkt_term_t *chat_term;	// its prompt back after; NULL: its peer went, the client's text dropped
++static bool chat_drop;		// the Bluetooth peer went with the client on: it is told to quit, its text dropped
+ 
+ static bool chat_on(void) { return chat_opens != chat_closes; }
+ 
+ static bool t_chat(uint8_t source, void *ctx)
+ {
+-	(void)ctx;
+ 	if ((source == PKT_TERM_CHAT_WPS && !CONFIG_PKT_WPS) || (source == PKT_TERM_CHAT_APRS && !CONFIG_APRS_CHAT))
+ 		return false;	// "?No ... in this build"
+ 	chat_was_on = true;
++	chat_owner = WHO(ctx);
++#if PKT_BT_TERM
++	chat_term = chat_owner == WHO_BT ? &bt_term : &term;
++#else
++	chat_term = &term;
++#endif
+ 	chat_source = source;
+ 	__asm__ volatile("" ::: "memory");
+ 	chat_opens++;
+@@ -262,10 +326,18 @@ static size_t chat_output(uint8_t *out, size_t max)
+ 		uint8_t drop[64];
+ 		while (aprs_l2_read(drop, sizeof drop) != 0) {
+ 		}
+-		pkt_term_open(&term);
++		if (chat_term != NULL) {
++			pkt_term_open(chat_term);
++		}
+ 	}
+ 	return n;
+ }
++
++// The serial port's: the chat client is on and it started it
++static bool chat_serial(void)
++{
++	return chat_owner != WHO_BT && !chat_drop;
++}
+ #define CHAT_OP	t_chat
+ #else
+ #define CHAT_OP	NULL
+@@ -372,17 +444,19 @@ static void term_poll(void)
+ 	// A link a client on the radio opened (Frames, Mail) is that client's, which reads the log itself: its traffic
+ 	// and its end ("*** DISCONNECTED") aren't shown here
+ 	bool app = l2_app_name() != NULL;
+-	while ((k = aprs_l2_read(buf, sizeof buf)) != 0 && (app || term_len + 2u * k < sizeof term_out)) {
++	while (l2_owner != WHO_BT && (k = aprs_l2_read(buf, sizeof buf)) != 0 &&
++	       (app || term_len + 2u * k < sizeof term_out)) {
+ 		if (!app) {
+ 			pkt_term_link_data(&term, buf, k);
+ 		}
+ 	}
+-	if (!term.converse) {	// the monitor at the prompt only, as a TNC2 (MCON off)
++	if (!term.converse && mon_owner != WHO_BT) {	// the monitor at the prompt only, as a TNC2 (MCON off)
+ 		while (term_len + sizeof buf < sizeof term_out && (k = aprs_mon_read(buf, sizeof buf)) != 0) {
+ 			t_write((const char *)buf, k, NULL);
+ 		}
+ 	}
+ 	pkt_term_poll(&term);
++	l2_owner_tick();
+ 	if (term_ms - term.idle_ms > TERM_IDLE_MS && !term_mode()) {
+ 		term.open = false;
+ 		t_leave(false, NULL);
+@@ -494,7 +568,7 @@ static void kiss_return(uint32_t now_ms)
+ {
+ 	aprs_kiss_session(false);
+ 	if (term.ops == NULL) {
+-		pkt_term_init(&term, &term_ops, NULL);
++		pkt_term_init(&term, &term_ops, &who_serial);
+ 	}
+ 	if (!term.open) {
+ 		aprs_kiss_hold(true);
+@@ -561,10 +635,10 @@ void aprs_host_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
+ #if CONFIG_PKT && CONFIG_APRS_AFSK
+ 	term_ms = now_ms;
+ 	if (term.ops == NULL) {
+-		pkt_term_init(&term, &term_ops, NULL);
++		pkt_term_init(&term, &term_ops, &who_serial);
+ 	}
+ #if CONFIG_PKT_CHAT_TERM
+-	if (chat_on()) {
++	if (chat_on() && chat_serial()) {
+ 		term.idle_ms = now_ms;
+ 		chat_typed(buf, len);	// the chat client's, Ctrl-C too (its /quit)
+ 		return;
+@@ -634,7 +708,7 @@ size_t aprs_host_port_output(uint8_t *out, size_t max)
+ {
+ #if CONFIG_PKT && CONFIG_APRS_AFSK
+ #if CONFIG_PKT_CHAT_TERM
+-	if (chat_on() || chat_was_on) {
++	if ((chat_on() || chat_was_on) && chat_serial()) {
+ 		size_t c = chat_output(out, max);
+ 		if (c > 0 || chat_on())
+ 			return c;	// the terminal (and the link's data to it) waits while the chat client has the port
+@@ -654,6 +728,171 @@ size_t aprs_host_port_output(uint8_t *out, size_t max)
+ 	return aprs_host_output(out, max);
+ }
+ 
++#if CONFIG_PKT && CONFIG_APRS_AFSK && PKT_BT_TERM
++// The Bluetooth terminal (aprs_host.h): the serial terminal's commands with its own text ring; core/pkt/pkt_bt.c sends
++// the text and brings what the peer typed
++static void bt_write(const char *s, size_t n, void *ctx)
++{
++	(void)ctx;
++	for (size_t i = 0; i < n && bt_len < sizeof bt_out; i++) {
++		bt_out[(bt_head + bt_len) % sizeof bt_out] = (uint8_t)s[i];
++		bt_len++;
++	}
++}
++
++static void bt_leave(bool to_kiss, void *ctx)
++{
++	(void)ctx;
++	if (mon_owner == WHO_BT) {
++		aprs_mon(false);
++		mon_owner = WHO_RADIO;
++	}
++	bt_kiss_req = to_kiss;	// KISS ON: the peer's session is KISS (pkt_bt.c asks); QUIT: closed, its next byte opens
++}
++
++static const pkt_term_ops_t bt_ops = { bt_write, t_connect, t_disconnect, t_send, t_connected, t_get, t_set, bt_leave,
++				       CHAT_OP, t_busy };
++
++static void bt_init(void)
++{
++	if (bt_term.ops == NULL) {
++		pkt_term_init(&bt_term, &bt_ops, &who_bt);
++	}
++}
++
++void aprs_host_bt_input(const uint8_t *buf, size_t n, uint32_t now_ms)
++{
++	term_ms = now_ms;
++	bt_init();
++	if (n == 0) {
++		return;
++	}
++#if CONFIG_PKT_CHAT_TERM
++	if (chat_on() && chat_owner == WHO_BT && !chat_drop) {
++		chat_typed(buf, n);	// the chat client's, Ctrl-C too (its /quit)
++		return;
++	}
++#endif
++	if (!bt_seen) {
++		// The session's first write a whole line: an app that shows its own lines (a phone's), so no echo; a byte at a
++		// time is a terminal that wants it. ECHO ON|OFF changes it
++		bt_seen = true;
++		bt_term.no_echo = n >= 2u && (buf[n - 1u] == '\r' || buf[n - 1u] == '\n');
++	}
++	if (!bt_term.open && l2_owner == WHO_BT && l2_state() == 0) {
++		uint8_t drop[64];		// a link of a peer gone before: its end ("*** DISCONNECTED") isn't this one's
++		while (aprs_l2_read(drop, sizeof drop) != 0) {
++		}
++		l2_owner = WHO_RADIO;
++	}
++	if (!bt_term.open && buf[0] != 0x03) {
++		pkt_term_open(&bt_term);	// the prompt, then what was typed (a Ctrl-C opens it itself)
++	}
++	bt_term.idle_ms = now_ms;
++	pkt_term_input(&bt_term, buf, n);
++}
++
++// The link's data and the monitor into the text, state changes (as term_poll does for the serial terminal)
++static void bt_poll(void)
++{
++	if (bt_term.ops == NULL || !bt_term.open) {
++		return;
++	}
++	term_ms = hal_millis();
++	uint8_t buf[128];
++	uint16_t k;
++	bool app = l2_app_name() != NULL;
++	if (l2_owner == WHO_RADIO && !app && l2_state() != 0 && !term.open) {
++		l2_owner = WHO_BT;	// an incoming link, the serial terminal closed: this one's
++		l2_owner_ms = term_ms;
++	}
++	while (l2_owner == WHO_BT && bt_len + 2u * sizeof buf < sizeof bt_out && (k = aprs_l2_read(buf, sizeof buf)) != 0) {
++		if (!app) {
++			pkt_term_link_data(&bt_term, buf, k);
++		}
++	}
++	if (!bt_term.converse && mon_owner == WHO_BT) {
++		while (bt_len + sizeof buf < sizeof bt_out && (k = aprs_mon_read(buf, sizeof buf)) != 0) {
++			bt_write((const char *)buf, k, NULL);
++		}
++	}
++	pkt_term_poll(&bt_term);
++	l2_owner_tick();
++}
++
++size_t aprs_host_bt_output(uint8_t *out, size_t max)
++{
++	bt_init();
++#if CONFIG_PKT_CHAT_TERM
++	if ((chat_on() || chat_was_on) && chat_owner == WHO_BT && !chat_drop) {
++		size_t c = chat_output(out, max);
++		if (c > 0 || chat_on())
++			return c;	// the terminal waits while the chat client has the peer
++	}
++#endif
++	bt_poll();
++	size_t n = 0;
++	while (n < max && bt_len > 0) {
++		out[n++] = bt_out[bt_head];
++		bt_head = (uint16_t)((bt_head + 1u) % sizeof bt_out);
++		bt_len--;
++	}
++	return n;
++}
++
++void aprs_host_bt_close(void)
++{
++	bt_init();
++	term_ms = hal_millis();
++#if CONFIG_PKT_CHAT_TERM
++	if (chat_owner == WHO_BT && (chat_on() || chat_was_on)) {
++		static const uint8_t ctrl_c = 0x03;
++		chat_typed(&ctrl_c, 1);	// the client quits; what it still says is dropped (aprs_host_bt_service)
++		chat_term = NULL;
++		chat_drop = true;
++	}
++#endif
++	if (l2_owner == WHO_BT && l2_state() != 0) {
++		aprs_l2_disconnect(term_ms);	// nobody left to read it
++	}
++	if (mon_owner == WHO_BT) {
++		aprs_mon(false);
++		mon_owner = WHO_RADIO;
++	}
++	bt_term.open = false;
++	bt_term.converse = false;
++	bt_term.len = 0;
++	bt_head = bt_len = 0;
++	bt_seen = false;
++	bt_kiss_req = false;
++}
++
++bool aprs_host_bt_kiss_on(void)
++{
++	bool k = bt_kiss_req;
++	bt_kiss_req = false;
++	if (k) {
++		bt_seen = false;	// a session back from KISS chooses its echo again
++	}
++	return k;
++}
++
++void aprs_host_bt_service(void)
++{
++#if CONFIG_PKT_CHAT_TERM
++	if (chat_drop) {
++		uint8_t junk[64];
++		while (chat_output(junk, sizeof junk) != 0) {
++		}
++		if (!chat_on() && !chat_was_on) {
++			chat_drop = false;
++			chat_owner = WHO_RADIO;
++		}
++	}
++#endif
++}
++#endif
++
+ #if CONFIG_HOSTLINK
+ static const hostlink_tnc_t tnc = {
+ 	.claims = aprs_host_claims,
+diff --git a/core/aprs/aprs_host.h b/core/aprs/aprs_host.h
+index 2d6bd15..16eb8f0 100644
+--- a/core/aprs/aprs_host.h
++++ b/core/aprs/aprs_host.h
+@@ -34,6 +34,16 @@ size_t aprs_host_chat_input(uint8_t *out, size_t max);	// what was typed (UI tas
+ size_t aprs_host_chat_write(const char *s, size_t n);	// the client's text: what fitted (UI task)
+ size_t aprs_host_chat_room(void);
+ #endif
++#if CONFIG_PKT_BT && CONFIG_PKT && CONFIG_APRS_AFSK
++// The Bluetooth terminal (Settings > Connections > Bluetooth on Terminal; core/pkt/pkt_bt.c, host link task): the same
++// commands as the serial terminal, its own text. The link, the monitor and the chat client go to the terminal that
++// started them (Connect, MONITOR ON, FRAMES / ACHAT); the other is told "?Link in use by ..."
++void aprs_host_bt_input(const uint8_t *buf, size_t n, uint32_t now_ms);	// typed (opens it if closed)
++size_t aprs_host_bt_output(uint8_t *out, size_t max);			// its text
++void aprs_host_bt_close(void);		// the peer went: its link disconnected, its monitor and chat client stopped
++bool aprs_host_bt_kiss_on(void);	// KISS ON was typed (true once): the peer's session is KISS from here
++void aprs_host_bt_service(void);	// every pass: a gone peer's chat client wound down
++#endif
+ // One decoded KISS frame (type byte first) from any transport: the serial / UDP port, KISS over TCP (core/net) or over
+ // Bluetooth (core/pkt/pkt_bt.c)
+ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms);
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index b917b1b..b47932e 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -287,7 +287,8 @@ typedef struct {
+ 	char aprs_chat_group[10];
+ 	uint8_t bt_off;			// Settings > Connections > Bluetooth off (board_bt_enable; upstream's is at reserved11[0],
+ 					// which PACKET/P's aprs_modem holds: an older record reads 0, on, as before)
+-	uint8_t reserved13;		// 0
++	uint8_t bt_term;		// DM32-packet: Settings > Connections > Bluetooth on Terminal (1), not KISS (0; core/pkt/
++					// pkt_bt.c; was reserved13: an older record reads 0, KISS, as before)
+ 	// The stations APRS messages went to last, newest first (aprs_msg_recent, DM32-packet): as pkt_recent, the
+ 	// callsign 6 characters NUL padded then the SSID; an empty callsign ends the list (appended: an older record has
+ 	// none)
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 7d728f6..bcf2a35 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -7256,6 +7256,11 @@ static const tr_id_t n_tot[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"),
+ static const int16_t v_lock[] = { 0, 30, 60, 300 };
+ static const tr_id_t n_lock[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"), TRN(VALUE_1_MIN, "1 min"),
+ 	TRN(VALUE_5_MIN, "5 min") };
++#if CONFIG_PKT_BT
++// Settings > Connections > Bluetooth (UI_SET_BLUETOOTH): what a connected phone or computer gets
++static const int16_t v_bt[] = { 0, 1, 2 };
++static const tr_id_t n_bt[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_KISS, "KISS"), TRN(PACKET_LABEL_TERMINAL, "Terminal") };
++#endif
+ static const int16_t v_posfmt[] = { 0, 1, 2 };
+ static const tr_id_t n_posfmt[] = { TRN(SET_VALUE_POSFMT_DEGREES, "Degrees"),
+ 	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid") };
+@@ -7686,7 +7691,9 @@ static const set_item_t s_connections[] = {
+ 	LIST(TRN(SET_LABEL_USB_ADDRESS, "USB address"), "dispatch IP link", UI_SET_USB_FIXED_LINK, v_netlink,
+ 		n_netlink),
+ #endif
+-#if CONFIG_BT_PTT || CONFIG_PKT_BT	// DM32-packet: KISS over Bluetooth uses the same setting (core/pkt/pkt_bt.c)
++#if CONFIG_PKT_BT	// DM32-packet: KISS or the terminal over Bluetooth, the same setting (core/pkt/pkt_bt.c)
++	LIST(TRX(WORD_BLUETOOTH, "Bluetooth"), "KISS TNC terminal phone SPP BLE", UI_SET_BLUETOOTH, v_bt, n_bt),
++#elif CONFIG_BT_PTT
+ 	TOGGLE(TRX(WORD_BLUETOOTH, "Bluetooth"), "PTT hand mic key fob KISS TNC phone", UI_SET_BLUETOOTH),
+ #endif
+ #if DATA_IDS	// last, so the rows above keep their places
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index 258bc05..d86adbf 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -319,8 +319,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
+ #endif
+ 	case UI_SET_GPS:
+ 		return SETTINGS_FIELD(gps) != 0;
+-	case UI_SET_BLUETOOTH:
+-		return SETTINGS_FIELD(bt_off) == 0;
++	case UI_SET_BLUETOOTH:	// with KISS over Bluetooth (CONFIG_PKT_BT) 0 Off, 1 KISS, 2 Terminal; else on or off
++		if (SETTINGS_FIELD(bt_off) != 0)
++			return 0;
++		return CONFIG_PKT_BT && SETTINGS_FIELD(bt_term) != 0 ? 2 : 1;
+ 	case UI_SET_POS_FORMAT: {
+ 		uint8_t format = SETTINGS_FIELD(pos_format);
+ 		return format <= 2 ? format : 0;
+@@ -520,6 +522,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+ 	case UI_SET_BLUETOOTH:
+ 		st = settings_begin();
+ 		st->bt_off = value == 0;
++		if (CONFIG_PKT_BT && value != 0)
++			st->bt_term = value == 2;	// Off leaves the choice for the next On
+ 		settings_end(hal_millis());
+ 		return true;
+ 	case UI_SET_THEME:
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index 52e558b..9e57dfc 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -175,8 +175,8 @@ callsign. The own DMR ID is always the codeplug's.
+ | Tier III kill | Page 1, offset 397: `t3_kill`, bit 0 (`SETTINGS_T3_KILLED`) a kill taken ([dmr-trunking.md](dmr-trunking.md) 7.9): no DMR at all, in any build, until a factory reset clears it; bits 1-7 reserved (0). 0 (an older record) = not killed |
+ | Satellite selection | Page 1, offset 398 (`reserved10[0]`): `satellite_index`, the installed TLE record index selected in Tools > Satellite; 0 selects the first record. Older records read as 0, not `SETTINGS_UNSET8`. The selection is saved when changed. TLE records and frequency pairs are stored separately ([satellite.md](satellite.md) 5) |
+ | signaling tones | Page 1, offsets 400-405: `sig_dmr[3]` and `sig_fm[3]`, where the start, end and idle tone sound in DMR and in FM (0 default, 1 off, 2 speaker, 3 on air, 4 speaker + air). Offset 399 is `aprs_cp_freq` ([aprs.md](aprs.md) 11). Older records read these as 0, the radio's own tone. The chains of steps are not here: each event's is its codeplug record (`CODEPLUG_KEY_SIG_BEGIN` + event, [codeplug-settings.md](codeplug-settings.md) 3.3), read at start and on every change, so `settings_t` copies on task stacks stay small. `radio_settings_t.sig_dmr`, `sig_fm`, `sig_hz`, `sig_ms` ([radio-features.md](radio-features.md) 4.3) |
+-| Bluetooth | Page 2, offset 482, `bt_off` (upstream's `reserved11[0]` at 406 is PACKET/P's `aprs_modem`, 407 its `aprs_flags3`): Settings > Connections > Bluetooth off (`board_bt_enable`, [radio-features.md](radio-features.md) 3.8). 0 = on, as an older record reads. Offset 407 is `reserved11` (0) |
+-| APRS Chat group | Page 2, offset 472: `aprs_chat_group[10]`, the group APRS Chat sends to and shows (upper case letters and digits, NUL-terminated; [aprs.md](aprs.md) 14), then `reserved13[2]` (0). An older record has no page 2 and reads "": the default, `CQ` |
++| Bluetooth | Page 2, offset 482, `bt_off` (upstream's `reserved11[0]` at 406 is PACKET/P's `aprs_modem`, 407 its `aprs_flags3`): Settings > Connections > Bluetooth off (`board_bt_enable`, [radio-features.md](radio-features.md) 3.8). 0 = on, as an older record reads. Offset 483, `bt_term` (DM32-packet, KISS over Bluetooth): with the module on, 1 = Terminal, 0 = KISS, as an older record reads. Offset 407 is `reserved11` (0) |
++| APRS Chat group | Page 2, offset 472: `aprs_chat_group[10]`, the group APRS Chat sends to and shows (upper case letters and digits, NUL-terminated; [aprs.md](aprs.md) 14), then `bt_off` (Settings > Connections > Bluetooth off) and `bt_term` (DM32-packet: Bluetooth on Terminal, 1, not KISS, 0). An older record has no page 2 and reads "": the default, `CQ`; and 0, 0: Bluetooth on, KISS |
+ | APRS message recipients | Page 2, offset 484: `aprs_msg_recent[8][7]`, the stations APRS messages went to last, newest first (the APRS message screen offers them), each the callsign as 6 characters NUL padded then the SSID; an empty callsign ends the list. An older record reads none |
+ | Clock | Page 2, offsets 540-543 (DM32-packet): `clock_tz_min` (s16, the time zone in minutes east of UTC in standard time, -720..840 in 15-minute steps), `clock_dst` (the daylight saving rule: 0 off, 1 EU, 2 US), `clock_flags` (bit 0 `SETTINGS_CLOCK_NO_GPS`: GPS doesn't set the clock). An older record reads UTC, no daylight saving, GPS sync on. The time itself is in the RTC, never here |
+ | WhatsPac | Page 2, offsets 544-707 (DM32-packet): `wps_target[24]` (the node or WPS station with its path), `wps_app[8]` (the node's command: "" means `WPS`, "-" none), `wps_name[16]` ("" our callsign), `wps_keepalive_min`, `wps_flags` (bits 0-1 the sound: 0 direct messages and posts, 1 direct messages only, 2 off), `reserved14[2]`, then `wps_base[100]`: the client's baseline, packed little endian (lm, lhts, lcts as s64; the channel count; up to 6 channels of cid s32 and lp s64; the emoji and edit stamps go as the message's and post's), then `wps_via[12]` (a command at the first node that connects onward to WPS's node, "C SIPBPQ"; "" none). An older record reads none set |
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index b1b485e..8eb51bd 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -1062,7 +1062,7 @@ static void test_settings_layout(void)
+ 		// Page 2: APRS Chat's group, appended: an older record reads "", the default
+ 		{ offsetof(settings_t, aprs_chat_group), 472 },
+ 		{ offsetof(settings_t, bt_off), 482 },		// upstream has it at 406, which PACKET/P's aprs_modem holds
+-		{ offsetof(settings_t, reserved13), 483 },
++		{ offsetof(settings_t, bt_term), 483 },
+ 		// The stations APRS messages went to (DM32-packet), appended: an older record has none
+ 		{ offsetof(settings_t, aprs_msg_recent), 484 },
+ 		// The clock (DM32-packet), appended: an older record reads UTC, no daylight saving, GPS sync on

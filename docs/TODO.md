@@ -151,8 +151,8 @@ antenna two radios read -103 to -107 dBm of broadband noise on 438.800 and the L
 only, as CSMA judges it); an APRS-style job's wait for a clear channel too. Testing note: a full-deviation C4FSK carrier reads as
 noise to the FM squelch (even on a plain FM channel), so the FM-path modes were checked with the hat's DEV4 at 500 Hz.
 Home: "Connecting to / Connected to / Disconnecting from X" while the link is up, else "Heard X 16s ago".
-24. *(USB serial done, patch 0158, branch host-connections off dm36)* **The host connections out of Packet** (user,
+24. *(done, patch 0159)* **The host connections out of Packet** (user,
     2026-12-18, long term). What the radio offers a phone or computer shouldn't sit in the Packet settings. USB serial
     (KISS, Terminal, Off) is now Settings > Connections > USB serial, the first row, out of Settings > Packet; its
-    storage didn't move (aprs_cfg_t's kiss / pkt_term). Bluetooth (dm36-bt: Off, KISS, Terminal) is already a
-    Connections row and sits beside it once dm36-bt is rebased onto this.
+    storage didn't move (aprs_cfg_t's kiss / pkt_term). Bluetooth (Off, KISS, Terminal; DM-36,
+    docs/BLUETOOTH.md) sits beside it.

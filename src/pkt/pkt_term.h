@@ -7,6 +7,7 @@
 // Commands (upper or lower case, the first letters as shown in capitals are enough where a TNC2 takes them):
 //   Connect CALL [Via DIGI [DIGI]]   Disconnect      Converse (K)      MONitor ON|OFF
 //   MYcall [CALL[-n]|n|OFF] (this session)      DISPlay      KISS ON      QUIT      Help (?)
+//   ECHO [ON|OFF]: what is typed sent back (on; off for an app that shows its own lines)
 //   FRAMES (WPS)   ACHAT (APRSCHAT): a chat client, each its own (Frames: the WhatsPac protocol, to a WPS)
 //   Read only (the PACKET channel's mode and the Packet settings, set on the radio): MODE  PACLEN  MAXframe  FRACK
 //   RETRY  TXDELAY; with a value they answer "?Set in Settings > Packet"
@@ -54,6 +55,7 @@ typedef struct {
 	bool converse;		// typing goes to the link
 	bool was_connected;
 	bool handed;		// the last command gave the port to the chat client: no prompt after it
+	bool no_echo;		// ECHO OFF: typing isn't sent back (the caller may set it; init leaves echo on)
 	uint32_t idle_ms;	// the caller's: when the user last typed (for an idle close)
 	char line[PKT_TERM_LINE];
 	uint8_t len;
