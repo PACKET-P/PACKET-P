@@ -81,6 +81,8 @@ esac
 # it is built on (About's Base, the debug link's base=)
 packetp_version
 BASE="RadioFoundry $(echo "$RF_PIN" | cut -c1-8)"
+FIXES=$(ls patches/upstream/*.patch 2>/dev/null | wc -l | tr -d " ")	# fixes taken from later than the pin
+[ "$FIXES" = 0 ] || BASE="$BASE +$FIXES fixes"
 # Where the build came from (RadioFoundry's tools/build_source.py kinds): our CI on a push or a tag is official, on a
 # pull request pr, another repository's CI a fork; anything else local
 REPO=PACKET-P/PACKET-P

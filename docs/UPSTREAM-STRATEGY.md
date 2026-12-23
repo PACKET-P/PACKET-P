@@ -2,7 +2,8 @@
 <!-- Copyright (c) 2026 The PACKET/P Authors -->
 # Taking RadioFoundry changes into DM32-packet
 
-Status: planned, not implemented (2026-12-07). Nothing below exists in the repo yet.
+Status: in use since 2026-12-23. The submodule, `patches/upstream/` and the triage log ([UPSTREAM.md](UPSTREAM.md)) exist; the
+triage script and the GitHub Action don't.
 
 Goal: take upstream **fixes**, not upstream features. Features come in only when we deliberately move the pin.
 
