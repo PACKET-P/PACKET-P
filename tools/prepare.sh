@@ -18,7 +18,7 @@ find build/rf/third_party -mindepth 1 -maxdepth 1 -type d -empty ! -name FreeRTO
 freertos_into "$RF" build/rf/third_party/FreeRTOS-Kernel
 # The STM32 radios (BOARD=mduv380, the RT3S) also build ST's HAL and CMSIS and TinyUSB
 case ${BOARD:-dm32} in
-dm32) ;;
+dm32 | dm36) ;;
 *)
 	for m in stm32f4xx-hal-driver cmsis-device-f4 cmsis-core tinyusb; do
 		submodule_into "$RF" third_party/$m build/rf/third_party/$m
