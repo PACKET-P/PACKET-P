@@ -3,7 +3,7 @@
 # Copyright (c) 2026 The PACKET/P Authors
 """The packet modes each radio's PACKET/P build carries, for the release manifest (tools/package-release.py) and the web
 site's per-radio mode table (packetp-site tools/snapshot.py).
-    tools/packet_modes.py [--board dm32|mduv380] [--json]
+    tools/packet_modes.py [--board dm32|dm36|mduv380] [--json]
 A mode is carried when the board's build has every switch it needs (tools/build-image.sh --print-config for that
 board: CONFIG_PKT_FAST=n leaves out the 9600-baud modes, src/pkt/pkt_mode.c). How the radio sends it and how far it has
 been tested are the radio's own facts, from the bench (README.md "Modes", docs/RT3S-PORT-PLAN.md).
@@ -39,6 +39,17 @@ RADIOS = {
 		"status": {"1200A": "tested upstream"},
 		"note": {"9600G": "25 kHz channel", "19200CI": "25 kHz channel; deviation limited to +-3.3 kHz",
 			 "9600GI": "25 kHz channel", "9600CI": "25 kHz channel", "3600QI": "flat or microphone audio"},
+		"absent": "",
+	},
+	# The DM-36 (patch 0155): its audio path keys a silent carrier, so the FM audio modes are drawn in the software
+	# modulator too
+	"dm36": {
+		"tx": {"9600G": "software modulator", "19200CI": "software modulator", "9600GI": "software modulator",
+		       "9600CI": "software modulator", "4800GI": "software modulator", "3600QI": "software modulator",
+		       "1200A": "software modulator", "1200AI": "software modulator"},
+		"status": {},
+		"note": {"9600G": "25 kHz channel", "19200CI": "25 kHz channel", "9600GI": "25 kHz channel",
+			 "9600CI": "25 kHz channel", "3600QI": "transmit loses about 1 frame in 10"},
 		"absent": "",
 	},
 	"mduv380": {

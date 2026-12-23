@@ -3,7 +3,7 @@
 # Copyright (c) 2026 The PACKET/P Authors
 """Package a built image as a PACKET/P release (docs/RELEASE-AND-TEST-PLAN.md "What a release carries").
 
-  tools/package-release.py --version v0.1.0b1 [--board dm32|mduv380] [--out dist] [--toolchain "csky-elf-gcc ..."]
+  tools/package-release.py --version v0.1.0b1 [--board dm32|dm36|mduv380] [--out dist] [--toolchain "csky-elf-gcc ..."]
 
 Run after tools/prepare.sh and tools/build-image.sh [BOARD=<board>] RELEASE=<version>, once per radio.
 RadioFoundry's tools/release.py in build/rf writes the manifest the web flasher reads (format rfoundry-release/1),

@@ -64,11 +64,14 @@ CONFIG_APRS_REGION_EU=y CONFIG_SCREEN_STREAM=y CONFIG_APRS_POWER_DEFAULT=4 CONFI
 # (CONFIG_PKT_WPS_SCRATCH): 6 KB more, and room for a bigger channel list
 case $BOARD in
 dm32) CC=csky-elf-gcc ;;
+# The DM-36 shares the DM-32's board code, CONFIG and memory plan (patch 0155), and has a Bluetooth module: KISS over
+# Bluetooth (CONFIG_PKT_BT, patch 0156, docs/BLUETOOTH.md)
+dm36) CC=csky-elf-gcc CONFIG="$CONFIG CONFIG_PKT_BT=y" ;;
 mduv380)
 	CC=arm-none-eabi-gcc
 	CONFIG="$CONFIG CONFIG_PKT_FAST=n CONFIG_SNMP=n CONFIG_NET_HTTP=n CONFIG_NET_WEBCTL=n CONFIG_NET_RIGCTL=n \
 CONFIG_MDNS=n CONFIG_TFTP=n CONFIG_NET_USRP=n CONFIG_DMR_CONTROL_STATION=n CONFIG_NET_APRSIS=n CONFIG_PKT_WPS_SCRATCH=y" ;;
-*) echo "build-image: BOARD=$BOARD: dm32 or mduv380" >&2; exit 2 ;;
+*) echo "build-image: BOARD=$BOARD: dm32, dm36 or mduv380" >&2; exit 2 ;;
 esac
 case ${1:-} in
 --print-config) echo "$CONFIG"; exit 0 ;;	# tools/package-release.py runs RadioFoundry's tools/release.py with it

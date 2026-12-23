@@ -11,7 +11,7 @@
 #   rf-tests      RadioFoundry's host tests that cover what the patches change, on build/rf, and the packet
 #                 screens' simulator checks (run-packet-ui)
 #   image         tools/build-image.sh, zero warnings, and the image's checks
-# BOARD (the environment: dm32, the default, or mduv380, the RT3S) picks the radio for prepare and image.
+# BOARD (the environment: dm32, the default, dm36, or mduv380, the RT3S) picks the radio for prepare and image.
 set -eu
 cd "$(dirname "$0")/.."
 JOBS=${JOBS:-$(nproc 2>/dev/null || echo 4)}
