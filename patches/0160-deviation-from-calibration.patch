@@ -1,0 +1,199 @@
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+index 526a470..69bd442 100644
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -484,12 +484,24 @@ static uint8_t afsk_rx_regs(uint32_t *out, uint8_t max)
+ #endif
+ // DM32-packet: Hz of peak deviation per level step for tones and PCM drawn in the soft modulator's bias instead
+ // (hrc_afsk_board_t.bias_hz_per_level); 0, the default, keeps them on the prompt FIFO
++// The bias moves the VCO, whose sensitivity goes with the frequency and from radio to radio; the factory's modulation
++// byte (K / MHz) is what evens it out, so a step is BIAS_STEP_K / that byte. 22600 is from one DM-36 with an RTL-SDR
++// (2026-12-24, 9600CI: 3016 Hz at 438.8 with byte 68.6, 999 Hz at 145.2 with 209.9), against the levels a DM-32 sent
++// at 28.7 Hz a step. Without calibration, the K that gives 28.7 at 438.8
++#define BIAS_STEP_K	22600u		// 0.1 Hz x the modulation byte
++#define BIAS_CAL_K	34550u
++static uint16_t bias_step_hz_x10(void)
++{
++	uint32_t k = bf_cal_mod_k(tx_hz);
++	return (uint16_t)(tx_hz / 10000u * BIAS_STEP_K / ((k != 0 ? k : BIAS_CAL_K) * 100u));
++}
++
+ #ifndef BOARD_AFSK_BIAS_HZ_PER_LEVEL
+ #define BOARD_AFSK_BIAS_HZ_PER_LEVEL 0
+ #endif
+ static const hrc_afsk_board_t afsk_board = {
+ 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = BOARD_AFSK_AMP_PER_LEVEL,
+-	.c4_shift = 16, .c4_hz_x10 = 287,	// as the air interface's (air_softtx.c)
++	.c4_shift = 16, .c4_hz_x10 = bias_step_hz_x10,
+ 	.bias_hz_per_level = BOARD_AFSK_BIAS_HZ_PER_LEVEL,
+ #if CONFIG_PKT_DIAG
+ 	.rx_regs = afsk_rx_regs,
+diff --git a/boards/dm36/pins.h b/boards/dm36/pins.h
+index b61967d..bec6bcc 100644
+--- a/boards/dm36/pins.h
++++ b/boards/dm36/pins.h
+@@ -30,10 +30,8 @@
+ // DM32-packet: AFSK and PCM packet modes drawn in the soft modulator's bias, as 9600CI is (2026-12-18, 438.800 against a
+ // DM-32): through the codec and the microphone path, and through the modem's own FM transmitter (hrc_afsk_modem_tx),
+ // they went out as a silent carrier with the programming cable in; the modem's 1750 Hz burst and the bias were heard.
+-// 96 a step at the DM-32's bias calibration (c4_hz_x10): this DM-36's bias moves the carrier less. 1200A, 20 frames
+-// against the DM-32 at 64 a step: level 40 12/20, 50 17/20, 65 20/20, 85 20/20 with no FCS errors; 96 puts level 50
+-// between the last two
+-#define BOARD_AFSK_BIAS_HZ_PER_LEVEL 96u
++// 50 a step: level 50 (nominal) is 2.5 kHz peak, a 12.5 kHz channel's most
++#define BOARD_AFSK_BIAS_HZ_PER_LEVEL 50u
+ #define BOARD_FM_AF_GATED        1
+ 
+ // DMR key-up: the PA comes up from its own drive without a boost, from one drive write (hardware-dm36.md 8.3).
+diff --git a/drivers/cal/baofeng/baofeng_cal.c b/drivers/cal/baofeng/baofeng_cal.c
+index 35ede71..9d82070 100644
+--- a/drivers/cal/baofeng/baofeng_cal.c
++++ b/drivers/cal/baofeng/baofeng_cal.c
+@@ -195,13 +195,18 @@ uint8_t bf_cal_drive_text(uint32_t hz, char *buf, uint8_t len)
+ 	return n;
+ }
+ 
++uint32_t bf_cal_mod_k(uint32_t hz)
++{
++	return valid ? rd32(image + (hz > 299999990u ? OFF_K_UHF : OFF_K_VHF)) : 0;
++}
++
+ uint16_t bf_cal_modcal(uint32_t hz)
+ {
+ 	uint32_t f = hz / 1000000u;
+ 	if (!valid || f == 0) {
+ 		return MODCAL_NONE;
+ 	}
+-	uint32_t k = rd32(image + (hz > 299999990u ? OFF_K_UHF : OFF_K_VHF));
++	uint32_t k = bf_cal_mod_k(hz);
+ 	if (k == 0) {
+ 		return MODCAL_NONE;
+ 	}
+diff --git a/drivers/cal/baofeng/baofeng_cal.h b/drivers/cal/baofeng/baofeng_cal.h
+index 7ab7e3f..a28776c 100644
+--- a/drivers/cal/baofeng/baofeng_cal.h
++++ b/drivers/cal/baofeng/baofeng_cal.h
+@@ -21,6 +21,8 @@ const char *bf_cal_source(void);	// "factory", "copy" or "none"
+ uint8_t bf_cal_tx_center(void);		// 128 without calibration
+ // Modulation balance (RF_MOD_BIAS_CTRL low half) for a TX frequency in Hz; 0x4D4D without calibration
+ uint16_t bf_cal_modcal(uint32_t hz);
++// DM32-packet: the band's K behind it (that byte x MHz, unrounded); 0 without calibration
++uint32_t bf_cal_mod_k(uint32_t hz);
+ // PA drive points for a TX frequency in Hz; false without calibration
+ bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p);
+ // The same with the rows held at the last point past it, not extrapolated (hardware-dm32.md 11.4)
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index 3798447..65b9c2d 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -5,7 +5,7 @@
+ // (an MMDVM_HS hat, a NinoTNC) sees a nearly closed 4-level eye. So while the physical layer keys and times the
+ // transmission with its own modulation zeroed (hrc7000_air.c), this draws the profile's Gaussian pulse in the
+ // two-point modulator's bias: one byte of SIG_CENTER moves the carrier, DC coupled and flat to 4.8 kHz (on the DM-32
+-// b23:16, 28.7 Hz a step; measured with an RTL-SDR, DM32-packet 2026-12-07).
++// b23:16, about 29 Hz a step at 438.8 MHz; the board gives the step at the frequency).
+ //
+ // TIMER_AFSK at 125 kHz (no AFSK transmission runs meanwhile; hrc_afsk.c registers its own handler at each start):
+ // each tick writes the bias: the sum of the five symbols around the moment, each through the pulse (BT 0.6, 32 phases
+@@ -295,6 +295,14 @@ static HRC_RAMFUNC void tick(void)
+ 	}
+ }
+ 
++// Bias steps free on both sides of the centre byte c. A signal that needs more is made smaller, not clipped: clipping
++// moves the outer levels in and leaves the inner ones, and distorts tones. On the DM-36 a step at 145 MHz is a third of
++// its size at 438, which leaves about 1.2 kHz of peak deviation
++static uint32_t bias_room(uint32_t c)
++{
++	return c < 128u ? c : 255u - c;
++}
++
+ static bool begin(void *ctx, const air_profile_t *p)
+ {
+ 	(void)ctx;
+@@ -415,7 +423,8 @@ bool hrc_air_soft_fm_pcm_start(size_t (*gen)(int16_t *out, size_t max, int16_t a
+ 	}
+ 	memset(&pcm, 0, sizeof pcm);
+ 	pcm.gen = gen;
+-	pcm.amp = amp;
++	int32_t most = (int32_t)(bias_room((REG32(SIG_CENTER) >> shift) & 0xFFu) * hz_x10 / 10u);
++	pcm.amp = amp > most ? (int16_t)most : amp;
+ 	pcm.steps_q16 = (int32_t)((10u << 16) / hz_x10);	// a Hz is a tenth of hz_x10's steps
+ 	for (unsigned k = 0; k < PCM_RING; k++) {
+ 		pcm_fill1();	// the ring full before the first tick
+@@ -459,6 +468,8 @@ bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rat
+ 	s.base = REG32(SIG_CENTER);
+ 	s.c = (int32_t)((s.base >> s.shift) & 0xFFu);
+ 	s.spu_q8 = (int32_t)(((uint32_t)dev_outer_hz * 2560u) / (3u * s.hz_x10));
++	int32_t most = (int32_t)(bias_room((uint32_t)s.c) * 256u / 3u);
++	s.spu_q8 = s.spu_q8 > most ? most : s.spu_q8;
+ 	// The chip's own modulation (and with it the microphone) off while the bias carries the signal (in FM 0 is none;
+ 	// the physical layer's set-up reads 0 as full scale, hence its 0x0101)
+ 	s.mod_bias = REG32(MOD_BIAS);
+diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
+index 83ce017..68581fa 100644
+--- a/platform/hrc7000/hrc_afsk.c
++++ b/platform/hrc7000/hrc_afsk.c
+@@ -156,11 +156,11 @@ static size_t tones_gen(int16_t *out, size_t max, int16_t a)
+ static bool bias_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_t level)
+ {
+ 	hal_air_soft_stats_t st;
+-	if (c4 || hooks->c4_hz_x10 == 0 || !hrc_air_soft(0xFFu, &st) || st.on != HAL_AIR_SOFT_FM || !route(true)) {
++	if (c4 || hooks->c4_hz_x10 == NULL || !hrc_air_soft(0xFFu, &st) || st.on != HAL_AIR_SOFT_FM || !route(true)) {
+ 		return false;
+ 	}
+ 	int32_t a = (int32_t)level * hooks->bias_hz_per_level;
+-	if (!hrc_air_soft_fm_pcm_start(g, (int16_t)(a > 8000 ? 8000 : a), hooks->c4_shift, hooks->c4_hz_x10)) {
++	if (!hrc_air_soft_fm_pcm_start(g, (int16_t)(a > 8000 ? 8000 : a), hooks->c4_shift, hooks->c4_hz_x10())) {
+ 		route(false);
+ 		return false;
+ 	}
+@@ -249,14 +249,14 @@ static bool pcm_start(size_t (*g)(int16_t *out, size_t max, int16_t amp), uint8_
+ // held off as for tones (route), the drawing on the bias itself (air_softtx.c), not through the prompt FIFO
+ static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100)
+ {
+-	if (modem == NULL || busy || c4 || hooks->c4_hz_x10 == 0) {
++	if (modem == NULL || busy || c4 || hooks->c4_hz_x10 == NULL) {
+ 		return false;
+ 	}
+ 	hal_air_soft_stats_t st;
+ 	if (!hrc_air_soft(0xFFu, &st) || st.on != HAL_AIR_SOFT_FM || !route(true)) {
+ 		return false;
+ 	}
+-	if (!hrc_air_soft_fm_start(syms, nsyms, sym_rate, dev_outer_hz, bt_x100, hooks->c4_shift, hooks->c4_hz_x10)) {
++	if (!hrc_air_soft_fm_start(syms, nsyms, sym_rate, dev_outer_hz, bt_x100, hooks->c4_shift, hooks->c4_hz_x10())) {
+ 		route(false);
+ 		return false;
+ 	}
+diff --git a/platform/hrc7000/hrc_afsk.h b/platform/hrc7000/hrc_afsk.h
+index 49e981d..01bf2aa 100644
+--- a/platform/hrc7000/hrc_afsk.h
++++ b/platform/hrc7000/hrc_afsk.h
+@@ -25,7 +25,7 @@ typedef struct {
+ 	// DM32-packet: the software modulator's bias byte in SIG_CENTER (its shift) and its step in 0.1 Hz, for c4_start;
+ 	// 0 = none
+ 	uint8_t c4_shift;
+-	uint16_t c4_hz_x10;
++	uint16_t (*c4_hz_x10)(void);	// at the transmit frequency; NULL: no software modulator
+ 	// DM32-packet: the tones and PCM jobs drawn in that bias as well (hrc_air_soft_fm_pcm_start), not through the prompt
+ 	// FIFO and the board's audio path, at this many Hz of peak deviation per level step (level 50 nominal); 0 = the FIFO.
+ 	// For a board whose path from the codec to the modulator is lost (the DM-36 with its programming cable in)
+diff --git a/tests/host/baofengCalTest.c b/tests/host/baofengCalTest.c
+index 723340d..a9d7c92 100644
+--- a/tests/host/baofengCalTest.c
++++ b/tests/host/baofengCalTest.c
+@@ -107,6 +107,7 @@ static void test_values(void)
+ 	CHECK(bf_cal_tx_center() == 0x85);
+ 	CHECK(bf_cal_modcal(435000000u) == 0x4D4D);		// 33479 / 435 = 76.96 -> 77
+ 	CHECK(bf_cal_modcal(145000000u) == 0x6B6B);		// 15480 / 145 = 106.8 -> 107
++	CHECK(bf_cal_mod_k(435000000u) == 33479u && bf_cal_mod_k(145000000u) == 15480u);
+ 	CHECK(bf_cal_power(435000000u, &p) && p.low == 192 && p.mid == 832 && p.high == 1632 && p.very_low == 172);
+ 	CHECK(bf_cal_power(426250000u, &p) && p.low == 184);	// halfway between points 1 and 2
+ 	CHECK(bf_cal_power(470000000u, &p) && p.low == 224);	// the last point
+@@ -206,6 +207,7 @@ int main(void)
+ 	CHECK(!bf_cal_load(&flash, COPY_ADDR));
+ 	CHECK(strcmp(bf_cal_source(), "none") == 0);
+ 	CHECK(bf_cal_tx_center() == 128 && bf_cal_modcal(145000000u) == 0x4D4D);
++	CHECK(bf_cal_mod_k(145000000u) == 0 && bf_cal_mod_k(435000000u) == 0);
+ 	CHECK(bf_cal_power_level(145000000u, 8) == 1408);
+ 	bf_cal_power_points_t p;
+ 	CHECK(!bf_cal_power(145000000u, &p));
