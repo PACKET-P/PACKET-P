@@ -69,7 +69,7 @@ const pkt_mode_info_t *pkt_mode_info(uint8_t mode);
 // IL2P), "1200A" (AFSK AX.25); "-" for any other
 const char *pkt_mode_short(uint8_t mode);
 // A carried mode from its short name or the serial terminal's older word (C4FSK, GFSK, QPSK, AFSK, IL2P, G3RUH),
-// upper case; PKT_MODE_NONE for neither, or for a mode this build doesn't carry (CONFIG_PKT_FAST)
+// upper case; PKT_MODE_NONE for neither, or for a mode this build doesn't carry (CONFIG_PKT_FAST, CONFIG_PKT_NON_AFSK)
 uint8_t pkt_mode_by_name(const char *s);
 static inline bool pkt_mode_ok(uint8_t mode)
 {

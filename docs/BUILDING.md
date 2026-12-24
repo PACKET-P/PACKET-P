@@ -104,7 +104,8 @@ for tags).
 `./build.sh BOARD=mduv380` builds for the Retevis RT3S / TYT MD-UV380 instead (work in progress, branch `rt3s`:
 [RT3S-PORT-PLAN.md](RT3S-PORT-PLAN.md)). Download it with `./get-image.sh mduv380`. It goes to
 `build/rfoundry_mduv380_packet.*`. `BOARD=dm36` does the same for the Baofeng DM-36 (`./get-image.sh dm36`,
-`BOARD=dm36 ./flash.sh PORT`). The emulator tests (`./test-image.sh`) are for the DM-32 only, and `./flash.sh` for the
+`BOARD=dm36 ./flash.sh PORT`), and `BOARD=dm1701` for the Baofeng DM-1701 (AFSK 1200 only, never run on a
+radio: [DM1701-PORT-PLAN.md](DM1701-PORT-PLAN.md)). The emulator tests (`./test-image.sh`) are for the DM-32 only, and `./flash.sh` for the
 DM-32 and the DM-36.
 
 ## 3. Test the image

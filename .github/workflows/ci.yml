@@ -65,14 +65,14 @@ jobs:
           path: build/rf/tests/host/*.log
           if-no-files-found: ignore
 
-  # Every radio's image: the DM-32UV, the DM-36 and the RT3S (docs/RT3S-PORT-PLAN.md)
+  # Every radio's image: the DM-32UV, the DM-36, the RT3S (docs/RT3S-PORT-PLAN.md) and the DM-1701 (docs/DM1701-PORT-PLAN.md)
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        board: [dm32, dm36, mduv380]
+        board: [dm32, dm36, mduv380, dm1701]
     env:
       BOARD: ${{ matrix.board }}
     steps:
