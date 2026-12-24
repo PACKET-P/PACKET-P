@@ -42,9 +42,6 @@ apply to it.
    this board (`board.toml` `[flash.stub] tested = false`), so updates from PACKET/P by the stub are unproven too.
 3. **Release.** Not in `.github/workflows/release.yml` yet, on purpose. The web site needs the board, its screen and an
    "untested" label.
-4. **Task stacks, the RT3S's too.** RadioFoundry's static check (`make stack-check`, not in our CI) gives the same three
-   tasks over on both radios. Its worst case for `ui` is 2712 bytes in a 2464-byte stack, so past the end, not only into
-   the margin. `start` and `dmr` fit but are 40 and 168 bytes into the check's reserve (208 bytes port overhead, 128
-   margin). It is a static worst case: no overflow has been seen on the RT3S. CCM, where the stacks live, is full, so
-   the room has to be found.
+4. **Task stacks, the RT3S's too: fixed by patch 0171** (branch `stack-fix`), to be merged first. Without it
+   RadioFoundry's static check (`make stack-check`, in CI from then on) finds the `ui` task's worst case past its stack.
 5. The RT84 is the same board to RadioFoundry, with several details marked unverified (its screen may show 128 rows).
