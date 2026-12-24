@@ -40,8 +40,9 @@ apply to it.
    deviation looked at; 1200A then 1200AI both ways; KISS over USB; settings kept over a restart.
 2. **First install.** From stock through the DFU bootloader. RadioFoundry marks its running-radio flash stub untested on
    this board (`board.toml` `[flash.stub] tested = false`), so updates from PACKET/P by the stub are unproven too.
-3. **Release.** Not in `.github/workflows/release.yml` yet, on purpose. The web site needs the board, its screen and an
-   "untested" label.
+3. **Release.** Built and packaged with each release as a radio in development, as the DM-36 (user, 2026-12-24), and
+   offered on the web site with that label and "for testers only". When someone has run it: drop "never been run" from
+   `.github/workflows/release.yml`'s notes, here, `tools/packet_modes.py` and the site.
 4. **Task stacks, the RT3S's too: fixed by patch 0171** (branch `stack-fix`), to be merged first. Without it
    RadioFoundry's static check (`make stack-check`, in CI from then on) finds the `ui` task's worst case past its stack.
 5. The RT84 is the same board to RadioFoundry, with several details marked unverified (its screen may show 128 rows).

@@ -4,7 +4,7 @@
 # A release is a tag (docs/RELEASE-AND-TEST-PLAN.md "Releases"): pushing v0.1.0 (or a beta, v0.1.0b1) runs the tests,
 # builds every radio's image from the tag with its release name, packages each (tools/package-release.py --board) and
 # makes a draft release with packetp-<board>-<tag>.bin/.json, the .elf and .map for the DM-32UV (dm32), the DM-36
-# (dm36) and the RT3S (mduv380), LICENSE and SHA256SUMS. Check it (the bench, the notes: settings kept or reset), then publish it; a beta
+# (dm36), the RT3S (mduv380) and the DM-1701 (dm1701, in development), LICENSE and SHA256SUMS. Check it (the bench, the notes: settings kept or reset), then publish it; a beta
 # goes out as a pre-release.
 #
 # Publishing tells the web site (PACKET-P/packet-p.github.io) to rebuild with the new release, when the repository has
@@ -64,6 +64,7 @@ jobs:
           tools/build-image.sh BOARD=dm32 "RELEASE=$GITHUB_REF_NAME" 2>&1 | tee build/image-dm32.log
           tools/build-image.sh BOARD=dm36 "RELEASE=$GITHUB_REF_NAME" 2>&1 | tee build/image-dm36.log
           tools/build-image.sh BOARD=mduv380 "RELEASE=$GITHUB_REF_NAME" 2>&1 | tee build/image-mduv380.log
+          tools/build-image.sh BOARD=dm1701 "RELEASE=$GITHUB_REF_NAME" 2>&1 | tee build/image-dm1701.log
 
       - name: Package
         run: |
@@ -73,6 +74,7 @@ jobs:
           GCC=$(ls "$HOME"/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/arm-none-eabi-gcc | head -n 1)
           TC=$("$GCC" --version | head -n 1)
           python3 tools/package-release.py --board mduv380 --version "$GITHUB_REF_NAME" --toolchain "$TC" --out dist
+          python3 tools/package-release.py --board dm1701 --version "$GITHUB_REF_NAME" --toolchain "$TC" --out dist
 
       - name: Draft release
         env:
@@ -87,6 +89,9 @@ jobs:
           Install it from https://packet-p.github.io/ (the browser flasher), or flash packetp-dm32-$TAG.bin (DM-32UV),
           packetp-dm36-$TAG.bin (DM-36) or packetp-mduv380-$TAG.bin (RT3S, MD-UV380, MD-UV390). The RT3S carries five of
           the eight packet modes: no 9600-baud modes (its receive audio stops at about 3.4 kHz).
+
+          In development, for testers only: packetp-dm1701-$TAG.bin (Baofeng DM-1701, Retevis RT84), with 1200A and 1200AI
+          only. It has never been run on a DM-1701 (docs/DM1701-PORT-PLAN.md).
 
           - Settings: (kept or reset? say which)
           - Changes:
