@@ -1,0 +1,180 @@
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+index 004a951..6d2395e 100644
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -790,9 +790,6 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+ #if CONFIG_PKT && CONFIG_AIR && CONFIG_APRS_AFSK
+ 	bool reach = BOARD_SOFTTX_REACH && mode == RADIO_MODE_FM && c4_dev != 0 && hrc_air_soft_need(c4_dev, 16, bias_step_hz_x10());
+ 	c4_dev = 0;
+-	if (reach) {
+-		lo_hz -= hrc_air_soft_reach_shift(16, bias_step_hz_x10());
+-	}
+ #endif
+ 	fd6818_set_freq(&fd, synth_hz(lo_hz));
+ 	hrc_dac_b_power(true);
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index c621bff..ac9f6e4 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -188,16 +188,30 @@ static HRC_RAMFUNC void prof_stop(void)
+ #endif
+ 
+ // The second modulator (hrc_air_soft_reach_begin). The modem's FM transmitter passes a constant, and RF_MOD_BIAS b7:0
+-// scales it: the carrier sits at the byte times a step, moves with the byte at once and in phase with the bias (equal and
+-// opposite, the two cancel to 5 % up to 4.8 kHz; measured on a DM-36 at 145.2 MHz with an RTL-SDR, 2026-12-24), and goes
+-// with the VCO as the bias does. REACH_PCM makes its step the bias's. b15:8 does nothing here, and 0 in b7:0 is full
+-// scale, not none. The two together clip about 258 steps up and reach down to the bias's own limit, so the byte rests at
+-// the middle of that (reach_mid), and the synthesizer goes as far down
++// scales it: the carrier moves with the byte at once and in phase with the bias (equal and opposite, the two cancel to
++// 5 % up to 4.8 kHz; measured on a DM-36 at 145.2 MHz with an RTL-SDR, 2026-12-24), and goes with the VCO as the bias
++// does. RF_MODE b7 turns its sign and leaves the bias's (DM-32UV, 2026-12-24), so it reaches both ways from the channel.
++// REACH_PCM makes its step the bias's. b15:8 does nothing here, and 0 in b7:0 is full scale, not none. The two together
++// clip a little past 250 steps each way
+ #define REACH_PCM	3600
+ #define REACH_TOP	250u
++#define RF_MODE		(HRC7000_REG_BASE + C7_RF_MODE)
++#define RF_MODE_INVERT	0x80u
+ static hrc7000_t *reach;	// on: its modem
+-static uint32_t reach_bw, reach_coef;
+-static int32_t reach_mid, reach_share;	// share, of 256: the byte's part of a deviation, the bias has the rest
++static uint32_t reach_bw, reach_coef, reach_mode;	// as they were
++static bool reach_neg;
++static int32_t reach_share;	// of 256: the byte's part of a deviation, the bias has the rest
++
++// a steps (not 0) by the second modulator
++static HRC_RAMFUNC void reach_set(int32_t a)
++{
++	uint32_t m = (uint32_t)(a < 0 ? -a : a);
++	REG32(MOD_BIAS) = (s.mod_bias & 0xFFFF0000u) | (m > 255u ? 255u : m);
++	if ((a < 0) != reach_neg) {
++		reach_neg = a < 0;
++		REG32(RF_MODE) = reach_neg ? reach_mode ^ RF_MODE_INVERT : reach_mode;
++	}
++}
+ 
+ static HRC_RAMFUNC void tick(void)
+ {
+@@ -292,10 +306,9 @@ static HRC_RAMFUNC void tick(void)
+ 	int32_t steps = (acc * s.spu_q8 + (1 << 21)) >> 22;	// Q14 x Q8; at most 3 x 16384 x 30 x 256: fits
+ 	if (reach != NULL) {
+ 		int32_t a = (steps * reach_share) >> 8;
++		a = a == 0 ? 1 : a;
+ 		steps -= a;
+-		a += reach_mid;
+-		a = a < 1 ? 1 : a > 255 ? 255 : a;
+-		REG32(MOD_BIAS) = (s.mod_bias & 0xFFFF0000u) | (uint32_t)a;
++		reach_set(a);
+ 	}
+ 	int32_t b = s.c + steps;
+ 	b = b < 0 ? 0 : b > 255 ? 255 : b;
+@@ -322,29 +335,16 @@ static uint32_t bias_room(uint32_t c)
+ 	return c < 128u ? c : 255u - c;
+ }
+ 
+-// Where the amplitude byte rests, given the bias's room; the two together reach that and the room, each way
+-static uint32_t reach_rest(uint32_t room)
+-{
+-	return (REACH_TOP - room) / 2u;
+-}
+-
+ bool hrc_air_soft_need(uint16_t dev_outer_hz, uint8_t shift, uint16_t hz_x10)
+ {
+ 	return s.mode == HAL_AIR_SOFT_FM && !s.running && hz_x10 != 0 &&
+ 	       (uint32_t)dev_outer_hz * 10u / hz_x10 > bias_room((REG32(SIG_CENTER) >> shift) & 0xFFu);
+ }
+ 
+-uint32_t hrc_air_soft_reach_shift(uint8_t shift, uint16_t hz_x10)
+-{
+-	// A step of the byte is 1.035 times hz_x10 (11.8 Hz against 11.4 on a DM-36 at 145.2 MHz)
+-	return (uint32_t)hz_x10 * reach_rest(bias_room((REG32(SIG_CENTER) >> shift) & 0xFFu)) * 207u / 2000u;
+-}
+-
+ void hrc_air_soft_reach_begin(hrc7000_t *m, uint8_t shift)
+ {
+ 	uint32_t room = bias_room((REG32(SIG_CENTER) >> shift) & 0xFFu);
+-	reach_mid = (int32_t)reach_rest(room);
+-	reach_share = (int32_t)((uint32_t)reach_mid * 256u / ((uint32_t)reach_mid + room));
++	reach_share = (int32_t)((REACH_TOP - room) * 256u / REACH_TOP);
+ 	int16_t half[32];
+ 	for (unsigned i = 0; i < 32u; i++) {
+ 		half[i] = REACH_PCM;
+@@ -357,7 +357,9 @@ void hrc_air_soft_reach_begin(hrc7000_t *m, uint8_t shift)
+ 	reach_coef = hrc7000_rd(m, C7_FM_DEV_COEF);
+ 	hrc7000_wr(m, C7_FM_BANDWIDTH, reach_bw & ~0x50u);	// band-pass and pre-emphasis off: they stop a constant
+ 	hrc7000_wr(m, C7_FM_DEV_COEF, (reach_coef & ~0xFF0000u) | 0x0F0000u);
+-	REG32(MOD_BIAS) = (REG32(MOD_BIAS) & 0xFFFF0000u) | (uint32_t)reach_mid;
++	reach_mode = hrc7000_rd(m, C7_RF_MODE);
++	reach_neg = false;
++	REG32(MOD_BIAS) = (REG32(MOD_BIAS) & 0xFFFF0000u) | 1u;
+ 	hrc7000_audio_bits(m, C7_AUDIO_FM_TX_RAM, 0);
+ 	reach = m;
+ }
+@@ -373,6 +375,7 @@ void hrc_air_soft_reach_end(void)
+ 	hrc7000_audio_bits(m, 0, C7_AUDIO_FM_TX_RAM);
+ 	hrc7000_wr(m, C7_FM_BANDWIDTH, reach_bw);
+ 	hrc7000_wr(m, C7_FM_DEV_COEF, reach_coef);
++	hrc7000_wr(m, C7_RF_MODE, reach_mode);
+ }
+ 
+ static bool begin(void *ctx, const air_profile_t *p)
+@@ -480,7 +483,11 @@ static HRC_RAMFUNC void fm_end(void)
+ 	hrc_timer_stop(TIMER_AFSK);
+ 	hrc_irq_enable(IRQ_TIMER4, false);
+ 	REG32(SIG_CENTER) = s.base;
+-	REG32(MOD_BIAS) = reach != NULL ? (s.mod_bias & 0xFFFF0000u) | (uint32_t)reach_mid : s.mod_bias;	// on channel until unkeyed
++	if (reach != NULL) {
++		reach_set(1);	// on channel until unkeyed
++	} else {
++		REG32(MOD_BIAS) = s.mod_bias;
++	}
+ 	s.t_end = hrc_cycles();
+ 	s.fm = false;
+ 	s.pcm = false;
+@@ -541,12 +548,12 @@ bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rat
+ 	s.c = (int32_t)((s.base >> s.shift) & 0xFFu);
+ 	s.spu_q8 = (int32_t)(((uint32_t)dev_outer_hz * 2560u) / (3u * s.hz_x10));
+ 	uint32_t room = bias_room((uint32_t)s.c);
+-	int32_t most = (int32_t)((reach != NULL ? reach_rest(room) - 1u + room : room) * 256u / 3u);
++	int32_t most = (int32_t)((reach != NULL ? REACH_TOP : room) * 256u / 3u);
+ 	s.spu_q8 = s.spu_q8 > most ? most : s.spu_q8;
+ 	// The chip's own modulation (and with it the microphone) off while the bias carries the signal (in FM 0 is none;
+ 	// the physical layer's set-up reads 0 as full scale, hence its 0x0101)
+ 	s.mod_bias = REG32(MOD_BIAS);
+-	REG32(MOD_BIAS) = (s.mod_bias & 0xFFFF0000u) | (reach != NULL ? (uint32_t)reach_mid : 0u);
++	REG32(MOD_BIAS) = (s.mod_bias & 0xFFFF0000u) | (reach != NULL ? 1u : 0u);
+ 	s.src = syms;
+ 	s.n = nsyms;
+ 	s.idx = 0;
+diff --git a/platform/hrc7000/air_softtx.h b/platform/hrc7000/air_softtx.h
+index 51cbe8a..e948bfb 100644
+--- a/platform/hrc7000/air_softtx.h
++++ b/platform/hrc7000/air_softtx.h
+@@ -26,12 +26,10 @@ bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rat
+ bool hrc_air_soft_fm_pcm_start(size_t (*gen)(int16_t *out, size_t max, int16_t amp), int16_t amp, uint8_t shift,
+ 			       uint16_t hz_x10);
+ // More reach for a transmission whose deviation the bias can't make (the symbols' way only, c4_start): the modem's FM
+-// transmitter sends a constant from its TX RAM, and its amplitude byte becomes a second modulator beside the bias
+-// (air_softtx.c). hrc_air_soft_need: does this outer deviation at a bias step of hz_x10 want it. _begin: after
+-// hrc7000_fm_tx and before the PA; the carrier then sits hrc_air_soft_reach_shift() above the synthesizer. _end: after the
+-// PA is off
++// transmitter sends a constant from its TX RAM, and its amplitude byte and sign become a second modulator beside the
++// bias (air_softtx.c). hrc_air_soft_need: does this outer deviation at a bias step of hz_x10 want it. _begin: after
++// hrc7000_fm_tx and before the PA. _end: after the PA is off
+ bool hrc_air_soft_need(uint16_t dev_outer_hz, uint8_t shift, uint16_t hz_x10);
+-uint32_t hrc_air_soft_reach_shift(uint8_t shift, uint16_t hz_x10);
+ void hrc_air_soft_reach_begin(hrc7000_t *m, uint8_t shift);
+ void hrc_air_soft_reach_end(void);
+ bool hrc_air_soft_fm_busy(void);
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index a994826..d19af40 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2011,7 +2011,7 @@ static void test_packet_c4fsk19200(void)
+ 	aprs_rx_frame(buf, fl, now);
+ 	for (int i = 0; c4f.starts == 0 && i < 20000; i++)
+ 		run(1);
+-	CHECK(c4f.starts == 1 && c4f.keyed && c4f.fm && c4f.dev == 3300 && c4f.bt == 60 && c4f.rate == 9600 &&
++	CHECK(c4f.starts == 1 && c4f.keyed && c4f.fm && c4f.dev == 5000 && c4f.bt == 60 && c4f.rate == 9600 &&
+ 	      c4f.nsyms > 100);
+ 	aprs_l2_disconnect(now);
+ 	run(5000);

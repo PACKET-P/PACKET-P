@@ -80,8 +80,9 @@ docs/CONNECTED-PACKET-PLAN.md "The user's list"). Add items below.
     cost too much CPU at 9600 symbols/s, so pkt_gfsk got a 4-level mode on the 24 kHz copy: each level tracked from
     its decisions and a 3-tap symbol equalizer (the neighbours leak about 0.095 each: without it long frames failed).
     On air vs the hat: 30/30 connected-mode replies, no link retries, the hat at 5.0, 4.3 and 3.3 kHz outer (5 kHz
-    clips the copy a little but decodes). Open: a stock NinoTNC hearing our 3.3 kHz (pdn: about 3.5 dB worse; the
-    hat needs `RXDEV19 3300`).
+    clips the copy a little but decodes). Since patch 0164 (2026-12-24) a second
+    modulator beside the bias sends NinoTNC's 5 kHz at 70 cm and about 2.6 kHz at 2 m: a hat set to `RXDEV19 3300`
+    wants 5000 again. pdn-soundmodem decodes both; a stock NinoTNC not tried.
 13. *(removed from the firmware, 2026-12-08)* **OFDM-FM (pdn-soundmodem's ofdm-fm-6k-fast).** Built and proven
     radio to radio (patch 0056: one way 11/11 each direction, connected mode 10/10 round trips, listening about 10 %
     CPU), then taken out at the user's request (reverts of be90cb8 and 292cd85; the code stays in git history). The

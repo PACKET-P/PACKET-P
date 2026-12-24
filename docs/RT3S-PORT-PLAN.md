@@ -52,6 +52,28 @@ channel on both radios (99 % OBW 8-9 kHz, the preamble's lines out to +-9.6 kHz)
 **Decode with the soft modulator on (95 ppb, 2026-12-13, against the DM-32, 438.800):** 9600CI 20 of 20 frames, 4800GI
 20 of 20, every message acked first try (PHY 9600CI: 6 of 11). 17-18 us a tick, 41-44 % of the CPU while sending.
 
+**9600CI on 2 m (2026-12-24, patch 0168), RTL-SDR, 145.200 into a dummy load:** a 0x04 step is a third as many Hz as on
+70 cm, so +-2.5 kHz needs 181 steps of the 127 there are, less the 37 of this radio's reference offset on one side. The
+top two levels nearly merged, and pdn-soundmodem decoded none. Now the synthesizer takes the offset over when the
+levels don't fit (94 ppb a step, measured), and they are scaled down together. 4800GI fits and is unchanged, as is 70 cm.
+
+| RT3S 9600CI, 145.2 MHz | Outer | Inner/outer | Worst pair's opening | pdn-soundmodem |
+|---|---|---|---|---|
+| Before | 1918 Hz, 460 Hz off center | 0.44 | 2.5 | 0 of 4 |
+| Offset in the synthesizer, outer levels clipped | 1977 Hz | 0.43 | 4.3 | 0 of 8 |
+| Scaled to fit as well (0168) | 1776 Hz | 0.33 | 5.3 | 4 of 8 |
+| The same, SDR closer (21 dB above the noise) | 1784 Hz | 0.33 | 8.7 | 12 of 12 |
+
+The first three were only 17 to 20 dB above the noise. Not yet received by another radio on 2 m: too little gets out of
+the dummy loads. On 70 cm against a DM-32UV at 5 W, 9600CI and 4800GI are 8 of 8 each way. The other modes are the same on both bands: 4800GI +-1155 Hz, 1200A and 1200AI 1.69 kHz peak, 3600QI 27 % EVM.
+
+**Audio modes on a PACKET channel (2026-12-24, patch 0169):** 1200A was not received there at all, 0 of 10 from a
+DM-32UV at -68 dBm on 144.800, though an FM channel on the same frequency gave 3 of 3. The core keeps the speaker path
+shut on a PACKET channel, and on this radio that path (4:0x36) also feeds the I2S stream the decoder reads, so it got
+all-zero samples. The path now stays open there with the amplifier muted, while an audio mode's receiver runs:
+**10 of 10 each way** (500 mW). 1200AI and 3600QI use the same path: on 438.800, 10 of 10
+each way in both.
+
 **A faster receive copy (2026-12-13, diagnostics image with `CONFIG_AIR_RAW`), the DM-32's CLK_MGR idea:** the HR_C6000's
 audio runs off its codec clock, PLL 49.152 MHz / page 4 0xBA (4: 12.288 MHz, 8 kHz). The I2S block rate follows 0xBA
 exactly (3: 10.7 kHz, 2: 16 kHz; 1 stops the audio; the frame divider 0x32/0x33 changes nothing), and so does the

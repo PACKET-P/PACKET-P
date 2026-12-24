@@ -17,7 +17,7 @@ mode's bursts must fall within about 20 s of its start (and before the next
 mark). The radio is driven from the host while recording: set the mode and send
 a few frames (for example AX.25 connect attempts) with the scripts in tools/
 over the debug link. The first 4 bursts after each mark are used (EYE_BURSTS=N for more,
-EYE_WINDOW_S for a longer stretch per mode; EYE_BUILD and EYE_DATE go in the figure's subtitle).
+EYE_WINDOW_S for a longer stretch per mode; EYE_RADIO, EYE_POWER, EYE_MHZ, EYE_BUILD and EYE_DATE go in the figure's subtitle).
 
 Writes OUTDIR/eye_<shortname>.png per mode and prints a table of the numbers.
 
@@ -65,7 +65,7 @@ FS = 1024000
 FOFF = 100000          # tuned this far above the signal
 DEC = 8
 FS2 = FS // DEC        # 128 kHz
-F_RF = 438.800
+F_RF = float(os.environ.get("EYE_MHZ", "438.800"))
 
 
 # NinoTNC mode: (short name, long name, kind, symbol rate, levels)
@@ -84,9 +84,10 @@ SKIP_START = 0.040
 SKIP_END = 0.005
 NBURSTS = int(os.environ.get("EYE_BURSTS", "4"))         # the first N bursts after each mark
 WINDOW_S = float(os.environ.get("EYE_WINDOW_S", "21"))    # a mode's bursts within this many seconds of its mark
-TITLE2 = ("Transmitted by a DM-32UV (PACKET/P build %s) at 500 mW on 438.800 MHz; "
+TITLE2 = ("Transmitted by a %s (PACKET/P build %s) at %s on %.3f MHz; "
           "received with an RTL-SDR at 1.024 MS/s, FM-demodulated in software; %d bursts, %s"
-          % (os.environ.get("EYE_BUILD", "p73"), NBURSTS, os.environ.get("EYE_DATE", "2026-12-09")))
+          % (os.environ.get("EYE_RADIO", "DM-32UV"), os.environ.get("EYE_BUILD", "p73"),
+             os.environ.get("EYE_POWER", "500 mW"), F_RF, NBURSTS, os.environ.get("EYE_DATE", "2026-12-09")))
 
 
 # ---------------------------------------------------------------- filters
@@ -546,7 +547,7 @@ def plot_mode(mode, info, r, spw, spf, path):
     ax3.legend(fontsize=7.5, loc="lower left")
     ax3.set_xlim(-15, 15)
     ax3.set_ylim(-80, 3)
-    ax3.set_xlabel("frequency from 438.800 MHz (kHz)")
+    ax3.set_xlabel("frequency from %.3f MHz (kHz)" % F_RF)
     ax3.set_ylabel("power (dB relative to peak)")
     ax3.set_title(("RF spectrum (Welch; frame %d Hz, burst %d Hz bins)" % (
         round(FS / NFFT_FRAME), round(FS / NFFT_WHOLE))) if has_pre else

@@ -34,22 +34,20 @@ MODES = [
 RADIOS = {
 	"dm32": {
 		"tx": {"9600G": "software modulator", "19200CI": "software modulator", "9600GI": "software modulator",
-		       "9600CI": "software modulator", "4800GI": "software modulator", "3600QI": "FM audio",
-		       "1200A": "FM audio", "1200AI": "FM audio"},
-		"status": {"1200A": "tested upstream"},
-		"note": {"9600G": "25 kHz channel", "19200CI": "25 kHz channel; deviation limited to +-3.3 kHz",
+		       "9600CI": "software modulator", "4800GI": "software modulator", "3600QI": "software modulator",
+		       "1200A": "software modulator", "1200AI": "software modulator"},
+		"status": {},
+		"note": {"9600G": "25 kHz channel", "19200CI": "25 kHz channel; half deviation on 2 m",
 			 "9600GI": "25 kHz channel", "9600CI": "25 kHz channel", "3600QI": "flat or microphone audio"},
 		"absent": "",
 	},
-	# The DM-36 (patch 0155): its audio path keys a silent carrier, so the FM audio modes are drawn in the software
-	# modulator too
 	"dm36": {
 		"tx": {"9600G": "software modulator", "19200CI": "software modulator", "9600GI": "software modulator",
 		       "9600CI": "software modulator", "4800GI": "software modulator", "3600QI": "software modulator",
 		       "1200A": "software modulator", "1200AI": "software modulator"},
 		"status": {},
-		"note": {"9600G": "25 kHz channel", "19200CI": "25 kHz channel", "9600GI": "25 kHz channel",
-			 "9600CI": "25 kHz channel", "3600QI": "transmit loses about 1 frame in 10"},
+		"note": {"9600G": "25 kHz channel", "19200CI": "25 kHz channel; half deviation on 2 m", "9600GI": "25 kHz channel",
+			 "9600CI": "25 kHz channel", "3600QI": "flat or microphone audio"},
 		"absent": "",
 	},
 	"mduv380": {

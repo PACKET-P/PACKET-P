@@ -1,0 +1,168 @@
+diff --git a/boards/uv380_family/afsk_uvf.c b/boards/uv380_family/afsk_uvf.c
+index 68c5050..c0a46df 100644
+--- a/boards/uv380_family/afsk_uvf.c
++++ b/boards/uv380_family/afsk_uvf.c
+@@ -210,6 +210,7 @@ const hal_afsk_t uvf_afsk = {
+ #if CONFIG_PKT
+ 	.pcm_start = pcm_start,
+ 	.c4_start = c4_start,
++	.c4_prepare = uvf_softtx_prepare,
+ 	.tx_done_cb = tx_done,
+ 	.rx_flat = uvf_rx_flat,	// the receive path stays the I2S stream (aprs_ax25.c rx_by_stream)
+ #endif
+diff --git a/boards/uv380_family/calibration_uvf.c b/boards/uv380_family/calibration_uvf.c
+index d5f2bad..fa82430 100644
+--- a/boards/uv380_family/calibration_uvf.c
++++ b/boards/uv380_family/calibration_uvf.c
+@@ -333,6 +333,19 @@ int8_t uvf_ref_trimmed(int8_t ref_offset, int32_t ppb)
+ 	return (int8_t)(v > 127 ? 127 : v < -128 ? -128 : v);
+ }
+ 
++int32_t uvf_softtx_center_hz(uint32_t hz, uint16_t dev_outer_hz, int8_t ref_offset)
++{
++	int32_t step_x10 = (int32_t)(((uint64_t)hz * UVF_SOFTTX_PPB + 50000000u) / 100000000u);	// Hz a step x10
++	if (step_x10 == 0 || dev_outer_hz == 0) {
++		return 0;
++	}
++	int32_t peak = (int32_t)dev_outer_hz * 10 / step_x10;	// steps; the Gaussian pulses don't overshoot
++	if (peak + (ref_offset < 0 ? -ref_offset : ref_offset) <= 127) {
++		return 0;
++	}
++	return (int32_t)((int64_t)hz * ref_offset * UVF_SOFTTX_PPB / 1000000000);
++}
++
+ const char *uvf_cal_source(void)
+ {
+ 	return source == CAL_WORKING ? "working" : source == CAL_FACTORY ? "factory" : source == CAL_MIXED ? "mixed" : "none";
+diff --git a/boards/uv380_family/radio_uvf.c b/boards/uv380_family/radio_uvf.c
+index 7922e70..aa4d9cb 100644
+--- a/boards/uv380_family/radio_uvf.c
++++ b/boards/uv380_family/radio_uvf.c
+@@ -951,8 +951,14 @@ void uvf_pcm_end(void)
+ // carrier; *ref the offset as tuned (signed), *hz the TX frequency. write, from the tick: one config port write, masked
+ // as every transfer is. end (task or tick): 0x04 and 0xE0 as they were. The mode tables rewrite both at the next rx()
+ static uint8_t soft_saved_e0;
++static uint16_t soft_dev;	// the next FM transmission is the modulator's, at this outer deviation (0: not)
+ static int8_t soft_ref;
+ 
++void uvf_softtx_prepare(uint16_t dev_outer_hz)
++{
++	soft_dev = dev_outer_hz;
++}
++
+ bool uvf_softtx_begin(int8_t *ref, uint32_t *hz)
+ {
+ 	uint8_t e0, v;
+@@ -1143,6 +1149,16 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
+ 	at1846s_tone_t tone = rf_tone(tx_tone, &tone_value);
+ 	int32_t offset = bw == RADIO_BW_25K ? UVF_TX_OFFSET_HZ_25K : UVF_TX_OFFSET_HZ_12K5;
+ 
++	int8_t ref = uvf_ref_trimmed(cal.ref_offset, trim_ppb);
++#if CONFIG_PKT
++	int32_t center = uvf_softtx_center_hz(hz, soft_dev, ref);
++	soft_dev = 0;
++	if (center != 0) {
++		offset += center;
++		ref = 0;
++	}
++#endif
++
+ 	rx_supply(false, false);
+ 
+ 	hrc6000_fm_tx_t fm = {
+@@ -1152,7 +1168,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
+ 			: tone == AT1846S_TONE_CTCSS ? HRC6000_TONE_CTCSS : HRC6000_TONE_DCS,
+ 		.mod2 = cal.fm_i,
+ 		.mod1 = cal.fm_q,
+-		.ref_offset = uvf_ref_trimmed(cal.ref_offset, trim_ppb),
++		.ref_offset = ref,
+ 		.mic_gain = hrc6000_mic_gain(FM_MIC_GAIN, r.mic_offset_db),
+ 	};
+ 	count(hrc6000_set_mode_fm_tx(&r.modem, &fm));
+diff --git a/boards/uv380_family/softtx_uvf.c b/boards/uv380_family/softtx_uvf.c
+index 95a2774..a00efe9 100644
+--- a/boards/uv380_family/softtx_uvf.c
++++ b/boards/uv380_family/softtx_uvf.c
+@@ -17,8 +17,9 @@
+ // write only when the value changes. The value holds between ticks with nothing to filter it, so images of the
+ // modulation sit at multiples of the tick rate either side of the carrier: measure them (DM32-packet tools/txspectrum)
+ // before this becomes a default. The resolution is about 6 bits at UHF and the range +-127 steps less the tuned
+-// offset: 9600 C4FSK's 2.5 kHz outer level is about 60 steps at UHF, but about 180 at VHF, past the range, so VHF clips
+-// (counted, uvf_softtx_clips).
++// offset: 9600 C4FSK's 2.5 kHz outer level is about 60 steps at UHF, but about 180 at VHF, past the range. There the
++// synthesizer takes the tuned offset over (c4_prepare, uvf_softtx_center_hz) and the levels are scaled down to fit:
++// about +-1.75 kHz on 2 m instead of 2.5, evenly spaced (uvf_softtx_clips counts any sample still past the range).
+ //
+ // The symbol clock is the core's cycle counter (DWT), not a count of ticks: a tick held off by another interrupt or a
+ // masked bus transfer only skips ahead.
+@@ -38,12 +39,6 @@
+ #ifndef UVF_SOFTTX_HZ
+ #define UVF_SOFTTX_HZ		24000u
+ #endif
+-#ifndef UVF_SOFTTX_PPB
+-// Carrier movement a 0x04 step while it moves with the symbols, parts per billion: 95 measured on an RT3S at 438.8 MHz
+-// (2026-12-13, RTL-SDR: 160 gave +-1500 Hz for +-2500 Hz, so 41.7 Hz a step). A step held still moves it more (160 ppb,
+-// hardware-dm1701.md 12.4, the reference trim's scale): the reference oscillator's pulling is slower than the symbols
+-#define UVF_SOFTTX_PPB		95u
+-#endif
+ #define SOFTTX_IRQ_PRIORITY	5	// with the modem's and TIM6's: at or under the RTOS syscall level, as the bus needs
+ 
+ volatile uint32_t uvf_softtx_clips;	// samples clamped to 0x04's range in the last transmission (debug link: by symbol)
+@@ -182,6 +177,12 @@ bool uvf_softtx_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, ui
+ 	s.c = ref;
+ 	s.last = ref;
+ 	s.spu_q8 = (int32_t)(((uint32_t)dev_outer_hz * 2560u) / (3u * hz_x10));
++	// More than the register's range: all levels scaled down to it. Clipping only the outer ones left C4FSK's inner
++	// levels at 0.43 of the outer instead of a third, and pdn-soundmodem decoded none of it
++	int32_t fit_q8 = (127 - (ref < 0 ? -ref : ref)) * 256 / 3;
++	if (s.spu_q8 > fit_q8) {
++		s.spu_q8 = fit_q8;
++	}
+ 	s.idx = 0;
+ 	memset(s.win, 0, sizeof s.win);
+ 	s.ticks = s.writes = s.isr_sum = s.isr_max = s.symbols = s.gap_max = 0;
+diff --git a/boards/uv380_family/tests/calibrationTest.c b/boards/uv380_family/tests/calibrationTest.c
+index 677fd61..90e915d 100644
+--- a/boards/uv380_family/tests/calibrationTest.c
++++ b/boards/uv380_family/tests/calibrationTest.c
+@@ -238,6 +238,11 @@ static void test_ref_trimmed(void)
+ 	CHECK(uvf_ref_trimmed(0, 80) == 1 && uvf_ref_trimmed(0, 79) == 0 && uvf_ref_trimmed(0, -80) == -1);
+ 	CHECK(uvf_ref_trimmed(-8, 10000) == -8 + 63);	// +10 ppm: 62.5 steps
+ 	CHECK(uvf_ref_trimmed(100, 10000) == 127 && uvf_ref_trimmed(-100, -10000) == -128);
++	// The software modulator's centering: UHF fits around the offset, VHF doesn't
++	CHECK(uvf_softtx_center_hz(438800000, 2500, 33) == 0 && uvf_softtx_center_hz(438800000, 1200, 33) == 0);
++	CHECK(uvf_softtx_center_hz(145200000, 2500, 33) == 455 && uvf_softtx_center_hz(145200000, 2500, -33) == -455);
++	CHECK(uvf_softtx_center_hz(145200000, 1200, 50) == 689 && uvf_softtx_center_hz(145200000, 1200, 37) == 0);
++	CHECK(uvf_softtx_center_hz(145200000, 0, 33) == 0 && uvf_softtx_center_hz(145200000, 2500, 0) == 0);
+ }
+ 
+ int main(void)
+diff --git a/boards/uv380_family/uvf.h b/boards/uv380_family/uvf.h
+index e1be0bf..9050b2d 100644
+--- a/boards/uv380_family/uvf.h
++++ b/boards/uv380_family/uvf.h
+@@ -92,6 +92,8 @@ bool uvf_pcm_begin(audio_tap_pull_t pull, bool flat);
+ void uvf_pcm_end(void);
+ void uvf_rx_flat(bool on);	// hal_afsk_t.rx_flat: 0x34's receive band-pass and de-emphasis off (on) or back
+ // The MOD1-offset software modulator's access (radio_uvf.c for softtx_uvf.c)
++// prepare: the next FM transmission keyed is for it, at this outer deviation (0: not)
++void uvf_softtx_prepare(uint16_t dev_outer_hz);
+ bool uvf_softtx_begin(int8_t *ref, uint32_t *hz);
+ void uvf_softtx_write(int8_t v);
+ void uvf_softtx_end(void);
+@@ -201,6 +203,15 @@ int32_t uvf_dmr_rx_offset_hz(uint32_t hz);
+ // measurement above (41 and 43 steps 149 Hz apart), 160 ppb. Clamped to the register's -128..127
+ #define UVF_REF_TRIM_PPB_PER_STEP	160
+ int8_t uvf_ref_trimmed(int8_t ref_offset, int32_t ppb);
++// Carrier movement a 4:0x04 step while it moves with the software modulator's symbols (softtx_uvf.c), parts per billion:
++// 95 measured on an RT3S at 438.8 MHz (2026-12-13, RTL-SDR: 160 gave +-1500 Hz for +-2500 Hz, so 41.7 Hz a step). On
++// 145.2 MHz the tuned offset itself is worth the same: taking 37 steps away moved the carrier 505 Hz, 94 ppb
++// (2026-12-24, RTL-SDR), not the 160 ppb above (another radio, UHF)
++#define UVF_SOFTTX_PPB	95
++// The software modulator swings around the reference offset, which leaves one side less of the register's range. When
++// the outer deviation doesn't fit there, on VHF: the Hz to tune the synthesizer up by so
++// that the offset can be 0 and both sides have the same range. 0: it fits, or there is no offset
++int32_t uvf_softtx_center_hz(uint32_t hz, uint16_t dev_outer_hz, int8_t ref_offset);
+ 
+ // A DMA stream's memory address must be in main SRAM (0x2000_0000): the DMA controllers can't reach the CCM, where
+ // RFOUNDRY_CPU_RAM state and every task stack live. Stops here, at set-up, instead of a silent transfer error later

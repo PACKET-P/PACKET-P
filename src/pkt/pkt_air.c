@@ -196,9 +196,9 @@ const air_mode_t pkt_air_gfsk4800 = {
 	.rx_lost = rx_lost,
 };
 
-// C4FSK 19200 (NinoTNC mode 1): mode 3's framing twice as fast (the receive hooks are mode 3's). NinoTNC's outer
-// deviation is 5 kHz (inner 1667 Hz); the DM-32's modulator bias stops at about 3.3 kHz, so it sends that (about 3.5 dB
-// less at the far end, docs/RX-DIRECT-PLAN.md). A board with more swing would scale this
+// C4FSK 19200 (NinoTNC mode 1): mode 3's framing twice as fast (the receive hooks are mode 3's), at NinoTNC's outer
+// deviation, 5 kHz (inner 1667 Hz). The DM-32's modulator bias alone stops at about 3.5 kHz at 70 cm; with the second
+// modulator (BOARD_SOFTTX_REACH) it makes this there, and about 2.6 kHz at 2 m
 const air_mode_t pkt_air_c4fsk19200 = {
 	.name = "C4FSK 19200",
 	.profile = {
@@ -206,7 +206,7 @@ const air_mode_t pkt_air_c4fsk19200 = {
 		.levels = 4,
 		.shape = AIR_SHAPE_GAUSS,
 		.shape_param = 60,
-		.dev_outer_hz = 3300,
+		.dev_outer_hz = 5000,
 		.timing = AIR_TIMING_CONTINUOUS,
 		.bw = RADIO_BW_25K,
 		.sync_every_syms = 0,

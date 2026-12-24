@@ -1,0 +1,109 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index f92f7be..35560b8 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -980,10 +980,24 @@ static void outputs(radio_sm_t *sm)
+ 	// the amplifier never opens for a moment when the squelch closes, before audio(false)
+ 	bool on_aprs = !sm->view.monitor && fm && sm->view.ch.rx_hz == aprs_mute_hz();
+ 	muted = spk && on_aprs;
++#if CONFIG_PKT
++	// A PACKET channel in an audio mode, on a board whose receive audio path is also the decoder's (speaker_mute): the
++	// path open and muted while the receiver runs, whatever the squelch says. Shut, the decoder gets silence. The
++	// baseband modes don't run this receiver, and Monitor plays the channel (fm above)
++	if (board.radio->speaker_mute != NULL && sm->view.ch.mode == RADIO_MODE_PACKET && !fm && !tx && !sm->hotspot &&
++	    !parked(&sm->view.ch) && aprs_rx_listening()) {
++		spk = true;
++		on_aprs = true;
++	}
++#endif
++	bool unmute = false;
+ 	if (board.radio->speaker_mute != NULL) {
+ 		if (sm->speaker_mute_out != (int8_t)on_aprs) {
+ 			sm->speaker_mute_out = (int8_t)on_aprs;
+-			board.radio->speaker_mute(on_aprs);
++			unmute = !on_aprs;	// off only after the path has closed below: else the amplifier opens for a moment
++			if (on_aprs) {
++				board.radio->speaker_mute(true);
++			}
+ 		}
+ 	} else if (muted) {
+ 		spk = false;
+@@ -994,6 +1008,11 @@ static void outputs(radio_sm_t *sm)
+ 		sm->audio_out = (int8_t)spk;
+ 		board.radio->audio(spk);
+ 	}
++#if CONFIG_APRS_RX
++	if (unmute) {
++		board.radio->speaker_mute(false);
++	}
++#endif
+ 	if (rx_open_change && !green) {
+ 		sm->rx_open_out = 0;
+ 		board.radio->rx_open(false);
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index d19af40..c348c5f 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -3567,6 +3567,52 @@ static void mute_case(bool hook)
+ 	fake_radio.speaker_mute = NULL;
+ }
+ 
++#if CONFIG_PKT
++// A PACKET channel in an audio mode, on a board whose receive audio path is the decoder's too (speaker_mute): the path
++// open and muted with no carrier and with one, Monitor plays it, and leaving for an FM channel closes it without a blip
++static void test_pkt_path_open(void)
++{
++	fake_radio.speaker_mute = r_speaker_mute;
++	spk_muted = false;
++	fake_tap.caps = AUDIO_TAP_FM_RX;
++	memset(&pcm, 0, sizeof(pcm));
++	reset();
++	zone.count = 2;
++	zone.channels[1] = 2;
++	chan.rx_hz = chan.tx_hz = APRS_HZ;
++	chan.mode = RADIO_MODE_PACKET;
++	chan.color_code = PKT_MODE_AFSK1200;
++	settings_init();
++	hw.noise_on_aprs = 120;
++	radio_sm_init(&sm, now);
++	run(200);
++	spk_blips = 0;
++	blip_watch = true;
++	CHECK(aprs_rx_listening() && spk_on && spk_muted);
++	hw.noise_on_aprs = 30;
++	run(200);
++	CHECK(aprs_rx_listening() && spk_on && spk_muted);
++	hw.noise_on_aprs = 120;
++	run(300);
++	CHECK(spk_on && spk_muted && spk_blips == 0);
++	blip_watch = false;
++	req(RREQ_MONITOR, 1);
++	CHECK(spk_on && !spk_muted);
++	req(RREQ_MONITOR, 0);
++	run(100);
++	CHECK(spk_on && spk_muted);
++	spk_blips = 0;
++	blip_watch = true;
++	req(RREQ_CH_STEP, 1);	// an FM channel with no signal
++	run(200);
++	CHECK(hw.rx_hz == CH2_HZ && !spk_on && !spk_muted && spk_blips == 0);
++	blip_watch = false;
++	hw.noise_on_aprs = 120;
++	fake_tap.caps = 0;
++	fake_radio.speaker_mute = NULL;
++}
++#endif
++
+ static void test_mute(void)
+ {
+ 	mute_case(false);
+@@ -4960,6 +5006,9 @@ int main(void)
+ 	test_packet_carrier_led();
+ 	test_packet_rx_wide();
+ 	test_packet_bw_follows_mode();
++#if CONFIG_APRS_RX
++	test_pkt_path_open();
++#endif
+ #if CONFIG_PKT
+ 	test_dmr_channel_hidden();
+ #endif
