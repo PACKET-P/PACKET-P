@@ -44,12 +44,12 @@ PACKET/P supports eight of the [NinoTNC](https://tarpn.net/t/nino-tnc/nino-tnc.h
 | GFSK 9600, IL2Pc | 9600GI | 2 / 18 | Soft modulator | Bench tested, node | CPU 37% |
 | C4FSK 9600, IL2Pc | 9600CI | 3 / 19 | Soft modulator | Bench tested | CPU 28% |
 | GFSK 4800, IL2Pc | 4800GI | 4 / 20 | Soft modulator | Bench tested | - |
-| QPSK 3600, IL2Pc | 3600QI | 5 / 21 | FM audio | Bench tested | Flat or Mic Audio², CPU 19% |
-| AFSK 1200, AX.25 | 1200A | 6 / 22 | FM audio | Tested upstream | – |
-| AFSK 1200, IL2Pc | 1200AI | 7 / 23 | FM audio | Bench tested | - |
+| QPSK 3600, IL2Pc | 3600QI | 5 / 21 | Soft modulator | Bench tested | Flat or Mic Audio², CPU 19% |
+| AFSK 1200, AX.25 | 1200A | 6 / 22 | Soft modulator | Bench tested | Pre-emphasised |
+| AFSK 1200, IL2Pc | 1200AI | 7 / 23 | Soft modulator | Bench tested | Pre-emphasised |
 
 1. The modulator reaches about ±2.6 kHz on 2 m. That is full deviation for 9600CI, about 85% for 9600G and 9600GI, and half of NinoTNC's 5 kHz for 19200CI.
-2. QPSK 3600 is tuned to decode both flat and mic audio, after a DM-32 struggled to decode a filtered Tx.
+2. QPSK 3600 is sent with half the usual pre-emphasis (3 dB per octave), so flat and de-emphasised receivers both decode it.
 
 Not supported: NinoTNC's 300 baud and SSB modes (1000–1110). OFDM-FM was removed.
 
