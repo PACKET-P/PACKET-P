@@ -40,7 +40,7 @@ PACKET/P supports eight of the [NinoTNC](https://tarpn.net/t/nino-tnc/nino-tnc.h
 | Mode | Short name | SETHW save / temp | TX path | Status | Notes |
 |---|---|---|---|---|---|
 | GFSK 9600, AX.25 (G3RUH) | 9600G | 0 / 16 | Soft modulator | Bench tested | - |
-| C4FSK 19200, IL2Pc | 19200CI | 1 / 17 | Soft modulator | Bench tested | TX Deviation limited to ±3.3 kHz ¹; CPU 43%, YMMV |
+| C4FSK 19200, IL2Pc | 19200CI | 1 / 17 | Soft modulator | Bench tested | TX deviation ±5 kHz on 70 cm, about ±2.6 kHz on 2 m ¹; CPU 43%, YMMV |
 | GFSK 9600, IL2Pc | 9600GI | 2 / 18 | Soft modulator | Bench tested, node | CPU 37% |
 | C4FSK 9600, IL2Pc | 9600CI | 3 / 19 | Soft modulator | Bench tested | CPU 28% |
 | GFSK 4800, IL2Pc | 4800GI | 4 / 20 | Soft modulator | Bench tested | - |
@@ -48,7 +48,7 @@ PACKET/P supports eight of the [NinoTNC](https://tarpn.net/t/nino-tnc/nino-tnc.h
 | AFSK 1200, AX.25 | 1200A | 6 / 22 | FM audio | Tested upstream | – |
 | AFSK 1200, IL2Pc | 1200AI | 7 / 23 | FM audio | Bench tested | - |
 
-1. The bias DAC limits deviation to ±3.3 kHz deviation, vs the expected 5 kHz. This represents a ~3.5 dB reduction in "signal". YMMV. 
+1. The modulator reaches about ±2.6 kHz on 2 m. That is full deviation for 9600CI, about 85% for 9600G and 9600GI, and half of NinoTNC's 5 kHz for 19200CI.
 2. QPSK 3600 is tuned to decode both flat and mic audio, after a DM-32 struggled to decode a filtered Tx.
 
 Not supported: NinoTNC's 300 baud and SSB modes (1000–1110). OFDM-FM was removed.
