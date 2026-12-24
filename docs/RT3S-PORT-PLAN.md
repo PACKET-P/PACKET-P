@@ -52,6 +52,20 @@ channel on both radios (99 % OBW 8-9 kHz, the preamble's lines out to +-9.6 kHz)
 **Decode with the soft modulator on (95 ppb, 2026-12-13, against the DM-32, 438.800):** 9600CI 20 of 20 frames, 4800GI
 20 of 20, every message acked first try (PHY 9600CI: 6 of 11). 17-18 us a tick, 41-44 % of the CPU while sending.
 
+**9600CI on 2 m (2026-12-24, patch 0168), RTL-SDR, 145.200 into a dummy load:** a 0x04 step is a third as many Hz as on
+70 cm, so +-2.5 kHz needs 181 steps of the 127 there are, less the 37 of this radio's reference offset on one side. The
+top two levels nearly merged, and pdn-soundmodem decoded none. Now the synthesizer takes the offset over when the
+levels don't fit (94 ppb a step, measured), and they are scaled down together. 4800GI fits and is unchanged, as is 70 cm.
+
+| RT3S 9600CI, 145.2 MHz | Outer | Inner/outer | Worst pair's opening | pdn-soundmodem |
+|---|---|---|---|---|
+| Before | 1918 Hz, 460 Hz off center | 0.44 | 2.5 | 0 of 4 |
+| Offset in the synthesizer, outer levels clipped | 1977 Hz | 0.43 | 4.3 | 0 of 8 |
+| Scaled to fit as well (0168) | 1776 Hz | 0.33 | 5.3 | 4 of 8 |
+
+The recordings were only 17 dB above the noise: 70 cm's signal with noise added to the same symbol spread decoded 9 of
+12. The other modes are the same on both bands: 4800GI +-1155 Hz, 1200A and 1200AI 1.69 kHz peak, 3600QI 27 % EVM.
+
 **A faster receive copy (2026-12-13, diagnostics image with `CONFIG_AIR_RAW`), the DM-32's CLK_MGR idea:** the HR_C6000's
 audio runs off its codec clock, PLL 49.152 MHz / page 4 0xBA (4: 12.288 MHz, 8 kHz). The I2S block rate follows 0xBA
 exactly (3: 10.7 kHz, 2: 16 kHz; 1 stops the audio; the frame divider 0x32/0x33 changes nothing), and so does the
