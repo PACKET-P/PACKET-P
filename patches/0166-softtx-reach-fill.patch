@@ -1,0 +1,33 @@
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index f292932..99a225b 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -26,6 +26,7 @@
+ //   it gives the chip, through a ring; with none queued the carrier sits unmodulated.
+ #include <string.h>
+ #include "config.h"
++#include "hal_time.h"
+ #include "platform.h"
+ #include "air_softtx.h"
+ #include "modem/hrc7000/hrc7000.h"
+@@ -385,7 +386,12 @@ void hrc_air_soft_reach_begin(hrc7000_t *m, uint8_t shift)
+ 	for (unsigned i = 0; i < 32u; i++) {
+ 		half[i] = REACH_PCM;
+ 	}
++	// The RAM taken first and then, two sample times later, filled: until it is taken the modem stores the microphone's
++	// samples there. Filled first, a few came in before the switch, and every 64 ms, as they played again, this
++	// modulator's part was gone for 0.3 ms: a symbol or two wrong in each frame (both radios, 2026-12-24)
+ 	// The same in both halves: it plays on without being topped up
++	hrc7000_audio_bits(m, C7_AUDIO_FM_TX_RAM, 0);
++	hal_delay_us(250);
+ 	for (unsigned i = 0; i < 2u * HRC7000_FM_TX_SAMPLES; i += 32u) {
+ 		hrc7000_fm_tx_audio_at(m, i, half, 32u);
+ 	}
+@@ -396,7 +402,6 @@ void hrc_air_soft_reach_begin(hrc7000_t *m, uint8_t shift)
+ 	reach_mode = hrc7000_rd(m, C7_RF_MODE);
+ 	reach_neg = false;
+ 	REG32(MOD_BIAS) = (REG32(MOD_BIAS) & 0xFFFF0000u) | 1u;
+-	hrc7000_audio_bits(m, C7_AUDIO_FM_TX_RAM, 0);
+ 	reach = m;
+ }
+ 
