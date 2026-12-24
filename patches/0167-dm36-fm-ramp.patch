@@ -1,0 +1,62 @@
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+index 04f6dd6..14463cd 100644
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -279,6 +279,26 @@ static void fm_key_down(void)
+ 		hal_delay_us(RAMP_TAIL_US);
+ 	}
+ }
++#elif defined(BOARD_FM_RAMP_STEPS)
++// A PA whose output follows the drive from nothing, without a turn-on point (BOARD_FM_RAMP_STEPS, 100 us each): the
++// shared APC ramp's curve over the whole drive, both ways
++#define RAMP_TAIL_US		300u
++
++static void fm_ramp(bool up)
++{
++	for (uint16_t i = 1u; i <= BOARD_FM_RAMP_STEPS; i++) {
++		DAC_DATA_B = apc_ramp_level(tx_drive, up ? i : (uint16_t)(BOARD_FM_RAMP_STEPS - i), BOARD_FM_RAMP_STEPS);
++		hal_delay_us(100u);
++	}
++}
++
++static void fm_key_down(void)
++{
++	if (transmitting && mode == RADIO_MODE_FM) {
++		fm_ramp(false);
++		hal_delay_us(RAMP_TAIL_US);
++	}
++}
+ #else
+ static void fm_key_down(void)
+ {
+@@ -837,6 +857,10 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+ 		DAC_DATA_B = dm32_ramp_start(tx_drive, ramp_floor, DM32_UP_START_PCT);
+ 		pa_ramp(true, DM32_UP_START_PCT, DM32_UP_CRAWL_STEPS, DM32_UP_CRAWL_US, DM32_UP_RISE_STEPS, DM32_UP_RISE_US);
+ 		fm_top = level_drive(hz, DM32_POWER_LEVELS - 1u);	// after the ramp: a drive sweep may start now
++#elif defined(BOARD_FM_RAMP_STEPS)
++		DAC_DATA_B = 0;
++		pa_select();
++		fm_ramp(true);
+ #else
+ 		pa_key();
+ #endif
+diff --git a/boards/dm36/pins.h b/boards/dm36/pins.h
+index 6082449..146b13a 100644
+--- a/boards/dm36/pins.h
++++ b/boards/dm36/pins.h
+@@ -34,9 +34,13 @@
+ // shared boost gave 7.9 dB. VHF not measured yet
+ #define BOARD_KEYUP_VHF          1, 900
+ #define BOARD_KEYUP_UHF          1, 900
+-// The five power levels: steps of the calibration's nine. Not set with a wattmeter (hardware-dm36.md 8), so the PA
+-// keys up and down at once, without the levels in watts and the ramps of power_levels.h
++// The five power levels: steps of the calibration's nine. Not set with a wattmeter (hardware-dm36.md 8), so without the
++// levels in watts and the ramps of power_levels.h
+ #define BOARD_POWER_CAL_STEPS    { 0, 1, 4, 6, 8 }
++// FM keys up and down in 5 ms. The output's amplitude goes with the drive, from 2 % of the lowest level's up, on
++// 438.8 and 145.2 MHz (RTL-SDR, 2026-12-24): no turn-on point to creep over. Cut at once, the carrier put the next
++// 25 kHz channel at -34 dBc at each key-down, and keyed up 8 kHz off for the 2 ms the synthesizer takes to settle
++#define BOARD_FM_RAMP_STEPS      50u
+ 
+ // Set-up B with the DM-36's DMR level into the HR_C7000 (0x48 = B2F8) and its air band entry
+ // (drivers/rf/fd6818/fd6818_setup_b.c)
