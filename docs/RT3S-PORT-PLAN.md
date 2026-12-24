@@ -62,9 +62,10 @@ levels don't fit (94 ppb a step, measured), and they are scaled down together. 4
 | Before | 1918 Hz, 460 Hz off center | 0.44 | 2.5 | 0 of 4 |
 | Offset in the synthesizer, outer levels clipped | 1977 Hz | 0.43 | 4.3 | 0 of 8 |
 | Scaled to fit as well (0168) | 1776 Hz | 0.33 | 5.3 | 4 of 8 |
+| The same, SDR closer (21 dB above the noise) | 1784 Hz | 0.33 | 8.7 | 12 of 12 |
 
-The recordings were only 17 dB above the noise: 70 cm's signal with noise added to the same symbol spread decoded 9 of
-12. The other modes are the same on both bands: 4800GI +-1155 Hz, 1200A and 1200AI 1.69 kHz peak, 3600QI 27 % EVM.
+The first three were only 17 to 20 dB above the noise. Not yet received by another radio on 2 m: too little gets out of
+the dummy loads. On 70 cm against a DM-32UV at 5 W, 9600CI and 4800GI are 8 of 8 each way. The other modes are the same on both bands: 4800GI +-1155 Hz, 1200A and 1200AI 1.69 kHz peak, 3600QI 27 % EVM.
 
 **A faster receive copy (2026-12-13, diagnostics image with `CONFIG_AIR_RAW`), the DM-32's CLK_MGR idea:** the HR_C6000's
 audio runs off its codec clock, PLL 49.152 MHz / page 4 0xBA (4: 12.288 MHz, 8 kHz). The I2S block rate follows 0xBA
