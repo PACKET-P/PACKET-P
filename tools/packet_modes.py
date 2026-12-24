@@ -3,9 +3,9 @@
 # Copyright (c) 2026 The PACKET/P Authors
 """The packet modes each radio's PACKET/P build carries, for the release manifest (tools/package-release.py) and the web
 site's per-radio mode table (packetp-site tools/snapshot.py).
-    tools/packet_modes.py [--board dm32|dm36|mduv380] [--json]
+    tools/packet_modes.py [--board dm32|dm36|mduv380|dm1701] [--json]
 A mode is carried when the board's build has every switch it needs (tools/build-image.sh --print-config for that
-board: CONFIG_PKT_FAST=n leaves out the 9600-baud modes, src/pkt/pkt_mode.c). How the radio sends it and how far it has
+board: CONFIG_PKT_FAST=n leaves out the 9600-baud modes, CONFIG_PKT_NON_AFSK=n all but AFSK 1200, src/pkt/pkt_mode.c). How the radio sends it and how far it has
 been tested are the radio's own facts, from the bench (README.md "Modes", docs/RT3S-PORT-PLAN.md).
 Output (--json): {"board": ID, "modes": [{"nino", "short", "name", "carried", "tx", "status", "note"}, ...]} in
 NinoTNC's order; otherwise a table.
@@ -20,12 +20,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # NinoTNC's numbers, the radio's short names, NinoTNC's names, and the build switches a mode needs (CONFIG_*=y)
 MODES = [
-	(0, "9600G", "GFSK 9600, AX.25 (G3RUH)", ["PKT_FAST"]),
-	(1, "19200CI", "C4FSK 19200, IL2Pc", ["PKT_FAST"]),
-	(2, "9600GI", "GFSK 9600, IL2Pc", ["PKT_FAST"]),
-	(3, "9600CI", "C4FSK 9600, IL2Pc", []),
-	(4, "4800GI", "GFSK 4800, IL2Pc", []),
-	(5, "3600QI", "QPSK 3600, IL2Pc", []),
+	(0, "9600G", "GFSK 9600, AX.25 (G3RUH)", ["PKT_FAST", "PKT_NON_AFSK"]),
+	(1, "19200CI", "C4FSK 19200, IL2Pc", ["PKT_FAST", "PKT_NON_AFSK"]),
+	(2, "9600GI", "GFSK 9600, IL2Pc", ["PKT_FAST", "PKT_NON_AFSK"]),
+	(3, "9600CI", "C4FSK 9600, IL2Pc", ["PKT_NON_AFSK"]),
+	(4, "4800GI", "GFSK 4800, IL2Pc", ["PKT_NON_AFSK"]),
+	(5, "3600QI", "QPSK 3600, IL2Pc", ["PKT_NON_AFSK"]),
 	(6, "1200A", "AFSK 1200, AX.25", []),
 	(7, "1200AI", "AFSK 1200, IL2Pc", []),
 ]
@@ -56,6 +56,12 @@ RADIOS = {
 		"status": {},
 		"note": {"9600CI": "25 kHz channel", "3600QI": "receive misses about 1 frame in 10"},
 		"absent": "the radio's receive audio stops at about 3.4 kHz",
+	},
+	"dm1701": {
+		"tx": {"1200A": "tone generator", "1200AI": "tone generator"},
+		"status": {"1200A": "not tested on this radio", "1200AI": "not tested on this radio"},
+		"note": {},
+		"absent": "not tried on this radio",
 	},
 }
 

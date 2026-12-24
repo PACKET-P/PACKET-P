@@ -18,7 +18,7 @@ PKT_H = $(wildcard ../src/pkt/*.h) $(wildcard $(IL2P)/*.h)
 T = $(B)/tree
 
 .PHONY: test clean
-test: $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail \
+test: $(B)/test_mode $(B)/test_mode_afsk $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail \
 		$(B)/test_g3ruh $(B)/test_qpsk_channel $(B)/test_wps $(B)/test_wpschat $(B)/test_emoji $(B)/test_cterm $(B)/test_bt
 	$(RUN) $(B)/test_qpsk_channel
 	$(RUN) $(B)/test_g3ruh
@@ -31,6 +31,7 @@ test: $(B)/test_mode $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term
 	$(RUN) $(B)/test_bt
 	$(RUN) $(B)/test_emoji
 	$(RUN) $(B)/test_mode
+	$(RUN) $(B)/test_mode_afsk
 	$(RUN) $(B)/test_air
 	$(RUN) $(B)/test_audio
 	$(MAKE) caps
@@ -224,6 +225,11 @@ interop-wps: $(B)/wps_bpq
 $(B)/test_mode: test_mode.c ../src/pkt/pkt_mode.c ../src/pkt/pkt_mode.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -o $@ test_mode.c ../src/pkt/pkt_mode.c
+
+# A radio with AFSK 1200 only (CONFIG_PKT_NON_AFSK=n: the DM-1701)
+$(B)/test_mode_afsk: test_mode_afsk.c ../src/pkt/pkt_mode.c ../src/pkt/pkt_mode.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -DCONFIG_PKT_NON_AFSK=0 -o $@ test_mode_afsk.c ../src/pkt/pkt_mode.c
 
 clean:
 	rm -rf $(B)

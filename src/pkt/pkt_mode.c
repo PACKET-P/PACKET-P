@@ -12,14 +12,20 @@
 #ifndef CONFIG_PKT_FAST
 #define CONFIG_PKT_FAST 1
 #endif
-#define FAST_PATH (CONFIG_PKT_FAST ? PKT_PATH_BASEBAND : PKT_PATH_NONE)
+// The modes past AFSK 1200; CONFIG_PKT_NON_AFSK=0 (a radio nobody has tried them on: the DM-1701, docs/DM1701-PORT-PLAN.md)
+// leaves 1200A and 1200AI only
+#ifndef CONFIG_PKT_NON_AFSK
+#define CONFIG_PKT_NON_AFSK 1
+#endif
+#define FAST_PATH (CONFIG_PKT_FAST && CONFIG_PKT_NON_AFSK ? PKT_PATH_BASEBAND : PKT_PATH_NONE)
+#define SLOW_PATH(p) (CONFIG_PKT_NON_AFSK ? (p) : PKT_PATH_NONE)
 static const pkt_mode_info_t modes[PKT_MODE_COUNT] = {
 	[0] = {"-", PKT_PATH_NONE, false},	// NinoTNC's mode 0 (GFSK 9600 AX.25) is held at PKT_MODE_G3RUH (pkt_mode.h)
 	[PKT_MODE_C4FSK19200] = {"C4FSK 19200", FAST_PATH, true},	// 9600 symbols/s: the 32 kHz copy, the FM-keyed modulator
 	[2] = {"GFSK 9600 IL2P", FAST_PATH, true},	// framed as 4: the receive copy at 32 kHz, the FM-keyed modulator
-	[PKT_MODE_C4FSK9600] = {"C4FSK 9600", PKT_PATH_BASEBAND, true},
-	[PKT_MODE_GFSK4800] = {"GFSK 4800", PKT_PATH_BASEBAND, true},	// the flat copy; TX the software modulator (CONFIG_PKT_GFSK_SOFT) or the PHY
-	[PKT_MODE_QPSK3600] = {"QPSK 3600", PKT_PATH_VOICE, true},
+	[PKT_MODE_C4FSK9600] = {"C4FSK 9600", SLOW_PATH(PKT_PATH_BASEBAND), true},
+	[PKT_MODE_GFSK4800] = {"GFSK 4800", SLOW_PATH(PKT_PATH_BASEBAND), true},	// the flat copy; TX the software modulator (CONFIG_PKT_GFSK_SOFT) or the PHY
+	[PKT_MODE_QPSK3600] = {"QPSK 3600", SLOW_PATH(PKT_PATH_VOICE), true},
 	[PKT_MODE_AFSK1200] = {"AFSK 1200", PKT_PATH_AFSK, false},
 	[PKT_MODE_AFSK1200_IL2P] = {"AFSK 1200 IL2P", PKT_PATH_AFSK, true},
 	// The HF modes (BPSK 300/1200, QPSK 600/2400, AFSK 300): later, if ever

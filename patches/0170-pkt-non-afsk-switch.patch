@@ -1,0 +1,79 @@
+diff --git a/config/features.mk b/config/features.mk
+index 0d07f84..29e897b 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -387,6 +387,10 @@ CONFIG_PKT_C4_TAP ?= n
+ # FM-keyed software modulator. Off: not carried (the RT3S, DM32-packet docs/RT3S-PORT-PLAN.md): SETHW refuses them and
+ # the menus skip them. Acts only with PKT
+ CONFIG_PKT_FAST ?= y
++# DM32-packet: the packet modes past AFSK 1200 (9600CI, 4800GI, 3600QI, and CONFIG_PKT_FAST's). Off: 1200A and 1200AI
++# only (the DM-1701, DM32-packet docs/DM1701-PORT-PLAN.md): SETHW refuses the others and the menus skip them. Acts only
++# with PKT
++CONFIG_PKT_NON_AFSK ?= y
+ # DM32-packet: WhatsPac's receive buffers (6 KB as built in) in RAM the board lends while it doesn't need it
+ # (hal_system_t.scratch: an STM32 board's flash-stub staging buffer, 8 KB): on the RT3S for RAM, the line and JSON
+ # buffers 3 and 5 KB. A stub load takes it back and ends a WhatsPac session until the restart. Needs PKT_WPS, STUB_ENTRY
+@@ -416,7 +420,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_WPS PKT_CHAT_TERM PKT_BT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP PKT_FAST PKT_WPS_SCRATCH SCREEN_STREAM APRS_REGION_EU GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
++	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_WPS PKT_CHAT_TERM PKT_BT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP PKT_FAST PKT_NON_AFSK PKT_WPS_SCRATCH SCREEN_STREAM APRS_REGION_EU GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+diff --git a/core/config.h b/core/config.h
+index 41e40b7..0f8cf34 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -418,6 +418,10 @@
+ #ifndef CONFIG_PKT_FAST
+ #define CONFIG_PKT_FAST			1
+ #endif
++// DM32-packet: the packet modes past AFSK 1200 (core/pkt/pkt_mode.c); on by default (features.mk)
++#ifndef CONFIG_PKT_NON_AFSK
++#define CONFIG_PKT_NON_AFSK		1
++#endif
+ // DM32-packet: WhatsPac's receive buffers in the board's lent RAM (hal_system_t.scratch); off by default (features.mk)
+ #ifndef CONFIG_PKT_WPS_SCRATCH
+ #define CONFIG_PKT_WPS_SCRATCH		0
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index a828283..c426ae5 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1013,6 +1013,12 @@ uiSimPkt: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c
+ 		-DCONFIG_PKT_WPS=1 -o $@ uiSim.c $(UIAPP) $(CJK) \
+ 		$(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c $(CORE)/ui/ui_pkt_keys.c $(WPS_UI_SRC) -lz
+ 
++# ... as a radio with AFSK 1200 only builds it (CONFIG_PKT_NON_AFSK=n: the DM-1701, DM32-packet docs/DM1701-PORT-PLAN.md)
++uiSimPktAfsk: uiSim.c $(UIDEPS) $(CJK) $(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c $(CORE)/ui/ui_pkt_keys.c $(WPS_UI_SRC)
++	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_PKT=1 -DCONFIG_APRS_CHAT=1 -DCONFIG_CLOCK=1 \
++		-DCONFIG_PKT_WPS=1 -DCONFIG_PKT_FAST=0 -DCONFIG_PKT_NON_AFSK=0 -o $@ uiSim.c $(UIAPP) $(CJK) \
++		$(CORE)/pkt/pkt_mode.c $(CORE)/pkt/pkt_mail.c $(CORE)/ui/ui_packet.c $(CORE)/ui/ui_pkt_keys.c $(WPS_UI_SRC) -lz
++
+ # The beep reel (tools/beep_reel.py). BEEP_DIR picks the beep.c and beep.h to build with, so CI can build the base
+ # commit's beeps for a before and after comparison. We copy that beep.h into out/beep/radio/ and put out/beep first on
+ # the include path, so beep.c and beepReel.c both use it instead of core/radio/beep.h, and beep_names.awk makes the
+@@ -1105,7 +1111,11 @@ run: run-packet-ui
+ # Each at the DM-32's 240x320 and the RT3S's 160x128 (DM32-packet docs/RT3S-PORT-PLAN.md); Frames at 240x320 only
+ # until its screens are fitted to the small panel (the RT3S builds without it)
+ PKT_UI_GEOMS := 240x320 160x128
+-run-packet-ui: uiSimPkt
++# A build with AFSK 1200 only, on the DM-1701's panel: Default mode steps from the stand-in's 9600CI (the firmware reads
++# an uncarried saved mode as 1200A) to 1200AI and 1200A and nothing else, either way
++PKT_AFSK_STEPS := chpkt:2,3 down ok 9 2 ok expect:shows=1200AI ok expect:shows=1200A expect:hides=1200AI \
++	ok expect:shows=1200AI long:ok expect:shows=1200A expect:hides=1200AI long:ok expect:shows=1200AI
++run-packet-ui: uiSimPkt uiSimPktAfsk
+ 	for g in $(PKT_UI_GEOMS); do \
+ 		./uiSimPkt --geom $$g --script "$(MENU_STEPS)" && \
+ 		./uiSimPkt --geom $$g --script "$(QUICK_APRS_STEPS)" && \
+@@ -1116,6 +1126,9 @@ run-packet-ui: uiSimPkt
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_FOLLOW_STEPS)"
+ 	./uiSimPkt --geom 160x128 --map K --script "$(WPS_KNOB_STEPS)"
++	for t in "$(MENU_STEPS)" "$(QUICK_APRS_STEPS)" "$(SIDEKEY_STEPS)" "$(PKT_AFSK_STEPS)" "$(WPS_KNOB_STEPS)"; do \
++		./uiSimPktAfsk --geom 160x120i5 --map K --script "$$t" || exit 1; \
++	done
+ .PHONY: run-packet-ui
+ 
+ ui-gallery: uiSim

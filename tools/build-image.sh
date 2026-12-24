@@ -71,7 +71,14 @@ mduv380)
 	CC=arm-none-eabi-gcc
 	CONFIG="$CONFIG CONFIG_PKT_FAST=n CONFIG_SNMP=n CONFIG_NET_HTTP=n CONFIG_NET_WEBCTL=n CONFIG_NET_RIGCTL=n \
 CONFIG_MDNS=n CONFIG_TFTP=n CONFIG_NET_USRP=n CONFIG_DMR_CONTROL_STATION=n CONFIG_NET_APRSIS=n CONFIG_PKT_WPS_SCRATCH=y" ;;
-*) echo "build-image: BOARD=$BOARD: dm32, dm36 or mduv380" >&2; exit 2 ;;
+# The DM-1701 / RT84 (docs/DM1701-PORT-PLAN.md): the RT3S's board family and its memory, so its build, with AFSK 1200
+# only (1200A, 1200AI): we have no such radio to try the other modes on
+dm1701)
+	CC=arm-none-eabi-gcc
+	CONFIG="$(printf %s "$CONFIG" | sed 's/CONFIG_PKT_GFSK_SOFT=y/CONFIG_PKT_GFSK_SOFT=n/; s/CONFIG_PKT_C4_TAP=y/CONFIG_PKT_C4_TAP=n/')"
+	CONFIG="$CONFIG CONFIG_PKT_NON_AFSK=n CONFIG_PKT_FAST=n CONFIG_SNMP=n CONFIG_NET_HTTP=n CONFIG_NET_WEBCTL=n CONFIG_NET_RIGCTL=n \
+CONFIG_MDNS=n CONFIG_TFTP=n CONFIG_NET_USRP=n CONFIG_DMR_CONTROL_STATION=n CONFIG_NET_APRSIS=n CONFIG_PKT_WPS_SCRATCH=y" ;;
+*) echo "build-image: BOARD=$BOARD: dm32, dm36, mduv380 or dm1701" >&2; exit 2 ;;
 esac
 case ${1:-} in
 --print-config) echo "$CONFIG"; exit 0 ;;	# tools/package-release.py runs RadioFoundry's tools/release.py with it

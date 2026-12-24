@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 REPO=${PACKETP_REPO:-PACKET-P/PACKET-P}
 WHAT=${1:-HEAD}
 BOARD=${BOARD:-dm32}
-case $BOARD in dm32 | dm36 | mduv380) ;; *) echo "get-github-image: BOARD=$BOARD: dm32, dm36 or mduv380" >&2; exit 2 ;; esac
+case $BOARD in dm32 | dm36 | mduv380 | dm1701) ;; *) echo "get-github-image: BOARD=$BOARD: dm32, dm36, mduv380 or dm1701" >&2; exit 2 ;; esac
 [ $# -le 1 ] || { echo "usage: tools/get-github-image.sh [COMMIT | BRANCH | pr/NUMBER | vX.Y.Z | latest]" >&2; exit 2; }
 case $WHAT in *[!A-Za-z0-9._/-]*) echo "get-github-image: $WHAT: a commit, branch, tag or latest" >&2; exit 2 ;; esac
 
