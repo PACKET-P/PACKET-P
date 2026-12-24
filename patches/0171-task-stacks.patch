@@ -1,0 +1,352 @@
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 5ec92cd..e11799d 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -127,28 +127,44 @@ static uint8_t path_from_codeplug(const codeplug_aprs_t *cp)
+ 	return APRS_PATH_COUNT;
+ }
+ 
++// What the identity needs of the settings. Not a settings_t: over 700 bytes, on the UI task (APRS Chat opened) and the
++// start-up task past the end of their stacks (docs/dev/stack-check.md)
++typedef struct {
++	char radio_name[SETTINGS_NAME_LEN];
++	uint8_t cp_path, cp_ssid, cp_freq;	// the codeplug's values already taken (settings_aprs_cp_path, _ssid; aprs_cp_freq)
++} ident_settings_t;
++
++static void ident_settings(ident_settings_t *out)
++{
++	settings_read_part(out->radio_name, offsetof(settings_t, radio_name), sizeof(out->radio_name));
++	uint8_t marks = SETTINGS_FIELD(aprs_cp_path);	// packed: settings_aprs_cp_path, settings_aprs_cp_ssid
++	out->cp_path = marks & 0x07u;
++	out->cp_ssid = marks >> 3;
++	out->cp_freq = SETTINGS_FIELD(aprs_cp_freq);
++}
++
+ // A path or SSID in the codeplug we haven't taken yet (a CPS wrote it) replaces ours: they live in both places and the
+ // last one changed wins (aprs.md 11). Outside the lock. noinline: inlined, its frame sits under the codeplug read in
+ // aprs_ax25_identity, the start-up task's deepest path
+-static void __attribute__((noinline)) take_codeplug(const settings_t *st, const codeplug_aprs_t *cp)
++static void __attribute__((noinline)) take_codeplug(const ident_settings_t *st, const codeplug_aprs_t *cp)
+ {
+ 	uint8_t path = path_from_codeplug(cp);
+-	bool new_path = path < APRS_PATH_COUNT && settings_aprs_cp_path(st) != path + 1u;
+-	bool new_ssid = cp->ssid <= 15 && settings_aprs_cp_ssid(st) != cp->ssid + 1u;
++	bool new_path = path < APRS_PATH_COUNT && st->cp_path != path + 1u;
++	bool new_ssid = cp->ssid <= 15 && st->cp_ssid != cp->ssid + 1u;
+ 	// None taken yet (a record from before the marker) and the codeplug says 0: most likely a byte no CPS user ever set,
+ 	// and taking it would drop our SSID from every packet. Mark it taken and keep ours; a later CPS write of another
+ 	// SSID is taken as usual, and 0 can still be set on the radio
+-	bool keep_ssid = new_ssid && cp->ssid == 0 && settings_aprs_cp_ssid(st) == 0;
++	bool keep_ssid = new_ssid && cp->ssid == 0 && st->cp_ssid == 0;
+ 	// A frequency becomes the region that has it, else Custom; one outside the ham bands is taken too, and the page
+ 	// says why nothing is sent
+ 	uint8_t mark = settings_aprs_freq_mark(cp->tx_hz);
+-	bool new_freq = mark != 0 && st->aprs_cp_freq != mark;
++	bool new_freq = mark != 0 && st->cp_freq != mark;
+ 	// None seen yet (a record from before the marker): the record's frequency may be one no one meant for APRS (a
+ 	// CPS's revert channel; the radio ignored the field before). The radio keeps its own, the default region too (a
+ 	// radio left on N America took a stray frequency and went deaf on 144.390), and marks the record's taken. A
+ 	// record seen without a frequency is marked too, so a frequency a CPS writes there later is taken as a change
+-	bool keep_freq = new_freq && st->aprs_cp_freq == 0;
+-	bool empty_seen = cp->tx_hz == 0 && st->aprs_cp_freq == 0;
++	bool keep_freq = new_freq && st->cp_freq == 0;
++	bool empty_seen = cp->tx_hz == 0 && st->cp_freq == 0;
+ 	uint8_t region = APRS_REGION_CUSTOM;
+ 	for (uint8_t r = 0; r < APRS_REGION_CUSTOM; r++) {
+ 		if (region_hz[r] == cp->tx_hz) {
+@@ -279,8 +295,10 @@ bool aprs_to_codeplug(void)
+ 
+ // Who we are: the debug link's test call, the settings' radio name, the codeplug's callsign; its first word, upper
+ // case, without an SSID (ours comes from the configuration). Reads storage: outside the lock
+-void aprs_ax25_identity_from(const settings_t *st)
++void aprs_ax25_identity(void)
+ {
++	ident_settings_t st;
++	ident_settings(&st);	// before the codeplug: read after it, our own change to both would look like a CPS's
+ 	char name[CODEPLUG_NAME_LEN + 1];
+ 	codeplug_aprs_t cp;
+ 	bool have_cp = codeplug_aprs(1, &cp);
+@@ -288,7 +306,7 @@ void aprs_ax25_identity_from(const settings_t *st)
+ 	memcpy(name, aprs_s.test_call, sizeof(aprs_s.test_call));
+ 	UNLOCK();
+ 	if (name[0] == '\0') {
+-		memcpy(name, st->radio_name, SETTINGS_NAME_LEN);
++		memcpy(name, st.radio_name, SETTINGS_NAME_LEN);
+ 		name[SETTINGS_NAME_LEN] = '\0';
+ 	}
+ 	if (name[0] == '\0') {
+@@ -327,17 +345,10 @@ void aprs_ax25_identity_from(const settings_t *st)
+ 	}
+ 	aprs_s.cp_serial = codeplug_serial();
+ 	if (have_cp) {
+-		take_codeplug(st, &cp);
++		take_codeplug(&st, &cp);
+ 	}
+ }
+ 
+-void aprs_ax25_identity(void)
+-{
+-	settings_t st;
+-	settings_read(&st);
+-	aprs_ax25_identity_from(&st);
+-}
+-
+ // --- Small helpers (lock held) ---
+ 
+ static bool band_tx(uint32_t hz)
+@@ -1249,8 +1260,9 @@ static void mon_put(const char *s, size_t n)
+ 	aprs_changed();
+ }
+ 
+-// A heard frame as a monitor line (lock held): "SRC>DST,DIGI*:" then a UI frame's text, or the frame type
+-static void mon_frame(const ax25_frame_t *f)
++// A heard frame as a monitor line (lock held): "SRC>DST,DIGI*:" then a UI frame's text, or the frame type.
++// noinline: its line would stay in aprs_rx_frame's frame (docs/dev/stack-check.md)
++static void __attribute__((noinline)) mon_frame(const ax25_frame_t *f)
+ {
+ 	char line[AX25_TNC2_MAX + 24], tmp[12];
+ 	size_t n = 0;
+@@ -2092,10 +2104,54 @@ uint8_t aprs_digi_log(aprs_digi_log_t *out, uint8_t max)
+ 	return n;
+ }
+ 
++// The digipeater's part of a heard packet: when it is ours to repeat, encoded straight into the queue (lock held).
++// noinline, and no buffer of its own: it is on the DMR task's deepest path (docs/dev/stack-check.md)
++static bool __attribute__((noinline)) digipeat(const ax25_frame_t *f, uint32_t now_ms)
++{
++	ax25_frame_t out;
++	if (!aprs_digi(&aprs_s.dedup_digi, f, &out, &aprs_s.me, aprs_s.cfg.digi, now_ms)) {
++		return false;
++	}
++	size_t room = q_room();
++	size_t n = room == 0 ? 0 : ax25_encode(&out, &aprs_s.q[aprs_s.q_used + QUEUE_HDR],
++					       room < AX25_FRAME_MAX ? room : AX25_FRAME_MAX);
++	if (n == 0) {
++		return q_refused(K_DIGI);
++	}
++	q_commit(n, K_DIGI);
++	aprs_s.v.digi_sent++;
++	return true;
++}
++
++// An APRS packet heard, not ours: the station list, a message, the gate, the digipeater (lock held). noinline: what this
++// needs would stay in aprs_rx_frame's frame under the connected link's answers, the DMR task's deepest path
++// (docs/dev/stack-check.md)
++static void __attribute__((noinline)) aprs_heard(const ax25_frame_t *f, uint32_t now_ms)
++{
++	aprs_parsed_t p;
++	aprs_parse(&f->dst, f->info, f->info_len, &p);
++	station_update(f, &p);
++	if (p.type == APRS_T_MESSAGE && aprs_s.me_ok) {
++		message_in(f, &p);
++	}
++	if (p.type == APRS_T_THIRD_PARTY && aprs_s.me_ok) {
++		third_party_in(f);
++	}
++	if (aprs_s.cfg.igate && APRS_KISS_LIVE() && aprs_s.me_ok && CONFIG_APRS_IGATE &&
++	    aprs_igate_rf_to_is(&aprs_s.dedup_gate, f, &aprs_s.me, now_ms, aprs_s.gate, sizeof(aprs_s.gate)) == APRS_GATE_OK) {
++		host_is_line(aprs_s.gate, strlen(aprs_s.gate));
++		aprs_s.v.igated++;
++	}
++	bool repeated = false;
++	if (aprs_s.cfg.digi != APRS_DIGI_OFF && aprs_s.me_ok && aprs_s.block == APRS_OK) {
++		repeated = digipeat(f, now_ms);
++	}
++	digi_log_note(&f->src, repeated, now_ms);
++}
++
+ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+ {
+ 	ax25_frame_t f;
+-	aprs_parsed_t p;
+ 	bool ok = ax25_decode(frame, n, &f) && f.control == AX25_CONTROL_UI && f.pid == AX25_PID_NONE;
+ #if CONFIG_PKT
+ 	if (ok || ax25_decode_any(frame, n, &f)) {	// the monitor log: every frame heard (MON ON shows it)
+@@ -2138,32 +2194,7 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
+ 		UNLOCK();
+ 		return;		// our own packet, digipeated back
+ 	}
+-	aprs_parse(&f.dst, f.info, f.info_len, &p);
+-	station_update(&f, &p);
+-	if (p.type == APRS_T_MESSAGE && aprs_s.me_ok) {
+-		message_in(&f, &p);
+-	}
+-	if (p.type == APRS_T_THIRD_PARTY && aprs_s.me_ok) {
+-		third_party_in(&f);
+-	}
+-	if (aprs_s.cfg.igate && APRS_KISS_LIVE() && aprs_s.me_ok && CONFIG_APRS_IGATE &&
+-	    aprs_igate_rf_to_is(&aprs_s.dedup_gate, &f, &aprs_s.me, now_ms, aprs_s.gate, sizeof(aprs_s.gate)) == APRS_GATE_OK) {
+-		host_is_line(aprs_s.gate, strlen(aprs_s.gate));
+-		aprs_s.v.igated++;
+-	}
+-	bool repeated = false;
+-	if (aprs_s.cfg.digi != APRS_DIGI_OFF && aprs_s.me_ok && aprs_s.block == APRS_OK) {
+-		ax25_frame_t out;
+-		uint8_t buf[AX25_FRAME_MAX];
+-		if (aprs_digi(&aprs_s.dedup_digi, &f, &out, &aprs_s.me, aprs_s.cfg.digi, now_ms)) {
+-			size_t k = ax25_encode(&out, buf, sizeof(buf));
+-			if (k != 0 && queue_raw(K_DIGI, buf, k)) {
+-				aprs_s.v.digi_sent++;
+-				repeated = true;
+-			}
+-		}
+-	}
+-	digi_log_note(&f.src, repeated, now_ms);
++	aprs_heard(&f, now_ms);
+ 	aprs_changed();
+ 	UNLOCK();
+ }
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index e2fccc4..48cf1b9 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -211,8 +211,6 @@ void aprs_cfg_store_defaults(settings_t *s);
+ void aprs_ax25_init(uint32_t now_ms);
+ // Who we are, from the settings and the codeplug (reads storage: outside the lock)
+ void aprs_ax25_identity(void);
+-// The same from settings the caller has read: reload_cfg passes its copy, so the radio task's stack holds one settings_t
+-void aprs_ax25_identity_from(const settings_t *st);
+ // Every tick, outside the lock: the identity again when the codeplug changed, and now and then
+ void aprs_ax25_poll(uint32_t now_ms);
+ // Every tick, lock held, before the beacon triggers: the host's rate limit, old station positions, what blocks RF
+@@ -233,7 +231,6 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms);
+ #else
+ static inline void aprs_ax25_init(uint32_t now_ms) { (void)now_ms; }
+ static inline void aprs_ax25_identity(void) {}
+-static inline void aprs_ax25_identity_from(const settings_t *st) { (void)st; }
+ static inline void aprs_ax25_poll(uint32_t now_ms) { (void)now_ms; }
+ static inline void aprs_ax25_tick(uint32_t now_ms) { (void)now_ms; }
+ static inline bool aprs_ax25_beacon(const position_fix_t *f, bool rf) { (void)f; (void)rf; return false; }
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+index e1bb287..c91f38c 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -304,6 +304,18 @@ uint32_t settings_read_field(size_t offset, size_t size)
+ 	return v;
+ }
+ 
++void settings_read_part(void *out, size_t offset, size_t size)
++{
++	if (offset > sizeof(live) || size > sizeof(live) - offset) {
++		memset(out, 0, size);
++		return;
++	}
++	storage_quick_lock();
++	ensure();
++	memcpy(out, (const uint8_t *)&live + offset, size);
++	storage_quick_unlock();
++}
++
+ bool settings_u32_is_saved(size_t offset, uint32_t value)
+ {
+ 	if (offset > sizeof(live) - sizeof(value)) {
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index b47932e..a0bb70f 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -605,6 +605,9 @@ void settings_read(settings_t *out);
+ // type: a signed field comes back with its sign
+ uint32_t settings_read_field(size_t offset, size_t size);
+ 
++// The same for an array: size bytes at byte offset of settings_t into out, zeros for a range outside the struct
++void settings_read_part(void *out, size_t offset, size_t size);
++
+ // A field of another size (an array, a struct member) fails to compile instead of reading as 0
+ #define SETTINGS_FIELD_SIZE_OK(f) (sizeof(((settings_t *)0)->f) == 1 || sizeof(((settings_t *)0)->f) == 2 || \
+ 				   sizeof(((settings_t *)0)->f) == 4)
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index d6332bf..29104ba 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -744,33 +744,51 @@ static bool mail_link_up(void)
+ 	return l.state == AX25_CONNECTED || l.state == AX25_TIMER_RECOVERY;
+ }
+ 
+-static void mail_open(void)
++// Settings > Packet's Mail BBS ("" for none), the link's state and the name a BBS asks a new user for, our callsign, each
++// read in a frame of its own: the whole copies would stay in mail_open's under the connect it starts, the UI task's
++// deepest path (docs/dev/stack-check.md)
++static void __attribute__((noinline)) mail_bbs(char *bbs)
+ {
+ 	aprs_cfg_t c;
+ 	ui_svc_aprs_cfg(&c);
+-	if (c.pkt_bbs[0] == 0) {
+-		ui_toast(TR(PACKET_TOAST_SET_BBS, "Set the Mail BBS in Settings > Packet"));
+-		return;
+-	}
++	memcpy(bbs, c.pkt_bbs, sizeof c.pkt_bbs);
++}
++
++static bool __attribute__((noinline)) mail_link_free(void)
++{
+ 	aprs_l2_view_t l;
+ 	(void)ui_svc_pkt_view(&l);
+-	if (l.state != AX25_DISCONNECTED) {
+-		ui_toast(TR(PACKET_TOAST_LINK_BUSY, "The link is in use: end it in Terminal"));
+-		return;
+-	}
+-	// The name a BBS asks a new user for: our callsign
++	return l.state == AX25_DISCONNECTED;
++}
++
++static void __attribute__((noinline)) mail_name(char *name)	// PKT_MAIL_CALL
++{
+ 	aprs_view_t v;
+-	char name[PKT_MAIL_CALL];
+ 	(void)ui_svc_aprs_view(&v);
+ 	size_t n = strcspn(v.call, "-");
+-	if (n >= sizeof name)
+-		n = sizeof name - 1u;
++	if (n >= PKT_MAIL_CALL)
++		n = PKT_MAIL_CALL - 1u;
+ 	memcpy(name, v.call, n);
+ 	name[n] = 0;
++}
++
++static void mail_open(void)
++{
++	char bbs[sizeof(((aprs_cfg_t *)0)->pkt_bbs)], name[PKT_MAIL_CALL];
++	mail_bbs(bbs);
++	if (bbs[0] == 0) {
++		ui_toast(TR(PACKET_TOAST_SET_BBS, "Set the Mail BBS in Settings > Packet"));
++		return;
++	}
++	if (!mail_link_free()) {
++		ui_toast(TR(PACKET_TOAST_LINK_BUSY, "The link is in use: end it in Terminal"));
++		return;
++	}
++	mail_name(name);
+ 	uint32_t l2, mn;
+ 	ui_svc_pkt_totals(&l2, &mn);
+ 	mail_pos = l2;			// what the link says from now on
+-	(void)pkt_mail_open(&mail, c.pkt_bbs, name, ui_st.now_ms);
++	(void)pkt_mail_open(&mail, bbs, name, ui_st.now_ms);
+ }
+ 
+ static void mail_enter(void)
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 8eb51bd..61ad105 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -1365,6 +1365,7 @@ static void test_read_field(void)
+ 	settings_read(&d);
+ 	CHECK(SETTINGS_FIELD(brightness) == d.brightness && SETTINGS_FIELD(vfo_step_hz) == d.vfo_step_hz);
+ 	settings_t *w = settings_begin();
++	memcpy(w->radio_name, "M0ABC", 6);
+ 	w->brightness = 0xA5;
+ 	w->auto_lock_s = 0xBEEF;
+ 	w->vfo_step_hz = 0xDEADBEEFu;
+@@ -1385,6 +1386,13 @@ static void test_read_field(void)
+ 	CHECK(settings_read_field(sizeof(settings_t) - 1, 1) == ((const uint8_t *)&s)[sizeof(settings_t) - 1]);
+ 	CHECK(settings_read_field(sizeof(settings_t), 1) == 0 && settings_read_field(sizeof(settings_t) - 1, 2) == 0);
+ 	CHECK(settings_read_field((size_t)-1, 4) == 0 && settings_read_field(0, 3) == 0 && settings_read_field(0, 8) == 0);
++	// an array by settings_read_part; zeros past the struct
++	char name[SETTINGS_NAME_LEN];
++	settings_read_part(name, offsetof(settings_t, radio_name), sizeof(name));
++	CHECK(memcmp(name, s.radio_name, sizeof(name)) == 0);
++	memset(name, 'x', sizeof(name));
++	settings_read_part(name, sizeof(settings_t) - 1, sizeof(name));
++	CHECK(name[0] == 0 && name[sizeof(name) - 1] == 0);
+ 	// the value readers the fields feed give what the struct's do
+ 	CHECK(settings_theme_of(s.theme) == settings_theme(&s) && settings_updown_home_of(s.updown_home) == settings_updown_home(&s));
+ 	CHECK(settings_crash_contact_of(s.theme, s.updown_home) == settings_crash_contact(&s) &&
