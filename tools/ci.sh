@@ -10,7 +10,8 @@
 #   packet-tests  make -C tests test against build/rf-pin
 #   rf-tests      RadioFoundry's host tests that cover what the patches change, on build/rf, and the packet
 #                 screens' simulator checks (run-packet-ui)
-#   image         tools/build-image.sh, zero warnings, and the image's checks
+#   image         tools/build-image.sh, zero warnings, the image's checks, and RadioFoundry's static stack check (every
+#                 task's deepest call chain fits its stack with the reserve, docs/dev/stack-check.md there)
 # BOARD (the environment: dm32, the default, dm36, or mduv380, the RT3S) picks the radio for prepare and image.
 set -eu
 cd "$(dirname "$0")/.."
@@ -82,10 +83,14 @@ step_rf_tests() {
 }
 
 step_image() {
-	tools/build-image.sh BOARD="${BOARD:-dm32}" 2>&1 | tee build/image.log
+	tools/build-image.sh BOARD="${BOARD:-dm32}" stack-check 2>&1 | tee build/image.log
 	# zero warnings, as RadioFoundry's CI asks (the build's own size checks fail the make above)
 	if grep -E 'warning:' build/image.log | grep -v 'registry.json is older'; then
 		echo "image: the build has warnings"; return 1
+	fi
+	# said, not only not failed: the pipe above hides the build's exit status
+	if ! grep -q '^stack check .*: every task fits' build/image.log; then
+		echo "image: a task may overflow its stack, or the stack check didn't run (above)"; return 1
 	fi
 	# the size, for the log (the link fails if the image outgrows its flash region)
 	size=$(wc -c < "build/rfoundry_${BOARD:-dm32}_packet.bin")
