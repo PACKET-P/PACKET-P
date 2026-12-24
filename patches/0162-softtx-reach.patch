@@ -1,0 +1,363 @@
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+index 351c582..4090e04 100644
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -310,6 +310,32 @@ static fd6818_tone_t fd_tone(uint8_t type)
+ 	}
+ }
+ 
++#if CONFIG_PKT && CONFIG_AIR && CONFIG_APRS_AFSK
++#include "air_softtx.h"
++// The bias moves the VCO, whose sensitivity goes with the frequency and from radio to radio; the factory's modulation
++// byte (K / MHz) is what evens it out, so a step is BIAS_STEP_K / that byte. 22600 is from one DM-36 with an RTL-SDR
++// (2026-12-24, 9600CI: 3016 Hz at 438.8 with byte 68.6, 999 Hz at 145.2 with 209.9), against the levels a DM-32 sent
++// at 28.7 Hz a step. Without calibration, the K that gives 28.7 at 438.8
++#define BIAS_STEP_K	22600u		// 0.1 Hz x the modulation byte
++#define BIAS_CAL_K	34550u
++static uint16_t bias_step_hz_x10(void)
++{
++	uint32_t k = bf_cal_mod_k(tx_hz);
++	return (uint16_t)(tx_hz / 10000u * BIAS_STEP_K / ((k != 0 ? k : BIAS_CAL_K) * 100u));
++}
++
++// The software modulator's second one for what the bias can't reach (air_softtx.c hrc_air_soft_reach_begin): 1 for a radio
++// it was measured on
++#ifndef BOARD_SOFTTX_REACH
++#define BOARD_SOFTTX_REACH 0
++#endif
++static uint16_t c4_dev;		// the next transmission is c4_start's, at this outer deviation
++static void c4_prepare(uint16_t dev_outer_hz)
++{
++	c4_dev = dev_outer_hz;
++}
++#endif
++
+ static void write_mod_bias(uint32_t hz)
+ {
+ 	hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(hz)));
+@@ -484,18 +510,6 @@ static uint8_t afsk_rx_regs(uint32_t *out, uint8_t max)
+ #endif
+ // DM32-packet: Hz of peak deviation per level step for tones and PCM drawn in the soft modulator's bias instead
+ // (hrc_afsk_board_t.bias_hz_per_level); 0, the default, keeps them on the prompt FIFO
+-// The bias moves the VCO, whose sensitivity goes with the frequency and from radio to radio; the factory's modulation
+-// byte (K / MHz) is what evens it out, so a step is BIAS_STEP_K / that byte. 22600 is from one DM-36 with an RTL-SDR
+-// (2026-12-24, 9600CI: 3016 Hz at 438.8 with byte 68.6, 999 Hz at 145.2 with 209.9), against the levels a DM-32 sent
+-// at 28.7 Hz a step. Without calibration, the K that gives 28.7 at 438.8
+-#define BIAS_STEP_K	22600u		// 0.1 Hz x the modulation byte
+-#define BIAS_CAL_K	34550u
+-static uint16_t bias_step_hz_x10(void)
+-{
+-	uint32_t k = bf_cal_mod_k(tx_hz);
+-	return (uint16_t)(tx_hz / 10000u * BIAS_STEP_K / ((k != 0 ? k : BIAS_CAL_K) * 100u));
+-}
+-
+ #ifndef BOARD_AFSK_BIAS_HZ_PER_LEVEL
+ #define BOARD_AFSK_BIAS_HZ_PER_LEVEL 0
+ #endif
+@@ -506,7 +520,9 @@ static uint16_t bias_step_hz_x10(void)
+ #endif
+ static const hrc_afsk_board_t afsk_board = {
+ 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = BOARD_AFSK_AMP_PER_LEVEL,
+-	.c4_shift = 16, .c4_hz_x10 = bias_step_hz_x10,
++#if CONFIG_PKT && CONFIG_AIR
++	.c4_shift = 16, .c4_hz_x10 = bias_step_hz_x10, .c4_prepare = c4_prepare,
++#endif
+ 	.bias_hz_per_level = BOARD_AFSK_BIAS_HZ_PER_LEVEL,
+ 	.ram_amp_per_level = BOARD_AFSK_RAM_AMP_PER_LEVEL,
+ #if CONFIG_PKT_DIAG
+@@ -770,7 +786,15 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+ 	write_mod_bias(hz);
+ 	// DMR keeps listening on the RX frequency until a burst (burst_on retunes per burst); on a split channel the
+ 	// synthesizer on the TX frequency here left the radio deaf to the repeater's downlink
+-	fd6818_set_freq(&fd, synth_hz(mode == RADIO_MODE_DMR && have_rx ? rx_hz : hz));
++	uint32_t lo_hz = mode == RADIO_MODE_DMR && have_rx ? rx_hz : hz;
++#if CONFIG_PKT && CONFIG_AIR && CONFIG_APRS_AFSK
++	bool reach = BOARD_SOFTTX_REACH && mode == RADIO_MODE_FM && c4_dev != 0 && hrc_air_soft_need(c4_dev, 16, bias_step_hz_x10());
++	c4_dev = 0;
++	if (reach) {
++		lo_hz -= hrc_air_soft_reach_shift(16, bias_step_hz_x10());
++	}
++#endif
++	fd6818_set_freq(&fd, synth_hz(lo_hz));
+ 	hrc_dac_b_power(true);
+ 	transmitting = true;
+ 	rx_gate();	// closed before the FD6818 switches to TX
+@@ -801,6 +825,11 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+ 		hrc7000_set_subtone(&modem, true, c7_tone(tone != NULL ? tone->type : TONE_NONE),
+ 			tone != NULL ? tone->value : 0);	// before FM_PTT: the modem takes the DCS code then
+ 		hrc7000_fm_tx(&modem, tx_wide);
++#if CONFIG_PKT && CONFIG_AIR && CONFIG_APRS_AFSK
++		if (reach) {
++			hrc_air_soft_reach_begin(&modem, 16);
++		}
++#endif
+ 		if (!BOARD_PATH_PIN_BY_MODE) {
+ 			hrc_pin_write(PIN_MIC_PATH, true);
+ 		}
+@@ -836,6 +865,9 @@ static void tx_end(bool keep)
+ 	if (afsk_tx) {
+ 		hrc_afsk.tx_stop();	// the core stops the tones first; this is the safety net
+ 	}
++#if CONFIG_PKT && CONFIG_AIR
++	hrc_air_soft_reach_end();	// the PA is off
++#endif
+ #endif
+ 	if (mode == RADIO_MODE_FM) {
+ 		hrc7000_fm_idle(&modem);
+diff --git a/boards/dm36/pins.h b/boards/dm36/pins.h
+index 2b2fb80..a45fa3a 100644
+--- a/boards/dm36/pins.h
++++ b/boards/dm36/pins.h
+@@ -33,6 +33,7 @@
+ // the same at 145.2 and 438.8 MHz: 1200A peaks at 1.5 Hz a unit of amplitude up to the limiter at 3 kHz, 3600QI at
+ // 1.06. 32 a step: level 50 (nominal) is 2.4 kHz in 1200A and 1.7 kHz in 3600QI
+ #define BOARD_AFSK_RAM_AMP_PER_LEVEL 32u
++#define BOARD_SOFTTX_REACH       1	// 2 m: 9600CI +-2.06 kHz, not 1.3 (SDR, 2026-12-24)
+ #define BOARD_FM_AF_GATED        1
+ 
+ // DMR key-up: the PA comes up from its own drive without a boost, from one drive write (hardware-dm36.md 8.3).
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index a7e1946..a30255b 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -7162,11 +7162,17 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
+ 				sm->board_mode = RADIO_MODE_FM;
+ 				board.radio->set_mode(RADIO_MODE_FM);
+ 			}
++			const air_profile_t *pp = &pkt_air_mode(sm->aprs_job.modem)->profile;
++			if (board.afsk->c4_prepare != NULL) {
++				board.afsk->c4_prepare(pp->dev_outer_hz);
++			}
+ 			if (!key_tx(sm, sm->aprs_job.hz, RADIO_BW_12K5, aprs_tx_power(sm->view.power), &none)) {
++				if (board.afsk->c4_prepare != NULL) {
++					board.afsk->c4_prepare(0);
++				}
+ 				aprs_rf_end(sm, APRS_RF_NO_KEY, now_ms);
+ 				return;
+ 			}
+-			const air_profile_t *pp = &pkt_air_mode(sm->aprs_job.modem)->profile;
+ 			pkt_fm_tx = board.afsk->c4_start(sm->aprs_job.tones, sm->aprs_job.nsyms, pp->sym_rate, pp->dev_outer_hz,
+ 							 (uint8_t)pp->shape_param);
+ 			sm->aprs_phase = APRS_RF_SEND;	// before an end: the stop and unkey both happen
+diff --git a/drivers/modem/hrc7000/hrc7000.h b/drivers/modem/hrc7000/hrc7000.h
+index a830e09..2bae433 100644
+--- a/drivers/modem/hrc7000/hrc7000.h
++++ b/drivers/modem/hrc7000/hrc7000.h
+@@ -347,14 +347,18 @@ static inline bool hrc7000_prompt_push(hrc7000_t *d, const int16_t *s)
+ #define C7_FM_TX_AUDIO		(C7_TX_RAM + 0x30u)
+ #define C7_AUDIO_FM_TX_RAM	0x01u
+ #define HRC7000_FM_TX_SAMPLES	256u
+-static inline void hrc7000_fm_tx_audio(hrc7000_t *d, uint32_t half, const int16_t *in)
++static inline void hrc7000_fm_tx_audio_at(hrc7000_t *d, uint32_t at, const int16_t *in, uint32_t n)
+ {
+-	volatile uint8_t *p = &d->buf[C7_FM_TX_AUDIO + half * HRC7000_FM_TX_SAMPLES * 2u];
+-	for (uint32_t i = 0; i < HRC7000_FM_TX_SAMPLES; i++) {
++	volatile uint8_t *p = &d->buf[C7_FM_TX_AUDIO + at * 2u];
++	for (uint32_t i = 0; i < n; i++) {
+ 		p[2u * i] = (uint8_t)((uint16_t)in[i] >> 8);
+ 		p[2u * i + 1u] = (uint8_t)in[i];
+ 	}
+ }
++static inline void hrc7000_fm_tx_audio(hrc7000_t *d, uint32_t half, const int16_t *in)
++{
++	hrc7000_fm_tx_audio_at(d, half * HRC7000_FM_TX_SAMPLES, in, HRC7000_FM_TX_SAMPLES);
++}
+ 
+ // The SYS_INTERP_MASK bit for it (the power-on mask leaves it off)
+ void hrc7000_fm_rx_audio_irq(hrc7000_t *d, bool on);
+diff --git a/hal/hal_afsk.h b/hal/hal_afsk.h
+index 5855dd8..bcbc337 100644
+--- a/hal/hal_afsk.h
++++ b/hal/hal_afsk.h
+@@ -56,6 +56,9 @@ typedef struct {
+ 	// deviation, bt_x100 the Gaussian pulse's BT (60 for C4FSK, 50 for GFSK). False when the board's switch (hal_system_t.air_soft) isn't HAL_AIR_SOFT_FM, the
+ 	// pulse isn't one it has, or it can't. syms stays valid until tx_busy() is false; tx_busy and tx_stop as for tones
+ 	bool (*c4_start)(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uint16_t dev_outer_hz, uint8_t bt_x100);
++	// Optional (NULL: none; DM32-packet): the next transmission keyed is for c4_start at this outer deviation, for a board
++	// that sets its transmitter up differently for a wide one; 0 takes it back (the key-up failed)
++	void (*c4_prepare)(uint16_t dev_outer_hz);
+ 	// Optional (NULL: none, the core polls tx_busy): register cb (NULL: none), which the board calls from interrupt
+ 	// context when a transmission started by tx_start, pcm_start or c4_start has put its last sample out, at the moment
+ 	// tx_busy goes false; not after a tx_stop. The core wakes its task with it, so the transmitter goes off at once
+diff --git a/platform/hrc7000/air_softtx.c b/platform/hrc7000/air_softtx.c
+index 65b9c2d..3b91d4b 100644
+--- a/platform/hrc7000/air_softtx.c
++++ b/platform/hrc7000/air_softtx.c
+@@ -187,6 +187,18 @@ static HRC_RAMFUNC void prof_stop(void)
+ }
+ #endif
+ 
++// The second modulator (hrc_air_soft_reach_begin). The modem's FM transmitter passes a constant, and RF_MOD_BIAS b7:0
++// scales it: the carrier sits at the byte times a step, moves with the byte at once and in phase with the bias (equal and
++// opposite, the two cancel to 5 % up to 4.8 kHz; measured on a DM-36 at 145.2 MHz with an RTL-SDR, 2026-12-24), and goes
++// with the VCO as the bias does. REACH_PCM makes its step the bias's. b15:8 does nothing here, and 0 in b7:0 is full
++// scale, not none. The two together clip about 258 steps up and reach down to the bias's own limit, so the byte rests at
++// the middle of that (reach_mid), and the synthesizer goes as far down
++#define REACH_PCM	3600
++#define REACH_TOP	250u
++static hrc7000_t *reach;	// on: its modem
++static uint32_t reach_bw, reach_coef;
++static int32_t reach_mid, reach_share;	// share, of 256: the byte's part of a deviation, the bias has the rest
++
+ static HRC_RAMFUNC void tick(void)
+ {
+ 	uint32_t c0 = hrc_cycles();
+@@ -278,6 +290,13 @@ static HRC_RAMFUNC void tick(void)
+ 	int32_t acc = s.win[0] * g[f + 128u] + s.win[1] * g[f + 96u] + s.win[2] * g[f + 64u] + s.win[3] * g[f + 32u] +
+ 		      s.win[4] * g[f];	// Q14 level units
+ 	int32_t steps = (acc * s.spu_q8 + (1 << 21)) >> 22;	// Q14 x Q8; at most 3 x 16384 x 30 x 256: fits
++	if (reach != NULL) {
++		int32_t a = (steps * reach_share) >> 8;
++		steps -= a;
++		a += reach_mid;
++		a = a < 1 ? 1 : a > 255 ? 255 : a;
++		REG32(MOD_BIAS) = (s.mod_bias & 0xFFFF0000u) | (uint32_t)a;
++	}
+ 	int32_t b = s.c + steps;
+ 	b = b < 0 ? 0 : b > 255 ? 255 : b;
+ 	REG32(SIG_CENTER) = (s.base & ~(0xFFu << s.shift)) | ((uint32_t)b << s.shift);
+@@ -303,6 +322,59 @@ static uint32_t bias_room(uint32_t c)
+ 	return c < 128u ? c : 255u - c;
+ }
+ 
++// Where the amplitude byte rests, given the bias's room; the two together reach that and the room, each way
++static uint32_t reach_rest(uint32_t room)
++{
++	return (REACH_TOP - room) / 2u;
++}
++
++bool hrc_air_soft_need(uint16_t dev_outer_hz, uint8_t shift, uint16_t hz_x10)
++{
++	return s.mode == HAL_AIR_SOFT_FM && !s.running && hz_x10 != 0 &&
++	       (uint32_t)dev_outer_hz * 10u / hz_x10 > bias_room((REG32(SIG_CENTER) >> shift) & 0xFFu);
++}
++
++uint32_t hrc_air_soft_reach_shift(uint8_t shift, uint16_t hz_x10)
++{
++	// A steady step is 1.095 times hz_x10, which is set by the levels at the symbol instants (11.8 Hz against 10.8)
++	return (uint32_t)hz_x10 * reach_rest(bias_room((REG32(SIG_CENTER) >> shift) & 0xFFu)) * 219u / 2000u;
++}
++
++void hrc_air_soft_reach_begin(hrc7000_t *m, uint8_t shift)
++{
++	uint32_t room = bias_room((REG32(SIG_CENTER) >> shift) & 0xFFu);
++	reach_mid = (int32_t)reach_rest(room);
++	reach_share = (int32_t)((uint32_t)reach_mid * 256u / ((uint32_t)reach_mid + room));
++	int16_t half[32];
++	for (unsigned i = 0; i < 32u; i++) {
++		half[i] = REACH_PCM;
++	}
++	// The same in both halves: it plays on without being topped up
++	for (unsigned i = 0; i < 2u * HRC7000_FM_TX_SAMPLES; i += 32u) {
++		hrc7000_fm_tx_audio_at(m, i, half, 32u);
++	}
++	reach_bw = hrc7000_rd(m, C7_FM_BANDWIDTH);
++	reach_coef = hrc7000_rd(m, C7_FM_DEV_COEF);
++	hrc7000_wr(m, C7_FM_BANDWIDTH, reach_bw & ~0x50u);	// band-pass and pre-emphasis off: they stop a constant
++	hrc7000_wr(m, C7_FM_DEV_COEF, (reach_coef & ~0xFF0000u) | 0x0F0000u);
++	REG32(MOD_BIAS) = (REG32(MOD_BIAS) & 0xFFFF0000u) | (uint32_t)reach_mid;
++	hrc7000_audio_bits(m, C7_AUDIO_FM_TX_RAM, 0);
++	reach = m;
++}
++
++void hrc_air_soft_reach_end(void)
++{
++	hrc7000_t *m = reach;
++	if (m == NULL) {
++		return;
++	}
++	hrc_air_soft_fm_stop();
++	reach = NULL;
++	hrc7000_audio_bits(m, 0, C7_AUDIO_FM_TX_RAM);
++	hrc7000_wr(m, C7_FM_BANDWIDTH, reach_bw);
++	hrc7000_wr(m, C7_FM_DEV_COEF, reach_coef);
++}
++
+ static bool begin(void *ctx, const air_profile_t *p)
+ {
+ 	(void)ctx;
+@@ -408,7 +480,7 @@ static HRC_RAMFUNC void fm_end(void)
+ 	hrc_timer_stop(TIMER_AFSK);
+ 	hrc_irq_enable(IRQ_TIMER4, false);
+ 	REG32(SIG_CENTER) = s.base;
+-	REG32(MOD_BIAS) = s.mod_bias;
++	REG32(MOD_BIAS) = reach != NULL ? (s.mod_bias & 0xFFFF0000u) | (uint32_t)reach_mid : s.mod_bias;	// on channel until unkeyed
+ 	s.t_end = hrc_cycles();
+ 	s.fm = false;
+ 	s.pcm = false;
+@@ -468,12 +540,13 @@ bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rat
+ 	s.base = REG32(SIG_CENTER);
+ 	s.c = (int32_t)((s.base >> s.shift) & 0xFFu);
+ 	s.spu_q8 = (int32_t)(((uint32_t)dev_outer_hz * 2560u) / (3u * s.hz_x10));
+-	int32_t most = (int32_t)(bias_room((uint32_t)s.c) * 256u / 3u);
++	uint32_t room = bias_room((uint32_t)s.c);
++	int32_t most = (int32_t)((reach != NULL ? reach_rest(room) - 1u + room : room) * 256u / 3u);
+ 	s.spu_q8 = s.spu_q8 > most ? most : s.spu_q8;
+ 	// The chip's own modulation (and with it the microphone) off while the bias carries the signal (in FM 0 is none;
+ 	// the physical layer's set-up reads 0 as full scale, hence its 0x0101)
+ 	s.mod_bias = REG32(MOD_BIAS);
+-	REG32(MOD_BIAS) = s.mod_bias & 0xFFFF0000u;
++	REG32(MOD_BIAS) = (s.mod_bias & 0xFFFF0000u) | (reach != NULL ? (uint32_t)reach_mid : 0u);
+ 	s.src = syms;
+ 	s.n = nsyms;
+ 	s.idx = 0;
+diff --git a/platform/hrc7000/air_softtx.h b/platform/hrc7000/air_softtx.h
+index 900bd62..51cbe8a 100644
+--- a/platform/hrc7000/air_softtx.h
++++ b/platform/hrc7000/air_softtx.h
+@@ -25,6 +25,15 @@ bool hrc_air_soft_fm_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rat
+ // interpolated over the ticks it spans. Ends by itself after the last sample
+ bool hrc_air_soft_fm_pcm_start(size_t (*gen)(int16_t *out, size_t max, int16_t amp), int16_t amp, uint8_t shift,
+ 			       uint16_t hz_x10);
++// More reach for a transmission whose deviation the bias can't make (the symbols' way only, c4_start): the modem's FM
++// transmitter sends a constant from its TX RAM, and its amplitude byte becomes a second modulator beside the bias
++// (air_softtx.c). hrc_air_soft_need: does this outer deviation at a bias step of hz_x10 want it. _begin: after
++// hrc7000_fm_tx and before the PA; the carrier then sits hrc_air_soft_reach_shift() above the synthesizer. _end: after the
++// PA is off
++bool hrc_air_soft_need(uint16_t dev_outer_hz, uint8_t shift, uint16_t hz_x10);
++uint32_t hrc_air_soft_reach_shift(uint8_t shift, uint16_t hz_x10);
++void hrc_air_soft_reach_begin(hrc7000_t *m, uint8_t shift);
++void hrc_air_soft_reach_end(void);
+ bool hrc_air_soft_fm_busy(void);
+ // cb (NULL: none) called from the timer interrupt when an FM transmission ends by itself, as busy goes false (not after
+ // hrc_air_soft_fm_stop): hal_afsk_t.tx_done_cb through hrc_afsk.c
+diff --git a/platform/hrc7000/hrc_afsk.c b/platform/hrc7000/hrc_afsk.c
+index 642db5c..af11aef 100644
+--- a/platform/hrc7000/hrc_afsk.c
++++ b/platform/hrc7000/hrc_afsk.c
+@@ -359,6 +359,15 @@ static bool c4_start(const uint8_t *syms, uint16_t nsyms, uint16_t sym_rate, uin
+ }
+ #endif
+ 
++#if CONFIG_PKT && CONFIG_AIR
++static void c4_prepare(uint16_t dev_outer_hz)
++{
++	if (hooks != NULL && hooks->c4_prepare != NULL) {
++		hooks->c4_prepare(dev_outer_hz);
++	}
++}
++#endif
++
+ // hal_afsk_t.tx_done_cb: the tones' and PCM's end here (tick), the software modulator's in air_softtx.c
+ static void tx_done_cb(void (*cb)(void))
+ {
+@@ -448,6 +457,7 @@ const hal_afsk_t hrc_afsk = {
+ #endif
+ #if CONFIG_PKT && CONFIG_AIR
+ 	.c4_start = c4_start,
++	.c4_prepare = c4_prepare,
+ #endif
+ 	.tx_done_cb = tx_done_cb,
+ 	HRC_FM_RX_AFSK,
+diff --git a/platform/hrc7000/hrc_afsk.h b/platform/hrc7000/hrc_afsk.h
+index 66ed65b..22eb600 100644
+--- a/platform/hrc7000/hrc_afsk.h
++++ b/platform/hrc7000/hrc_afsk.h
+@@ -26,6 +26,7 @@ typedef struct {
+ 	// 0 = none
+ 	uint8_t c4_shift;
+ 	uint16_t (*c4_hz_x10)(void);	// at the transmit frequency; NULL: no software modulator
++	void (*c4_prepare)(uint16_t dev_outer_hz);	// hal_afsk_t.c4_prepare, may be NULL
+ 	// DM32-packet: the tones and PCM jobs drawn in that bias as well (hrc_air_soft_fm_pcm_start), not through the prompt
+ 	// FIFO and the board's audio path, at this many Hz of peak deviation per level step (level 50 nominal); 0 = the FIFO.
+ 	// For a board whose path from the codec to the modulator is lost (the DM-36 with its programming cable in)
