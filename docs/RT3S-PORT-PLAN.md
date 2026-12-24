@@ -71,7 +71,8 @@ the dummy loads. On 70 cm against a DM-32UV at 5 W, 9600CI and 4800GI are 8 of 8
 DM-32UV at -68 dBm on 144.800, though an FM channel on the same frequency gave 3 of 3. The core keeps the speaker path
 shut on a PACKET channel, and on this radio that path (4:0x36) also feeds the I2S stream the decoder reads, so it got
 all-zero samples. The path now stays open there with the amplifier muted, while an audio mode's receiver runs:
-**10 of 10 each way** (500 mW). 1200AI and 3600QI use the same path and are not yet tested on the radio with the fix.
+**10 of 10 each way** (500 mW). 1200AI and 3600QI use the same path: on 438.800, 10 of 10
+each way in both.
 
 **A faster receive copy (2026-12-13, diagnostics image with `CONFIG_AIR_RAW`), the DM-32's CLK_MGR idea:** the HR_C6000's
 audio runs off its codec clock, PLL 49.152 MHz / page 4 0xBA (4: 12.288 MHz, 8 kHz). The I2S block rate follows 0xBA
