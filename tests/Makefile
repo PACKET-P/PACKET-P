@@ -122,7 +122,7 @@ $(B)/test_term: test_term.c ../src/pkt/pkt_term.c ../src/pkt/pkt_term.h
 	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_term.c ../src/pkt/pkt_term.c
 
 # The BPQ-style mail client (src/pkt/pkt_mail.c): portable
-$(B)/test_mail: test_mail.c ../src/pkt/pkt_mail.c ../src/pkt/pkt_mail.h
+$(B)/test_mail: test_mail.c ../src/pkt/pkt_mail.c ../src/pkt/pkt_mail.h ../src/pkt/pkt_hop.h
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -I../src/pkt -o $@ test_mail.c ../src/pkt/pkt_mail.c
 
@@ -207,7 +207,7 @@ interop-bpq: $(B)/link_kiss_peer
 	python3 link_bpq.py $(B)/link_kiss_peer
 
 # The mail client against LinBPQ's BBS (tests/mail_bpq.py)
-$(B)/mail_bpq: mail_bpq.c ../src/pkt/ax25_link.c ../src/pkt/pkt_mail.c ../src/pkt/ax25_link.h ../src/pkt/pkt_mail.h
+$(B)/mail_bpq: mail_bpq.c ../src/pkt/ax25_link.c ../src/pkt/pkt_mail.c ../src/pkt/ax25_link.h ../src/pkt/pkt_mail.h ../src/pkt/pkt_hop.h
 	mkdir -p $(B)
 	$(CC) -O2 -g -std=c11 -Wall -Wextra -Werror -I../src/pkt -o $@ mail_bpq.c ../src/pkt/ax25_link.c ../src/pkt/pkt_mail.c
 

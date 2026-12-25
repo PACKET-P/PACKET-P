@@ -20,6 +20,8 @@
 
 static int cl = -1;
 static ax25_link_t lk;
+static char heard[4096];		// what came in since the last open
+static size_t nheard;
 static pkt_mail_t mail;
 static int checks, fails;
 
@@ -68,6 +70,9 @@ static void deliver(const uint8_t *d, size_t n, void *ctx)
 			putchar(d[i] == '\r' ? '|' : (d[i] >= 32 && d[i] < 127) ? d[i] : '.');
 		putchar('\n');
 	}
+	for (size_t i = 0; i < n && nheard + 1 < sizeof heard; i++)
+		heard[nheard++] = d[i] ? (char)d[i] : ' ';
+	heard[nheard] = 0;
 	pkt_mail_rx(&mail, d, n, ms());
 }
 
@@ -160,6 +165,17 @@ static bool have_client(void) { return cl >= 0; }
 static bool ready(void) { return mail.state == PKT_MAIL_READY || mail.state == PKT_MAIL_FAILED; }
 static bool idle(void) { return mail.state == PKT_MAIL_IDLE || mail.state == PKT_MAIL_FAILED; }
 
+static void closed(void)
+{
+	pkt_mail_close(&mail, ms());
+	run(30000, idle);
+	if (lk.state != AX25_DISCONNECTED)
+		ax25_link_disconnect(&lk, ms());
+	run(3000, NULL);
+	nheard = 0;
+	heard[0] = 0;
+}
+
 static int find(const char *subject)
 {
 	for (int i = 0; i < mail.nlist; i++)
@@ -189,7 +205,7 @@ int main(int argc, char **argv)
 	run(2000, NULL);
 
 	// Straight to the BBS: a new user (the name asked for), then LM by itself
-	check(pkt_mail_open(&mail, "M0BPQ-1", "G0ABC", ms()), "open M0BPQ-1", NULL);
+	check(pkt_mail_open(&mail, "M0BPQ-1", "", "G0ABC", ms()), "open M0BPQ-1", NULL);
 	run(40000, ready);
 	run(40000, ready);	// the list follows the prompt
 	check(mail.state == PKT_MAIL_READY && mail.listed, "logged in and listed", mail.status);
@@ -221,7 +237,7 @@ int main(int argc, char **argv)
 	run(2000, NULL);
 
 	// Through the node: its CTEXT, quiet, BBS, the prompt, LM
-	check(pkt_mail_open(&mail, "M0BPQ", "G0ABC", ms()), "open the node M0BPQ", NULL);
+	check(pkt_mail_open(&mail, "M0BPQ", "", "G0ABC", ms()), "open the node M0BPQ", NULL);
 	run(40000, ready);
 	run(40000, ready);
 	check(mail.state == PKT_MAIL_READY && mail.listed, "via the node: the BBS, listed", mail.status);
@@ -232,6 +248,38 @@ int main(int argc, char **argv)
 		ax25_link_disconnect(&lk, ms());
 		run(10000, NULL);
 	}
+	closed();
+
+	// Through the node M0BPQ, which has a BBS of its own, to the BBS of a node beyond it (G0FAR-1): first a BBS nobody
+	// knows, then G0FAR-1 once the nodes have told each other of it (their NODES broadcasts, a minute apart)
+	check(pkt_mail_open(&mail, "Q0XYZ-1", "M0BPQ", "G0ABC", ms()), "through M0BPQ to an unknown BBS", NULL);
+	run(60000, ready);
+	check(mail.state == PKT_MAIL_FAILED && strstr(mail.status, "no route") != NULL, "no route", mail.status);
+	closed();
+	for (int i = 0; i < 20; i++) {
+		check(pkt_mail_open(&mail, "G0FAR-1", "M0BPQ", "G0ABC", ms()), "through M0BPQ to G0FAR-1", NULL);
+		run(100000, ready);
+		run(40000, ready);
+		if (mail.state != PKT_MAIL_FAILED || strstr(mail.status, "no route") == NULL)
+			break;
+		closed();
+		run(10000, NULL);
+	}
+	check(mail.state == PKT_MAIL_READY && mail.listed, "through the node: logged in and listed", mail.status);
+	check(strstr(heard, "de G0FAR>") != NULL && strstr(heard, "de M0BPQ>") == NULL, "at G0FAR's BBS, not M0BPQ's", NULL);
+	check(pkt_mail_send(&mail, "G0ABC", "Through a node", "Hello", ms()), "SP G0ABC", NULL);
+	run(60000, ready);
+	check(strncmp(mail.status, "Sent: message ", 14) == 0, "sent", mail.status);
+	check(pkt_mail_list(&mail, ms()), "LM", NULL);
+	run(60000, ready);
+	at = find("Through a node");
+	check(at >= 0, "listed there", mail.status);
+	check(at >= 0 && pkt_mail_read(&mail, mail.list[at].num, ms()), "R n", NULL);
+	run(60000, ready);
+	check(mail.read_done && strstr(mail.msg, "Hello") != NULL, "read it", NULL);
+	pkt_mail_close(&mail, ms());
+	run(30000, idle);
+	check(mail.state == PKT_MAIL_IDLE && lk.state == AX25_DISCONNECTED, "closed, the link too", mail.status);
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
 	return fails != 0;
 }

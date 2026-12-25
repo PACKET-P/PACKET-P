@@ -1,0 +1,306 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 2ced664..661d0d6 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -5332,6 +5332,16 @@ msgctxt "PACKET_MAIL_NEW"
+ msgid "New message"
+ msgstr "Mensaje nuevo"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_DIRECT"
++msgid "Direct"
++msgstr "Directo"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_THROUGH"
++msgid "Connect through"
++msgstr "Conectar a través de"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_MAIL_CHECK"
+ msgid "Check for mail"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index e3dd64a..55d53d4 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -5332,6 +5332,16 @@ msgctxt "PACKET_MAIL_NEW"
+ msgid "New message"
+ msgstr "Nouveau message"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_DIRECT"
++msgid "Direct"
++msgstr "Direct"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_THROUGH"
++msgid "Connect through"
++msgstr "Se connecter via"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_MAIL_CHECK"
+ msgid "Check for mail"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index aefa533..8400b5c 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -5332,6 +5332,16 @@ msgctxt "PACKET_MAIL_NEW"
+ msgid "New message"
+ msgstr "Nuovo messaggio"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_DIRECT"
++msgid "Direct"
++msgstr "Diretto"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_THROUGH"
++msgid "Connect through"
++msgstr "Connetti tramite"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_MAIL_CHECK"
+ msgid "Check for mail"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 322e858..a648e99 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -5334,6 +5334,16 @@ msgctxt "PACKET_MAIL_NEW"
+ msgid "New message"
+ msgstr "新邮件"
+ 
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_DIRECT"
++msgid "Direct"
++msgstr "直接"
++
++#: core/ui/ui_packet.c
++msgctxt "PACKET_MAIL_THROUGH"
++msgid "Connect through"
++msgstr "连接经由"
++
+ #: core/ui/ui_packet.c
+ msgctxt "PACKET_MAIL_CHECK"
+ msgid "Check for mail"
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index 29104ba..c3c6f90 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -637,6 +637,18 @@ static void pick_open(uint8_t what)
+ 		ui_push(SCR_PKT_PICK, what);
+ }
+ 
++// A station's row: its callsign, and how long ago it was heard
++static void station_item(const aprs_pkt_station_t *s, ui_item_t *it)
++{
++	str_copy(it->label, sizeof it->label, s->call);
++	sbuf_t b;
++	sb_init(&b, it->value, sizeof it->value);
++	if (s->heard_s != UINT32_MAX)
++		sb_age(&b, s->heard_s * 1000u);
++	else
++		sb_str(&b, TR(PACKET_VALUE_RECENT, "Recent"));	// connected to before, not heard since the restart
++}
++
+ static uint16_t pick_count(void) { return (uint16_t)(1u + npicks); }
+ 
+ static void pick_item(uint16_t i, ui_item_t *it)
+@@ -648,14 +660,7 @@ static void pick_item(uint16_t i, ui_item_t *it)
+ 	}
+ 	if (i > npicks)
+ 		return;
+-	const aprs_pkt_station_t *s = &picks[i - 1u];
+-	str_copy(it->label, sizeof it->label, s->call);
+-	sbuf_t b;
+-	sb_init(&b, it->value, sizeof it->value);
+-	if (s->heard_s != UINT32_MAX)
+-		sb_age(&b, s->heard_s * 1000u);
+-	else
+-		sb_str(&b, TR(PACKET_VALUE_RECENT, "Recent"));	// connected to before, not heard since the restart
++	station_item(&picks[i - 1u], it);
+ }
+ 
+ static void pick_select(uint16_t i, bool hold)
+@@ -772,6 +777,11 @@ static void __attribute__((noinline)) mail_name(char *name)	// PKT_MAIL_CALL
+ 	name[n] = 0;
+ }
+ 
++// How Mail gets to the BBS, chosen each time it opens: the node near us changes, the BBS doesn't. "" straight to it,
++// else the node to connect to first ("CALL [DIGI ...]"). Kept until the radio restarts: the list opens on it
++static char mail_via[24], mail_via_edit[24];
++
++// Through mail_via
+ static void mail_open(void)
+ {
+ 	char bbs[sizeof(((aprs_cfg_t *)0)->pkt_bbs)], name[PKT_MAIL_CALL];
+@@ -788,21 +798,86 @@ static void mail_open(void)
+ 	uint32_t l2, mn;
+ 	ui_svc_pkt_totals(&l2, &mn);
+ 	mail_pos = l2;			// what the link says from now on
+-	(void)pkt_mail_open(&mail, bbs, name, ui_st.now_ms);
++	if (pkt_mail_open(&mail, bbs, mail_via, name, ui_st.now_ms))
++		ui_frame()->focus = 0;
++}
++
++// With no session, Mail's rows are the ways to the BBS: Direct, the stations connected to last and heard (picks, less
++// the BBS itself), then a callsign typed. Read when Mail opens and when a session ends
++static void mail_routes(void)
++{
++	char bbs[sizeof(((aprs_cfg_t *)0)->pkt_bbs)];
++	mail_bbs(bbs);
++	uint8_t n = ui_svc_pkt_stations(picks, (uint8_t)(sizeof picks / sizeof picks[0]));
++	npicks = 0;
++	for (uint8_t i = 0; i < n; i++)
++		if (strcmp(picks[i].call, bbs) != 0)
++			picks[npicks++] = picks[i];
++}
++
++// The row of the way used last
++static uint16_t mail_route_row(void)
++{
++	if (mail_via[0] == 0)
++		return 0;
++	for (uint8_t i = 0; i < npicks; i++)
++		if (strcmp(picks[i].call, mail_via) == 0)
++			return (uint16_t)(i + 1u);
++	return (uint16_t)(npicks + 1u);
++}
++
++static void mail_via_done(void)
++{
++	if (mail_via_edit[0] == 0)
++		return;
++	str_copy(mail_via, sizeof mail_via, mail_via_edit);
++	mail_open();
++}
++
++static void mail_route_item(uint16_t i, ui_item_t *it)
++{
++	if (i == 0) {
++		str_copy(it->label, sizeof it->label, TR(PACKET_MAIL_DIRECT, "Direct"));
++	} else if (i <= npicks) {
++		station_item(&picks[i - 1u], it);
++	} else {
++		str_copy(it->label, sizeof it->label, TR(PACKET_PICK_TYPE, "Type a callsign..."));
++	}
++}
++
++static void mail_route_select(uint16_t i)
++{
++	if (i > npicks) {
++		str_copy(mail_via_edit, sizeof mail_via_edit, mail_via);
++		ui_menus_packet_text(mail_via_edit, sizeof mail_via_edit - 1u, true, mail_via_done);
++		return;
++	}
++	str_copy(mail_via, sizeof mail_via, i == 0 ? "" : picks[i - 1u].call);
++	mail_open();
+ }
+ 
+ static void mail_enter(void)
+ {
+ 	mail_init();
+ 	mail_away_ms = 0;
+-	if (!pkt_mail_open_now(&mail))
+-		mail_open();
++	if (pkt_mail_open_now(&mail))
++		return;
++	mail.status[0] = 0;		// not the last session's end
++	mail_routes();
++	ui_frame()->focus = mail_route_row();
+ }
+ 
+-static uint16_t mail_count(void) { return (uint16_t)(2u + mail.nlist); }
++static uint16_t mail_count(void)
++{
++	return pkt_mail_open_now(&mail) ? (uint16_t)(2u + mail.nlist) : (uint16_t)(2u + npicks);
++}
+ 
+ static void mail_item(uint16_t i, ui_item_t *it)
+ {
++	if (!pkt_mail_open_now(&mail)) {
++		mail_route_item(i, it);
++		return;
++	}
+ 	if (i == 0) {
+ 		str_copy(it->label, sizeof it->label, TR(PACKET_MAIL_NEW, "New message"));
+ 		return;
+@@ -831,7 +906,7 @@ static const char *mail_title(void)
+ 
+ static const char *mail_body(void)
+ {
+-	return mail.status;
++	return mail.status[0] || pkt_mail_open_now(&mail) ? mail.status : TR(PACKET_MAIL_THROUGH, "Connect through");
+ }
+ 
+ static void compose_body_done(void)
+@@ -864,7 +939,7 @@ static void mail_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
+ 	if (!pkt_mail_open_now(&mail)) {
+-		mail_open();		// failed or closed: try again
++		mail_route_select(i);
+ 		return;
+ 	}
+ 	if (mail.state != PKT_MAIL_READY) {
+@@ -964,6 +1039,11 @@ static bool mail_tick(uint8_t scr)
+ 	while ((n = ui_svc_pkt_log(false, &mail_pos, buf, sizeof buf)) != 0)
+ 		pkt_mail_rx(&mail, buf, n, ui_st.now_ms);
+ 	pkt_mail_poll(&mail, mail_link_up(), ui_st.now_ms);
++	if (!pkt_mail_open_now(&mail)) {	// ended: Mail offers the ways to the BBS again, why above them
++		mail_routes();
++		if (scr == SCR_PKT_MAIL)
++			ui_frame()->focus = mail_route_row();
++	}
+ 	bool here = scr == SCR_PKT_MAIL || scr == SCR_PKT_MAIL_READ || scr == SCR_APRS_TO || scr == SCR_MESSAGE_TEXT;
+ 	if (here) {
+ 		mail_away_ms = 0;
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index c426ae5..efdd678 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1082,6 +1082,14 @@ PKT_MODE_STEPS := chpkt:2,3 down ok 9 2 expect:shows=9600CI \
+ 	ok expect:shows=9600GI ok expect:shows=9600G ok expect:shows=4800GI ok expect:shows=3600QI \
+ 	ok expect:shows=1200AI ok expect:shows=1200A ok expect:shows=19200CI ok expect:shows=9600CI \
+ 	long:ok expect:shows=19200CI long:ok expect:shows=1200A
++# Mail (DM32-packet): the ways to the Mail BBS first (Direct, the stations known, a call typed; not the BBS itself). A
++# node with no route: back at the list, why above it; through M0ABC: the messages; opened again: the list on M0ABC
++PKT_MAIL_STEPS := pkt:bbs pkt:stations ok 2 expect:screen=packet-mail expect:shows=GB7PKT-1 expect:shows=Connect_through \
++	expect:shows=Direct expect:shows=M0ABC expect:shows=G4XYZ-2 expect:shows=Type_a_callsign \
++	down down ok wait:6000 expect:shows=no_route expect:shows=Direct \
++	up ok wait:6000 expect:shows=New_message expect:shows=Club_net_tonight back wait:4000 \
++	2 expect:shows=Connect_through ok wait:6000 expect:shows=New_message back wait:4000 \
++	2 up ok wait:1000 expect:shows=New_message expect:shows=Club_net_tonight
+ # Frames' screens (DM32-packet, ui_whatspac.c) on the stand-in: the main menu's Frames, the chats, a chat and its
+ # neighbors, long OK to the next unread, writing a message, More, Channels, Settings, leaving
+ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \
+@@ -1120,6 +1128,7 @@ run-packet-ui: uiSimPkt uiSimPktAfsk
+ 		./uiSimPkt --geom $$g --script "$(MENU_STEPS)" && \
+ 		./uiSimPkt --geom $$g --script "$(QUICK_APRS_STEPS)" && \
+ 		./uiSimPkt --geom $$g --script "$(SIDEKEY_STEPS)" && \
++		./uiSimPkt --geom $$g --script "$(PKT_MAIL_STEPS)" && \
+ 		./uiSimPkt --geom $$g --script "$(PKT_MODE_STEPS)" || exit 1; \
+ 	done
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index e57ff81..63b78f4 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -745,8 +745,17 @@ bool ui_svc_pkt_send_raw(const char *line)
+ {
+ 	if (pkt_sim.state != 2)
+ 		return false;
+-	if (pkt_sim.bbs)
++	if (pkt_sim.bbs) {
+ 		pkt_sim_bbs(line);
++	} else if (strncmp(line, "C ", 2) == 0) {	// a node asked for the Mail BBS: G4XYZ-2 has no route
++		if (strcmp(pkt_sim.peer, "G4XYZ-2") == 0) {
++			pkt_sim_put(false, "NODE:G4XYZ-2} Downlink connect needs port number - C P CALLSIGN\r");
++		} else {
++			pkt_sim_put(false, "NODE:M0ABC} Connected to BBSPKT:GB7PKT-1\r[BPQ-6.0.24.1-B1FWIHJM$]\r"
++				"Hello Q0SIM. Latest Message is 1207, Last listed is 1203\rde GB7PKT>\r");
++			pkt_sim.bbs = true;
++		}
++	}
+ 	return true;
+ }
+ bool ui_svc_pkt_send(const char *line)

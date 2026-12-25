@@ -2,11 +2,15 @@
 // Copyright (c) 2026 The PACKET/P Authors
 // A BPQ-style mail client (pkt_mail.h)
 #include "pkt_mail.h"
+#include "pkt_hop.h"
 
 #include <string.h>
 
 #define CONNECT_MS	90000u	// the link layer gives up sooner (its retries): this is a backstop
 #define LOGIN_MS	45000u	// connected, no BBS prompt by then: give up
+#define HOP_MS		90000u	// "C bbs" sent at a node: its answer within this long (the hops beyond may be slow)
+#define HOP_LOGIN_MS	90000u	// LOGIN_MS and QUIET_MS through a node: each line takes every hop's time
+#define HOP_QUIET_MS	15000u
 #define QUIET_MS	4000u	// connected to a node, nothing more said for this long: "BBS"
 #define REPLY_MS	90000u	// an operation's reply (a long list at 1200 baud)
 #define CLOSE_MS	5000u	// after "B", the link closed by us if the BBS hasn't
@@ -157,11 +161,12 @@ static void fail(pkt_mail_t *m, const char *why)
 	status(m, why, NULL);
 }
 
-bool pkt_mail_open(pkt_mail_t *m, const char *bbs, const char *name, uint32_t now_ms)
+bool pkt_mail_open(pkt_mail_t *m, const char *bbs, const char *via, const char *name, uint32_t now_ms)
 {
 	if (pkt_mail_open_now(m) || bbs == NULL || bbs[0] == 0)
 		return false;
-	if (!m->ops->connect(bbs, m->ctx)) {
+	bool hop = via != NULL && via[0] != 0 && strcmp(via, bbs) != 0;
+	if (!m->ops->connect(hop ? via : bbs, m->ctx)) {
 		fail(m, "Can't connect: needs a PACKET channel");
 		return false;
 	}
@@ -169,13 +174,15 @@ bool pkt_mail_open(pkt_mail_t *m, const char *bbs, const char *name, uint32_t no
 	m->state = PKT_MAIL_CONNECTING;
 	m->op = PKT_MAIL_OP_NONE;
 	m->queued = PKT_MAIL_OP_LIST;
-	m->node_bbs_sent = m->name_sent = false;
+	m->node_bbs_sent = m->name_sent = m->hop_sent = false;
+	m->via = hop;
+	scopy(m->bbs, sizeof m->bbs, bbs, strlen(bbs));
 	m->len = 0;
 	m->listed = false;
 	m->nlist = 0;
 	m->read_done = false;
 	m->deadline = now_ms + CONNECT_MS;
-	status(m, "Connecting to ", bbs);
+	status(m, "Connecting to ", hop ? via : bbs);
 	return true;
 }
 
@@ -185,6 +192,8 @@ void pkt_mail_close(pkt_mail_t *m, uint32_t now_ms)
 		return;
 	if (m->state == PKT_MAIL_CONNECTING) {
 		m->ops->disconnect(m->ctx);
+	} else if (m->state == PKT_MAIL_NODE) {
+		m->ops->disconnect(m->ctx);	// not at the BBS yet
 	} else {
 		send(m, "B");
 	}
@@ -353,7 +362,8 @@ static bool link_event(pkt_mail_t *m, const char *l)
 			m->state = PKT_MAIL_IDLE;
 			status(m, "Closed", NULL);
 		} else if (pkt_mail_open_now(m)) {
-			fail(m, starts(w, "DISCONNECTED") ? "The BBS disconnected" : starts(w, "BUSY") ? "The BBS is busy" :
+			bool node = m->state == PKT_MAIL_NODE;
+			fail(m, starts(w, "DISCONNECTED") ? (node ? "The node disconnected" : "The BBS disconnected") : starts(w, "BUSY") ? (m->via ? "The node is busy" : "The BBS is busy") :
 				starts(w, "RESET") ? "The link was reset" : "No answer");
 		}
 		return true;
@@ -361,18 +371,78 @@ static bool link_event(pkt_mail_t *m, const char *l)
 	return false;
 }
 
+// Text came while waiting for a prompt: how long a silence from now means the other end waits for us
+static void heard(pkt_mail_t *m, uint32_t now_ms)
+{
+	m->quiet = now_ms + (m->via && m->state == PKT_MAIL_LOGIN ? HOP_QUIET_MS : QUIET_MS);
+}
+
 static void logging_in(pkt_mail_t *m, uint32_t now_ms)
 {
 	m->state = PKT_MAIL_LOGIN;
-	m->quiet = now_ms + QUIET_MS;
-	m->deadline = now_ms + LOGIN_MS;
+	heard(m, now_ms);
+	m->deadline = now_ms + (m->via ? HOP_LOGIN_MS : LOGIN_MS);
 	status(m, "Logging in", NULL);
+}
+
+// The link is up: to the BBS, or to the node on the way
+static void link_up(pkt_mail_t *m, uint32_t now_ms)
+{
+	if (!m->via) {
+		logging_in(m, now_ms);
+		return;
+	}
+	m->state = PKT_MAIL_NODE;
+	heard(m, now_ms);
+	m->deadline = now_ms + LOGIN_MS;
+	status(m, "At the node", NULL);
+}
+
+static void hop(pkt_mail_t *m, uint32_t now_ms)
+{
+	char cmd[2 + PKT_MAIL_CALL] = "C ";
+	sappend(cmd, sizeof cmd, m->bbs);
+	send(m, cmd);
+	m->hop_sent = true;
+	m->deadline = now_ms + HOP_MS;
+	status(m, "Through the node to ", m->bbs);
+}
+
+// At the node on the way: its prompt, then its answer to "C bbs". True: the line is used
+static bool hop_line(pkt_mail_t *m, const char *l, uint32_t now_ms)
+{
+	if (!m->hop_sent) {
+		if (!ends(l, "}"))
+			return false;
+		hop(m, now_ms);
+		return true;
+	}
+	if (starts(l, "*** DISCONNECTED from "))
+		return false;		// the link layer's: the node is gone
+	const char *words;
+	switch (pkt_hop_reply(l, &words)) {
+	case PKT_HOP_CONNECTED:
+		logging_in(m, now_ms);
+		return true;
+	case PKT_HOP_NO_ROUTE:
+		m->ops->disconnect(m->ctx);
+		fail(m, "The node has no route to the BBS");
+		return true;
+	case PKT_HOP_FAILED:
+		m->ops->disconnect(m->ctx);
+		fail(m, words);
+		return true;
+	default:
+		return false;
+	}
 }
 
 static void line_in(pkt_mail_t *m, const char *l, uint32_t now_ms)
 {
 	if (m->state == PKT_MAIL_CONNECTING && (starts(l, "*** CONNECTED to ") || !starts(l, "*** ")))
-		logging_in(m, now_ms);	// the link is up (its text can come before the poll that sees it)
+		link_up(m, now_ms);	// its text can come before the poll that sees it
+	if (m->state == PKT_MAIL_NODE && hop_line(m, l, now_ms))
+		return;
 	if (link_event(m, l))
 		return;
 	if (m->state == PKT_MAIL_LOGIN) {
@@ -380,6 +450,8 @@ static void line_in(pkt_mail_t *m, const char *l, uint32_t now_ms)
 			if (!m->name_sent)
 				send(m, m->name);
 			m->name_sent = true;
+		} else if (l[0] == '[' && ends(l, "$]")) {
+			m->node_bbs_sent = true;	// a BBS's greeting ("[BPQ-6.0.26.1-IHJM$]"): no node to send "BBS"
 		} else if (ends(l, "}") && !m->node_bbs_sent) {
 			send(m, "BBS");		// a node's prompt: on to its BBS
 			m->node_bbs_sent = true;
@@ -477,8 +549,8 @@ void pkt_mail_rx(pkt_mail_t *m, const uint8_t *data, size_t n, uint32_t now_ms)
 		if (m->len + 1u < sizeof m->line)
 			m->line[m->len++] = (char)c;
 	}
-	if (m->state == PKT_MAIL_LOGIN)
-		m->quiet = now_ms + QUIET_MS;	// it said something: not waiting at a node yet
+	if (m->state == PKT_MAIL_LOGIN || m->state == PKT_MAIL_NODE)
+		heard(m, now_ms);	// it said something: not waiting at a node yet
 }
 
 void pkt_mail_poll(pkt_mail_t *m, bool connected, uint32_t now_ms)
@@ -487,10 +559,20 @@ void pkt_mail_poll(pkt_mail_t *m, bool connected, uint32_t now_ms)
 	switch (m->state) {
 	case PKT_MAIL_CONNECTING:
 		if (connected) {
-			logging_in(m, now_ms);
+			link_up(m, now_ms);
 		} else if (late >= 0) {
 			m->ops->disconnect(m->ctx);
 			fail(m, "No answer");
+		}
+		break;
+	case PKT_MAIL_NODE:
+		if (!connected) {
+			fail(m, "The link went down");
+		} else if (!m->hop_sent && ((int32_t)(now_ms - m->quiet) >= 0 || late >= 0)) {
+			hop(m, now_ms);		// it said its CTEXT and waits
+		} else if (late >= 0) {
+			m->ops->disconnect(m->ctx);
+			fail(m, "No answer from the BBS's node");
 		}
 		break;
 	case PKT_MAIL_LOGIN:

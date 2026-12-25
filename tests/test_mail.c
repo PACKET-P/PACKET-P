@@ -55,7 +55,7 @@ int main(void)
 
 	// A first login straight to the BBS: the SID, a new user's name, the prompt, then the list (LM) by itself
 	pkt_mail_init(&m, &ops, NULL);
-	CHECK(pkt_mail_open(&m, "2E0SIP-1", "2E0SIP", now) && strcmp(target, "2E0SIP-1") == 0, "open connects");
+	CHECK(pkt_mail_open(&m, "2E0SIP-1", "", "2E0SIP", now) && strcmp(target, "2E0SIP-1") == 0, "open connects");
 	CHECK(m.state == PKT_MAIL_CONNECTING && !pkt_mail_list(&m, now), "connecting: no operations yet");
 	up = true;
 	tick(&m, 2000);
@@ -121,7 +121,7 @@ int main(void)
 
 	// Through a node: its CTEXT, quiet, "BBS"; its prompt prefix on the reply
 	sent[0] = 0;
-	CHECK(pkt_mail_open(&m, "2E0SIP-10", "2E0SIP", now), "open via the node");
+	CHECK(pkt_mail_open(&m, "2E0SIP-10", "", "2E0SIP", now), "open via the node");
 	up = true;
 	tick(&m, 1000);
 	feed(&m, "\r*** CONNECTED to 2E0SIP-10\rWelcome to the 2E0SIP-10 test node\r");
@@ -139,7 +139,7 @@ int main(void)
 
 	// A node's prompt seen: BBS at once
 	sent[0] = 0;
-	CHECK(pkt_mail_open(&m, "2E0SIP-10", "2E0SIP", now), "open again");
+	CHECK(pkt_mail_open(&m, "2E0SIP-10", "", "2E0SIP", now), "open again");
 	up = true;
 	tick(&m, 500);
 	feed(&m, "TEST:2E0SIP-10}\r");
@@ -151,14 +151,14 @@ int main(void)
 
 	// No answer to the connect (the link layer's failure line)
 	up = false;
-	CHECK(pkt_mail_open(&m, "2E0SIP-1", "2E0SIP", now), "open, nobody there");
+	CHECK(pkt_mail_open(&m, "2E0SIP-1", "", "2E0SIP", now), "open, nobody there");
 	feed(&m, "\r*** FAILURE with 2E0SIP-1\r");
 	CHECK(m.state == PKT_MAIL_FAILED && strcmp(m.status, "No answer") == 0, "failure (%s)", m.status);
 
 	// The BBS's greeting before the poll that sees the link up (the same tick)
 	sent[0] = 0;
 	up = false;
-	CHECK(pkt_mail_open(&m, "2E0SIP-1", "2E0SIP", now), "open");
+	CHECK(pkt_mail_open(&m, "2E0SIP-1", "", "2E0SIP", now), "open");
 	pkt_mail_rx(&m, (const uint8_t *)"\r*** CONNECTED to 2E0SIP-1\r[BPQ-6.0.26.1-IHJM$]\rHello\rde 2E0SIP>\r", 65,
 		    now);
 	CHECK(m.state == PKT_MAIL_BUSY && strcmp(sent, "LM|") == 0, "the prompt taken: LM (%s, state %u)", sent, m.state);
@@ -168,10 +168,91 @@ int main(void)
 	feed(&m, "\r*** DISCONNECTED from 2E0SIP-1\r");
 	up = false;
 
+	// Through another node to a BBS that isn't its own: the node's CTEXT, quiet, "C bbs", "Connected to", the BBS
+	sent[0] = 0;
+	CHECK(pkt_mail_open(&m, "2E0SIP-1", "GB7NTH", "2E0SIP", now) && strcmp(target, "GB7NTH") == 0, "via: the node first");
+	up = true;
+	tick(&m, 500);
+	CHECK(m.state == PKT_MAIL_NODE, "at the node");
+	feed(&m, "\r*** CONNECTED to GB7NTH\rWelcome to GB7NTH. Connected to the north since 1998\r");
+	tick(&m, 2000);
+	CHECK(sent[0] == 0, "via: not yet, it may still be talking");
+	tick(&m, 3000);
+	CHECK(strcmp(sent, "C 2E0SIP-1|") == 0, "via: C bbs, not BBS (%s)", sent);
+	tick(&m, 60000);
+	CHECK(m.state == PKT_MAIL_NODE, "via: a slow route is waited for");
+	feed(&m, "NORTH:GB7NTH} Connected to SIPBBS:2E0SIP-1\r");
+	CHECK(m.state == PKT_MAIL_LOGIN, "via: connected, logging in");
+	tick(&m, 10000);
+	CHECK(strcmp(sent, "C 2E0SIP-1|") == 0, "via: a slow greeting, no BBS sent into it (%s)", sent);
+	feed(&m, "[BPQ-6.0.26.1-IHJM$]\r");
+	tick(&m, 20000);
+	CHECK(strcmp(sent, "C 2E0SIP-1|") == 0, "via: a BBS's greeting seen, no BBS sent (%s)", sent);
+	feed(&m, "Hello 2E0SIP. Latest Message is 4\rde 2E0SIP>\r");
+	CHECK(m.state == PKT_MAIL_BUSY && strcmp(sent, "C 2E0SIP-1|LM|") == 0, "via: the prompt, LM (%s)", sent);
+	feed(&m, "de 2E0SIP>\r");
+	pkt_mail_close(&m, now);
+	feed(&m, "\r*** DISCONNECTED from GB7NTH\r");
+	CHECK(m.state == PKT_MAIL_IDLE, "via: closed");
+	up = false;
+
+	// The node's prompt: "C bbs" at once; the home node asked for: "BBS" at it after its quiet
+	sent[0] = 0;
+	CHECK(pkt_mail_open(&m, "2E0SIP-7", "GB7NTH V G4XYZ", "2E0SIP", now) && strcmp(target, "GB7NTH V G4XYZ") == 0,
+	      "via: a path to the node");
+	up = true;
+	feed(&m, "\r*** CONNECTED to GB7NTH\rNORTH:GB7NTH}\r");
+	CHECK(strcmp(sent, "C 2E0SIP-7|") == 0, "via: its prompt, C at once (%s)", sent);
+	feed(&m, "NORTH:GB7NTH} Connected to SIPBPQ:2E0SIP-7\rWelcome to 2E0SIP\r");
+	tick(&m, 16000);
+	CHECK(strcmp(sent, "C 2E0SIP-7|BBS|") == 0, "via: the home node, quiet, BBS (%s)", sent);
+	up = false;
+	tick(&m, 100);
+
+	// What a node says when it can't: its words, the link closed
+	static const struct { const char *says, *status; } no[] = {
+		{ "NORTH:GB7NTH} Failure with 2E0SIP-1\r", "Failure with 2E0SIP-1" },
+		{ "NORTH:GB7NTH} Busy from 2E0SIP-1\r", "Busy from 2E0SIP-1" },
+		{ "*** Failure with 2E0SIP-1\r", "Failure with 2E0SIP-1" },
+		{ "NORTH:GB7NTH} Downlink connect needs port number - C P CALLSIGN\r", "The node has no route to the BBS" },
+		{ "\r*** DISCONNECTED from GB7NTH\r", "The node disconnected" },
+	};
+	for (size_t i = 0; i < sizeof no / sizeof no[0]; i++) {
+		sent[0] = 0;
+		disc = false;
+		CHECK(pkt_mail_open(&m, "2E0SIP-1", "GB7NTH", "2E0SIP", now), "via: open");
+		up = true;
+		feed(&m, "\r*** CONNECTED to GB7NTH\rNORTH:GB7NTH}\r");
+		feed(&m, no[i].says);
+		CHECK(m.state == PKT_MAIL_FAILED && strcmp(m.status, no[i].status) == 0 && (disc || i == 4),
+		      "via: %s (%s)", no[i].status, m.status);
+		up = false;
+	}
+	// No answer at all; left while still at the node: the link closed, nothing for a BBS sent
+	disc = false;
+	CHECK(pkt_mail_open(&m, "2E0SIP-1", "GB7NTH", "2E0SIP", now), "via: open");
+	up = true;
+	feed(&m, "\r*** CONNECTED to GB7NTH\rNORTH:GB7NTH}\r");
+	tick(&m, 91000);
+	CHECK(m.state == PKT_MAIL_FAILED && disc, "via: no answer, closed (%s)", m.status);
+	disc = false;
+	sent[0] = 0;
+	CHECK(pkt_mail_open(&m, "2E0SIP-1", "GB7NTH", "2E0SIP", now), "via: open");
+	up = true;
+	feed(&m, "\r*** CONNECTED to GB7NTH\r");
+	pkt_mail_close(&m, now);
+	CHECK(disc && sent[0] == 0, "via: left at the node (%s)", sent);
+	tick(&m, 100);
+	CHECK(m.state == PKT_MAIL_IDLE, "via: closed");
+	// The BBS itself picked as the node: straight to it
+	CHECK(pkt_mail_open(&m, "2E0SIP-1", "2E0SIP-1", "2E0SIP", now) && !m.via, "via the BBS: direct");
+	pkt_mail_close(&m, now);
+	tick(&m, 100);
+
 	// A reply that never ends
 	sent[0] = 0;
 	disc = false;
-	CHECK(pkt_mail_open(&m, "2E0SIP-1", "2E0SIP", now), "open");
+	CHECK(pkt_mail_open(&m, "2E0SIP-1", "", "2E0SIP", now), "open");
 	up = true;
 	tick(&m, 100);
 	feed(&m, "de 2E0SIP>\r");
