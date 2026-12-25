@@ -1,0 +1,3185 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index ca6664e..42caeaf 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -85,6 +85,48 @@ static bool chat_group_ok(const char *g)
+ 	}
+ 	return n != 0 && n <= APRS_CHAT_GROUP_MAX && g[n] == 0;
+ }
++
++typedef char chat_names_t[APRS_CHAT_GROUPS][APRS_CHAT_GROUP_MAX + 1];
++
++// The groups in use (lock held)
++static void chat_names_get(chat_names_t names)
++{
++	memcpy(names[0], aprs_s.cfg.chat_group, sizeof(names[0]));
++	memcpy(names[1], aprs_s.chat_more, sizeof(aprs_s.chat_more));
++}
++
++// The groups from now on (lock held): bad names and repeats dropped, no gaps. A group's messages follow its name; a name
++// that is gone takes its messages with it
++static void chat_names_set(chat_names_t names)
++{
++	uint8_t n = 0, to[APRS_CHAT_GROUPS];
++	bool moved = false;
++	for (uint8_t i = 0; i < APRS_CHAT_GROUPS; i++) {
++		bool ok = chat_group_ok(names[i]);
++		for (uint8_t k = 0; ok && k < n; k++) {
++			ok = strcmp(names[k], names[i]) != 0;
++		}
++		if (ok) {
++			memmove(names[n++], names[i], sizeof(names[0]));
++		}
++	}
++	memset(names[n], 0, (size_t)(APRS_CHAT_GROUPS - n) * sizeof(names[0]));
++	for (uint8_t g = 0; g < APRS_CHAT_GROUPS; g++) {
++		const char *was = g == 0 ? aprs_s.cfg.chat_group : aprs_s.chat_more[g - 1u];
++		to[g] = APRS_CHAT_ALL;
++		for (uint8_t k = 0; k < n; k++) {
++			if (strcmp(names[k], was) == 0) {
++				to[g] = k;
++			}
++		}
++		moved = moved || (was[0] != 0 && to[g] != g);
++	}
++	if (moved) {
++		aprs_chat_regroup(to);
++	}
++	memcpy(aprs_s.cfg.chat_group, names[0], sizeof(names[0]));
++	memcpy(aprs_s.chat_more, names[1], sizeof(aprs_s.chat_more));
++}
+ #endif
+ 
+ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
+@@ -262,6 +304,12 @@ static void __attribute__((noinline)) load_cfg(void)
+ 	settings_read(&st);
+ 	cfg_from_settings(&st, &c);
+ 	LOCK();
++#if CONFIG_APRS_CHAT
++	chat_names_t names;
++	memcpy(names[0], c.chat_group, sizeof(names[0]));
++	memcpy(names[1], st.aprs_chat_more, sizeof(st.aprs_chat_more));
++	chat_names_set(names);
++#endif
+ 	aprs_s.cfg = c;
+ 	apply_cfg();
+ #if CONFIG_PKT
+@@ -472,6 +520,49 @@ void aprs_get_cfg(aprs_cfg_t *c)
+ 	UNLOCK();
+ }
+ 
++#if CONFIG_APRS_CHAT
++bool aprs_chat_group_get(uint8_t group, char out[APRS_CHAT_GROUP_MAX + 1])
++{
++	out[0] = 0;
++	if (group < APRS_CHAT_GROUPS) {
++		LOCK();
++		memcpy(out, group == 0 ? aprs_s.cfg.chat_group : aprs_s.chat_more[group - 1u], APRS_CHAT_GROUP_MAX + 1u);
++		UNLOCK();
++	}
++	return out[0] != 0;
++}
++
++bool aprs_chat_group_set(uint8_t group, const char *name, uint32_t now_ms)
++{
++	chat_names_t names;
++	bool ok = group < APRS_CHAT_GROUPS && (name[0] == 0 || chat_group_ok(name));
++	if (!ok) {
++		return false;
++	}
++	LOCK();
++	chat_names_get(names);
++	for (uint8_t g = 0; g < APRS_CHAT_GROUPS; g++) {
++		ok = ok && (name[0] == 0 || g == group || strcmp(names[g], name) != 0);
++	}
++	ok = ok && (group == 0 || names[group - 1u][0] != 0);			// no gap before it
++	ok = ok && (name[0] != 0 || (names[group][0] != 0 && names[1][0] != 0));	// there, and not the last one
++	if (ok) {
++		memset(names[group], 0, sizeof(names[0]));
++		memcpy(names[group], name, strlen(name));
++		chat_names_set(names);
++		aprs_changed();
++	}
++	UNLOCK();
++	if (ok) {
++		settings_t *s = settings_begin();
++		memcpy(s->aprs_chat_group, names[0], sizeof(s->aprs_chat_group));
++		memcpy(s->aprs_chat_more, names[1], sizeof(s->aprs_chat_more));
++		settings_end(now_ms);
++	}
++	return ok;
++}
++#endif
++
+ void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms)
+ {
+ 	aprs_cfg_t v = *c;
+@@ -509,9 +600,26 @@ void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms)
+ 	}
+ #if CONFIG_PKT
+ 	v.pkt_term = v.pkt_term && !v.kiss;	// the one serial port: KISS or the terminal
++#endif
++#if CONFIG_APRS_CHAT
++	// Another first group: when it is one of the others, the two change places
++	chat_names_t names;
++	LOCK();
++	chat_names_get(names);
++	for (uint8_t g = 1; g < APRS_CHAT_GROUPS; g++) {
++		if (strcmp(names[g], v.chat_group) == 0) {
++			memcpy(names[g], names[0], sizeof(names[0]));
++		}
++	}
++	memcpy(names[0], v.chat_group, sizeof(names[0]));
++	chat_names_set(names);
++	UNLOCK();
+ #endif
+ 	settings_t *s = settings_begin();
+ 	cfg_to_settings(&v, s);
++#if CONFIG_APRS_CHAT
++	memcpy(s->aprs_chat_more, names[1], sizeof(s->aprs_chat_more));
++#endif
+ 	settings_end(now_ms);
+ 	LOCK();
+ 	bool was_on = aprs_s.cfg.tx_on;
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 3ccb367..c2ad6ed 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -39,6 +39,9 @@
+ #define APRS_MSG_TRIES		3
+ #define APRS_CHAT_GROUP_MAX	9		// an APRS addressee's length
+ #define APRS_CHAT_GROUP_DEFAULT	"CQ"
++#define APRS_CHAT_GROUPS	4		// the groups Chat keeps, each a chat of its own (aprs.md 14)
++#define APRS_CHAT_ALL		0xFFu
++#define APRS_TEXT_MAX		248		// the longest text kept: a long message's pieces together (aprs_fmt.h)
+ 
+ typedef enum {
+ 	APRS_REGION_NA, APRS_REGION_EU, APRS_REGION_AU, APRS_REGION_NZ, APRS_REGION_JP, APRS_REGION_CN,
+@@ -288,6 +291,7 @@ typedef struct {
+ 	bool msg_pending;	// our message waiting for its ack / its next try
+ 	uint8_t msg_tries;
+ 	bool msg_acked;
++	uint8_t msg_part, msg_parts;	// a long message: the part on its way, of how many (1 of 1: an ordinary one)
+ 	char last_info[48];	// the information field of our last beacon (truncated)
+ 	uint32_t serial;	// bumped on every change worth a redraw
+ #if CONFIG_APRS_RX
+@@ -332,7 +336,7 @@ typedef struct {
+ 
+ typedef struct {
+ 	char from[AX25_CALL_LEN + 4];
+-	char text[68];
++	char text[APRS_TEXT_MAX + 1];	// a long message's parts put together (aprs.md 15)
+ 	char msgno[6];
+ 	uint32_t ms;
+ 	bool read;
+@@ -347,7 +351,9 @@ typedef struct {
+ 	char from[AX25_CALL_LEN + 4];	// with SSID
+ 	uint32_t ms;		// when it was stored
+ 	bool ours;		// we sent it
+-	char text[68];
++	bool unread;
++	uint8_t group;		// which of the groups (aprs_chat_group_get)
++	char text[APRS_TEXT_MAX + 1];
+ } aprs_chat_t;
+ 
+ // --- The radio task ---
+@@ -491,6 +497,8 @@ typedef struct {
+ } aprs_query_view_t;
+ bool aprs_send_query(const char *to, uint8_t kind);
+ bool aprs_query_view(aprs_query_view_t *v);	// false: none sent
++// Text up to APRS_LONG_TEXT_MAX: past one message's 67 it goes in parts (aprs.md 15), with acks each once the one before
++// it was acked. False too while a long message still has parts to send.
+ // Message options. Position appends a coordinate snapshot to the text; ACK adds a message number and retries.
+ #define APRS_MSG_ACK		0x01u
+ #define APRS_MSG_POSITION	0x02u
+@@ -505,9 +513,17 @@ bool aprs_chat_get(uint8_t i, aprs_chat_t *out);	// 0 = the oldest
+ // A line to the group, once on the APRS path, no message number (no ack expected), into the ring as ours. Its own
+ // frame in the transmit queue: a message waiting for its ack keeps its slot and retries. False: no group, the text
+ // empty, too long or not printable ASCII, RF blocked (aprs_view_t.block says why) or the queue full
+-bool aprs_chat_send(const char *text);
+-// The Chat screen showed the ring: nothing unread
+-void aprs_chat_seen(void);
++bool aprs_chat_send(const char *text);		// to the first group
++bool aprs_chat_send_to(uint8_t group, const char *text);	// a long text in parts, all queued or none
++// The Chat screen showed a group's messages (APRS_CHAT_ALL: all): nothing unread in it
++void aprs_chat_seen(uint8_t group);
++uint8_t aprs_chat_unread(uint8_t group);
++uint8_t aprs_chat_oldest_unread(void);	// the group whose message has been unread the longest, APRS_CHAT_ALL: none
++// The groups: group 0 is aprs_cfg_t.chat_group, always there, the others follow it with no gap. get: false (out "") when
++// there is no such group. set (saved): a name of 1-9 upper case letters and digits, "" takes the group away (the ones
++// after it move up; the last one left stays). False: a bad name, one that is there already, or past the end
++bool aprs_chat_group_get(uint8_t group, char out[APRS_CHAT_GROUP_MAX + 1]);
++bool aprs_chat_group_set(uint8_t group, const char *name, uint32_t now_ms);
+ #endif
+ uint8_t aprs_msg_count(void);
+ bool aprs_msg(uint8_t i, aprs_msg_t *out);		// 0 = newest; marks it read
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index e11799d..a436c05 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1537,11 +1537,50 @@ void aprs_ax25_tick(uint32_t now_ms)
+ 	}
+ }
+ 
++#if CONFIG_APRS_RX
++static void long_service(void);
++#endif
++static char long_line[APRS_MSG_TEXT_MAX + 1];	// a part as it goes on the air (lock held; off the tasks' stacks)
++
++// The next message number for our message (lock held)
++static void out_number(void)
++{
++	if (!aprs_s.out.want_ack) {
++		return;
++	}
++	aprs_s.msg_seq = (uint16_t)(aprs_s.msg_seq % 999u + 1u);
++	uint16_t s = aprs_s.msg_seq;
++	char d[4];
++	uint8_t k = 0;
++	do {
++		d[k++] = (char)('0' + s % 10u);
++		s = (uint16_t)(s / 10u);
++	} while (s != 0);
++	for (uint8_t i = 0; i < k; i++) {
++		aprs_s.out.msgno[i] = d[k - 1u - i];
++	}
++	aprs_s.out.msgno[k] = '\0';
++}
++
+ void aprs_ax25_service(void)
+ {
+ 	// This half's view fields first: the returns below leave them set
+ 	aprs_s.v.freq_hz = aprs_cfg_freq(&aprs_s.cfg);
+ 	aprs_s.v.block = aprs_s.block;
++#if CONFIG_APRS_RX
++	long_service();
++#endif
++	if (aprs_s.out.active && aprs_s.out.acked && aprs_s.out.part < aprs_s.out.parts) {
++		// A long message's part arrived: the next one now, with its own number and tries
++		aprs_s.out.part++;
++		out_number();
++		aprs_s.out.acked = false;
++		aprs_s.out.tries = 0;
++		aprs_s.out.next_ms = aprs_s.now;
++		aprs_changed();
++	}
++	aprs_s.v.msg_part = aprs_s.out.part;
++	aprs_s.v.msg_parts = aprs_s.out.parts;
+ 	aprs_s.v.msg_pending = aprs_s.out.active;
+ 	aprs_s.v.msg_tries = aprs_s.out.tries;
+ 	aprs_s.v.msg_acked = aprs_s.out.acked;
+@@ -1558,13 +1597,21 @@ void aprs_ax25_service(void)
+ 	if (aprs_s.block != APRS_OK) {
+ 		return;
+ 	}
+-	size_t n = aprs_build_message(aprs_s.out.to, aprs_s.out.text, aprs_s.out.msgno, aprs_s.info, sizeof(aprs_s.info));
++	(void)aprs_long_part(aprs_s.out.text, aprs_s.out.part, long_line);
++	size_t n = aprs_build_message(aprs_s.out.to, long_line, aprs_s.out.msgno, aprs_s.info, sizeof(aprs_s.info));
+ 	if (n != 0 && queue_frame(K_MSG, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
+ 		own_to_is(aprs_s.info, n);
+ 		aprs_s.out.tries++;
+ 		aprs_s.out.next_ms = aprs_s.now + (MSG_RETRY_MS << (aprs_s.out.tries - 1u));
+-		if (!aprs_s.out.want_ack)
+-			aprs_s.out.active = false;
++		if (!aprs_s.out.want_ack) {
++			if (aprs_s.out.part < aprs_s.out.parts) {	// no ack to wait for: the next part at the next tick
++				aprs_s.out.part++;
++				aprs_s.out.tries = 0;
++				aprs_s.out.next_ms = aprs_s.now;
++			} else {
++				aprs_s.out.active = false;
++			}
++		}
+ 		aprs_changed();
+ 	}
+ }
+@@ -1763,18 +1810,52 @@ void aprs_ysf_heard(const char *src, int32_t lat, int32_t lon, uint32_t now_ms)
+ 		voice_heard(call, "YSF", lat, lon, now_ms);
+ }
+ 
++// --- Messages kept (lock held) ---
++
++// A message to us into the inbox, the oldest dropped
++static void inbox_add(const char *from, const char *text, size_t n, const char *msgno)
++{
++	if (aprs_s.nmsg < APRS_MESSAGES) {
++		aprs_s.nmsg++;
++	}
++	memmove(&aprs_s.msgs[1], &aprs_s.msgs[0], (size_t)(aprs_s.nmsg - 1u) * sizeof(aprs_msg_t));
++	aprs_msg_t *m = &aprs_s.msgs[0];
++	memset(m, 0, sizeof(*m));
++	memcpy(m->from, from, sizeof(m->from));
++	memcpy(m->text, text, n < sizeof(m->text) ? n : sizeof(m->text) - 1u);
++	memcpy(m->msgno, msgno, sizeof(m->msgno));
++	m->ms = aprs_s.now;
++	aprs_s.v.msg_serial++;
++	aprs_s.v.last_msg_ms = aprs_s.now;
++	memcpy(aprs_s.v.last_msg_from, from, sizeof(aprs_s.v.last_msg_from));
++	aprs_changed();
++}
++
+ #if CONFIG_APRS_CHAT
+-// --- APRS Chat (docs/spec/aprs.md 14; lock held unless marked): the ring of messages to the group ---
+-// Each record: its length (header and text), flags, the time (32 bits, little endian), the sender (NUL padded), the
+-// text (no NUL). The oldest at offset 0; a new one at chat_used, the oldest dropped until it fits
++// --- APRS Chat (docs/spec/aprs.md 14; lock held unless marked): the ring of messages to the groups ---
++// Each record: its length (header and text; bit 8 in the flags), flags, the time (32 bits, little endian), the sender
++// (NUL padded), the text (no NUL). The oldest at offset 0; a new one at chat_used, the oldest dropped until it fits
+ #define CHAT_HDR	(6u + AX25_CALL_LEN + 4u)
+ #define CHAT_OURS	0x01u
++#define CHAT_UNREAD	0x02u
++#define CHAT_GROUP_S	2u		// bits 2-3: the group
++#define CHAT_LEN8	0x80u
++
++static size_t chat_len(const uint8_t *r)
++{
++	return (size_t)r[0] + ((r[1] & CHAT_LEN8) != 0 ? 256u : 0u);
++}
++
++static uint8_t chat_rec_group(const uint8_t *r)
++{
++	return (uint8_t)((r[1] >> CHAT_GROUP_S) & 3u);
++}
+ 
+ static size_t chat_at(uint8_t i)
+ {
+ 	size_t at = 0;
+ 	while (i-- > 0u) {
+-		at += aprs_s.chat[at];
++		at += chat_len(&aprs_s.chat[at]);
+ 	}
+ 	return at;
+ }
+@@ -1784,18 +1865,31 @@ static uint32_t chat_ms(const uint8_t *r)
+ 	return (uint32_t)r[2] | ((uint32_t)r[3] << 8) | ((uint32_t)r[4] << 16) | ((uint32_t)r[5] << 24);
+ }
+ 
+-static void chat_add(const char *from, const char *text, size_t n, bool ours)
++static const char *chat_group_name(uint8_t g)
++{
++	return g == 0 ? aprs_s.cfg.chat_group : g < APRS_CHAT_GROUPS ? aprs_s.chat_more[g - 1u] : "";
++}
++
++static void chat_drop(size_t at)
++{
++	size_t len = chat_len(&aprs_s.chat[at]);
++	if ((aprs_s.chat[at + 1u] & CHAT_UNREAD) != 0) {
++		aprs_s.chat_unread--;
++	}
++	memmove(&aprs_s.chat[at], &aprs_s.chat[at + len], aprs_s.chat_used - at - len);
++	aprs_s.chat_used = (uint16_t)(aprs_s.chat_used - len);
++	aprs_s.chat_n--;
++}
++
++static void chat_add(const char *from, const char *text, size_t n, bool ours, uint8_t group)
+ {
+ 	size_t len = CHAT_HDR + n;
+ 	while (aprs_s.chat_n > 0u && aprs_s.chat_used + len > APRS_CHAT_RING) {
+-		size_t first = aprs_s.chat[0];
+-		memmove(&aprs_s.chat[0], &aprs_s.chat[first], aprs_s.chat_used - first);
+-		aprs_s.chat_used = (uint16_t)(aprs_s.chat_used - first);
+-		aprs_s.chat_n--;
++		chat_drop(0);
+ 	}
+ 	uint8_t *r = &aprs_s.chat[aprs_s.chat_used];
+ 	r[0] = (uint8_t)len;
+-	r[1] = ours ? CHAT_OURS : 0u;
++	r[1] = (uint8_t)((ours ? CHAT_OURS : CHAT_UNREAD) | (group << CHAT_GROUP_S) | (len > 0xFFu ? CHAT_LEN8 : 0u));
+ 	for (uint8_t k = 0; k < 4u; k++) {
+ 		r[2u + k] = (uint8_t)(aprs_s.now >> (8u * k));
+ 	}
+@@ -1805,7 +1899,7 @@ static void chat_add(const char *from, const char *text, size_t n, bool ours)
+ 	aprs_s.chat_used = (uint16_t)(aprs_s.chat_used + len);
+ 	aprs_s.chat_n++;
+ 	aprs_s.chat_serial++;
+-	if (!ours && aprs_s.chat_unread < 0xFFu) {
++	if (!ours) {
+ 		aprs_s.chat_unread++;
+ 	}
+ 	aprs_changed();
+@@ -1814,39 +1908,189 @@ static void chat_add(const char *from, const char *text, size_t n, bool ours)
+ static void chat_copy(size_t at, aprs_chat_t *out)
+ {
+ 	const uint8_t *r = &aprs_s.chat[at];
+-	size_t n = (size_t)r[0] - CHAT_HDR;
++	size_t n = chat_len(r) - CHAT_HDR;
+ 	memset(out, 0, sizeof(*out));
+ 	memcpy(out->from, &r[6], AX25_CALL_LEN + 3u);
+ 	out->ms = chat_ms(r);
+ 	out->ours = (r[1] & CHAT_OURS) != 0;
++	out->unread = (r[1] & CHAT_UNREAD) != 0;
++	out->group = chat_rec_group(r);
+ 	memcpy(out->text, &r[CHAT_HDR], n < sizeof(out->text) ? n : sizeof(out->text) - 1u);
+ }
+ 
+ // The same sender and text stored in the last APRS_CHAT_DUP_MS: a copy (heard direct, then through a digipeater)
+-static bool chat_dup(const char *from, const char *text, size_t n)
++static bool chat_dup(const char *from, const char *text, size_t n, uint8_t group)
+ {
+ 	size_t at = 0;
+ 	for (uint8_t i = 0; i < aprs_s.chat_n; i++) {
+ 		const uint8_t *r = &aprs_s.chat[at];
+-		if ((size_t)r[0] == CHAT_HDR + n && aprs_s.now - chat_ms(r) < APRS_CHAT_DUP_MS &&
++		if (chat_len(r) == CHAT_HDR + n && chat_rec_group(r) == group && aprs_s.now - chat_ms(r) < APRS_CHAT_DUP_MS &&
+ 		    strncmp((const char *)&r[6], from, AX25_CALL_LEN + 4u) == 0 && memcmp(&r[CHAT_HDR], text, n) == 0) {
+ 			return true;
+ 		}
+-		at += r[0];
++		at += chat_len(r);
+ 	}
+ 	return false;
+ }
+ 
+-// A heard message to the group (case aside; the parser drops the addressee's padding): into the ring, once. Acks,
+-// rejects and bulletins (BLN*) never are. True: the group's
++// The groups moved: group g is to[g] now, APRS_CHAT_ALL gone (its messages with it)
++void aprs_chat_regroup(const uint8_t to[APRS_CHAT_GROUPS])
++{
++	size_t at = 0;
++	while (at < aprs_s.chat_used) {
++		uint8_t *r = &aprs_s.chat[at];
++		uint8_t g = to[chat_rec_group(r)];
++		if (g == APRS_CHAT_ALL) {
++			chat_drop(at);
++			continue;
++		}
++		r[1] = (uint8_t)((r[1] & ~(3u << CHAT_GROUP_S)) | (g << CHAT_GROUP_S));
++		at += chat_len(r);
++	}
++	for (uint8_t i = 0; i < sizeof(aprs_s.longs) / sizeof(aprs_s.longs[0]); i++) {
++		aprs_long_t *l = &aprs_s.longs[i];
++		if (l->parts != 0 && l->group != APRS_CHAT_ALL) {
++			l->group = to[l->group];
++			if (l->group == APRS_CHAT_ALL) {
++				l->parts = 0;
++			}
++		}
++	}
++	aprs_changed();
++}
++#endif
++
++// --- Long messages coming in (docs/spec/aprs.md 15; lock held) ---
++
++#define LONG_WAIT_MS	60000u		// no new part for this long: what came is shown as it is
++#define LONG_WAIT_ACK_MS 240000u	// numbered parts: the sender's tries of one part take 210 s
++#define LONG_DUP_ACK_MS	600000u		// a done message's numbered part again in this: our ack was lost (as MSG_DUP_MS * 20)
++
++// What has come goes to the inbox or Chat: the pieces together, or, with a part missing, each with its mark, which says
++// which ones these are
++static void long_give(aprs_long_t *l)
++{
++	bool all = l->have == (1u << l->parts) - 1u;
++	size_t n = 0;
++	for (uint8_t k = 0; k < l->parts; k++) {
++		if ((l->have & (1u << k)) == 0) {
++			continue;
++		}
++		memcpy(&aprs_s.info[n], l->text[k], l->len[k]);
++		n += l->len[k];
++		if (!all) {
++			const char mark[APRS_LONG_MARK] = { '(', (char)('1' + k), '/', (char)('0' + l->parts), ')' };
++			memcpy(&aprs_s.info[n], mark, sizeof(mark));
++			n += sizeof(mark);
++		}
++	}
++	l->done = true;
++	l->ms = aprs_s.now;
++#if CONFIG_APRS_CHAT
++	if (l->group != APRS_CHAT_ALL) {
++		chat_add(l->from, aprs_s.info, n, false, l->group);
++		return;
++	}
++#endif
++	inbox_add(l->from, aprs_s.info, n, l->msgno);
++}
++
++static void long_service(void)
++{
++	for (uint8_t i = 0; i < sizeof(aprs_s.longs) / sizeof(aprs_s.longs[0]); i++) {
++		aprs_long_t *l = &aprs_s.longs[i];
++		if (l->parts != 0 && !l->done && aprs_s.now - l->ms >= (l->numbered ? LONG_WAIT_ACK_MS : LONG_WAIT_MS)) {
++			long_give(l);
++		}
++	}
++}
++
++// A heard message that is one part of a long one: kept until the rest is here. False: an ordinary message
++static bool long_in(const char *from, uint8_t group, const char *text, size_t n, const char *msgno)
++{
++	uint8_t k, parts;
++	while (n > 0 && (text[n - 1u] == ' ' || text[n - 1u] == '\r' || text[n - 1u] == '\n')) {
++		n--;
++	}
++	n = aprs_long_mark(text, n, &k, &parts);
++	if (n == 0) {
++		return false;
++	}
++	k--;
++	uint32_t h = 2166136261u;	// FNV-1a
++	for (size_t i = 0; i < n; i++) {
++		h = (h ^ (uint8_t)text[i]) * 16777619u;
++	}
++	for (const char *p = msgno; *p != '\0'; p++) {
++		h = (h ^ (uint8_t)*p) * 16777619u;
++	}
++	uint16_t hash = (uint16_t)(h ^ (h >> 16));
++	aprs_long_t *l = NULL;
++	for (uint8_t i = 0; i < sizeof(aprs_s.longs) / sizeof(aprs_s.longs[0]); i++) {
++		aprs_long_t *x = &aprs_s.longs[i];
++		if (x->parts == parts && x->group == group && strcmp(x->from, from) == 0) {
++			bool same = (x->have & (1u << k)) != 0 && x->hash[k] == hash && x->len[k] == n;
++			if (same && (!x->done || aprs_s.now - x->ms < (x->numbered ? LONG_DUP_ACK_MS : APRS_CHAT_DUP_MS))) {
++				return true;	// digipeated, or repeated because our ack was lost
++			}
++			if (!x->done && (x->have & (1u << k)) == 0) {
++				l = x;		// the next part of it
++				break;
++			}
++			if (!x->done) {
++				long_give(x);	// another message from there: the first one's rest won't come
++			}
++		}
++	}
++	if (l == NULL) {
++		// A free entry, else a done one, else the one that has waited longest
++		l = &aprs_s.longs[0];
++		for (uint8_t i = 1; i < sizeof(aprs_s.longs) / sizeof(aprs_s.longs[0]); i++) {
++			aprs_long_t *x = &aprs_s.longs[i];
++			uint8_t rx = x->parts == 0 ? 0u : x->done ? 1u : 2u, rl = l->parts == 0 ? 0u : l->done ? 1u : 2u;
++			if (rx < rl || (rx == rl && aprs_s.now - x->ms > aprs_s.now - l->ms)) {
++				l = x;
++			}
++		}
++		if (l->parts != 0 && !l->done) {
++			long_give(l);
++		}
++		memset(l, 0, sizeof(*l));
++		memcpy(l->from, from, strnlen(from, sizeof(l->from) - 1u));
++		l->group = group;
++		l->parts = parts;
++	}
++	memcpy(l->text[k], text, n);
++	l->len[k] = (uint8_t)n;
++	l->hash[k] = hash;
++	l->have |= (uint8_t)(1u << k);
++	l->numbered = msgno[0] != '\0';
++	memcpy(l->msgno, msgno, strnlen(msgno, sizeof(l->msgno) - 1u) + 1u);
++	l->ms = aprs_s.now;
++	if (l->have == (1u << parts) - 1u) {
++		long_give(l);
++	}
++	return true;
++}
++
++#if CONFIG_APRS_CHAT
++// A heard message to one of the groups (case aside; the parser drops the addressee's padding): into the ring, once.
++// Acks, rejects and bulletins (BLN*) never are. True: a group's
+ static bool chat_in(const char *from, const aprs_parsed_t *p)
+ {
+-	const char *g = aprs_s.cfg.chat_group, *a = p->addressee;
+-	size_t k = 0;
+-	while (g[k] != 0 && a[k] != 0 && (a[k] >= 'a' && a[k] <= 'z' ? (char)(a[k] - 'a' + 'A') : a[k]) == g[k]) {
+-		k++;
++	const char *a = p->addressee;
++	uint8_t group = 0;
++	for (; group < APRS_CHAT_GROUPS; group++) {
++		const char *g = chat_group_name(group);
++		size_t k = 0;
++		while (g[k] != 0 && a[k] != 0 && (a[k] >= 'a' && a[k] <= 'z' ? (char)(a[k] - 'a' + 'A') : a[k]) == g[k]) {
++			k++;
++		}
++		if (k != 0 && g[k] == 0 && a[k] == 0) {
++			break;
++		}
+ 	}
+-	if (k == 0 || g[k] != 0 || a[k] != 0 || p->ack || p->rej || strncmp(a, "BLN", 3) == 0) {
++	if (group == APRS_CHAT_GROUPS || p->ack || p->rej || strncmp(a, "BLN", 3) == 0) {
+ 		return false;
+ 	}
+ 	char text[APRS_MSG_TEXT_MAX + 1];
+@@ -1861,8 +2105,8 @@ static bool chat_in(const char *from, const aprs_parsed_t *p)
+ 	while (n > 0 && text[n - 1u] == ' ') {
+ 		n--;
+ 	}
+-	if (n != 0 && !chat_dup(from, text, n)) {
+-		chat_add(from, text, n, false);
++	if (n != 0 && !long_in(from, group, text, n, "") && !chat_dup(from, text, n, group)) {
++		chat_add(from, text, n, false, group);
+ 	}
+ 	return true;
+ }
+@@ -2027,22 +2271,9 @@ static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
+ 			dup = true;	// a retry: acked again, not stored again
+ 		}
+ 	}
+-	if (!dup) {
+-		if (aprs_s.nmsg < APRS_MESSAGES) {
+-			aprs_s.nmsg++;
+-		}
+-		memmove(&aprs_s.msgs[1], &aprs_s.msgs[0], (size_t)(aprs_s.nmsg - 1u) * sizeof(aprs_msg_t));
+-		aprs_msg_t *m = &aprs_s.msgs[0];
+-		memset(m, 0, sizeof(*m));
+-		memcpy(m->from, from, sizeof(from));
+-		size_t k = p->text_len < sizeof(m->text) - 1u ? p->text_len : sizeof(m->text) - 1u;
+-		memcpy(m->text, p->text, k);
+-		memcpy(m->msgno, p->msgno, sizeof(m->msgno));
+-		m->ms = aprs_s.now;
+-		aprs_s.v.msg_serial++;
+-		aprs_s.v.last_msg_ms = aprs_s.now;
+-		memcpy(aprs_s.v.last_msg_from, from, sizeof(aprs_s.v.last_msg_from));
+-		aprs_changed();
++	// A long message's part is acked like any message: the sender goes on to the next one, and repeats only what got lost
++	if (!dup && !long_in(from, APRS_CHAT_ALL, p->text, p->text_len, p->msgno)) {
++		inbox_add(from, p->text, p->text_len, p->msgno);
+ 	}
+ 	if (p->msgno[0] != '\0' && aprs_s.block == APRS_OK) {
+ 		size_t n = aprs_build_ack(from, p->msgno, false, aprs_s.info, sizeof(aprs_s.info));
+@@ -2976,7 +3207,7 @@ bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
+ 		return false;
+ 	ax25_addr_t x;
+ 	size_t tl = strlen(to), xl = strlen(text);
+-	if (!ax25_addr_parse(to, tl, &x) || xl == 0 || xl > APRS_MSG_TEXT_MAX ||
++	if (!ax25_addr_parse(to, tl, &x) || xl == 0 || xl > APRS_LONG_TEXT_MAX ||
+ 	    (flags & ~(APRS_MSG_ACK | APRS_MSG_POSITION)) != 0) {
+ 		return false;
+ 	}
+@@ -2984,31 +3215,27 @@ bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
+ 		if ((uint8_t)text[i] < 0x20u || (uint8_t)text[i] > 0x7eu)
+ 			return false;
+ 	}
+-	char composed[APRS_MSG_TEXT_MAX + 1];
++	char coord[24];
++	size_t cn = 0;
+ 	if (flags & APRS_MSG_POSITION) {
+ 		int32_t lat, lon;
+ 		uint32_t err_m;
+ 		bool dmr_gps;
+ 		if (!position_now(&lat, &lon, &err_m, &dmr_gps, aprs_s.now))
+ 			return false;
+-		char coord[24];
+ 		char *end = coord;
+ 		*end++ = ' ';
+ 		*end++ = '@';
+ 		end = message_coord(end, lat, false);
+ 		*end++ = ' ';
+ 		end = message_coord(end, lon, true);
+-		size_t cn = (size_t)(end - coord);
+-		if (xl + cn > APRS_MSG_TEXT_MAX)
++		cn = (size_t)(end - coord);
++		if (xl + cn > APRS_LONG_TEXT_MAX)
+ 			return false;
+-		memcpy(composed, text, xl);
+-		memcpy(composed + xl, coord, cn);
+-		composed[xl + cn] = '\0';
+-		text = composed;
+-		xl += cn;
+ 	}
+ 	LOCK();
+-	if (rf_block() != APRS_OK) {
++	// A long message still has parts to send: a new one would leave its reader with half of it
++	if (rf_block() != APRS_OK || (aprs_s.out.active && aprs_s.out.part < aprs_s.out.parts)) {
+ 		UNLOCK();
+ 		return false;
+ 	}
+@@ -3016,21 +3243,12 @@ bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
+ 	aprs_s.out.active = true;
+ 	aprs_s.out.want_ack = (flags & APRS_MSG_ACK) != 0;
+ 	ax25_addr_format(&x, false, aprs_s.out.to);
+-	memcpy(aprs_s.out.text, text, xl + 1u);
+-	if (aprs_s.out.want_ack) {
+-		aprs_s.msg_seq = (uint16_t)(aprs_s.msg_seq % 999u + 1u);
+-		uint16_t s = aprs_s.msg_seq;
+-		char d[4];
+-		uint8_t k = 0;
+-		do {
+-			d[k++] = (char)('0' + s % 10u);
+-			s = (uint16_t)(s / 10u);
+-		} while (s != 0);
+-		for (uint8_t i = 0; i < k; i++) {
+-			aprs_s.out.msgno[i] = d[k - 1u - i];
+-		}
+-		aprs_s.out.msgno[k] = '\0';
+-	}
++	memcpy(aprs_s.out.text, text, xl);
++	memcpy(aprs_s.out.text + xl, coord, cn);
++	aprs_s.out.text[xl + cn] = '\0';
++	aprs_s.out.part = 1;
++	aprs_s.out.parts = aprs_long_part(aprs_s.out.text, 1, long_line);
++	out_number();
+ 	aprs_s.out.next_ms = aprs_s.now;
+ #if CONFIG_PKT
+ 	if (recent_front(aprs_s.msg_recent, APRS_MSG_RECENT, x.call, x.ssid)) {	// the message screen offers it next time
+@@ -3081,11 +3299,12 @@ bool aprs_query_view(aprs_query_view_t *v)
+ }
+ 
+ #if CONFIG_APRS_CHAT
+-// Its own frame (K_CHAT), never aprs_s.out: a message waiting for its ack keeps its retries
+-bool aprs_chat_send(const char *text)
++// Its own frames (K_CHAT), never aprs_s.out: a message waiting for its ack keeps its retries. A long text's parts go into
++// the queue together, or none of them: nothing repeats one that is lost here, and half a message helps nobody
++bool aprs_chat_send_to(uint8_t group, const char *text)
+ {
+ 	size_t n = text != NULL ? strlen(text) : 0u;
+-	if (n == 0 || n > APRS_MSG_TEXT_MAX) {
++	if (n == 0 || n > APRS_LONG_TEXT_MAX || group >= APRS_CHAT_GROUPS) {
+ 		return false;
+ 	}
+ 	for (size_t i = 0; i < n; i++) {
+@@ -3094,31 +3313,81 @@ bool aprs_chat_send(const char *text)
+ 		}
+ 	}
+ 	LOCK();
+-	bool ok = rf_block() == APRS_OK && aprs_s.cfg.chat_group[0] != 0;
++	const char *to = chat_group_name(group);
++	bool ok = rf_block() == APRS_OK && to[0] != 0;
++	uint16_t used = aprs_s.q_used;
++	uint8_t qn = aprs_s.qn, parts = ok ? aprs_long_part(text, 1, long_line) : 0u;
++	for (uint8_t k = 1; ok && k <= parts; k++) {
++		(void)aprs_long_part(text, k, long_line);
++		size_t l = aprs_build_message(to, long_line, NULL, aprs_s.info, sizeof(aprs_s.info));
++		ok = l != 0 && queue_frame(K_CHAT, aprs_path_text(aprs_s.cfg.path), aprs_s.info, l);
++	}
+ 	if (ok) {
+-		size_t k = aprs_build_message(aprs_s.cfg.chat_group, text, NULL, aprs_s.info, sizeof(aprs_s.info));
+-		ok = k != 0 && queue_frame(K_CHAT, aprs_path_text(aprs_s.cfg.path), aprs_s.info, k);
+-		if (ok) {
+-			own_to_is(aprs_s.info, k);
+-			char me[AX25_CALL_LEN + 4];
+-			addr_text(&aprs_s.me, me);
+-			chat_add(me, text, n, true);
++		for (uint8_t k = 1; k <= parts; k++) {
++			(void)aprs_long_part(text, k, long_line);
++			own_to_is(aprs_s.info, aprs_build_message(to, long_line, NULL, aprs_s.info, sizeof(aprs_s.info)));
+ 		}
++		char me[AX25_CALL_LEN + 4];
++		addr_text(&aprs_s.me, me);
++		chat_add(me, text, n, true, group);
++	} else {
++		aprs_s.q_used = used;
++		aprs_s.qn = qn;
+ 	}
+ 	UNLOCK();
+ 	return ok;
+ }
+ 
+-void aprs_chat_seen(void)
++bool aprs_chat_send(const char *text)
++{
++	return aprs_chat_send_to(0, text);
++}
++
++void aprs_chat_seen(uint8_t group)
+ {
+ 	LOCK();
+-	if (aprs_s.chat_unread != 0) {
+-		aprs_s.chat_unread = 0;
++	bool any = false;
++	size_t at = 0;
++	while (at < aprs_s.chat_used) {
++		uint8_t *r = &aprs_s.chat[at];
++		if ((r[1] & CHAT_UNREAD) != 0 && (group == APRS_CHAT_ALL || chat_rec_group(r) == group)) {
++			r[1] &= (uint8_t)~CHAT_UNREAD;
++			aprs_s.chat_unread--;
++			any = true;
++		}
++		at += chat_len(r);
++	}
++	if (any) {
+ 		aprs_changed();
+ 	}
+ 	UNLOCK();
+ }
+ 
++uint8_t aprs_chat_unread(uint8_t group)
++{
++	LOCK();
++	uint8_t n = 0;
++	for (size_t at = 0; at < aprs_s.chat_used; at += chat_len(&aprs_s.chat[at])) {
++		const uint8_t *r = &aprs_s.chat[at];
++		n = (uint8_t)(n + ((r[1] & CHAT_UNREAD) != 0 && (group == APRS_CHAT_ALL || chat_rec_group(r) == group)));
++	}
++	UNLOCK();
++	return n;
++}
++
++uint8_t aprs_chat_oldest_unread(void)
++{
++	LOCK();
++	uint8_t g = APRS_CHAT_ALL;
++	for (size_t at = 0; at < aprs_s.chat_used && g == APRS_CHAT_ALL; at += chat_len(&aprs_s.chat[at])) {
++		if ((aprs_s.chat[at + 1u] & CHAT_UNREAD) != 0) {
++			g = chat_rec_group(&aprs_s.chat[at]);	// the ring is in time order
++		}
++	}
++	UNLOCK();
++	return g;
++}
++
+ uint8_t aprs_chat_count(void)
+ {
+ 	LOCK();
+diff --git a/core/aprs/aprs_fmt.c b/core/aprs/aprs_fmt.c
+index 097a3e3..18f1d5d 100644
+--- a/core/aprs/aprs_fmt.c
++++ b/core/aprs/aprs_fmt.c
+@@ -256,6 +256,69 @@ size_t aprs_build_message(const char *addressee, const char *text, const char *m
+ 	return finish(&o);
+ }
+ 
++// The next piece of a long text (n characters left): to the last space that leaves it 50 characters or more, the space
++// with it, so the pieces put back together are the text exactly; no such space: cut in the word
++static size_t long_piece(const char *t, size_t n)
++{
++	if (n <= APRS_LONG_PIECE) {
++		return n;
++	}
++	size_t k = APRS_LONG_PIECE;
++	while (k > 50u && t[k - 1u] != ' ') {
++		k--;
++	}
++	return t[k - 1u] == ' ' ? k : APRS_LONG_PIECE;
++}
++
++uint8_t aprs_long_part(const char *text, uint8_t k, char *out)
++{
++	size_t n = strlen(text), at = 0, from = 0, len = 0;
++	uint8_t parts = 0;
++	if (n == 0 || n > APRS_LONG_TEXT_MAX || k == 0) {
++		return 0;
++	}
++	if (n <= APRS_MSG_TEXT_MAX) {
++		if (k != 1u) {
++			return 0;
++		}
++		memcpy(out, text, n + 1u);
++		return 1;
++	}
++	while (at < n) {
++		size_t l = long_piece(text + at, n - at);
++		if (++parts == k) {
++			from = at;
++			len = l;
++		}
++		at += l;
++	}
++	if (k > parts || parts > APRS_LONG_PARTS) {
++		return 0;
++	}
++	memcpy(out, text + from, len);
++	out[len] = '(';
++	out[len + 1u] = (char)('0' + k);
++	out[len + 2u] = '/';
++	out[len + 3u] = (char)('0' + parts);
++	out[len + 4u] = ')';
++	out[len + 5u] = '\0';
++	return parts;
++}
++
++size_t aprs_long_mark(const char *text, size_t n, uint8_t *k, uint8_t *parts)
++{
++	if (n <= APRS_LONG_MARK || n > APRS_MSG_TEXT_MAX) {
++		return 0;
++	}
++	const char *m = text + n - APRS_LONG_MARK;
++	if (m[0] != '(' || m[2] != '/' || m[4] != ')' || m[3] < '2' || m[3] > '0' + APRS_LONG_PARTS || m[1] < '1' || m[1] > m[3]) {
++		return 0;
++	}
++	*k = (uint8_t)(m[1] - '0');
++	*parts = (uint8_t)(m[3] - '0');
++	return n - APRS_LONG_MARK;
++}
++
+ size_t aprs_build_ack(const char *addressee, const char *msgno, bool reject, char *out, size_t max)
+ {
+ 	out_t o = { out, 0, max, false };
+diff --git a/core/aprs/aprs_fmt.h b/core/aprs/aprs_fmt.h
+index 721ed2a..648c1d8 100644
+--- a/core/aprs/aprs_fmt.h
++++ b/core/aprs/aprs_fmt.h
+@@ -20,6 +20,13 @@
+ #define APRS_ADDRESSEE_LEN	9
+ #define APRS_MSG_TEXT_MAX	67
+ #define APRS_MSGNO_MAX		5
++// A long message (aprs.md 15) goes as up to APRS_LONG_PARTS messages, each its piece of the text and "(k/n)" at the end:
++// a piece is APRS_LONG_PIECE characters at most, and at least 50 but for the last, so APRS_LONG_TEXT_MAX always fits
++#define APRS_LONG_PARTS		4
++#define APRS_LONG_MARK		5	// "(1/3)"
++#define APRS_LONG_PIECE		(APRS_MSG_TEXT_MAX - APRS_LONG_MARK)
++#define APRS_LONG_TEXT_MAX	200
++#define APRS_LONG_HEARD_MAX	(APRS_LONG_PARTS * APRS_MSG_TEXT_MAX)	// what a station's pieces can come to, marks kept
+ #define APRS_NAME_MAX		9	// object / item names
+ 
+ typedef struct {
+@@ -47,6 +54,12 @@ size_t aprs_build_position(const aprs_report_t *r, char *out, size_t max);
+ size_t aprs_build_status(const char *text, char *out, size_t max);
+ // ":ADDRESSEE:text{msgno" (msgno NULL or "" for an unacknowledged message)
+ size_t aprs_build_message(const char *addressee, const char *text, const char *msgno, char *out, size_t max);
++// Part k (from 1) of text as it goes on the air, into out (APRS_MSG_TEXT_MAX + 1): text itself when it fits one message,
++// else its piece and the mark. Returns how many parts text takes (0: k past them, or text too long)
++uint8_t aprs_long_part(const char *text, uint8_t k, char *out);
++// A heard message's text (n long, trailing spaces already off) that ends in a mark: its piece's length, the part (from 1)
++// and how many there are; 0 for an ordinary message
++size_t aprs_long_mark(const char *text, size_t n, uint8_t *k, uint8_t *parts);
+ // ":ADDRESSEE:ack12345" / "rej"
+ size_t aprs_build_ack(const char *addressee, const char *msgno, bool reject, char *out, size_t max);
+ 
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index 48cf1b9..32bfbac 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -43,6 +43,23 @@
+ 
+ #endif
+ 
++#if CONFIG_APRS_RX
++// A long message on its way in: its pieces where each will be, whatever order they come in
++typedef struct {
++	char from[AX25_CALL_LEN + 4];
++	uint8_t group;		// Chat's group, APRS_CHAT_ALL: a message to us
++	uint8_t parts;		// how many (0: a free entry)
++	uint8_t have;		// bit k - 1: part k is here
++	bool done;		// given to the inbox or Chat: kept to know a repeated part by
++	bool numbered;		// the parts carry message numbers: the sender repeats those we don't ack
++	uint32_t ms;		// the last new part
++	uint8_t len[APRS_LONG_PARTS];
++	uint16_t hash[APRS_LONG_PARTS];	// of the piece and its message number
++	char msgno[APRS_MSGNO_MAX + 1];
++	char text[APRS_LONG_PARTS][APRS_LONG_PIECE];
++} aprs_long_t;
++#endif
++
+ typedef struct {
+ 	aprs_cfg_t cfg;
+ 	aprs_beacon_cfg_t bcfg;
+@@ -70,7 +87,8 @@ typedef struct {
+ 	struct {
+ 		bool active;
+ 		char to[AX25_CALL_LEN + 4];
+-		char text[APRS_MSG_TEXT_MAX + 1];
++		char text[APRS_LONG_TEXT_MAX + 1];
++		uint8_t part, parts;	// a long message: the part on its way (from 1), of how many
+ 		char msgno[APRS_MSGNO_MAX + 1];
+ 		uint8_t tries;
+ 		uint32_t next_ms;
+@@ -157,6 +175,7 @@ typedef struct {
+ 	aprs_station_t st[APRS_STATIONS];
+ 	uint8_t nst;
+ 	aprs_msg_t msgs[APRS_MESSAGES];
++	aprs_long_t longs[2];		// long messages coming in, their parts so far (aprs.md 15)
+ 	uint8_t nmsg;
+ 	aprs_dedup_t dedup_gate, dedup_digi, dedup_is;
+ 	aprs_digi_log_t dlog[APRS_DIGI_LOG];	// the digipeater's log, a ring: dlog_head the next slot
+@@ -167,6 +186,7 @@ typedef struct {
+ 	uint16_t chat_used;
+ 	uint8_t chat_n, chat_unread;
+ 	uint32_t chat_serial;
++	char chat_more[APRS_CHAT_GROUPS - 1][APRS_CHAT_GROUP_MAX + 1];	// the groups after cfg.chat_group, "" none
+ #endif
+ 	afsk_demod_t demod;
+ 	bool rx_running;
+@@ -184,6 +204,11 @@ bool aprs_pkt_session(uint32_t now_ms);
+ void aprs_ax25_channel(const aprs_radio_t *r);
+ #endif
+ 
++#if CONFIG_APRS_CHAT
++// Chat's groups moved (lock held): group g is to[g] now, APRS_CHAT_ALL gone
++void aprs_chat_regroup(const uint8_t to[APRS_CHAT_GROUPS]);
++#endif
++
+ extern aprs_state_t aprs_s;
+ extern void (*aprs_lock_fn)(void);
+ extern void (*aprs_unlock_fn)(void);
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 4b4b85a..42ad9e3 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -51,6 +51,11 @@ static void view_settings(dl_text_t *t)
+ 	aprs_get_view(&v);
+ 	dl_text(t, "set.aprs_chat_group=%s\naprs.chat_count=%u\naprs.chat_unread=%u\naprs.chat_serial=%u\n",
+ 		c.chat_group, v.chat_count, v.chat_unread, (unsigned)v.chat_serial);
++	for (uint8_t g = 1; g < APRS_CHAT_GROUPS; g++) {
++		char name[APRS_CHAT_GROUP_MAX + 1];
++		(void)aprs_chat_group_get(g, name);
++		dl_text(t, "set.aprs_chat_group%u=%s\n", g + 1u, name);
++	}
+ #endif
+ }
+ 
+@@ -183,7 +188,7 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+ 		board.afsk->rx_stats(&src_blocks, &src_lost);
+ 	}
+ 	dl_text(t, "aprs.rx_src_blocks=%u\naprs.rx_src_lost=%u\n", (unsigned)src_blocks, (unsigned)src_lost);
+-	aprs_msg_t m;	// the newest message received (the inbox is small: its count stops at full)
++	static aprs_msg_t m;	// off the stack; the newest message received (the inbox is small: its count stops at full)
+ 	if (aprs_msg_peek(0, &m)) {
+ 		dl_text_kv_str(t, "aprs.msg_from", m.from);
+ 		dl_text_kv_str(t, "aprs.msg_text", m.text);
+@@ -380,14 +385,14 @@ static size_t chat_read(uint8_t first, uint8_t *out, size_t cap)
+ 	uint8_t count = aprs_chat_count(), k = 0;
+ 	size_t at = 4;
+ 	uint32_t now = hal_millis();
+-	aprs_chat_t m;
++	static aprs_chat_t m;	// off the stack
+ 	for (uint8_t i = first; i < count && aprs_chat_get(i, &m); i++) {
+ 		size_t fl = strlen(m.from) + 1u, tl = strlen(m.text) + 1u;
+ 		if (at + 5u + fl + tl > cap) {
+ 			break;
+ 		}
+ 		uint32_t age = (now - m.ms) / 1000u;
+-		out[at] = m.ours ? 1u : 0u;
++		out[at] = (uint8_t)((m.ours ? 1u : 0u) | (m.unread ? 2u : 0u) | (m.group << 4));
+ 		out[at + 1u] = (uint8_t)age; out[at + 2u] = (uint8_t)(age >> 8);
+ 		out[at + 3u] = (uint8_t)(age >> 16); out[at + 4u] = (uint8_t)(age >> 24);
+ 		memcpy(out + at + 5u, m.from, fl);
+@@ -551,6 +556,25 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 		text_arg(text, a, n);
+ 		st = aprs_chat_send(text) ? DL_ST_OK : DL_ST_REFUSED;
+ 		break;
++	case DL_APRS_OP_CHAT_SEND_TO:
++		if (n < 2) {
++			st = DL_ST_BAD_ARG;
++			break;
++		}
++		text_arg(text, a + 1, (uint16_t)(n - 1u));
++		st = aprs_chat_send_to(a[0], text) ? DL_ST_OK : DL_ST_REFUSED;
++		break;
++	case DL_APRS_OP_CHAT_GROUP_N:
++		if (n < 1 || n > 1u + APRS_CHAT_GROUP_MAX) {
++			st = DL_ST_BAD_ARG;
++			break;
++		}
++		text_arg(text, a + 1, (uint16_t)(n - 1u));
++		for (char *c = text; *c != 0; c++) {
++			*c = *c >= 'a' && *c <= 'z' ? (char)(*c - 'a' + 'A') : *c;
++		}
++		st = aprs_chat_group_set(a[0], text, hal_millis()) ? DL_ST_OK : DL_ST_REFUSED;
++		break;
+ 	case DL_APRS_OP_CHAT_READ:
+ 		if (n != 1) {
+ 			st = DL_ST_BAD_ARG;
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 60d3738..a9975fa 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -301,6 +301,9 @@ enum {
+ 	DL_APRS_OP_CHAT_READ,		// first u8 -> count u8, first u8, n u8, then n records from first (0 the oldest), each
+ 					// ours u8, age_s u32, from (NUL-terminated), text (NUL-terminated); as many as fit
+ 	DL_APRS_OP_CHAT_GROUP,		// text: the group, 1-9 letters and digits, saved (-> BAD_ARG otherwise)
++	DL_APRS_OP_CHAT_SEND_TO,	// group u8 (0-3), text: a line to that group, in parts when long (-> REFUSED as CHAT_SEND)
++	DL_APRS_OP_CHAT_GROUP_N,	// group u8, text: that group's name, saved; empty takes it away (-> REFUSED: a bad name, one
++					// that is there already, a gap before it, or the last group)
+ };
+ 
+ // DL_APRS_OP_SET fields
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+index c91f38c..3060619 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -30,7 +30,8 @@ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
+ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
+ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+ _Static_assert(offsetof(settings_t, aprs_chat_group) == 2u * SETTINGS_PAGE_BYTES, "page 2 starts at its first field");
+-_Static_assert(sizeof(settings_t) == 708, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(offsetof(settings_t, aprs_chat_more) == 3u * SETTINGS_PAGE_BYTES, "page 3 starts at its first field");
++_Static_assert(sizeof(settings_t) == 740, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+ 
+ static settings_t live;			// under the quick lock
+ static settings_t saved;		// what the newest record holds (or the defaults)
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index bc260a6..f30aaec 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -313,6 +313,10 @@ typedef struct {
+ 	char wps_via[12];		// a command at the first node that connects onward to WPS's ("C SIPBPQ", or the
+ 					// node alone: "SIPBPQ" sends "C SIPBPQ"); "" none.
+ 					// Appended: an older record reads "". Fills page 2 to its end
++	// Page 3. DM32-packet: APRS Chat's groups after aprs_chat_group, each as it is ("" none; appended: an older record
++	// has none)
++	char aprs_chat_more[3][10];
++	uint8_t reserved15[2];		// 0
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 2ced664..a6c770d 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1103,9 +1103,9 @@ msgid "Chat"
+ msgstr "Chat"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_CHAT_GROUP"
+-msgid "Chat group"
+-msgstr "Grupo de chat"
++msgctxt "APRS_LABEL_CHAT_GROUPS"
++msgid "Chat groups"
++msgstr "Grupos de chat"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "APRS_LABEL_APRS_MODE"
+@@ -1437,6 +1437,36 @@ msgctxt "APRS_TOAST_MODE_ON_CHAT"
+ msgid "APRS mode on"
+ msgstr "Modo APRS on"
+ 
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_ROW_ADD_GROUP"
++msgid "Add a group"
++msgstr "Añadir un grupo"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_HINT_GROUPS"
++msgid "OK edit  # remove  Back"
++msgstr "OK editar  # quitar  Atrás"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_SAME_GROUP"
++msgid "That group is there already"
++msgstr "Ese grupo ya está"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_GROUP_REMOVED"
++msgid "Group removed"
++msgstr "Grupo quitado"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_LAST_GROUP"
++msgid "Chat needs one group"
++msgstr "El chat necesita un grupo"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_CHAT_HINT_GROUPS"
++msgid "{OK write  # next group  Back|OK write  # next}"
++msgstr "{OK escribir  # otro grupo  Atrás|OK escribir  # otro}"
++
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index e3dd64a..83275ca 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1103,9 +1103,9 @@ msgid "Chat"
+ msgstr "Chat"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_CHAT_GROUP"
+-msgid "Chat group"
+-msgstr "Groupe chat"
++msgctxt "APRS_LABEL_CHAT_GROUPS"
++msgid "Chat groups"
++msgstr "Groupes chat"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "APRS_LABEL_APRS_MODE"
+@@ -1437,6 +1437,36 @@ msgctxt "APRS_TOAST_MODE_ON_CHAT"
+ msgid "APRS mode on"
+ msgstr "Mode APRS ON"
+ 
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_ROW_ADD_GROUP"
++msgid "Add a group"
++msgstr "Ajouter un groupe"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_HINT_GROUPS"
++msgid "OK edit  # remove  Back"
++msgstr "OK modifier  # retirer  Retour"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_SAME_GROUP"
++msgid "That group is there already"
++msgstr "Ce groupe y est déjà"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_GROUP_REMOVED"
++msgid "Group removed"
++msgstr "Groupe retiré"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_LAST_GROUP"
++msgid "Chat needs one group"
++msgstr "Le chat a besoin d'un groupe"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_CHAT_HINT_GROUPS"
++msgid "{OK write  # next group  Back|OK write  # next}"
++msgstr "{OK écrire  # groupe suivant  Retour|OK écrire  # suivant}"
++
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index aefa533..05d16b1 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1103,9 +1103,9 @@ msgid "Chat"
+ msgstr "Chat"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_CHAT_GROUP"
+-msgid "Chat group"
+-msgstr "Gruppo chat"
++msgctxt "APRS_LABEL_CHAT_GROUPS"
++msgid "Chat groups"
++msgstr "Gruppi chat"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "APRS_LABEL_APRS_MODE"
+@@ -1437,6 +1437,36 @@ msgctxt "APRS_TOAST_MODE_ON_CHAT"
+ msgid "APRS mode on"
+ msgstr "Modo APRS on"
+ 
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_ROW_ADD_GROUP"
++msgid "Add a group"
++msgstr "Aggiungi un gruppo"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_HINT_GROUPS"
++msgid "OK edit  # remove  Back"
++msgstr "OK modifica  # rimuovi  Indietro"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_SAME_GROUP"
++msgid "That group is there already"
++msgstr "Quel gruppo c'è già"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_GROUP_REMOVED"
++msgid "Group removed"
++msgstr "Gruppo rimosso"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_LAST_GROUP"
++msgid "Chat needs one group"
++msgstr "La chat richiede un gruppo"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_CHAT_HINT_GROUPS"
++msgid "{OK write  # next group  Back|OK write  # next}"
++msgstr "{OK scrivi  # altro gruppo  Indietro|OK scrivi  # altro}"
++
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 322e858..c8f89e9 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1105,8 +1105,8 @@ msgid "Chat"
+ msgstr "聊天"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_LABEL_CHAT_GROUP"
+-msgid "Chat group"
++msgctxt "APRS_LABEL_CHAT_GROUPS"
++msgid "Chat groups"
+ msgstr "聊天组"
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c
+@@ -1439,6 +1439,36 @@ msgctxt "APRS_TOAST_MODE_ON_CHAT"
+ msgid "APRS mode on"
+ msgstr "APRS模式开"
+ 
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_ROW_ADD_GROUP"
++msgid "Add a group"
++msgstr "添加组"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_HINT_GROUPS"
++msgid "OK edit  # remove  Back"
++msgstr "OK编辑  #删除  返回"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_SAME_GROUP"
++msgid "That group is there already"
++msgstr "该组已存在"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_GROUP_REMOVED"
++msgid "Group removed"
++msgstr "组已删除"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_TOAST_LAST_GROUP"
++msgid "Chat needs one group"
++msgstr "聊天至少需要一个组"
++
++#: core/ui/ui_aprs_chat.c
++msgctxt "APRS_CHAT_HINT_GROUPS"
++msgid "{OK write  # next group  Back|OK write  # next}"
++msgstr "{OK输入  #下一组  返回|OK输入  #下一组}"
++
+ #: core/ui/ui_aprs_chat.c
+ msgctxt "APRS_TOAST_BAD_GROUP"
+ msgid "A group: letters and digits"
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 7e414da..4732579 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -852,13 +852,14 @@ static void handle_event(const ui_event_t *ev)
+ 		break;
+ #if CONFIG_APRS_CHAT
+ 	case UI_EV_APRS_CHAT:
+-		if (stack[sp].scr == SCR_APRS_CHAT) {
++		if (stack[sp].scr == SCR_APRS_CHAT && ui_aprs_chat_shows((uint8_t)ev->index)) {
+ 			dirty = true;	// on screen already
+ 			break;
+ 		}
+ 		sb_str(&b, TR(APRS_BANNER_CHAT_FROM, "Chat: "));
+ 		sb_str(&b, ev->name);
+ 		banner(UI_BANNER_APRS_CHAT, false, 0, title, ev->text);
++		ui_st.banner.msg = ev->index;	// the group: # opens it
+ 		if (ui_st.message_tone)
+ 			ui_svc_beep(UI_BEEP_MESSAGE);
+ 		vibrate(UI_VIBE_MESSAGE);
+@@ -989,7 +990,7 @@ static void banner_open(void)
+ #endif
+ #if CONFIG_APRS_CHAT
+ 	else if (kind == UI_BANNER_APRS_CHAT)
+-		ui_push(SCR_APRS_CHAT, 0);
++		ui_aprs_chat_open((uint8_t)msg);
+ #endif
+ #if CONFIG_APRS_RX
+ 	else if (kind == UI_BANNER_APRS_QUERY)
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 3865ae5..5d65ccd 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -346,7 +346,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		TRN(APRS_LABEL_SMARTBEACONING, "SmartBeaconing"), TRN(APRS_LABEL_SEND_VIA, "Send via"),
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
+ 		TRN(APRS_LABEL_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_MODEM, "Modem"),
+-		TRN(APRS_LABEL_DIGIPEATER, "Digipeater"), TRN(APRS_TITLE_CHAT, "Chat"), TRN(APRS_LABEL_CHAT_GROUP, "Chat group"),
++		TRN(APRS_LABEL_DIGIPEATER, "Digipeater"), TRN(APRS_TITLE_CHAT, "Chat"), TRN(APRS_LABEL_CHAT_GROUPS, "Chat groups"),
+ 		TRN(APRS_LABEL_APRS_MODE, "APRS mode"), TRX(APRS_LABEL_TXDELAY, "TXDELAY"), TRN(APRS_LABEL_SYMBOL, "Symbol"),
+ 		TRN(APRS_LABEL_ANSWER_QUERIES, "Answer queries") };
+ 	aprs_view_t v;
+@@ -477,7 +477,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 			sb_str(&b, TR(APRS_VALUE_CHAT_NEW, " new"));
+ 		}
+ 		break;
+-	case AP_GROUP: sb_str(&b, c.chat_group); break;
++	case AP_GROUP: ui_aprs_chat_groups_str(it->value, sizeof it->value); break;
+ #endif
+ 	default: break;
+ 	}
+@@ -698,7 +698,7 @@ static void aprs_select(uint16_t i, bool hold)
+ 		ui_push(SCR_APRS_CHAT, 0);
+ 		return;
+ 	case AP_GROUP:
+-		ui_aprs_chat_group_edit();	// typed as the Mail BBS is (ui_aprs_chat.c)
++		ui_push(SCR_APRS_GROUPS, 0);
+ 		return;
+ #endif
+ 	default: return;
+diff --git a/core/ui/ui_aprs_chat.c b/core/ui/ui_aprs_chat.c
+index be41039..0f43c56 100644
+--- a/core/ui/ui_aprs_chat.c
++++ b/core/ui/ui_aprs_chat.c
+@@ -4,9 +4,11 @@
+ // the first row of the APRS page. Each message is its sender in the sender's own color with its age on the right, then
+ // its text wrapped below; the oldest at the top, and the view follows new ones unless scrolled up (as the packet
+ // Terminal). Up / Down and the knob scroll, OK (or a digit, typed) opens the line editor and sends the line to the
+-// group, long OK opens Compose for a direct, acked reply to the station whose message is lowest on the screen. Opening
++// group shown, long OK opens Compose for a direct, acked reply to the station whose message is lowest on the screen. Opening
+ // it turns APRS mode on (the radio holds the APRS frequency, aprs.md 9.2); Back leaves it with the mode on, long Back
+ // asks to stop the mode (ui_app_key). The ring lives in the engine (aprs_chat_*).
++// With more than one group (APRS page > Chat groups) each is a chat of its own: Left / Right, # and, on a radio without
++// Left / Right, the knob step through them. It opens on the group whose message has been unread the longest
+ #include <string.h>
+ #include "config.h"
+ #if CONFIG_APRS_CHAT
+@@ -24,12 +26,20 @@ void ui_aprs_compose(const char *call);							// ui_menus.c
+ #define WEAK __attribute__((weak))
+ WEAK uint8_t ui_svc_aprs_chat_count(void) { return 0; }
+ WEAK bool ui_svc_aprs_chat_get(uint8_t i, aprs_chat_t *out) { (void)i; (void)out; return false; }
+-WEAK bool ui_svc_aprs_chat_send(const char *text) { (void)text; return false; }
+-WEAK void ui_svc_aprs_chat_seen(void) {}
++WEAK bool ui_svc_aprs_chat_send(uint8_t group, const char *text) { (void)group; (void)text; return false; }
++WEAK void ui_svc_aprs_chat_seen(uint8_t group) { (void)group; }
++WEAK uint8_t ui_svc_aprs_chat_unread(uint8_t group) { (void)group; return 0; }
++WEAK uint8_t ui_svc_aprs_chat_oldest(void) { return APRS_CHAT_ALL; }
++WEAK bool ui_svc_aprs_chat_group(uint8_t group, char *out) { (void)group; out[0] = '\0'; return false; }
++WEAK bool ui_svc_aprs_chat_group_set(uint8_t group, const char *name) { (void)group; (void)name; return false; }
+ 
+-static char chat_typed[68];		// the line being typed (APRS's 67 characters)
++static char chat_typed[APRS_LONG_TEXT_MAX + 1];	// the line being typed: one APRS message, or up to four sent as one
++static uint8_t chat_group;		// the group shown
++static uint8_t chat_want = APRS_CHAT_ALL;	// the group to open on (its banner), APRS_CHAT_ALL: the longest unread
++static aprs_chat_t chat_m;		// the message being drawn (off the UI task's stack)
+ static char chat_reply[AX25_CALL_LEN + 4];	// the station long OK replies to: the lowest message on screen not ours
+-static char group_edit[APRS_CHAT_GROUP_MAX + 1];	// the group being typed (APRS page > Chat group)
++static char group_edit[APRS_CHAT_GROUP_MAX + 1];	// the group being typed (APRS page > Chat groups)
++static uint8_t group_at;		// ... and which one it is
+ static uint16_t chat_first, chat_max;	// the first line shown, and the last first line there is
+ static bool chat_follow;		// at the bottom: new lines scroll in
+ 
+@@ -95,56 +105,97 @@ static void header(const font_t *f, int y, int w, const aprs_chat_t *m)
+ 	gfx_text(f, w - aw, y, afit, ui_col.dim);
+ }
+ 
++static uint8_t groups_n(void)
++{
++	char g[APRS_CHAT_GROUP_MAX + 1];
++	uint8_t n = 0;
++	while (n < APRS_CHAT_GROUPS && ui_svc_aprs_chat_group(n, g))
++		n++;
++	return n;
++}
++
++// The groups for a menu row: "CQ", or "CQ +2" with two more
++void ui_aprs_chat_groups_str(char *out, uint8_t cap)
++{
++	char g[APRS_CHAT_GROUP_MAX + 1];
++	uint8_t n = groups_n();
++	sbuf_t b;
++	sb_init(&b, out, cap);
++	(void)ui_svc_aprs_chat_group(0, g);
++	sb_str(&b, g);
++	if (n > 1) {
++		sb_str(&b, " +");
++		sb_u32(&b, n - 1u, 1);
++	}
++}
++
++// Message i when it is the shown group's, in chat_m
++static bool chat_line(uint8_t i)
++{
++	return ui_svc_aprs_chat_get(i, &chat_m) && chat_m.group == chat_group;
++}
++
+ static void chat_draw(void)
+ {
+ 	const ui_layout_t *L = &ui_layout;
+ 	const font_t *f = L->tiny;
+ 	int w = gfx_width();
+-	aprs_cfg_t c;
+-	ui_svc_aprs_cfg(&c);
++	char g[APRS_CHAT_GROUP_MAX + 1], name[APRS_CHAT_GROUP_MAX + 8];
++	uint8_t groups = groups_n();
++	if (chat_group >= groups)
++		chat_group = 0;		// taken away meanwhile
++	(void)ui_svc_aprs_chat_group(chat_group, g);
++	sbuf_t b;
++	sb_init(&b, name, sizeof name);
++	sb_str(&b, g);
++	if (groups > 1) {	// "CQ 1/3"
++		sb_chr(&b, ' ');
++		sb_u32(&b, chat_group + 1u, 1);
++		sb_chr(&b, '/');
++		sb_u32(&b, groups, 1);
++	}
+ 	gfx_clear(ui_col.bg);
+-	int y = ui_draw_top(ui_view(), &ui_st, TR(APRS_TITLE_CHAT, "Chat"), c.chat_group);
++	int y = ui_draw_top(ui_view(), &ui_st, TR(APRS_TITLE_CHAT, "Chat"), name);
+ 	int y_end = ui_st.hints || ui_st.toast != NULL ? L->hint_y : gfx_height();
+ 	int rows = (y_end - y) / f->h;
+ 	if (rows < 1)
+ 		rows = 1;
+ 	int tw = w - 4;		// the text's width: the scroll marks on the right
+ 	uint8_t n = ui_svc_aprs_chat_count();
+-	aprs_chat_t m;
+ 	uint16_t total = 0;
+ 	for (uint8_t i = 0; i < n; i++)
+-		if (ui_svc_aprs_chat_get(i, &m))
+-			total = (uint16_t)(total + message_lines(f, &m, tw));
++		if (chat_line(i))
++			total = (uint16_t)(total + message_lines(f, &chat_m, tw));
+ 	chat_max = (uint16_t)(total > rows ? total - rows : 0);
+ 	if (chat_follow || chat_first > chat_max)
+ 		chat_first = chat_max;
+ 	chat_reply[0] = '\0';
+-	if (n == 0)
++	if (total == 0)
+ 		gfx_text(f, 0, y, TR(APRS_CHAT_EMPTY, "No chat yet: OK to write"), ui_col.dim);
+ 	// The lines from chat_first: a message above the view only counts its lines
+ 	uint16_t line = 0;
+ 	int r = 0;
+ 	for (uint8_t i = 0; i < n && r < rows; i++) {
+-		if (!ui_svc_aprs_chat_get(i, &m))
+-			break;
+-		uint16_t k = message_lines(f, &m, tw);
++		if (!chat_line(i))
++			continue;
++		uint16_t k = message_lines(f, &chat_m, tw);
+ 		if (line + k <= chat_first) {
+ 			line = (uint16_t)(line + k);
+ 			continue;
+ 		}
+ 		if (line >= chat_first) {
+-			header(f, y + r * f->h, tw, &m);
+-			if (!m.ours)
+-				str_copy(chat_reply, sizeof chat_reply, m.from);
++			header(f, y + r * f->h, tw, &chat_m);
++			if (!chat_m.ours)
++				str_copy(chat_reply, sizeof chat_reply, chat_m.from);
+ 			r++;
+ 		}
+ 		line++;
+-		uint8_t len = (uint8_t)strlen(m.text), at = 0, next;
++		uint8_t len = (uint8_t)strlen(chat_m.text), at = 0, next;
+ 		while (at < len && r < rows) {
+-			uint8_t l = wrap(f, m.text + at, (uint8_t)(len - at), tw, &next);
++			uint8_t l = wrap(f, chat_m.text + at, (uint8_t)(len - at), tw, &next);
+ 			if (line >= chat_first) {
+-				char t[sizeof m.text];
+-				memcpy(t, m.text + at, l);
++				static char t[sizeof chat_m.text];
++				memcpy(t, chat_m.text + at, l);
+ 				t[l] = '\0';
+ 				gfx_text(f, 0, y + r * f->h, t, ui_col.fg);
+ 				r++;
+@@ -157,10 +208,11 @@ static void chat_draw(void)
+ 		gfx_fill(w - 3, y, 3, 2, ui_col.dim);
+ 	if (chat_first < chat_max)
+ 		gfx_fill(w - 3, y + rows * f->h - 2, 3, 2, ui_col.dim);
+-	ui_svc_aprs_chat_seen();	// on screen: nothing unread
++	ui_svc_aprs_chat_seen(chat_group);	// on screen: nothing unread
+ 	ui_draw_banner(&ui_st);
+ 	// Back leaves with APRS mode on, long Back goes Home as anywhere: the mode stops from its Home (user, 2026-12-10)
+-	ui_draw_bottom(&ui_st, TR(APRS_CHAT_HINT, TEXT_ALT_OPEN "OK write  Hold OK reply  Back" TEXT_ALT_NEXT
++	ui_draw_bottom(&ui_st, groups > 1 ? TR(APRS_CHAT_HINT_GROUPS, TEXT_ALT_OPEN "OK write  # next group  Back" TEXT_ALT_NEXT
++		"OK write  # next" TEXT_ALT_CLOSE) : TR(APRS_CHAT_HINT, TEXT_ALT_OPEN "OK write  Hold OK reply  Back" TEXT_ALT_NEXT
+ 		"OK write  Back" TEXT_ALT_CLOSE));
+ }
+ 
+@@ -178,7 +230,7 @@ static void chat_typed_done(void)
+ 			*p = '?';
+ 	}
+ 	chat_follow = true;
+-	if (ui_svc_aprs_chat_send(chat_typed)) {
++	if (ui_svc_aprs_chat_send(chat_group, chat_typed)) {
+ 		chat_typed[0] = '\0';
+ 		return;
+ 	}
+@@ -195,8 +247,30 @@ static void chat_write(void)
+ 	ui_menus_packet_text(chat_typed, sizeof chat_typed - 1u, false, chat_typed_done);
+ }
+ 
++static void chat_step(int dir)
++{
++	uint8_t n = groups_n();
++	if (n < 2)
++		return;
++	chat_group = (uint8_t)((chat_group + n + dir) % n);
++	chat_follow = true;
++	ui_dirty();
++}
++
+ static bool chat_key(const input_event_t *ev)
+ {
++	if (groups_n() > 1) {
++		// As Frames: a radio without Left / Right steps the chats with its knob
++		if (ev->action == ACT_ENC_STEP && !ui_has_action(ACT_NAV_RIGHT)) {
++			chat_step(ev->value > 0 ? 1 : -1);
++			return true;
++		}
++		if (ev->gesture == GESTURE_PRESS &&
++		    (ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT || ev->action == ACT_CONTEXT)) {
++			chat_step(ev->action == ACT_NAV_LEFT ? -1 : 1);
++			return true;
++		}
++	}
+ 	int dir = ev->action == ACT_NAV_UP ? -1 : ev->action == ACT_NAV_DOWN ? 1 :
+ 		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
+ 	if (dir != 0 && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT || ev->gesture == GESTURE_LONG ||
+@@ -237,6 +311,10 @@ static void chat_enter(void)
+ {
+ 	chat_first = 0;
+ 	chat_follow = true;
++	uint8_t g = chat_want != APRS_CHAT_ALL ? chat_want : ui_svc_aprs_chat_oldest();
++	chat_want = APRS_CHAT_ALL;
++	if (g != APRS_CHAT_ALL)
++		chat_group = g;		// else the one shown last
+ 	aprs_cfg_t c;
+ 	ui_svc_aprs_cfg(&c);
+ 	if (c.mode == APRS_MODE_OFF || c.mode == APRS_MODE_SCAN) {
+@@ -246,11 +324,26 @@ static void chat_enter(void)
+ 	}
+ }
+ 
++bool ui_aprs_chat_shows(uint8_t group) { return chat_group == group; }
++
++// # on a group's banner: Chat on that group, also when Chat is on screen with another one
++void ui_aprs_chat_open(uint8_t group)
++{
++	if (ui_frame()->scr == SCR_APRS_CHAT) {
++		chat_group = group;
++		chat_follow = true;
++		ui_dirty();
++		return;
++	}
++	chat_want = group;
++	ui_push(SCR_APRS_CHAT, 0);
++}
++
+ const ui_scr_def_t ui_aprs_chat_screen = {
+ 	.name = "chat", .flags = SF_FIELD, .key = chat_key, .draw = chat_draw, .enter = chat_enter,
+ };
+ 
+-// --- APRS page > Chat group: typed with the callsign keys, upper case letters and digits ---
++// --- APRS page > Chat groups: the groups, each typed with the callsign keys (upper case letters and digits) ---
+ 
+ static void group_done(void)
+ {
+@@ -262,22 +355,56 @@ static void group_done(void)
+ 		else if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')))
+ 			n = 0;
+ 	}
+-	if (n == 0) {
++	if (n == 0)
+ 		ui_toast(TR(APRS_TOAST_BAD_GROUP, "A group: letters and digits"));
++	else if (!ui_svc_aprs_chat_group_set(group_at, group_edit))
++		ui_toast(TR(APRS_TOAST_SAME_GROUP, "That group is there already"));
++	ui_dirty();
++}
++
++static uint16_t groups_count(void)
++{
++	uint8_t n = groups_n();
++	return n < APRS_CHAT_GROUPS ? n + 1u : n;
++}
++
++static void groups_item(uint16_t i, ui_item_t *it)
++{
++	char g[APRS_CHAT_GROUP_MAX + 1];
++	if (!ui_svc_aprs_chat_group((uint8_t)i, g)) {
++		str_copy(it->label, sizeof it->label, TR(APRS_ROW_ADD_GROUP, "Add a group"));
+ 		return;
+ 	}
+-	aprs_cfg_t c;
+-	ui_svc_aprs_cfg(&c);
+-	memcpy(c.chat_group, group_edit, sizeof c.chat_group);
+-	ui_svc_aprs_set_cfg(&c);
+-	ui_dirty();
++	str_copy(it->label, sizeof it->label, g);
++	uint8_t n = ui_svc_aprs_chat_unread((uint8_t)i);
++	if (n != 0) {
++		sbuf_t b;
++		sb_init(&b, it->value, sizeof it->value);
++		sb_u32(&b, n, 1);
++		sb_str(&b, TR(APRS_VALUE_CHAT_NEW, " new"));
++	}
+ }
+ 
+-void ui_aprs_chat_group_edit(void)
++static void groups_select(uint16_t i, bool hold)
+ {
+-	aprs_cfg_t c;
+-	ui_svc_aprs_cfg(&c);
+-	str_copy(group_edit, sizeof group_edit, c.chat_group);
++	(void)hold;
++	group_at = (uint8_t)i;
++	(void)ui_svc_aprs_chat_group(group_at, group_edit);	// "" on the last row: a new one
+ 	ui_menus_packet_text(group_edit, APRS_CHAT_GROUP_MAX, true, group_done);
+ }
++
++static void groups_context(uint16_t i)
++{
++	if (i >= groups_n())
++		return;
++	ui_toast(ui_svc_aprs_chat_group_set((uint8_t)i, "") ? TR(APRS_TOAST_GROUP_REMOVED, "Group removed") :
++		 TR(APRS_TOAST_LAST_GROUP, "Chat needs one group"));
++	ui_dirty();
++}
++
++const ui_scr_def_t ui_aprs_groups_screen = {
++	.name = "chat-groups", .flags = SF_LIST | SF_FIELD, .prefix = TRN(APRS_LABEL_CHAT_GROUPS, "Chat groups"),
++	.hint = TRN(APRS_HINT_GROUPS, "OK edit  # remove  Back"),
++	.count = groups_count, .item = groups_item, .select = groups_select, .context = groups_context,
++};
+ #endif
+diff --git a/core/ui/ui_chatterm.c b/core/ui/ui_chatterm.c
+index 3479649..0a0107e 100644
+--- a/core/ui/ui_chatterm.c
++++ b/core/ui/ui_chatterm.c
+@@ -28,7 +28,8 @@
+ #include "time/clock.h"
+ #endif
+ 
+-#define CHAT_APRS	0xFEu
++#define CHAT_APRS	0xF0u		// and the group, 0-3
++#define IS_APRS(id)	((id) >= CHAT_APRS && (id) < CHAT_APRS + APRS_CHAT_GROUPS)
+ 
+ static pkt_cterm_t term;
+ static uint8_t src;			// PKT_TERM_CHAT_*: this session's source
+@@ -64,8 +65,9 @@ static uint8_t c_list(uint8_t *ids, uint8_t max, void *ctx)
+ 	}
+ #endif
+ #if CONFIG_APRS_CHAT
+-	if (src == PKT_TERM_CHAT_APRS && n < max)
+-		ids[n++] = CHAT_APRS;
++	static char g[APRS_CHAT_GROUP_MAX + 1];	// off the UI task's stack
++	for (uint8_t i = 0; src == PKT_TERM_CHAT_APRS && n < max && ui_svc_aprs_chat_group(i, g); i++)
++		ids[n++] = (uint8_t)(CHAT_APRS + i);
+ #endif
+ 	return n;
+ }
+@@ -74,18 +76,17 @@ static bool c_chat(uint8_t id, pkt_cterm_chat_t *out, void *ctx)
+ {
+ 	(void)ctx;
+ 	memset(out, 0, sizeof *out);
+-	if ((id == CHAT_APRS) != (src == PKT_TERM_CHAT_APRS))
++	if (IS_APRS(id) != (src == PKT_TERM_CHAT_APRS))
+ 		return false;	// the other source's: not this session's
+ #if CONFIG_APRS_CHAT
+-	if (id == CHAT_APRS) {
+-		static aprs_view_t v;	// off the UI task's stack, as every buffer here (the UI task only)
+-		static aprs_cfg_t c;
+-		(void)ui_svc_aprs_view(&v);
+-		ui_svc_aprs_cfg(&c);
++	if (IS_APRS(id)) {
++		static char g[APRS_CHAT_GROUP_MAX + 1];	// off the UI task's stack
++		if (!ui_svc_aprs_chat_group((uint8_t)(id - CHAT_APRS), g))
++			return false;
+ 		out->kind = PKT_CTERM_GROUP;
+ 		str_copy(out->name, sizeof out->name, "APRS Chat");
+-		str_copy(out->detail, sizeof out->detail, c.chat_group);
+-		out->unread = v.chat_unread;
++		str_copy(out->detail, sizeof out->detail, g);
++		out->unread = ui_svc_aprs_chat_unread((uint8_t)(id - CHAT_APRS));
+ 		return true;
+ 	}
+ #endif
+@@ -141,12 +142,24 @@ static int64_t aprs_when(uint32_t stored_ms)
+ }
+ #endif
+ 
++#if CONFIG_APRS_CHAT
++// Message k of the group into aprs_line; returns how many of the group's it passed (k + 1: found)
++static uint8_t aprs_nth(uint8_t id, uint8_t k)
++{
++	uint8_t n = 0, all = ui_svc_aprs_chat_count();
++	for (uint8_t i = 0; i < all && n <= k; i++)
++		if (ui_svc_aprs_chat_get(i, &aprs_line) && aprs_line.group == id - CHAT_APRS)
++			n++;
++	return n;
++}
++#endif
++
+ static uint8_t c_count(uint8_t id, void *ctx)
+ {
+ 	(void)ctx;
+ #if CONFIG_APRS_CHAT
+-	if (id == CHAT_APRS)
+-		return ui_svc_aprs_chat_count();
++	if (IS_APRS(id))
++		return aprs_nth(id, 0xFF);
+ #endif
+ #if CONFIG_PKT_WPS
+ 	wps_history(id);
+@@ -160,8 +173,8 @@ static bool c_message(uint8_t id, uint8_t k, pkt_cterm_msg_t *out, void *ctx)
+ {
+ 	(void)ctx;
+ #if CONFIG_APRS_CHAT
+-	if (id == CHAT_APRS) {
+-		if (!ui_svc_aprs_chat_get(k, &aprs_line))
++	if (IS_APRS(id)) {
++		if (aprs_nth(id, k) != k + 1u)
+ 			return false;
+ 		out->from = aprs_line.from;
+ 		out->text = aprs_line.text;
+@@ -191,14 +204,14 @@ static bool c_send(uint8_t id, const char *text, void *ctx)
+ {
+ 	(void)ctx;
+ #if CONFIG_APRS_CHAT
+-	if (id == CHAT_APRS) {
+-		if (ui_svc_aprs_chat_send(text)) {
++	if (IS_APRS(id)) {
++		if (ui_svc_aprs_chat_send((uint8_t)(id - CHAT_APRS), text)) {
+ 			static aprs_view_t v;
+ 			(void)ui_svc_aprs_view(&v);
+ 			aprs_serial = v.chat_serial;	// ours: shown as sent, not again as one in
+ 			return true;
+ 		}
+-		pkt_cterm_say(&term, "Not sent: APRS Chat needs a group, ASCII text up to 67 characters, and the air free");
++		pkt_cterm_say(&term, "Not sent: APRS Chat needs a group, ASCII text up to 200 characters, and the air free");
+ 		return false;
+ 	}
+ #endif
+@@ -223,8 +236,8 @@ static void c_read(uint8_t id, void *ctx)
+ {
+ 	(void)ctx;
+ #if CONFIG_APRS_CHAT
+-	if (id == CHAT_APRS) {
+-		ui_svc_aprs_chat_seen();
++	if (IS_APRS(id)) {
++		ui_svc_aprs_chat_seen((uint8_t)(id - CHAT_APRS));
+ 		return;
+ 	}
+ #endif
+@@ -244,6 +257,10 @@ static uint8_t c_find(const char *name, void *ctx)
+ 	upper(u);
+ 	if (src == PKT_TERM_CHAT_APRS && (strcmp(u, "APRS") == 0 || strcmp(u, "APRS CHAT") == 0 || strcmp(u, "CHAT") == 0))
+ 		return CHAT_APRS;
++	static char g[APRS_CHAT_GROUP_MAX + 1];	// off the UI task's stack
++	for (uint8_t i = 0; src == PKT_TERM_CHAT_APRS && ui_svc_aprs_chat_group(i, g); i++)
++		if (strcmp(u, g) == 0)
++			return (uint8_t)(CHAT_APRS + i);
+ #endif
+ #if CONFIG_PKT_WPS
+ 	if (src != PKT_TERM_CHAT_WPS)
+@@ -565,7 +582,7 @@ void ui_chatterm_tick(void)
+ 		uint8_t k = ui_svc_aprs_chat_count();
+ 		if (src == PKT_TERM_CHAT_APRS && k > 0 && ui_svc_aprs_chat_get((uint8_t)(k - 1u), &aprs_line) && !aprs_line.ours) {
+ 			pkt_cterm_msg_t m = { aprs_line.from, aprs_line.text, aprs_when(aprs_line.ms), 0 };
+-			pkt_cterm_incoming(&term, CHAT_APRS, &m);
++			pkt_cterm_incoming(&term, (uint8_t)(CHAT_APRS + aprs_line.group), &m);
+ 		}
+ 	}
+ #endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 149d23b..996c514 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -73,7 +73,7 @@ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_
+ #if !CONFIG_PKT
+ extern const ui_scr_def_t ui_aprs_stop_screen;	// ui_aprs.c
+ #endif
+-extern const ui_scr_def_t ui_aprs_chat_screen;		// ui_aprs_chat.c
++extern const ui_scr_def_t ui_aprs_chat_screen, ui_aprs_groups_screen;	// ui_aprs_chat.c
+ #if CONFIG_PKT
+ extern const ui_scr_def_t ui_packet_screen, ui_pkt_term_screen, ui_pkt_mon_screen;	// ui_packet.c (DM32-packet)
+ extern const ui_scr_def_t ui_pkt_mail_screen, ui_pkt_mail_read_screen, ui_pkt_link_screen, ui_pkt_pick_screen;
+@@ -193,14 +193,12 @@ static void hub_item(uint16_t i, ui_item_t *it)
+ 	else if (e == HUB_CHAT) {
+ 		// The group, and the lines not read yet in the warning color (as Messages' new ones)
+ 		aprs_view_t v;
+-		aprs_cfg_t c;
+ 		if (ui_svc_aprs_view(&v) && v.chat_unread != 0) {
+ 			sb_u32(&b, v.chat_unread, 1);
+ 			sb_str(&b, TR(HUB_VALUE_NEW, " new"));
+ 			it->flags |= UI_ITEM_WARN;
+ 		} else {
+-			ui_svc_aprs_cfg(&c);
+-			sb_str(&b, c.chat_group);
++			ui_aprs_chat_groups_str(it->value, sizeof it->value);
+ 		}
+ 	}
+ #endif
+@@ -557,7 +555,8 @@ static const tr_id_t canned[] = { TRN(MSG_BODY_CANNED_OK, "OK"), TRN(MSG_BODY_CA
+ 	TRN(MSG_BODY_CANNED_CALL_ME, "Call me"), TRN(MSG_BODY_CANNED_CANT_TALK, "Can't talk now") };
+ #define CANNED_N	(sizeof canned / sizeof canned[0])
+ // The inbox body and composer cannot be on screen at the same time.
+-static char message_buffer[UI_MSG_TEXT_MAX + 48];
++static char message_buffer[(UI_MSG_TEXT_MAX > APRS_TEXT_MAX ? UI_MSG_TEXT_MAX : APRS_TEXT_MAX) + 48];
++static aprs_msg_t aprs_row;	// the APRS message a row or page is about: read, then used at once (off the UI task's stack)
+ static char aprs_to[AX25_CALL_LEN + 4];
+ static char aprs_compose_to[AX25_CALL_LEN + 4];
+ static uint8_t aprs_message_flags;
+@@ -596,11 +595,10 @@ static void compose_pick_read(void)
+ 	for (uint8_t i = 0; i < n; i++)
+ 		compose_pick_add(sent[i]);
+ #endif
+-	aprs_msg_t m;
+-	for (uint8_t i = 0; i < ui_svc_aprs_msg_count() && ui_svc_aprs_msg(i, &m, false); i++)	// 0: the newest
+-		compose_pick_add(m.from);
++	for (uint8_t i = 0; i < ui_svc_aprs_msg_count() && ui_svc_aprs_msg(i, &aprs_row, false); i++)	// 0: the newest
++		compose_pick_add(aprs_row.from);
+ #if CONFIG_APRS_CHAT
+-	aprs_chat_t c;
++	static aprs_chat_t c;	// off the UI task's stack
+ 	for (uint8_t i = ui_svc_aprs_chat_count(); i-- > 0;)	// the ring's 0 is the oldest
+ 		if (ui_svc_aprs_chat_get(i, &c) && !c.ours)
+ 			compose_pick_add(c.from);
+@@ -1036,15 +1034,14 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
+ 			// One message at a time: both copies at once put this list on the UI task's deepest chain
+ 			uint32_t dmr_age;
+ 			{
+-				ui_msg_t dm;
++				static ui_msg_t dm;	// off the UI task's stack
+ 				if (!ui_svc_msg_get(d, &dm))
+ 					return false;
+ 				dmr_age = dm.age_ms;
+ 			}
+-			aprs_msg_t am;
+-			if (!ui_svc_aprs_msg((uint8_t)a, &am, false))
++			if (!ui_svc_aprs_msg((uint8_t)a, &aprs_row, false))
+ 				return false;
+-			take_aprs = ui_st.now_ms - am.ms < dmr_age;
++			take_aprs = ui_st.now_ms - aprs_row.ms < dmr_age;
+ 		}
+ 		*aprs = take_aprs;
+ 		*index = take_aprs ? a++ : d++;
+@@ -1064,17 +1061,16 @@ static void msgs_item(uint16_t i, ui_item_t *it)
+ 	if (!msg_row(i - first, &aprs, &index))
+ 		return;
+ 	if (aprs) {
+-		aprs_msg_t m;
+-		if (!ui_svc_aprs_msg((uint8_t)index, &m, false))
++		if (!ui_svc_aprs_msg((uint8_t)index, &aprs_row, false))
+ 			return;
+ 		sbuf_t b;
+ 		sb_init(&b, it->label, sizeof it->label);
+-		sb_str(&b, m.from);
++		sb_str(&b, aprs_row.from);
+ 		sb_str(&b, ": ");
+-		sb_str(&b, m.text);
+-		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - m.ms);
++		sb_str(&b, aprs_row.text);
++		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - aprs_row.ms);
+ 		it->flags |= UI_ITEM_PREVIEW;
+-		if (!m.read)
++		if (!aprs_row.read)
+ 			it->flags |= UI_ITEM_WARN;
+ 		return;
+ 	}
+@@ -1134,9 +1130,8 @@ static void msgs_context(uint16_t i)
+ 	if (i < first || !msg_row(i - first, &aprs, &index))
+ 		return;
+ 	if (aprs) {
+-		aprs_msg_t m;
+-		if (ui_svc_aprs_msg((uint8_t)index, &m, false))
+-			ui_aprs_compose(m.from);
++		if (ui_svc_aprs_msg((uint8_t)index, &aprs_row, false))
++			ui_aprs_compose(aprs_row.from);
+ 		return;
+ 	}
+ 	ui_target_t t;
+@@ -1175,8 +1170,7 @@ static uint8_t msg_action(uint16_t i)
+ static void msg_enter(void)
+ {
+ 	if (message_aprs()) {
+-		aprs_msg_t m;
+-		(void)ui_svc_aprs_msg(message_aprs_index(), &m, true);
++		(void)ui_svc_aprs_msg(message_aprs_index(), &aprs_row, true);
+ 	} else {
+ 		(void)ui_svc_msg_find(message_id(), NULL, true);
+ 	}
+@@ -1222,9 +1216,8 @@ static void msg_select(uint16_t i, bool hold)
+ 	case MV_REPLY_OK:
+ 	case MV_REPLY_WAY:
+ 		if (message_aprs()) {
+-			aprs_msg_t m;
+-			if (ui_svc_aprs_msg(message_aprs_index(), &m, false)) {
+-				str_copy(aprs_to, sizeof aprs_to, m.from);
++			if (ui_svc_aprs_msg(message_aprs_index(), &aprs_row, false)) {
++				str_copy(aprs_to, sizeof aprs_to, aprs_row.from);
+ 				aprs_message_flags = APRS_MSG_ACK;
+ 				send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), true, -1);
+ 			}
+@@ -1264,9 +1257,8 @@ static void msg_context(uint16_t i)
+ {
+ 	(void)i;
+ 	if (message_aprs()) {
+-		aprs_msg_t m;
+-		if (ui_svc_aprs_msg(message_aprs_index(), &m, false))
+-			ui_aprs_compose(m.from);
++		if (ui_svc_aprs_msg(message_aprs_index(), &aprs_row, false))
++			ui_aprs_compose(aprs_row.from);
+ 	} else {
+ 		ui_target_t t;
+ 		if (msg_target_of(message_id(), &t))
+@@ -1296,17 +1288,16 @@ static const char *msg_title(void)
+ static const char *msg_body(void)
+ {
+ 	if (message_aprs()) {
+-		aprs_msg_t m;
+-		if (!ui_svc_aprs_msg(message_aprs_index(), &m, false))
++		if (!ui_svc_aprs_msg(message_aprs_index(), &aprs_row, false))
+ 			return TR(MSG_TOAST_DELETED, "Message deleted");
+ 		sbuf_t b;
+ 		sb_init(&b, message_buffer, sizeof message_buffer);
+ 		sb_str(&b, TR(MSG_BODY_FROM, "From "));
+-		sb_str(&b, m.from);
++		sb_str(&b, aprs_row.from);
+ 		sb_str(&b, ", ");
+-		sb_age_long(&b, ui_st.now_ms - m.ms);
++		sb_age_long(&b, ui_st.now_ms - aprs_row.ms);
+ 		sb_chr(&b, '\n');
+-		sb_str(&b, m.text);
++		sb_str(&b, aprs_row.text);
+ 		return message_buffer;
+ 	}
+ 	ui_msg_t m;
+@@ -2486,7 +2477,7 @@ static void message_text_kept(void)
+ static void ui_text_open_message(bool aprs)
+ {
+ 	message_buffer[0] = '\0';
+-	text_open(message_buffer, aprs ? APRS_MSG_TEXT_MAX : UI_MSG_TEXT_MAX, SCR_MESSAGE_TEXT);
++	text_open(message_buffer, aprs ? APRS_LONG_TEXT_MAX : UI_MSG_TEXT_MAX, SCR_MESSAGE_TEXT);
+ 	text_done = message_text_kept;
+ }
+ #endif
+@@ -9138,6 +9129,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ #endif
+ #if CONFIG_APRS_CHAT
+ 	[SCR_APRS_CHAT] = &ui_aprs_chat_screen,
++	[SCR_APRS_GROUPS] = &ui_aprs_groups_screen,
+ #endif
+ 	[SCR_ABOUT] = &about_screen,
+ #if CONFIG_CLOCK
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 40dead9..24df69f 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -49,7 +49,8 @@ typedef enum {
+ 	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
+ 	SCR_APRS_STOP,			// "Stop APRS mode?" (long Back on APRS mode's Home or in Chat, ui_aprs.c)
+ #if CONFIG_APRS_CHAT
+-	SCR_APRS_CHAT,			// APRS Chat: the group's messages, a line typed and sent (ui_aprs_chat.c)
++	SCR_APRS_CHAT,			// APRS Chat: a group's messages, a line typed and sent (ui_aprs_chat.c)
++	SCR_APRS_GROUPS,		// APRS page > Chat groups (ui_aprs_chat.c)
+ #endif
+ #if CONFIG_PKT
+ 	SCR_PACKET,			// Tools > Packet: the packet radio's settings (DM32-packet, ui_packet.c)
+@@ -204,7 +205,9 @@ void ui_packet_frames_open(void);
+ uint16_t ui_packet_frames_unread(void);
+ #endif
+ #if CONFIG_APRS_CHAT
+-void ui_aprs_chat_group_edit(void);	// APRS page > Chat group: the text entry (ui_aprs_chat.c)
++void ui_aprs_chat_open(uint8_t group);		// Chat, on that group (ui_aprs_chat.c)
++bool ui_aprs_chat_shows(uint8_t group);		// the group Chat has on screen
++void ui_aprs_chat_groups_str(char *out, uint8_t cap);	// the groups for a menu row: "CQ +2"
+ #endif
+ // Save temporary channel changes and tell the user why a save cannot start
+ bool ui_try_save_channel(void);
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index 23b56e7..bdaf068 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -161,8 +161,12 @@ bool ui_svc_aprs_msg_delete(uint8_t i) { return aprs_msg_delete(i); }
+ #if CONFIG_APRS_CHAT
+ uint8_t ui_svc_aprs_chat_count(void) { return aprs_chat_count(); }
+ bool ui_svc_aprs_chat_get(uint8_t i, aprs_chat_t *out) { return aprs_chat_get(i, out); }
+-bool ui_svc_aprs_chat_send(const char *text) { return aprs_chat_send(text); }
+-void ui_svc_aprs_chat_seen(void) { aprs_chat_seen(); }
++bool ui_svc_aprs_chat_send(uint8_t group, const char *text) { return aprs_chat_send_to(group, text); }
++void ui_svc_aprs_chat_seen(uint8_t group) { aprs_chat_seen(group); }
++uint8_t ui_svc_aprs_chat_unread(uint8_t group) { return aprs_chat_unread(group); }
++uint8_t ui_svc_aprs_chat_oldest(void) { return aprs_chat_oldest_unread(); }
++bool ui_svc_aprs_chat_group(uint8_t group, char *out) { return aprs_chat_group_get(group, out); }
++bool ui_svc_aprs_chat_group_set(uint8_t group, const char *name) { return aprs_chat_group_set(group, name, hal_millis()); }
+ 
+ // A new Chat message from another station: its banner (ours, sent from the Chat screen, has none)
+ static void chat_poll(const aprs_view_t *v)
+@@ -171,12 +175,13 @@ static void chat_poll(const aprs_view_t *v)
+ 	if (v->chat_serial == seen)
+ 		return;
+ 	seen = v->chat_serial;
+-	aprs_chat_t m;
++	static aprs_chat_t m;	// off the UI task's stack
+ 	if (v->chat_count == 0 || !aprs_chat_get((uint8_t)(v->chat_count - 1u), &m) || m.ours)
+ 		return;
+ 	ui_event_t ev;
+ 	memset(&ev, 0, sizeof ev);
+ 	ev.kind = UI_EV_APRS_CHAT;
++	ev.index = m.group;
+ 	strncpy(ev.name, m.from, sizeof ev.name - 1);
+ 	strncpy(ev.text, m.text, sizeof ev.text - 1);
+ 	ui_notify(&ev);
+@@ -214,7 +219,7 @@ void ui_svc_aprs_msg_poll(void)
+ 	if (v.msg_serial == seen)
+ 		return;
+ 	seen = v.msg_serial;
+-	aprs_msg_t m;
++	static aprs_msg_t m;	// off the UI task's stack
+ 	if (!aprs_msg_peek(0, &m))
+ 		return;
+ 	ui_event_t ev;
+diff --git a/core/ui/ui_svc_aprs.h b/core/ui/ui_svc_aprs.h
+index 9ffc5b8..1d51bfe 100644
+--- a/core/ui/ui_svc_aprs.h
++++ b/core/ui/ui_svc_aprs.h
+@@ -35,8 +35,13 @@ bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg);
+ // block, else a full queue), the ring seen
+ uint8_t ui_svc_aprs_chat_count(void);
+ bool ui_svc_aprs_chat_get(uint8_t i, aprs_chat_t *out);
+-bool ui_svc_aprs_chat_send(const char *text);
+-void ui_svc_aprs_chat_seen(void);
++bool ui_svc_aprs_chat_send(uint8_t group, const char *text);
++void ui_svc_aprs_chat_seen(uint8_t group);
++uint8_t ui_svc_aprs_chat_unread(uint8_t group);
++uint8_t ui_svc_aprs_chat_oldest(void);		// the group with the message unread the longest, APRS_CHAT_ALL none
++// The groups (aprs_chat_group_get / _set): out holds APRS_CHAT_GROUP_MAX + 1; set "" takes one away
++bool ui_svc_aprs_chat_group(uint8_t group, char *out);
++bool ui_svc_aprs_chat_group_set(uint8_t group, const char *name);
+ #endif
+ 
+ #if CONFIG_PKT
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index b31be89..d9db9e3 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -639,7 +639,7 @@ digipeater path of RF packets: None, WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1, WIDE2-2;
+ wraps to None), TXDELAY (`aprs_txdelay`, 50, 100, 150, 200, 250, 300 (the default), 400, 500, 700 ms, 1 s; OK steps on and
+ wraps, a long OK steps back; a value between steps goes to the next; APRS frames only, the Packet menu's `pkt_txdelay`
+ is the PACKET channel's; 250 ms or more lets a station in Scan, 9.3, catch the frame), Interval (Off, 1, 2, 5, 10, 30 min), SmartBeaconing, Send via (AFSK, DMR, Both), KISS on USB,
+-Chat group (`CONFIG_APRS_CHAT`: the group, OK opens the callsign editor on it; letters and digits, upper-cased, else
++Chat groups (`CONFIG_APRS_CHAT`: "CQ", or "CQ +2" with two more; OK opens the list of them, 14; letters and digits, upper-cased, else
+ the toast "A group: letters and digits"), Digipeater (RX builds with the AX.25 backend: Off, Fill-in, Wide as section 9; OK steps on and wraps, a long OK steps
+ back; dimmed without an RF transmit path; from Off to on the toast "Digipeater on: Home shows it", back "Digipeater
+ off"; on, it turns APRS mode to Hold, from Scan too; off, the mode stays), Stations
+@@ -857,8 +857,9 @@ APRS message group code radios such as Yaesu's offer (`ALL`, `QST`, `CQ`).
+ builds it (`aprs_build_message` without a number) and queues it as its own frame (`K_CHAT`) on the APRS path
+ (`aprs_cfg_t.path`), from our callsign, on the APRS frequency in the APRS modem, like any other APRS frame; sent once,
+ no retries, and to APRS-IS when "to IS" is on (`own_to_is`). It never touches `aprs_s.out`: a direct message waiting
+-for its ack keeps its slot, number and retries. Refused (false): no group, text empty, over 67 characters or not
+-printable ASCII, RF blocked (`rf_block`), or the transmit queue full. The line goes into the ring as ours at once.
++for its ack keeps its slot, number and retries. Refused (false): no group, text empty, over 200 characters or not
++printable ASCII, RF blocked (`rf_block`), or the transmit queue full. A line over 67 characters, up to 200, goes in
++parts (15). The line goes into the ring as ours at once.
+ 
+ **Received.** `message_in` hands every message to `chat_in` before the addressee check against our callsign. One whose
+ addressee equals the group (case-insensitive; the parser drops the padding) is Chat's: stored and never acked, even
+@@ -870,11 +871,18 @@ another SSID of ours (a second radio) is shown. A copy (the same sender and text
+ dedup table is needed. Third-party messages (an iGate's, 4.3) count as their inner sender's. Text is cut at a CR or
+ LF and 67 characters, trailing spaces dropped, other bytes outside printable ASCII shown as `?`.
+ 
+-**The ring.** `aprs_s.chat[APRS_CHAT_RING]` (1024 B), records back to back, oldest first: length (1 B), flags (1 B,
+-bit 0 ours), the time stored (4 B LE, the engine's clock), the sender (10 B, NUL padded), the text (no NUL). A
+-record is 16 B plus its text (83 B at most), so the ring holds 12 full-length messages and more short ones; a new
++**Groups.** Up to four (`APRS_CHAT_GROUPS`), each a chat of its own: the first is `aprs_cfg_t.chat_group`, always
++there, the others follow it with no gap (`aprs_chat_group_get` / `_set`, saved; setting "" takes one away, the last one
++stays, a name that is there already is refused). `chat_in` takes a message to any of them, and its ring record carries
++the group. `aprs_chat_send_to(group, text)` sends to one; `aprs_chat_send` to the first. A group's messages follow its
++name when the groups move, and go with it when it is renamed or taken away.
++
++**The ring.** `aprs_s.chat[APRS_CHAT_RING]` (1024 B), records back to back, oldest first: length (1 B, its bit 8
++in the flags), flags (1 B: bit 0 ours, bit 1 unread, bits 2-3 the group, bit 7 the length's bit 8), the time stored (4 B LE, the engine's clock), the sender (10 B, NUL padded), the text (no NUL). A
++record is 16 B plus its text (83 B for one APRS message, 264 B at most for a long one), so the ring holds 12 messages of
++67 characters and more short ones, all groups together; a new
+ one drops the oldest until it fits. Lost at power off. `chat_n`, `chat_unread` (received since the Chat screen last
+-drew, `aprs_chat_seen`), `chat_serial` (bumped on every record, ours too) are in `aprs_view_t` (`chat_count`,
++drew, `aprs_chat_seen(group)`; one group's: `aprs_chat_unread`), `chat_serial` (bumped on every record, ours too) are in `aprs_view_t` (`chat_count`,
+ `chat_unread`, `chat_serial`). Any task reads it with `aprs_chat_count` / `aprs_chat_get(i)` (0 the
+ oldest; a locked copy, `aprs_chat_t`).
+ 
+@@ -886,16 +894,20 @@ still on); the mode stops there (long Back, "Stop APRS mode?") or from the APRS
+ exit of Chat's own). While the mode is on, Chat collects on every screen (in Scan, while on the APRS leg); with it
+ off, only while the radio is on the APRS frequency anyway.
+ 
+-**The screen** (`ui_aprs_chat.c`, `screen=chat`). Title "Chat" and the group. Each message: the sender in its color
++**The screen** (`ui_aprs_chat.c`, `screen=chat`). Title "Chat" and the group, with more than one group
++its place too ("Chat CQ 1/3"). Left / Right and # step the groups, and on a radio without Left / Right the knob does (as
++Frames); it opens on the group whose message has been unread the longest (`aprs_chat_oldest_unread`), else on the one
++shown last. Only the group on screen counts as seen. Each message: the sender in its color
+ with the age right-aligned in dim (`ui_sb_age`), then the text wrapped by words (a long word cut) in the normal color,
+ all left-aligned, in the tiny font; the oldest at the top. The view follows new messages while it is at the bottom,
+ as the packet Terminal does; Up / Down and the knob scroll a line at a time and leave it where it is (scroll marks
+ on the right). Empty: "No chat yet: OK to write". OK (or a digit, typed as its first letter) opens the line editor
+-(the message text editor in the screen's own 67-character buffer, `ui_menus_packet_text`); OK sends, Back with the
++(the message text editor in the screen's own 200-character buffer, `ui_menus_packet_text`); OK sends, Back with the
+ line empty cancels. A refused send toasts "Set your callsign first", "Can't send now" (RF blocked) or "Not sent: APRS
+ is busy, try again". Long OK opens Compose to the station whose message is lowest on the screen (not ours), with
+ "Request acknowledgment" on: a direct, acked reply (`ui_aprs_compose`); none on screen: "No station's message on
+-screen". Hint "OK write  Hold OK reply  Back", shortened to "OK write  Back" where it doesn't fit.
++screen". Hint "OK write  Hold OK reply  Back", shortened to "OK write  Back" where it doesn't fit;
++with more groups "OK write  # next group  Back".
+ 
+ **Colors.** A station's color is one of six, by an FNV-1a hash of its callsign with SSID, so it keeps it: on dark
+ backgrounds the highlight colors' own shades (orange, green, yellow, pink, purple, teal), on light ones darker
+@@ -905,15 +917,17 @@ Without colors (a build without `CONFIG_UI_COLOR`, a 1 bpp panel, the night them
+ and ours carry a `* ` marker.
+ 
+ **Banner.** `ui_svc_aprs_msg_poll` sees `chat_serial` move and the newest record not ours: `UI_EV_APRS_CHAT`, a
+-`UI_BANNER_APRS_CHAT` banner "Chat: CALL" with the text (8 s, the message tone and vibration if on); # opens Chat. Not
+-while Chat is on screen.
++`UI_BANNER_APRS_CHAT` banner "Chat: CALL" with the text (8 s, the message tone and vibration if on); # opens Chat on that
++group. Not while that group is on screen.
+ 
+-**Settings.** The group (`aprs_cfg_t.chat_group`, 11; APRS page > Chat group). Default `CQ`.
++**Settings.** APRS page > Chat groups (`screen=chat-groups`): a row per group with its unread count, then "Add a group"
++while there is room; OK types a name, # takes a group away. The first is `aprs_cfg_t.chat_group` (11), default `CQ`;
++the others `settings_t.aprs_chat_more`.
+ 
+ **Debug link** ([debuglink.md](debuglink.md) 3.16). `aprs_set` shows `set.aprs_chat_group aprs.chat_count
+ aprs.chat_unread aprs.chat_serial` (and `set.aprs_mode aprs.mode_active`, 9.2); APRS ops 18 CHAT_SEND (text), 19 CHAT_READ (from a record, as many
+-as fit the reply) and 20 CHAT_GROUP. `tools/rfoundry_debug.py`: `chat_send(text)`, `chat_read()`, `chat_group(g)`;
+-`aprs chat TEXT`, `aprs chat-read`, `aprs chat-group G`.
++as fit the reply) 20 CHAT_GROUP, 21 CHAT_SEND_TO and 22 CHAT_GROUP_N (one of the groups). `tools/rfoundry_debug.py`: `chat_send(text)`, `chat_read()`, `chat_group(g)`;
++`aprs chat TEXT`, `aprs chat-read`, `aprs chat-group G`, with `--group N` for the others.
+ 
+ **Tests.** `aprsRadioTest` and `aprsRadioTestPkt*` `test_chat`: a CQ message stored with its sender and not acked; the
+ same via a digipeater within 30 s stored once, again after; lower case; ours digipeated back not stored, our other
+@@ -928,7 +942,32 @@ and # on it, the unread count on the row and its reset, a channel key and PTT re
+ with nothing to reply to), following, scrolling to the oldest, staying scrolled up while a message arrives, following
+ again at the bottom, the group row, typed, refused and in the title.
+ 
+-## 15. Open decisions
++## 15. Long messages
++
++APRS101 allows 67 characters a message. A longer text, up to 200 (`APRS_LONG_TEXT_MAX`), goes in up to four messages,
++each ending in its mark, `(k/n)`: `The first part (1/3)`. The mark is a convention of this firmware, not of the APRS
++specification: a radio without it shows the parts as messages, readable in order. A part holds up to 62 characters and
++ends after a space where one is near (`aprs_long_part`), so the parts joined are the text again.
++
++**Sending, direct.** Each part is an ordinary message with its own number, and the next part goes only once this one is
++acked. Only a part that is lost is repeated, on a message's own times (30, 60, 120 s). A part never acked, or rejected,
++ends the message. `aprs_view_t.msg_part` / `msg_parts` say where it is; `msg_acked` only when the last part is. A new
++message is refused while parts are still to go. Without "Request acknowledgment" the parts follow each other.
++
++**Sending, Chat.** The parts go into the transmit queue together, or none of them. No acks, no repeats, as any Chat line.
++
++**Receiving** (`long_in`). Every numbered part is acked as any message is, a repeated one again. Parts are kept per
++sender, group (or direct) and count, in any order, two messages at a time; when all are here the text goes to Messages
++or Chat as one message, with one banner. A part heard again (digipeated, or our ack lost) is dropped, also after the
++message is done. When no new part comes for 60 s (numbered: 240 s, past the sender's last try), or another long message
++starts from the same station, what came is shown with the marks kept, so the reader sees which part is missing. A text
++that only looks like a part (`(1/9)`, `(3/2)`) is an ordinary message; one that ends in, say, `(1/2)` by chance shows
++after the wait.
++
++**Tests.** `aprsRadioTest*`: `test_long_message`, `test_long_chat` (packet builds: without the packet modes the queue holds
++two frames, so a longer Chat line is refused there), `test_chat_groups`.
++
++## 16. Open decisions
+ 
+ - Default triggers: SmartBeaconing on with a 10 min interval fallback, after-PTT and boot off.
+ - The LRRP request ID and token for unsolicited reports to BrandMeister; whether LRRP answers should use the APRS
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index de58df6..8cdd08d 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -403,7 +403,7 @@ from `ysf` to `ysf_rx` (43) and its room keys to `ysf_rooms` (44), as `ysf` outg
+ | 11 | `dmr_data_stats` | the DMR data service counters, split from `dmr_data` because both together exceed one reply: `data.rx_bursts rx_csbk rx_headers rx_blocks rx_blocks_stale rx_crc_errors rx_crc_flag_mismatch rx_packets rx_for_us rx_confirmed sms_received sms_duplicates sms_sent sms_acked sms_failed tms_acks_sent responses_sent csbk_answers_sent call_alerts_received radio_checks_received call_alerts_sent call_alerts_acked radio_checks_sent radio_checks_answered ars_sent ars_acks lrrp_requests lrrp_answers lrrp_no_fix tx_lists tx_ok tx_failed tx_gave_up tx_last_error` |
+ | 12 | `roam` | DMR repeater roaming ([dmr-roaming.md](dmr-roaming.md) 6.3): `roam.built roam.zone_on roam.state` (off / watch / search / survey / locked) `roam.why roam.pending` (none / weak / tx_fail / manual / check / stale) `roam.blocked` (none / mode / hotspot / scan / tx / call / reply / quiet / override / emergency) `roam.sites roam.site roam.home roam.channel roam.rssi_dbm roam.weak`, counters `roam.searches roams stays aborts probes triggers`, `site.<i>=<channel>:<rssi>` per site (rssi 0 = not measured), the survey `roam.visit` (site being visited, -1 at home) `roam.win_conf` (0 no beacon schedule, 1..3) `roam.win_next_ms` (to the next beacon window, -1 unknown) `roam.confirm` (a confirm visit is pending), counters `roam.surveys visits cuts beacons confirms`, `surv.<i>=<dbm>:<age_s>:<phase_ms>:<fresh>` per site (dbm 0 = never surveyed, age and phase -1 = unknown), the settings `set.roam_rssi_dbm set.roam_hyst_db set.roam_probe` (passive / wake) `set.roam_check_s set.roam_beacon_s set.roam_beacon_len_s set.roam_survey` (off / sync / site) `set.rpt_beacon`. Built without roaming: `roam.built=0` |
+ | 13 | `aprs` | APRS ([aprs.md](aprs.md) 13): `aprs.built aprs.afsk_built aprs.dmr_built aprs.rx_built aprs.igate_built aprs.call` (with SSID, empty = none) `aprs.block` (ok / no_call / no_freq / not_amateur / no_position / no_afsk / busy: why RF can't send) `aprs.freq_hz aprs.pos_src` (none / gps / host / fixed) `aprs.pos_valid`, when valid `aprs.lat aprs.lon` (degrees, 7 decimals) `aprs.pos_age_s`, `aprs.next_s` (-1 = no time based beacon) `aprs.last_why` (none / interval / smart / turn / distance / ptt / manual / boot) `aprs.last_ms aprs.rf_active aprs.last_info`, counters `aprs.rf_sent rf_failed`, `aprs.rf_fail` (none / aborted / no_key / no_afsk / timeout: the last failure's step, [aprs.md](aprs.md) 6), counters `aprs.rf_busy dmr_sent dmr_failed rx_frames rx_bad host_in host_out host_dropped`, `aprs.txq_dropped` (frames the full RF transmit queue refused, from any source; [aprs.md](aprs.md) 6), counters `aprs.igated is_to_rf digi_sent`, `aprs.stations messages msg_pending msg_tries msg_acked`, `aprs.rx_listening` (the receive path runs: on the APRS frequency in FM with receive on, [aprs.md](aprs.md) 5.3), RX builds `aprs.rx_peak` (largest sample since the path started: 0 = only silence) `rx_bits` (tone decisions) `rx_hdlc_frames rx_fcs_errors rx_aborts` (the HDLC decoder's) `rx_start_fails` (starts the board's receive path refused, or a receive rate over the build's `AFSK_RATE_MAX`; tried again 1 s later), `aprs.rx_src_blocks rx_src_lost` (the board's receive audio blocks taken and lost to a late read, `hal_afsk_t.rx_stats`; 0 where not counted), `aprs.msg_from msg_text` (the newest received message, when there is one), `aprs.tx_power` (the power level an APRS RF transmission keys at: the radio's current one, `power` in `core`). Built without APRS: `aprs.built=0`. Then, in every build with a position service, the `pos.*` keys ([position.md](position.md) 7); without one `pos.built=0` |
+-| 14 | `aprs_set` | the APRS settings, split from `aprs` for the reply size: `aprs.built`, `aprs.tocall` (the destination our frames carry, [aprs.md](aprs.md) 4.2), `set.aprs_tx aprs_region aprs_ssid aprs_symbol aprs_path aprs_interval_s aprs_smart aprs_distance_m aprs_after_ptt aprs_boot aprs_level aprs_txdelay aprs_via` (rf / dmr / both) `aprs_dmr_dst aprs_dmr_udt aprs_pos_src aprs_kiss aprs_rx aprs_igate aprs_igate_tx aprs_digi aprs_dmr_gps aprs_to_is aprs_mute aprs_mode` (APRS mode, saved: 0 off, 1 Hold, 2 Scan; [aprs.md](aprs.md) 9.2, 9.3) `aprs_power`, in RX builds `aprs.mode_active` (1: APRS mode's Hold holds the radio on the APRS frequency, `radio_view_t.aprs_hold`) `aprs.digi_active` (1: the digipeater runs in that hold, `radio_view_t.digi`) `aprs.digi_refused` (requests the radio core refused for the APRS hold, a counter that wraps; [aprs.md](aprs.md) 9.2) `aprs.scan_leg` (APRS mode's Scan, `radio_view_t.aprs_scan`: `off` not asked for, `fm` the receiver on the selected channel, `aprs` on the APRS frequency, `paused` on a channel Scan can't watch; [aprs.md](aprs.md) 9.3), in `CONFIG_APRS_CHAT` builds `set.aprs_chat_group aprs.chat_count` (messages in the Chat ring) `aprs.chat_unread` (received since the Chat screen last showed them) `aprs.chat_serial` (bumped on each one stored, ours too; [aprs.md](aprs.md) 14), then the position settings and the board GPS receiver's `pos.gps_present pos.gps_on pos.gps_nmea pos.gps_baud` ([position.md](position.md) 7) |
++| 14 | `aprs_set` | the APRS settings, split from `aprs` for the reply size: `aprs.built`, `aprs.tocall` (the destination our frames carry, [aprs.md](aprs.md) 4.2), `set.aprs_tx aprs_region aprs_ssid aprs_symbol aprs_path aprs_interval_s aprs_smart aprs_distance_m aprs_after_ptt aprs_boot aprs_level aprs_txdelay aprs_via` (rf / dmr / both) `aprs_dmr_dst aprs_dmr_udt aprs_pos_src aprs_kiss aprs_rx aprs_igate aprs_igate_tx aprs_digi aprs_dmr_gps aprs_to_is aprs_mute aprs_mode` (APRS mode, saved: 0 off, 1 Hold, 2 Scan; [aprs.md](aprs.md) 9.2, 9.3) `aprs_power`, in RX builds `aprs.mode_active` (1: APRS mode's Hold holds the radio on the APRS frequency, `radio_view_t.aprs_hold`) `aprs.digi_active` (1: the digipeater runs in that hold, `radio_view_t.digi`) `aprs.digi_refused` (requests the radio core refused for the APRS hold, a counter that wraps; [aprs.md](aprs.md) 9.2) `aprs.scan_leg` (APRS mode's Scan, `radio_view_t.aprs_scan`: `off` not asked for, `fm` the receiver on the selected channel, `aprs` on the APRS frequency, `paused` on a channel Scan can't watch; [aprs.md](aprs.md) 9.3), in `CONFIG_APRS_CHAT` builds `set.aprs_chat_group set.aprs_chat_group2 .. 4 aprs.chat_count` (messages in the Chat ring) `aprs.chat_unread` (received since the Chat screen last showed them) `aprs.chat_serial` (bumped on each one stored, ours too; [aprs.md](aprs.md) 14), then the position settings and the board GPS receiver's `pos.gps_present pos.gps_on pos.gps_nmea pos.gps_baud` ([position.md](position.md) 7) |
+ | 15 | `dmr_ip` | IP packets over DMR ([dmr-data.md](dmr-data.md) 12.5): `ip.built ip.compress_built ip.confirmed_built`, the settings `ip.compress` (off / auto / all) `ip.confirmed` (off / rules / all) `ip.tries ip.rule0 ip.rule1` (none, `id:N` or `port:N`) `ip.gateway_id` (the off-net route's DMR ID, 0 none), the gateway packet in the service `ip.busy ip.result` (idle / ok / failed ...), compression `ip.sap3 ip.sap4 ip.octets_saved ip.blocks_saved`, the gateway's packets `ip.packets ip.sent ip.failed`, confirmed `ip.cnf ip.cnf_tx ip.cnf_retries ip.cnf_acks ip.cnf_sacks ip.cnf_nacks ip.cnf_resyncs ip.cnf_timeouts ip.cnf_failed ip.cnf_too_long ip.cnf_other ip.cnf_other_last` (responses to us that didn't answer ours, the last packed as in [dmr-data.md](dmr-data.md) 12.5), confirmed data to us `ip.rx_sacks_sent ip.rx_nacks_sent ip.rx_duplicates ip.rx_crc9_mismatch`. Built without the data features: `ip.built=0` |
+ | 16 | `net` | the radio's own services on the USB network link: with TCP (`tcp-services.md`) `tcp.open tcp.segs_in tcp.segs_out tcp.retransmits tcp.rst_out tcp.bad_checksum tcp.accepted tcp.refused tcp.no_slot tcp.timeouts` and the TCP services' keys, `net.link_up` and the netif counters; `net.built=0` without any of them (mDNS and TFTP moved to section 25 in view version 4) |
+ | 17 | `snmp` | the SNMP agent ([snmp.md](snmp.md) 7): `snmp.built snmp.flags snmp.write_set snmp.trap_port`, counters `snmp.rf_requests rf_answers rf_dropped traps_usb traps_rf traps_dropped` (the protocol counters and the other settings: the MIB). Built without the agent: `snmp.built=0` |
+@@ -764,9 +764,11 @@ The state is in the `aprs` and `aprs_set` view sections.
+ | 4 TEST_CALL | callsign, 0-9 characters | a RAM-only callsign override for bench tests; empty = back to the radio name. Not saved |
+ | 5 SET | field u8, value u32 (signed as two's complement) | one APRS setting, saved like a UI change. Fields: 0 tx, 1 region (0 NA, 1 EU, 2 AU, 3 NZ, 4 JP, 5 CN, 6 custom), 2 freq_hz (custom), 3 ssid (0-15), 4 lat, 5 lon (fixed position, 1e-7 degree), 6 pos_src (0 auto, 1 GPS, 2 host, 3 fixed), 7 interval_s, 8 smart, 9 via (0 RF, 1 DMR, 2 both), 10 dmr_dst, 11 level (0-100), 12 path (0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1, 3 WIDE2-1, 4 WIDE2-2), 13 kiss, 14 dmr_udt, 15 after_ptt, 16 distance_m, 17 rx, 18 igate, 19 igate_tx, 20 digi, 21 txdelay (5-100, 10 ms units), 22 dmr_gps (our position in DMR voice calls), 23 to_is (our own packets to APRS-IS: the host helper or the radio's own client, `tcp-services.md` 7), 24 power (0 = the radio's current level, n = the board's level n - 1, up to its level count; `aprs.md` 9), 25 ambiguity (0-4), 26 mute (the speaker silent on the APRS frequency, `aprs.md` 5.3), 27 ysf_gps (our position in YSF DN calls), 28 modem and 29 modem_tmp (`CONFIG_PKT`: the packet modem by NinoTNC mode number, 6 AFSK 1200, 7 AFSK 1200 IL2P, 5 QPSK 3600, 4 GFSK 4800, 3 C4FSK 9600, 2 9600 GFSK IL2Pc, 1 19200 C4FSK IL2Pc, 0 9600 GFSK AX.25 (G3RUH; the radio holds and shows it as 15, and takes 15 too, here and in 29 pkt_mode); 28 saved, 29 until restart, as KISS SETHW 0-14 and 16-30 (29 on a PACKET channel overrides the channel's mode, as SETHW does); the `aprs` view shows `aprs.modem modem_saved modem_name`, `aprs_set` shows `set.aprs_modem`), 29-39 the Packet settings (`CONFIG_PKT`: pkt_mode, pkt_txdelay, pkt_persist, pkt_slot, pkt_hold_s, pkt_ssid, pkt_frack, pkt_retry, pkt_maxframe, pkt_paclen, pkt_busy), 40 mode (APRS mode 0 off, 1 Hold, 2 Scan, `aprs.md` 9.2, 9.3: 0 and 2 turn the digipeater off, 20 digi set on turns the mode to Hold, and 2 with 13 kiss on reads back 1), 41 qpsk_rx_flat and 42 qpsk_tx_flat (`CONFIG_PKT_DIAG`, DM32-packet's QPSK receive diagnostics, RAM only, 41: 1 (the default in every packet build) leaves the receive band-pass off while QPSK 3600 listens, 0 puts it back for a comparison, and QPSK 3600 sent with no band-pass and no pre-emphasis; bad argument in other builds). Out of range: bad argument. Fields 4, 5, 6, 22, 25 and 27 are the position service's and work in a build without APRS ([position.md](position.md) 7) |
+ | 6 NMEA | an NMEA sentence | taken as a host position (`$GPRMC` / `$GPGGA` with a valid checksum). Answered by the position service; unavailable in a build without its host half |
+-| 18 CHAT_SEND | text | `CONFIG_APRS_CHAT` ([aprs.md](aprs.md) 14): a line to the Chat group, once, no message number; `DL_ST_REFUSED` without a callsign or frequency, for bad text (empty, over 67 characters, not printable ASCII) or a full transmit queue |
++| 18 CHAT_SEND | text | `CONFIG_APRS_CHAT` ([aprs.md](aprs.md) 14): a line to the Chat group, once, no message number; `DL_ST_REFUSED` without a callsign or frequency, for bad text (empty, over 200 characters, not printable ASCII) or a full transmit queue |
+ | 19 CHAT_READ | first u8 | the Chat ring from record `first` (0 the oldest): reply count u8 (records in the ring), first u8, n u8, then n records, each ours u8 (1: sent by us), age_s u32 LE, the sender NUL-terminated, the text NUL-terminated; as many as fit the reply (read on from first + n) |
+ | 20 CHAT_GROUP | text, 1-9 letters and digits | the Chat group, upper-cased and saved; bad argument otherwise |
++| 21 CHAT_SEND_TO | group u8 (0-3), text | as 18, to that group |
++| 22 CHAT_GROUP_N | group u8, text | that group's name, upper-cased and saved, empty takes it away; `DL_ST_REFUSED` for a bad name, one that is there already, a gap before it, or the last group |
+ 
+ Ops 7-17 are DM32-packet's packet bench and connected-mode ones (`debuglink_proto.h`). Op 16 CAP_ARM takes a mode u8: 0 (or none)
+ freezes the receive capture after a failed frame, 1 when one ring's worth is in, 2 after a good IL2P frame, 3 after
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index c9708ae..2cfd10e 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -76,7 +76,7 @@ so with three pages a sector is erased about once every 42 saves.
+ ### 2.1 Pages
+ 
+ `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
+-`SETTINGS_PAGES` is the number its size needs (3 now, 708 bytes: page 2 starts with `aprs_chat_group`); the page field allows 16 (3776 bytes). Each page is
++`SETTINGS_PAGES` is the number its size needs (4 now, 740 bytes: page 2 starts with `aprs_chat_group`, page 3 with `aprs_chat_more`); the page field allows 16 (3776 bytes). Each page is
+ a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
+ 
+ | Rule | Why |
+@@ -179,6 +179,7 @@ callsign. The own DMR ID is always the codeplug's.
+ | APRS Chat group | Page 2, offset 472: `aprs_chat_group[10]`, the group APRS Chat sends to and shows (upper case letters and digits, NUL-terminated; [aprs.md](aprs.md) 14), then `bt_off` (Settings > Connections > Bluetooth off) and `bt_term` (DM32-packet: Bluetooth on Terminal, 1, not KISS, 0). An older record has no page 2 and reads "": the default, `CQ`; and 0, 0: Bluetooth on, KISS |
+ | APRS message recipients | Page 2, offset 484: `aprs_msg_recent[8][7]`, the stations APRS messages went to last, newest first (the APRS message screen offers them), each the callsign as 6 characters NUL padded then the SSID; an empty callsign ends the list. An older record reads none |
+ | Clock | Page 2, offsets 540-543 (DM32-packet): `clock_tz_min` (s16, the time zone in minutes east of UTC in standard time, -720..840 in 15-minute steps), `clock_dst` (the daylight saving rule: 0 off, 1 EU, 2 US), `clock_flags` (bit 0 `SETTINGS_CLOCK_NO_GPS`: GPS doesn't set the clock). An older record reads UTC, no daylight saving, GPS sync on. The time itself is in the RTC, never here |
++| APRS Chat's other groups | Page 3, offset 708 (DM32-packet): `aprs_chat_more[3][10]`, each as `aprs_chat_group`, "" none, then `reserved15[2]`. An older record has no page 3 and reads none |
+ | WhatsPac | Page 2, offsets 544-707 (DM32-packet): `wps_target[24]` (the node or WPS station with its path), `wps_app[8]` (the node's command: "" means `WPS`, "-" none), `wps_name[16]` ("" our callsign), `wps_keepalive_min`, `wps_flags` (bits 0-1 the sound: 0 direct messages and posts, 1 direct messages only, 2 off; bits 2-3 the vibration, the same values), `reserved14[2]`, then `wps_base[100]`: the client's baseline, packed little endian (lm, lhts, lcts as s64; the channel count; up to 6 channels of cid s32 and lp s64; the emoji and edit stamps go as the message's and post's), then `wps_via[12]` (a command at the first node that connects onward to WPS's node, "C SIPBPQ"; "" none). An older record reads none set |
+ | DMR AES MI reservation | Page 1, offsets 408-411, appended after `aprs_flags3` (a record from before reads 0): `aes_mi_res`, u32, the end of the MI positions reserved for our AES overs ([dmr-voice.md](dmr-voice.md) 5.1.1). 0 = no position yet: the first AES channel with a key seeds one. Written between overs at first use after power-up and renewed as the reservation runs low. A restore while the radio runs can overwrite it; the radio writes back the in-memory end between overs. A restart before that save or a factory reset can still cause keystream reuse |
+ | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 6fab68c..0882b27 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -43,7 +43,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | Send via | AFSK (on FM), DMR, or both |
+ | Symbol | How your position shows on other stations' maps: Person (the default), Car, Van, Truck, Motorcycle, Bicycle, RV, Boat, Sailboat, House or Portable, with its APRS code (Person is `/[`). **OK** steps on, holding **OK** steps back |
+ | KISS on USB | The radio works as a KISS TNC for APRS programs on the computer. Not on a packet build: there it is Settings > Packet > USB serial (KISS, Terminal or Off) |
+-| Chat group | The group Chat sends to and shows: CQ by default. Press **OK**, type 1 to 9 letters and digits (ALL and QST are other common groups), press **OK** |
++| Chat groups | The groups Chat sends to and shows, up to four: CQ to begin with. Press **OK** on **Add a group**, type 1 to 9 letters and digits (ALL and QST are other common groups), press **OK**. **OK** on a group changes it; **#** removes it, with its messages |
+ | Digipeater | Pass on other stations' packets (radios that can receive APRS): Off (the default), Fill-in (only packets asking for WIDE1-1, for filling a gap near you) or Wide (WIDE1-1 and WIDE2-1 or WIDE2-2). Fill-in or Wide sets APRS mode to Hold too, from Scan as well: the digipeater runs inside Hold (see Digipeater mode below). Off leaves APRS mode on. It adds its callsign to the path and sends each packet once. **OK** steps on, holding **OK** steps back. Dimmed on radios that can't send APRS over the air |
+ | Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign. On the message screen, start typing with the digit keys to write the callsign (while there is none) or the text. Below an empty callsign it lists the stations you messaged last, then those whose messages are in Messages, then those heard in Chat, to pick one |
+ | Answer queries | Reply to messages that ask this radio for something: `?APRSP` (send my position now) and `?APRST` or `?PING?` (a short message with the path the query took). Off by default: with it off they are ordinary messages. |
+@@ -89,7 +89,11 @@ group). Open it from the first row of the APRS page: **OK**, **6**, **8**, **1**
+   Your own messages use your highlight color (Settings > Display). The newest is at the bottom.
+ - New messages scroll in while you are at the bottom. Scroll back with **Up / Down** or the knob; the window then
+   stays put until you scroll down to the end again.
+-- Press **OK** (or start typing with the digit keys) to write a line of up to 67 characters, then **OK** to send it.
++- Press **OK** (or start typing with the digit keys) to write a line of up to 200 characters, then **OK** to send it.
++  A line over 67 characters goes out in up to four parts, and another PACKET/P radio shows it as one message. Other
++  radios show the parts, each ending in its number, such as (1/3).
++- With more than one group, each has its own chat: **Left** and **Right**, or **#**, go from one to the next. On a radio
++  without those arrow keys, turn the knob. Chat opens on the group with the message you've left unread the longest.
+   **Back** on an empty line cancels.
+ - Hold **OK** to answer the station whose message is lowest on the screen directly: the radio opens a message to that
+   station with an acknowledgment, as from Stations heard.
+@@ -253,6 +257,15 @@ On a DMR channel, a DMR APRS position another radio sends (some makes send it as
+ is listed under the sender's callsign when its DMR ID is in the radio's DMR ID database, else under the DMR ID. This
+ works whatever the receive setting. **Stations heard** shows the station and when it was heard, not its position.
+ 
++### Long messages
++
++A message can be up to 200 characters. Over 67, the most APRS allows, it goes out in up to four parts, each ending in its
++number, such as (1/3). With **Request acknowledgment** on, the radio sends the next part once the one before is
++acknowledged, and repeats only a part that got lost. Until the last part is sent you can't send another message.
++
++A PACKET/P radio that receives the parts shows them as one message. If a part never arrives, it shows the others after a
++few minutes with their numbers, so you can see which is missing.
++
+ ## Triggers
+ 
+ Automatic beacons go out at the interval, or with SmartBeaconing by speed and turns. Never more often than every
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 48fd544..1c31d5b 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1087,6 +1087,14 @@ PKT_MODE_STEPS := chpkt:2,3 down ok 9 2 expect:shows=9600CI \
+ PKT_HOME_STEPS := up expect:shows=25k expect:shows=SQ expect:hides=9600CI expect:hides=% \
+ 	down down chpkt:4,3 up up expect:shows=PACKET expect:shows=9600CI expect:shows=25k expect:hides=No_tone \
+ 	expect:hides=SQ up chpkt:4,4 down expect:shows=4800GI expect:shows=12.5k expect:hides=9600CI
++# APRS Chat with two groups (ui_aprs_chat.c), Chat being the main menu's 5: a second group added, each group its own
++# chat, opened on the one unread the longest. The keys that step them follow: Left / Right, and the knob without them
++CHAT_GROUP_ADD := chatgroup:ALL chat:2=M0XYZ,Second_group chat:G4ABC-9,First_group wait:9000 ok 5 expect:screen=chat \
++	expect:shows=ALL_2/2 expect:shows=Second_group expect:hides=First_group expect:chat_unread=1
++CHAT_KEYS_STEPS := $(CHAT_GROUP_ADD) right expect:shows=CQ_1/2 expect:shows=First_group expect:chat_unread=0 \
++	left expect:shows=ALL_2/2 ctx expect:shows=CQ_1/2 chat:2=M0XYZ,Again expect:banner=Chat:_M0XYZ \
++	ctx expect:screen=chat expect:shows=ALL_2/2 expect:shows=Again back expect:hides=ALL_2/2
++CHAT_KNOB_STEPS := $(CHAT_GROUP_ADD) enc+ expect:shows=CQ_1/2 expect:shows=First_group enc- expect:shows=ALL_2/2
+ # Frames' screens (DM32-packet, ui_whatspac.c) on the stand-in: the main menu's Frames, the chats, a chat and its
+ # neighbors, long OK to the next unread, writing a message, More, Channels, Settings, leaving
+ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \
+@@ -1129,6 +1137,8 @@ run-packet-ui: uiSimPkt uiSimPktAfsk
+ 		./uiSimPkt --geom $$g --script "$(PKT_MODE_STEPS)" && \
+ 		./uiSimPkt --geom $$g --script "$(PKT_HOME_STEPS)" || exit 1; \
+ 	done
++	./uiSimPkt --geom 240x320 --map M --script "$(CHAT_KEYS_STEPS)"
++	./uiSimPkt --geom 160x128 --map K --script "$(CHAT_KNOB_STEPS)"
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_FOLLOW_STEPS)"
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index c348c5f..de52962 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1485,7 +1485,7 @@ static void test_message_options(void)
+ 	fixed_position(0, 0);
+ 	CHECK(!aprs_send_message_opts("K1ABC-9", "Here", APRS_MSG_POSITION));
+ 	fixed_position(490583333, -720291667);
+-	char long_text[APRS_MSG_TEXT_MAX + 1];
++	char long_text[APRS_LONG_TEXT_MAX + 1];
+ 	memset(long_text, 'x', sizeof(long_text) - 1u);
+ 	long_text[sizeof(long_text) - 1u] = '\0';
+ 	CHECK(!aprs_send_message_opts("K1ABC-9", long_text, APRS_MSG_POSITION));
+@@ -4149,7 +4149,7 @@ static void test_chat(void)
+ 	strcpy(c.chat_group, "BLN1");
+ 	aprs_set_cfg(&c, now);
+ 	rx_line("Q2DEF>APRS::BLN1     :News");
+-	CHECK(aprs_chat_count() == 4);
++	CHECK(aprs_chat_count() == 0);		// another group: the old one's messages went with it
+ 	strcpy(c.chat_group, "CQ");
+ 	aprs_set_cfg(&c, now);
+ 	wait_idle();
+@@ -4157,14 +4157,14 @@ static void test_chat(void)
+ 	wait_idle();
+ 	// Sending: bad text refused; a line goes out once, on the path, without a message number
+ 	CHECK(!aprs_chat_send("") && !aprs_chat_send("Line\nTwo") && !aprs_chat_send(NULL));
+-	char long_text[70];
+-	memset(long_text, 'x', 68);
+-	long_text[68] = 0;
++	char long_text[APRS_LONG_TEXT_MAX + 2];
++	memset(long_text, 'x', sizeof long_text - 1u);
++	long_text[sizeof long_text - 1u] = 0;
+ 	CHECK(!aprs_chat_send(long_text));
+ 	nframes = 0;
+ 	int starts = hw.starts;
+ 	CHECK(aprs_chat_send("Testing 1 2"));
+-	CHECK(aprs_chat_count() == 5 && aprs_chat_get(4, &m) && m.ours && strcmp(m.from, "Q1TST-7") == 0 &&
++	CHECK(aprs_chat_count() == 1 && aprs_chat_get(0, &m) && m.ours && strcmp(m.from, "Q1TST-7") == 0 &&
+ 	      strcmp(m.text, "Testing 1 2") == 0);
+ 	CHECK(wait_start(starts + 1, 5000));
+ 	wait_idle();
+@@ -4205,7 +4205,7 @@ static void test_chat(void)
+ 	CHECK(n >= 12 && n < 30);
+ 	CHECK(aprs_chat_get(0, &m) && strncmp(m.from, "Q3S", 3) == 0 && atoi(m.text) == 30 - n);
+ 	CHECK(aprs_chat_get((uint8_t)(n - 1u), &m) && strcmp(m.from, "Q3S29") == 0 && atoi(m.text) == 29);
+-	aprs_chat_seen();
++	aprs_chat_seen(APRS_CHAT_ALL);
+ 	aprs_get_view(&v);
+ 	CHECK(v.chat_unread == 0 && v.chat_count == n);
+ 	// The group: saved with the settings; a bad one becomes the default
+@@ -4231,6 +4231,206 @@ static void test_chat(void)
+ 	aprs_get_cfg(&c);
+ 	CHECK(strcmp(c.chat_group, "CQ") == 0);
+ }
++
++// The groups (aprs.md 14): each message carries its group, unread counts and the longest unread are per group, a line
++// goes to the group asked for; names are checked, saved, moved with their messages, and the last one stays
++static void test_chat_groups(void)
++{
++	reset();
++	aprs_set_test_call("Q1TST");
++	configure(0, false);
++	char g[APRS_CHAT_GROUP_MAX + 1];
++	aprs_chat_t m;
++	aprs_view_t v;
++	settings_t st;
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	strcpy(c.chat_group, "CQ");
++	aprs_set_cfg(&c, now);
++	while (aprs_chat_group_get(1, g)) {
++		CHECK(aprs_chat_group_set(1, "", now));
++	}
++	CHECK(!aprs_chat_group_set(0, "", now));		// the last one stays
++	CHECK(!aprs_chat_group_set(2, "QST", now));		// a gap
++	CHECK(!aprs_chat_group_set(1, "CQ", now) && !aprs_chat_group_set(1, "a", now) && !aprs_chat_group_set(1, "ABCDEFGHIJ", now));
++	CHECK(aprs_chat_group_set(1, "ALL", now) && aprs_chat_group_set(2, "QST", now) && aprs_chat_group_set(3, "ABCDEFGH9", now));
++	CHECK(!aprs_chat_group_set(4, "X", now) && !aprs_chat_group_get(4, g));
++	CHECK(aprs_chat_oldest_unread() == APRS_CHAT_ALL);
++	rx_line("Q2DEF>APRS::QST      :one");
++	rx_line("Q2DEF>APRS::CQ       :two");
++	rx_line("Q2DEF>APRS::all      :two");	// the same text to another group is no copy
++	rx_line("Q2DEF>APRS::QST      :three");
++	CHECK(aprs_chat_count() == 4 && aprs_chat_get(0, &m) && m.group == 2 && m.unread);
++	CHECK(aprs_chat_unread(0) == 1 && aprs_chat_unread(1) == 1 && aprs_chat_unread(2) == 2 && aprs_chat_unread(APRS_CHAT_ALL) == 4);
++	CHECK(aprs_chat_oldest_unread() == 2);
++	aprs_chat_seen(2);
++	aprs_get_view(&v);
++	CHECK(aprs_chat_oldest_unread() == 0 && aprs_chat_unread(2) == 0 && v.chat_unread == 2);
++	// A line to the third group
++	nframes = 0;
++	int starts = hw.starts;
++	CHECK(!aprs_chat_send_to(4, "x") && aprs_chat_send_to(2, "Hi QST"));
++	CHECK(wait_start(starts + 1, 5000));
++	wait_idle();
++	CHECK(nframes == 1 && frames_with("::QST      :Hi QST") == 1);
++	CHECK(aprs_chat_get(4, &m) && m.ours && m.group == 2 && !m.unread);
++	// The settings, and a restart's load of them: the groups and the messages stay
++	settings_read(&st);
++	CHECK(strcmp(st.aprs_chat_more[0], "ALL") == 0 && strcmp(st.aprs_chat_more[1], "QST") == 0 &&
++	      strcmp(st.aprs_chat_more[2], "ABCDEFGH9") == 0);
++	reload_settings();
++	CHECK(aprs_chat_group_get(2, g) && strcmp(g, "QST") == 0 && aprs_chat_count() == 5);
++	// ALL taken away: its message goes, the groups after it move up with theirs
++	CHECK(aprs_chat_group_set(1, "", now));
++	CHECK(aprs_chat_group_get(1, g) && strcmp(g, "QST") == 0 && aprs_chat_group_get(2, g) && !aprs_chat_group_get(3, g));
++	CHECK(aprs_chat_count() == 4 && aprs_chat_get(0, &m) && m.group == 1 && strcmp(m.text, "one") == 0);
++	aprs_get_view(&v);
++	CHECK(v.chat_unread == 1);
++	// The first group set to one of the others (the codeplug's key): the two change places
++	aprs_get_cfg(&c);
++	strcpy(c.chat_group, "QST");
++	aprs_set_cfg(&c, now);
++	CHECK(aprs_chat_group_get(0, g) && strcmp(g, "QST") == 0 && aprs_chat_group_get(1, g) && strcmp(g, "CQ") == 0);
++	CHECK(aprs_chat_count() == 4 && aprs_chat_get(0, &m) && m.group == 0 && strcmp(m.text, "one") == 0);
++	settings_read(&st);
++	CHECK(strcmp(st.aprs_chat_group, "QST") == 0 && strcmp(st.aprs_chat_more[0], "CQ") == 0);
++	// Back to the one default group
++	strcpy(c.chat_group, "CQ");
++	aprs_set_cfg(&c, now);
++	while (aprs_chat_group_get(1, g)) {
++		CHECK(aprs_chat_group_set(1, "", now));
++	}
++}
++
++#if CONFIG_PKT	// without the packet modes the queue holds two frames: a longer line is refused
++// Long messages (aprs.md 15) in Chat: parts back to back with their marks, one line in the ring; heard parts one line
++// again, in any order and digipeated; a lost part shows the others with their marks after the wait
++static void test_long_chat(void)
++{
++	reset();
++	aprs_set_test_call("Q1TST");
++	configure(0, false);
++	static const char text[] = "The quick brown fox jumps over the lazy dog and then the lazy dog gets up and chases the quick "
++				   "brown fox all the way home again";
++	aprs_chat_t m;
++	nframes = 0;
++	uint8_t n0 = aprs_chat_count();
++	CHECK(strlen(text) > 2u * APRS_LONG_PIECE && aprs_chat_send(text));
++	run(20000);
++	wait_idle();
++	CHECK(nframes == 3 && frames_with("(1/3)") == 1 && frames_with("(2/3)") == 1 && frames_with("(3/3)") == 1);
++	CHECK(aprs_chat_count() == n0 + 1u && aprs_chat_get(n0, &m) && strcmp(m.text, text) == 0);
++	// Its own frames, from another station: the second first, the first twice
++	char line[3][160];
++	for (int i = 0; i < 3; i++) {
++		snprintf(line[i], sizeof line[i], "Q2DEF>APRS:%s", strstr(frames[i], "::") + 1);
++	}
++	rx_line(line[1]);
++	rx_line(line[0]);
++	rx_line(line[0]);
++	CHECK(aprs_chat_count() == n0 + 1u);
++	rx_line(line[2]);
++	CHECK(aprs_chat_count() == n0 + 2u && aprs_chat_get((uint8_t)(n0 + 1u), &m) && strcmp(m.text, text) == 0 && !m.ours);
++	rx_line(line[2]);		// digipeated late
++	run(65000);
++	CHECK(aprs_chat_count() == n0 + 2u);
++	// A lost part
++	rx_line("Q2DEF>APRS::CQ       :first (1/3)");
++	rx_line("Q2DEF>APRS::CQ       :last(3/3)");
++	run(50000);
++	CHECK(aprs_chat_count() == n0 + 2u);
++	run(15000);
++	CHECK(aprs_chat_count() == n0 + 3u && aprs_chat_get((uint8_t)(n0 + 2u), &m) && strcmp(m.text, "first (1/3)last(3/3)") == 0);
++	// Not marks: shown as they are
++	rx_line("Q2DEF>APRS::CQ       :score (1/9)");
++	rx_line("Q2DEF>APRS::CQ       :half (3/2)");
++	CHECK(aprs_chat_count() == n0 + 5u);
++}
++#endif
++
++static void ack_last(void)
++{
++	char line[64], msgno[8] = "";
++	const char *b = strrchr(frames[nframes - 1], '{');
++	CHECK(b != NULL);
++	if (b != NULL) {
++		strncpy(msgno, b + 1, sizeof msgno - 1u);
++	}
++	snprintf(line, sizeof line, "Q1ABC-9>APRS::Q1TST-7  :ack%s", msgno);
++	rx_line(line);
++}
++
++// Long direct messages: each part has its number, waits for its ack and alone is repeated; a new message is refused
++// meanwhile; received, every part is acked, a repeated one again, and the text is one message
++static void test_long_message(void)
++{
++	reset();
++	aprs_set_test_call("Q1TST");
++	configure(0, false);
++	static const char text[] = "The quick brown fox jumps over the lazy dog and then the lazy dog gets up and chases the quick "
++				   "brown fox all the way home again";
++	aprs_view_t v;
++	nframes = 0;
++	CHECK(aprs_send_message("Q1ABC-9", text));
++	CHECK(wait_start(1, 5000));
++	wait_idle();
++	CHECK(nframes == 1 && strstr(frames[0], "(1/3){") != NULL);
++	aprs_get_view(&v);
++	CHECK(v.msg_pending && v.msg_part == 1 && v.msg_parts == 3);
++	CHECK(!aprs_send_message("Q1ABC-9", "Another"));	// parts still to go
++	run(15000);
++	CHECK(hw.starts == 1);			// no ack, no next part
++	ack_last();
++	CHECK(wait_start(2, 6000));
++	wait_idle();
++	CHECK(strstr(frames[1], "(2/3){") != NULL);
++	aprs_get_view(&v);
++	CHECK(v.msg_pending && !v.msg_acked && v.msg_part == 2 && v.msg_tries == 1);
++	CHECK(wait_start(3, 40000));		// that one's ack is lost: it alone goes again, same number
++	wait_idle();
++	CHECK(strcmp(frames[2], frames[1]) == 0);
++	ack_last();
++	CHECK(wait_start(4, 6000));
++	wait_idle();
++	CHECK(strstr(frames[3], "(3/3){") != NULL);
++	ack_last();
++	run(200000);
++	aprs_get_view(&v);
++	CHECK(!v.msg_pending && v.msg_acked && hw.starts == 4);
++	// Received from another station: its parts, the second repeated because our ack was lost
++	char line[3][160];
++	static const uint8_t which[] = { 0, 1, 3 };
++	for (int i = 0; i < 3; i++) {
++		const char *t = strstr(frames[which[i]], "::") + 12;
++		snprintf(line[i], sizeof line[i], "Q1ABC-9>APRS::Q1TST-7  :%s", t);
++	}
++	uint8_t n0 = aprs_msg_count();
++	nframes = 0;
++	static const uint8_t order[] = { 0, 1, 1, 2, 2 };
++	for (int i = 0; i < 5; i++) {
++		rx_line(line[order[i]]);
++		run(8000);
++		wait_idle();
++		CHECK(nframes == i + 1 && strstr(frames[i], ":ack") != NULL);
++		CHECK(aprs_msg_count() == n0 + (i >= 3 ? 1 : 0));
++	}
++	aprs_msg_t m;
++	CHECK(aprs_msg(0, &m) && strcmp(m.text, text) == 0 && strcmp(m.from, "Q1ABC-9") == 0);
++	// Without acks the parts go back to back
++	nframes = 0;
++	CHECK(aprs_send_message_opts("Q1ABC-9", text, 0));
++	run(20000);
++	wait_idle();
++	CHECK(nframes == 3 && strchr(frames[0], '{') == NULL && strstr(frames[2], "(3/3)") != NULL);
++	run(200000);
++	CHECK(nframes == 3);
++	// No ack at all: the first part's tries, then the message ends; the others never go
++	nframes = 0;
++	CHECK(aprs_send_message("Q1ABC-9", text));
++	run(300000);
++	aprs_get_view(&v);
++	CHECK(nframes == APRS_MSG_TRIES && frames_with("(1/3)") == nframes && !v.msg_pending && !v.msg_acked);
++}
+ #endif
+ 
+ #if CONFIG_APRS_RX
+@@ -5037,6 +5237,11 @@ int main(void)
+ 	test_digi_mode();
+ #if CONFIG_APRS_CHAT
+ 	test_chat();
++	test_chat_groups();
++#if CONFIG_PKT
++	test_long_chat();
++#endif
++	test_long_message();
+ #endif
+ #if CONFIG_APRS_RX
+ 	test_aprs_mode();
+@@ -5111,6 +5316,11 @@ int main(void)
+ #endif
+ #if CONFIG_APRS_CHAT
+ 	test_chat();
++	test_chat_groups();
++#if CONFIG_PKT
++	test_long_chat();
++#endif
++	test_long_message();
+ #endif
+ #if CONFIG_APRS_RX
+ 	test_aprs_mode();
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index a9d7786..2293bbe 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -7216,7 +7216,7 @@ static void test_factory_reset(void)
+ 	CHECK(settings_flush());
+ 	n_ev = 0;
+ 	CHECK(ui_svc_factory_reset());
+-	sim_flash_cut_after(768);	// the settings records (page 2: 252 + 4 bytes, page 1: 252 + 4, page 0: 252 + 4) go in, the native erase fails
++	sim_flash_cut_after(820);	// the settings records (page 3: 48 + 4 bytes, page 2: 252 + 4, page 1: 252 + 4, page 0: 252 + 4) go in, the native erase fails
+ 	storage_job_poll();
+ 	sim_flash_power_on();
+ 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 61ad105..0cfddcb 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -164,7 +164,7 @@ static void test_settings_basic(void)
+ 	CHECK(st.dirty && st.saves == 0);
+ 	settings_poll(4500);
+ 	settings_get_stats(&st);
+-	CHECK(!st.dirty && st.saves == 1 && st.seq == 3);	// page 2 is record 1, page 1 record 2, page 0 record 3
++	CHECK(!st.dirty && st.saves == 1 && st.seq == 4);	// page 3 is record 1, page 2 record 2, page 1 record 3, page 0 record 4
+ 	// No change, no save
+ 	settings_begin();
+ 	settings_end(5000);
+@@ -175,7 +175,7 @@ static void test_settings_basic(void)
+ 	boot();
+ 	settings_get_stats(&st);
+ 	settings_read(&s);
+-	CHECK(st.load == SETTINGS_LOADED && st.seq == 3);
++	CHECK(st.load == SETTINGS_LOADED && st.seq == 4);
+ 	CHECK(s.vfo_rx_hz == 146520000 && s.squelch == 4 && strcmp(s.radio_name, "Q0TEST") == 0);
+ 	CHECK(s.accent == (SETTINGS_AUDIO_NO_NOISE_REDUCTION | SETTINGS_AUDIO_AGC | 3u));
+ 
+@@ -207,7 +207,7 @@ static void test_settings_wear(void)
+ 		CHECK(settings_flush());
+ 	}
+ 	settings_get_stats(&st);
+-	CHECK(st.saves == 1000 && st.seq == 3000 && st.failures == 0);
++	CHECK(st.saves == 1000 && st.seq == 4000 && st.failures == 0);
+ 	uint32_t lo = 0xFFFFFFFFu, hi = 0;
+ 	for (unsigned k = 0; k < sectors; k++) {
+ 		uint32_t e = sim_flash_erases(map.settings_addr + k * STORAGE_SECTOR);
+@@ -328,7 +328,7 @@ static void test_settings_versions(void)
+ 			settings_end(1);
+ 			CHECK(settings_flush());
+ 			settings_get_stats(&st);
+-			CHECK(st.seq == 8 && st.sector == 3 && st.slot == 3);	// pages 2, 1 and 0 at slots 1-3
++			CHECK(st.seq == 9 && st.sector == 3 && st.slot == 4);	// pages 3 to 0 at slots 1-4
+ 		} else {
+ 			CHECK(st.load == SETTINGS_DEFAULTS && s.squelch == SETTINGS_UNSET8);
+ 		}
+@@ -339,16 +339,16 @@ static void test_settings_versions(void)
+ 	settings_begin()->squelch = 1;
+ 	settings_end(1);
+ 	settings_flush();
+-	// (slot 0: the ownership mark storage_init wrote on the blank ring, slots 1-3: the record's pages)
+-	sim_flash_data[map.settings_addr + 4 * 256 + 7] = 0x12;	// junk in slot 4
++	// (slot 0: the ownership mark storage_init wrote on the blank ring, slots 1-4: the record's pages)
++	sim_flash_data[map.settings_addr + 5 * 256 + 7] = 0x12;	// junk in slot 5
+ 	boot();
+ 	settings_get_stats(&st);
+-	CHECK(st.load == SETTINGS_LOADED && st.skipped == 1 && st.slot == 3);
++	CHECK(st.load == SETTINGS_LOADED && st.skipped == 1 && st.slot == 4);
+ 	settings_begin()->squelch = 2;
+ 	settings_end(2);
+ 	CHECK(settings_flush());
+ 	settings_get_stats(&st);
+-	CHECK(st.slot == 7);
++	CHECK(st.slot == 9);
+ 	// No flash map: RAM only
+ 	sim_flash.map = NULL;
+ 	CHECK(!storage_init());
+@@ -708,12 +708,14 @@ static void power_record(uint32_t seq, uint8_t levels)
+ 	old.vfo2_power = 3;
+ 	old.power_levels = levels;
+ 	sim_flash_create(FLASH_SIZE, &map);
+-	put_record(&map, 0, 0, seq, SETTINGS_LAYOUT | (2u << SETTINGS_PAGE_SHIFT),
+-		   (uint16_t)(sizeof(settings_t) - 2u * SETTINGS_PAGE_BYTES), (const uint8_t *)&old + 2u * SETTINGS_PAGE_BYTES,
++	put_record(&map, 0, 0, seq, SETTINGS_LAYOUT | (3u << SETTINGS_PAGE_SHIFT),
++		   (uint16_t)(sizeof(settings_t) - 3u * SETTINGS_PAGE_BYTES), (const uint8_t *)&old + 3u * SETTINGS_PAGE_BYTES,
+ 		   true, true);
+-	put_record(&map, 0, 1, seq + 1u, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
++	put_record(&map, 0, 1, seq + 1u, SETTINGS_LAYOUT | (2u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
++		   (const uint8_t *)&old + 2u * SETTINGS_PAGE_BYTES, true, true);
++	put_record(&map, 0, 2, seq + 2u, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
+ 		   (const uint8_t *)&old + SETTINGS_PAGE_BYTES, true, true);
+-	put_record(&map, 0, 2, seq + 2u, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
++	put_record(&map, 0, 3, seq + 3u, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
+ 	boot();
+ }
+ 
+@@ -862,14 +864,14 @@ static void test_sound_flags(void)
+ }
+ 
+ // The last dual watch B in beeps bits 1-7 and mic_gain bits 4-7: every code reads back, beeps and the mic gain stay
+-// Three pages: all load; a save of page 0 alone (an older firmware's) keeps pages 1 and 2 from before; a page 1 newer
++// Four pages: all load; a save of page 0 alone (an older firmware's) keeps the others from before; a page 1 newer
+ // than page 0 (its save cut before page 0) isn't the set's; a set without page 1 loads page 1's defaults
+ static void test_settings_pages(void)
+ {
+ 	settings_t s, pl;
+ 	settings_stats_t st;
+ 
+-	CHECK(SETTINGS_PAGES == 3);
++	CHECK(SETTINGS_PAGES == 4);
+ 	sim_flash_create(FLASH_SIZE, &map);
+ 	boot();
+ 	settings_t *w = settings_begin();
+@@ -888,14 +890,14 @@ static void test_settings_pages(void)
+ 	      s.dual_state == (SETTINGS_DUAL_ON | SETTINGS_DUAL_B_SEL) && s.vfo2_rx_hz == 446006250u &&
+ 	      s.vfo2_talk == (0x80000000u | 9996543u) && strcmp(s.aprs_chat_group, "ALL") == 0);
+ 
+-	// An older firmware saves page 0 only (seq 4, after this firmware's 1 to 3)
++	// An older firmware saves page 0 only (seq 5, after this firmware's 1 to 4)
+ 	pl = s;
+ 	pl.squelch = 2;
+-	put_record(&map, 0, 4, 4, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
++	put_record(&map, 0, 5, 5, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
+ 	boot();
+ 	settings_read(&s);
+ 	settings_get_stats(&st);
+-	CHECK(st.load == SETTINGS_UPGRADED && st.seq == 4 && s.squelch == 2 && s.vfo2_rx_hz == 446006250u &&
++	CHECK(st.load == SETTINGS_UPGRADED && st.seq == 5 && s.squelch == 2 && s.vfo2_rx_hz == 446006250u &&
+ 	      strcmp(s.aprs_chat_group, "ALL") == 0);
+ 	// and the next save of this firmware writes both again
+ 	settings_begin()->vfo2_rx_hz = 147000000u;
+@@ -904,20 +906,22 @@ static void test_settings_pages(void)
+ 	boot();
+ 	settings_read(&s);
+ 	settings_get_stats(&st);
+-	CHECK(st.load == SETTINGS_LOADED && st.seq == 7 && s.squelch == 2 && s.vfo2_rx_hz == 147000000u);
++	CHECK(st.load == SETTINGS_LOADED && st.seq == 9 && s.squelch == 2 && s.vfo2_rx_hz == 147000000u);
+ 
+ 	// A page 1 newer than page 0 is not the set's
+ 	settings_defaults(&pl);
+ 	pl.squelch = 1;
+ 	pl.vfo2_rx_hz = 440000000u;
+ 	sim_flash_create(FLASH_SIZE, &map);
+-	put_record(&map, 1, 0, 9, SETTINGS_LAYOUT | (2u << SETTINGS_PAGE_SHIFT), sizeof pl - 2u * SETTINGS_PAGE_BYTES,
++	put_record(&map, 1, 0, 8, SETTINGS_LAYOUT | (3u << SETTINGS_PAGE_SHIFT), sizeof pl - 3u * SETTINGS_PAGE_BYTES,
++		   (const uint8_t *)&pl + 3u * SETTINGS_PAGE_BYTES, true, true);
++	put_record(&map, 1, 1, 9, SETTINGS_LAYOUT | (2u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
+ 		   (const uint8_t *)&pl + 2u * SETTINGS_PAGE_BYTES, true, true);
+-	put_record(&map, 1, 1, 10, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
++	put_record(&map, 1, 2, 10, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
+ 		   (const uint8_t *)&pl + SETTINGS_PAGE_BYTES, true, true);
+-	put_record(&map, 1, 2, 11, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
++	put_record(&map, 1, 3, 11, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
+ 	pl.vfo2_rx_hz = 450000000u;
+-	put_record(&map, 1, 3, 12, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
++	put_record(&map, 1, 4, 12, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
+ 		   (const uint8_t *)&pl + SETTINGS_PAGE_BYTES, true, true);
+ 	boot();
+ 	settings_read(&s);
+@@ -928,7 +932,7 @@ static void test_settings_pages(void)
+ 	settings_end(3);
+ 	CHECK(settings_flush());
+ 	settings_get_stats(&st);
+-	CHECK(st.seq == 15 && st.sector == 1 && st.slot == 6);
++	CHECK(st.seq == 16 && st.sector == 1 && st.slot == 8);
+ 	boot();
+ 	settings_read(&s);
+ 	CHECK(s.squelch == 3 && s.vfo2_rx_hz == 440000000u);
+@@ -952,7 +956,7 @@ static void test_settings_pages(void)
+ 	settings_end(4);
+ 	CHECK(settings_flush());
+ 	settings_get_stats(&st);
+-	CHECK(st.sector == 1 && st.slot == 2 && st.failures == 0);	// pages 2, 1, 0 at its slots 0-2
++	CHECK(st.sector == 1 && st.slot == 3 && st.failures == 0);	// pages 3 to 0 at its slots 0-3
+ 	boot();
+ 	settings_read(&s);
+ 	settings_get_stats(&st);
+@@ -1073,8 +1077,10 @@ static void test_settings_layout(void)
+ 		{ offsetof(settings_t, wps_target), 544 },
+ 		{ offsetof(settings_t, wps_keepalive_min), 592 },
+ 		{ offsetof(settings_t, wps_base), 596 },
++		// Page 3: APRS Chat's other groups, appended: an older record has none
++		{ offsetof(settings_t, aprs_chat_more), 708 },
+ 	};
+-	CHECK(sizeof(settings_t) == 708);
++	CHECK(sizeof(settings_t) == 740);
+ 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
+ 		if (offs[i].got != offs[i].want) {
+ 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
+@@ -1159,12 +1165,12 @@ static void test_settings_bad_records(void)
+ 			settings_end(1);
+ 			CHECK(settings_flush());
+ 			settings_get_stats(&st);
+-			CHECK(st.seq == 44 && st.sector == 2 && st.slot == 4);
++			CHECK(st.seq == 45 && st.sector == 2 && st.slot == 5);
+ 		}
+ 		CHECK(sim_flash_violations() == 0);
+ 	}
+ 
+-	// Sequence wraparound: 0xFFFFFFFF then 0 then 1; the newest is 1, the next save 2 to 4
++	// Sequence wraparound: 0xFFFFFFFF then 0 then 1; the newest is 1, the next save 2 to 5
+ 	sim_flash_create(FLASH_SIZE, &map);
+ 	pl.squelch = 5;
+ 	put_record(&map, 4, 15, 0xFFFFFFFFu, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
+@@ -1182,7 +1188,7 @@ static void test_settings_bad_records(void)
+ 	boot();
+ 	settings_read(&s);
+ 	settings_get_stats(&st);
+-	CHECK(st.seq == 4 && s.squelch == 1);
++	CHECK(st.seq == 5 && s.squelch == 1);
+ 
+ 	// A ring with no free slot and nothing valid (every slot torn): the save erases a sector and works
+ 	sim_flash_create(FLASH_SIZE, &map);
+@@ -1219,14 +1225,18 @@ static void test_settings_worn_sector(void)
+ 
+ 	sim_flash_create(FLASH_SIZE, &map_two);
+ 	boot();
+-	// Sector 0 full: the ownership mark and 5 saves of three pages
+-	for (uint32_t i = 1; i <= 5; i++) {
++	// Sector 0 full: the ownership mark, 3 saves of four pages and 3 torn slots
++	for (uint32_t i = 1; i <= 3; i++) {
+ 		settings_begin()->vfo_rx_hz = 440000000u + i;
+ 		settings_end(i);
+ 		CHECK(settings_flush());
+ 	}
+ 	settings_get_stats(&st);
+-	CHECK(st.sector == 0 && st.slot == 15);
++	CHECK(st.sector == 0 && st.slot == 12);
++	for (unsigned sl = 13; sl < 16; sl++) {
++		sim_flash_data[map_two.settings_addr + sl * 256u + 7u] = 0x12;
++	}
++	boot();
+ 	sim_flash_bad_range(map_two.settings_addr + STORAGE_SECTOR, STORAGE_SECTOR);
+ 	// Saves fail while sector 1 doesn't program; each one walks past 4 of its slots (the first erases sector 1).
+ 	// From the second on, a power cut is armed at the first flash operation of the save: the one that would
+@@ -1242,7 +1252,7 @@ static void test_settings_worn_sector(void)
+ 	}
+ 	boot();
+ 	settings_read(&s);
+-	if (s.vfo_rx_hz != 440000005u) {
++	if (s.vfo_rx_hz != 440000003u) {
+ 		printf("FAIL worn sector: failed saves and a cut lose the settings (vfo_rx_hz %u, cut %d)\n", s.vfo_rx_hz,
+ 		       cut_seen);
+ 		failures++;
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index e57ff81..9952b63 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -553,7 +553,8 @@ static struct {
+ 	aprs_chat_t chat[24];
+ 	uint8_t chat_n, chat_unread;
+ 	uint32_t chat_serial;
+-	char chat_sent[68];
++	char chat_sent[APRS_LONG_TEXT_MAX + 1];
++	char chat_more[APRS_CHAT_GROUPS - 1][APRS_CHAT_GROUP_MAX + 1];
+ #endif
+ } aprs_sim;
+ static void aprs_sim_reset(void)
+@@ -863,7 +864,7 @@ void ui_svc_aprs_set_cfg(const aprs_cfg_t *c)
+ }
+ #if CONFIG_APRS_CHAT
+ // A message into the ring as the engine stores it (the oldest dropped when full)
+-static void sim_chat_add(const char *from, const char *text, bool ours)
++static void sim_chat_add(uint8_t group, const char *from, const char *text, bool ours)
+ {
+ 	if (aprs_sim.chat_n == sizeof aprs_sim.chat / sizeof aprs_sim.chat[0]) {
+ 		memmove(&aprs_sim.chat[0], &aprs_sim.chat[1], sizeof aprs_sim.chat - sizeof aprs_sim.chat[0]);
+@@ -875,6 +876,8 @@ static void sim_chat_add(const char *from, const char *text, bool ours)
+ 	snprintf(m->text, sizeof m->text, "%s", text);
+ 	m->ms = now_ms;
+ 	m->ours = ours;
++	m->unread = !ours;
++	m->group = group;
+ 	aprs_sim.chat_serial++;
+ 	if (!ours)
+ 		aprs_sim.chat_unread++;
+@@ -887,15 +890,61 @@ bool ui_svc_aprs_chat_get(uint8_t i, aprs_chat_t *out)
+ 	*out = aprs_sim.chat[i];
+ 	return true;
+ }
+-bool ui_svc_aprs_chat_send(const char *text)
++bool ui_svc_aprs_chat_send(uint8_t group, const char *text)
+ {
+ 	if (aprs_sim.off || aprs_sim.no_call)
+ 		return false;
+ 	snprintf(aprs_sim.chat_sent, sizeof aprs_sim.chat_sent, "%s", text);
+-	sim_chat_add("Q0SIM-7", text, true);
++	sim_chat_add(group, "Q0SIM-7", text, true);
++	return true;
++}
++uint8_t ui_svc_aprs_chat_unread(uint8_t group)
++{
++	uint8_t n = 0;
++	for (uint8_t i = 0; i < aprs_sim.chat_n; i++)
++		n = (uint8_t)(n + (aprs_sim.chat[i].unread && aprs_sim.chat[i].group == group));
++	return n;
++}
++void ui_svc_aprs_chat_seen(uint8_t group)
++{
++	for (uint8_t i = 0; i < aprs_sim.chat_n; i++)
++		if (aprs_sim.chat[i].unread && aprs_sim.chat[i].group == group) {
++			aprs_sim.chat[i].unread = false;
++			aprs_sim.chat_unread--;
++		}
++}
++uint8_t ui_svc_aprs_chat_oldest(void)
++{
++	for (uint8_t i = 0; i < aprs_sim.chat_n; i++)
++		if (aprs_sim.chat[i].unread)
++			return aprs_sim.chat[i].group;
++	return APRS_CHAT_ALL;
++}
++bool ui_svc_aprs_chat_group(uint8_t group, char *out)
++{
++	out[0] = '\0';
++	if (group < APRS_CHAT_GROUPS)
++		strcpy(out, group == 0 ? aprs_sim.cfg.chat_group : aprs_sim.chat_more[group - 1]);
++	return out[0] != '\0';
++}
++bool ui_svc_aprs_chat_group_set(uint8_t group, const char *name)
++{
++	char g[APRS_CHAT_GROUPS + 1][APRS_CHAT_GROUP_MAX + 1] = { { 0 } };
++	uint8_t n = 0;
++	while (n < APRS_CHAT_GROUPS && ui_svc_aprs_chat_group(n, g[n]))
++		n++;
++	if (group > n || group >= APRS_CHAT_GROUPS || (name[0] == '\0' && (n < 2 || group == n)))
++		return false;
++	for (uint8_t i = 0; i < n; i++)
++		if (i != group && strcmp(g[i], name) == 0)
++			return false;
++	snprintf(g[group], sizeof g[group], "%s", name);
++	if (name[0] == '\0')
++		memmove(g[group], g[group + 1], (size_t)(APRS_CHAT_GROUPS - group) * sizeof g[0]);
++	strcpy(aprs_sim.cfg.chat_group, g[0]);
++	memcpy(aprs_sim.chat_more, g[1], sizeof aprs_sim.chat_more);
+ 	return true;
+ }
+-void ui_svc_aprs_chat_seen(void) { aprs_sim.chat_unread = 0; }
+ #endif
+ // The stations heard in APRS mode: three, two of them repeated by the digipeater
+ uint8_t ui_svc_aprs_digi_log(aprs_digi_log_t *out, uint8_t max)
+@@ -4841,12 +4890,18 @@ static bool run_token(char *t, char *err, size_t len)
+ 		};
+ 		if (strcmp(arg, "fill") == 0) {
+ 			for (size_t i = 0; i < sizeof fill / sizeof fill[0]; i++) {
+-				sim_chat_add(fill[i][0], fill[i][1], strcmp(fill[i][0], "Q0SIM-7") == 0);
++				sim_chat_add(0, fill[i][0], fill[i][1], strcmp(fill[i][0], "Q0SIM-7") == 0);
+ 				advance(20000);
+ 			}
+ 			return true;
+ 		}
+-		char from[16], text[68];
++		// chat:FROM,text to the first group, chat:2=FROM,text to the second (1-4)
++		uint8_t group = 0;
++		if (arg[0] >= '1' && arg[0] <= '4' && arg[1] == '=') {
++			group = (uint8_t)(arg[0] - '1');
++			arg += 2;
++		}
++		char from[16], text[APRS_TEXT_MAX + 1];
+ 		const char *comma = strchr(arg, ',');
+ 		if (comma == NULL)
+ 			return false;
+@@ -4856,11 +4911,12 @@ static bool run_token(char *t, char *err, size_t len)
+ 			if (*p == '_')
+ 				*p = ' ';
+ 		bool ours = strcmp(from, "me") == 0;
+-		sim_chat_add(ours ? "Q0SIM-7" : from, text, ours);
++		sim_chat_add(group, ours ? "Q0SIM-7" : from, text, ours);
+ 		if (!ours) {	// the UI's poll (ui_svc_aprs.c): a banner for another station's
+ 			ui_event_t ev;
+ 			memset(&ev, 0, sizeof ev);
+ 			ev.kind = UI_EV_APRS_CHAT;
++			ev.index = group;
+ 			snprintf(ev.name, sizeof ev.name, "%s", from);
+ 			snprintf(ev.text, sizeof ev.text, "%.39s", text);
+ 			ui_notify(&ev);
+@@ -4868,6 +4924,15 @@ static bool run_token(char *t, char *err, size_t len)
+ 		advance(200);
+ 		return true;
+ 	}
++#endif
++#if CONFIG_APRS_CHAT
++	if (strcmp(t, "chatgroup") == 0 && arg != NULL) {	// chatgroup:NAME: one more Chat group
++		uint8_t n = 0;
++		char g[APRS_CHAT_GROUP_MAX + 1];
++		while (ui_svc_aprs_chat_group(n, g))
++			n++;
++		return ui_svc_aprs_chat_group_set(n, arg);
++	}
+ #endif
+ 	if (strcmp(t, "aprs") == 0 && arg != NULL) {	// aprs:off (not built), aprs:nocall, aprs:nopos, aprs:custom (a custom frequency set),
+ 							// aprs:digi (the digipeater on, APRS mode with it), aprs:mode (APRS mode
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 839ed81..683bb6f 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -48,6 +48,8 @@ typedef struct {
+ #define CLOCK_UP	""
+ #endif
+ 
++// APRS page > Chat groups with a second one, ALL, focused
++#define CHAT2	"ok 6 8 up up up up up ok down ok 2 wait:1100 5 5 5 wait:1100 5 5 5 ok"
+ #define CALLER	"call:9991234,91,g wait:11000 "
+ // 143 characters (UI_MSG_TEXT_MAX), the last word LAST
+ #define LONG_TEXT	"Your_Special_Configuration_is:_Active_SMS:_LONG_SMS_Delay:_2.5_s_Retries:_3_Language:_English_" \
+@@ -1453,12 +1455,24 @@ static const flow_t flows[] = {
+ 	  "chat:Q2NEW,Latest_line", "shows=First_message hides=Latest_line", 0, false },
+ 	{ "A chat follows again at the bottom", "chat:Q1OLD,First_message chat:fill chat:fill chat:fill chat:Q9END,The_end ok 6 8 1 up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up up "
+ 	  "chat:Q2NEW,Latest_line", "down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down down", "shows=Latest_line", 60, false },
+-	{ "A chat group shows CQ", "ok 6 8", "up up up up up", "focus=Chat_group shows=CQ chat_group=CQ", 5, false },
+-	{ "A chat group typed", "ok 6 8 up up up up up", "ok back back 2 wait:1100 5 5 5 wait:1100 5 5 5 ok",
+-	  "screen=aprs chat_group=ALL shows=ALL", 11, false },
+-	{ "A chat group refuses signs", "ok 6 8 up up up up up", "ok 1 ok", "toast=A_group chat_group=CQ", 3, false },
+-	{ "A chat group titles Chat", "ok 6 8 up up up up up ok back back 2 wait:1100 5 5 5 wait:1100 5 5 5 ok", "up 1",
++	{ "A chat group shows CQ", "ok 6 8", "up up up up up", "focus=Chat_groups shows=CQ chat_group=CQ", 5, false },
++	{ "A chat group typed", "ok 6 8 up up up up up", "ok ok back back 2 wait:1100 5 5 5 wait:1100 5 5 5 ok",
++	  "screen=chat-groups chat_group=ALL shows=ALL", 12, false },
++	{ "A chat group refuses signs", "ok 6 8 up up up up up", "ok ok 1 ok", "toast=A_group chat_group=CQ", 4, false },
++	{ "A chat group titles Chat", "ok 6 8 up up up up up ok ok back back 2 wait:1100 5 5 5 wait:1100 5 5 5 ok back", "up 1",
+ 	  "screen=chat shows=ALL", 2, false },
++	{ "A chat groups: a second one", "ok 6 8 up up up up up ok", "down ok 2 wait:1100 5 5 5 wait:1100 5 5 5 ok",
++	  "screen=chat-groups shows=ALL shows=Add_a_group chat_group=CQ", 10, false },
++	{ "A chat groups: the same twice", "ok 6 8 up up up up up ok", "down ok 2 2 2 wait:1100 7 7 ok",
++	  "toast=That_group", 8, false },
++	{ "A chat groups: the last one stays", "ok 6 8 up up up up up ok", "ctx", "toast=Chat_needs chat_group=CQ", 1, false },
++	{ "A chat groups: one taken away", CHAT2, "ctx", "toast=Group_removed chat_group=CQ hides=ALL", 1, false },
++	{ "A chat of two groups: each its own", CHAT2 " back chat:G4ABC-9,To_first chat:2=M0XYZ,To_second wait:9000 up 1", "",
++	  "screen=chat shows=1/2 shows=To_first hides=To_second chat_unread=1", 0, false },
++	{ "A chat of two groups: # goes to the next", CHAT2 " back chat:G4ABC-9,To_first chat:2=M0XYZ,To_second up 1", "ctx",
++	  "shows=2/2 shows=To_second hides=To_first chat_unread=0", 1, false },
++	{ "A chat opens on the longest unread", CHAT2 " back chat:2=M0XYZ,To_second chat:G4ABC-9,To_first up 1", "",
++	  "shows=2/2 shows=To_second chat_unread=1", 0, false },
+ #if !CONFIG_UI_COLOR
+ 	{ "A chat marks ours without color", "chat:me,Hi ok 6 8 1", "", "shows=*_Q0SIM-7", 0, false },
+ #endif
+@@ -2508,7 +2522,7 @@ static void station_checks(void)
+ 	}
+ }
+ 
+-// A radio without a battery (CAP_NO_BATTERY), at every display class: no percentage in the status strip, no battery
++// A radio without a battery (CAP_NO_BATTERY), at every display class: no battery
+ // warning, and no Battery saver or Low battery warning in the lists. With a
+ // battery they are all there
+ // A split DMR VFO on Home, at every display class: the whole TX frequency in the top row, or the whole offset among
+@@ -2555,7 +2569,7 @@ static void fm_duplex_home_checks(void)
+ static void no_battery_checks(void)
+ {
+ 	static const struct { const char *name, *script, *expect; } cases[] = {
+-		{ "strip with a battery", "", "shows=84%" },
++		{ "strip with a battery", "", "hides=%" },	// the icon alone (user, 2026-12-25)
+ 		{ "strip", "nobattery", "hides=%" },
+ 		{ "no warning", "nobattery battery:14", "banner=none" },
+ 		{ "Tools keep their numbers", "nobattery ok 6 7", "screen=diag" },
+@@ -2731,15 +2745,13 @@ static void volume_bar_checks(void)
+ 	}
+ }
+ 
+-// A page's title is centered on every display class. Where it shares the status strip (displays under UI_TALL_PX)
+-// the battery gives way to it; on tall displays the strip above the title row keeps the battery
++// A page's title is centered on every display class, where it shares the status strip (displays under UI_TALL_PX) too
+ static void title_row_checks(void)
+ {
+ 	char err[300], buf[200];
+ 	for (int g = 0; g < sim_geom_count; g++) {
+-		bool merged = sim_geoms[g].h - 2 * sim_geoms[g].inset_tb < UI_TALL_PX;	// as ui_draw_top's gfx_height()
+ 		sim_reset(&sim_geoms[g], SIM_MAP_K);
+-		snprintf(buf, sizeof buf, "ok 7 expect:screen=settings expect:centered=Settings expect:%s=%%", merged ? "hides" : "shows");
++		snprintf(buf, sizeof buf, "ok 7 expect:screen=settings expect:centered=Settings");
+ 		bool ok = sim_run(buf, err, sizeof err);
+ 		if (ok) {	// a group page, opened from its sentence case row
+ 			sim_reset(&sim_geoms[g], SIM_MAP_K);
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index a48a22d..41ab49f 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -116,7 +116,8 @@ APRS = 0x11
+ APRS_OP_SEND_NOW, APRS_OP_STATUS, APRS_OP_MESSAGE, APRS_OP_TEST_CALL, APRS_OP_SET, APRS_OP_NMEA, APRS_OP_TAP, \
+     APRS_OP_TAP_READ, APRS_OP_L2_CONNECT, APRS_OP_L2_SEND, APRS_OP_L2_DISC, APRS_OP_L2_READ, \
+     APRS_OP_L2_ACCEPT, APRS_OP_MON, APRS_OP_MON_READ, APRS_OP_CAP_ARM, APRS_OP_CAP_READ, \
+-    APRS_OP_CHAT_SEND, APRS_OP_CHAT_READ, APRS_OP_CHAT_GROUP = range(1, 21)
++    APRS_OP_CHAT_SEND, APRS_OP_CHAT_READ, APRS_OP_CHAT_GROUP, \
++    APRS_OP_CHAT_SEND_TO, APRS_OP_CHAT_GROUP_N = range(1, 23)
+ CRASH = 0x1B                        # the crash log (CONFIG_CRASH_LOG; docs/spec/debuglink.md 3.19)
+ CRASH_OP_CLEAR, CRASH_OP_TEST = range(2)
+ HWOPT = 0x21                        # the board's hardware options (docs/spec/debuglink.md 3.25)
+@@ -2127,23 +2128,29 @@ class DebugLink:
+         self.request(APRS, bytes([APRS_OP_L2_ACCEPT, 1 if on else 0]))
+ 
+     # APRS Chat (CONFIG_APRS_CHAT, docs/spec/aprs.md 14): view keys aprs.chat_* and set.aprs_chat_group (aprs_set)
+-    def chat_send(self, text):
+-        """A line to the group, once, no ack (refused: no callsign or frequency, bad text, a full queue)."""
++    def chat_send(self, text, group=0):
++        """A line to a group (0 the first), once, no ack (refused: no callsign or frequency, bad text, a full queue)."""
++        if group:
++            self.aprs_request(APRS_OP_CHAT_SEND_TO, bytes([group]) + text.encode("ascii", "replace")[:REQ_MAX - 3])
++            return
+         self.aprs_request(APRS_OP_CHAT_SEND, text.encode("ascii", "replace")[:REQ_MAX - 2])
+ 
+-    def chat_group(self, group):
+-        """The group (1-9 letters and digits), saved."""
++    def chat_group(self, group, index=0):
++        """A group's name (1-9 letters and digits), saved; index 1-3 the others, "" takes one away."""
++        if index:
++            self.aprs_request(APRS_OP_CHAT_GROUP_N, bytes([index]) + group.encode("ascii")[:9])
++            return
+         self.aprs_request(APRS_OP_CHAT_GROUP, group.encode("ascii")[:9])
+ 
+     def chat_read(self):
+-        """The Chat ring, oldest first: a list of dicts (ours, age_s, from, text)."""
++        """The Chat ring, oldest first: a list of dicts (ours, unread, group, age_s, from, text)."""
+         out, first = [], 0
+         while True:
+             r = self.aprs_request(APRS_OP_CHAT_READ, bytes([first]))
+             count, _, n = r[0], r[1], r[2]
+             at = 3
+             for _ in range(n):
+-                ours, age = r[at], struct.unpack_from("<I", r, at + 1)[0]
++                flags, age = r[at], struct.unpack_from("<I", r, at + 1)[0]
+                 at += 5
+                 e = r.index(0, at)
+                 frm = bytes(r[at:e]).decode("ascii", "replace")
+@@ -2151,7 +2158,7 @@ class DebugLink:
+                 e = r.index(0, at)
+                 text = bytes(r[at:e]).decode("ascii", "replace")
+                 at = e + 1
+-                out.append({"ours": bool(ours), "age_s": age, "from": frm, "text": text})
++                out.append({"ours": bool(flags & 1), "unread": bool(flags & 2), "group": flags >> 4, "age_s": age, "from": frm, "text": text})
+             first += n
+             if n == 0 or first >= count:
+                 return out
+@@ -2748,15 +2755,15 @@ def cmd_aprs(link, a):
+     elif a.op == "nmea":
+         link.aprs_nmea(" ".join(args))
+     elif a.op == "chat":
+-        link.chat_send(" ".join(args))
++        link.chat_send(" ".join(args), a.group)
+     elif a.op == "chat-group":
+-        if len(args) != 1:
+-            print("aprs chat-group: GROUP", file=sys.stderr)
++        if len(args) > 1 or (not args and not a.group):
++            print("aprs [--group N] chat-group GROUP (none with --group 1-3: takes it away)", file=sys.stderr)
+             return 2
+-        link.chat_group(args[0])
++        link.chat_group(args[0] if args else "", a.group)
+     elif a.op == "chat-read":
+         for m in link.chat_read():
+-            print(f"{m['age_s']:>6}s {'>' if m['ours'] else ' '} {m['from']}: {m['text']}")
++            print(f"{m['age_s']:>6}s {'>' if m['ours'] else '*' if m['unread'] else ' '} {m['group']} {m['from']}: {m['text']}")
+     return 0
+ 
+ 
+@@ -3861,6 +3868,7 @@ def main(argv=None):
+     p.add_argument("--seconds", type=float, required=True)
+     p = sub.add_parser("aprs", help="APRS: send now, status, message, test call, settings, NMEA (docs/spec/aprs.md)")
+     p.add_argument("op", choices=["send", "status", "msg", "call", "set", "nmea", "chat", "chat-read", "chat-group"])
++    p.add_argument("--group", type=int, choices=range(4), default=0, help="chat, chat-group: which Chat group (0 the first)")
+     p.add_argument("args", nargs="*", help="status: TEXT; msg: CALL TEXT; call: [CALLSIGN]; chat: TEXT (to the group); "
+                    "chat-group: GROUP; set: FIELD VALUE "
+                    f"(fields {', '.join(APRS_FIELDS)}; region na|eu|au|nz|jp|cn|custom, pos_src auto|gps|host|fixed, modem afsk|afsk-il2p|qpsk|gfsk|c4fsk, "
