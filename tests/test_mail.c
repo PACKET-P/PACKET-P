@@ -173,12 +173,13 @@ int main(void)
 	CHECK(pkt_mail_open(&m, "2E0SIP-1", "GB7NTH", "2E0SIP", now) && strcmp(target, "GB7NTH") == 0, "via: the node first");
 	up = true;
 	tick(&m, 500);
-	CHECK(m.state == PKT_MAIL_NODE, "at the node");
+	CHECK(m.state == PKT_MAIL_NODE && strcmp(m.status, "Connected to GB7NTH") == 0, "at the node (%s)", m.status);
 	feed(&m, "\r*** CONNECTED to GB7NTH\rWelcome to GB7NTH. Connected to the north since 1998\r");
 	tick(&m, 2000);
 	CHECK(sent[0] == 0, "via: not yet, it may still be talking");
 	tick(&m, 3000);
 	CHECK(strcmp(sent, "C 2E0SIP-1|") == 0, "via: C bbs, not BBS (%s)", sent);
+	CHECK(strcmp(m.status, "Connecting to 2E0SIP-1") == 0, "via: on to the BBS (%s)", m.status);
 	tick(&m, 60000);
 	CHECK(m.state == PKT_MAIL_NODE, "via: a slow route is waited for");
 	feed(&m, "NORTH:GB7NTH} Connected to SIPBBS:2E0SIP-1\r");
@@ -200,6 +201,7 @@ int main(void)
 	sent[0] = 0;
 	CHECK(pkt_mail_open(&m, "2E0SIP-7", "GB7NTH V G4XYZ", "2E0SIP", now) && strcmp(target, "GB7NTH V G4XYZ") == 0,
 	      "via: a path to the node");
+	CHECK(strcmp(m.status, "Connecting to GB7NTH") == 0, "via: the node's call alone (%s)", m.status);
 	up = true;
 	feed(&m, "\r*** CONNECTED to GB7NTH\rNORTH:GB7NTH}\r");
 	CHECK(strcmp(sent, "C 2E0SIP-7|") == 0, "via: its prompt, C at once (%s)", sent);

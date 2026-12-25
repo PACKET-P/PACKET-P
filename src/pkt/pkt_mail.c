@@ -177,12 +177,13 @@ bool pkt_mail_open(pkt_mail_t *m, const char *bbs, const char *via, const char *
 	m->node_bbs_sent = m->name_sent = m->hop_sent = false;
 	m->via = hop;
 	scopy(m->bbs, sizeof m->bbs, bbs, strlen(bbs));
+	scopy(m->node, sizeof m->node, hop ? via : "", hop ? strcspn(via, " ") : 0);	// without its path
 	m->len = 0;
 	m->listed = false;
 	m->nlist = 0;
 	m->read_done = false;
 	m->deadline = now_ms + CONNECT_MS;
-	status(m, "Connecting to ", hop ? via : bbs);
+	status(m, "Connecting to ", hop ? m->node : bbs);
 	return true;
 }
 
@@ -395,7 +396,7 @@ static void link_up(pkt_mail_t *m, uint32_t now_ms)
 	m->state = PKT_MAIL_NODE;
 	heard(m, now_ms);
 	m->deadline = now_ms + LOGIN_MS;
-	status(m, "At the node", NULL);
+	status(m, "Connected to ", m->node);
 }
 
 static void hop(pkt_mail_t *m, uint32_t now_ms)
@@ -405,7 +406,7 @@ static void hop(pkt_mail_t *m, uint32_t now_ms)
 	send(m, cmd);
 	m->hop_sent = true;
 	m->deadline = now_ms + HOP_MS;
-	status(m, "Through the node to ", m->bbs);
+	status(m, "Connecting to ", m->bbs);
 }
 
 // At the node on the way: its prompt, then its answer to "C bbs". True: the line is used

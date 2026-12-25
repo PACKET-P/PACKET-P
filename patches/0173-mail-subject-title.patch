@@ -1,0 +1,134 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 661d0d6..d11b7a8 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -2622,6 +2622,11 @@ msgctxt "SATELLITE_2"
+ msgid "Satellite"
+ msgstr "Satélite"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_TITLE_SUBJECT"
++msgid "Subject"
++msgstr "Asunto"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TEXT_TITLE_COMMAND"
+ msgid "Command"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 55d53d4..b18d111 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -2622,6 +2622,11 @@ msgctxt "SATELLITE_2"
+ msgid "Satellite"
+ msgstr "Satellite"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_TITLE_SUBJECT"
++msgid "Subject"
++msgstr "Objet"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TEXT_TITLE_COMMAND"
+ msgid "Command"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 8400b5c..41fbd53 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -2622,6 +2622,11 @@ msgctxt "SATELLITE_2"
+ msgid "Satellite"
+ msgstr "Satellite"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_TITLE_SUBJECT"
++msgid "Subject"
++msgstr "Oggetto"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TEXT_TITLE_COMMAND"
+ msgid "Command"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index a648e99..df3b428 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -2624,6 +2624,11 @@ msgctxt "SATELLITE_2"
+ msgid "Satellite"
+ msgstr "卫星"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TEXT_TITLE_SUBJECT"
++msgid "Subject"
++msgstr "主题"
++
+ #: core/ui/ui_menus.c
+ msgctxt "TEXT_TITLE_COMMAND"
+ msgid "Command"
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 149d23b..eb6c533 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -2437,6 +2437,7 @@ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
+ #endif
+ #if CONFIG_PKT
+ 	TEXT_COMMAND,		// the Packet Terminal's command line (ui_menus_packet_command)
++	TEXT_SUBJECT,		// a mail's subject (ui_menus_packet_subject)
+ #endif
+ 	TEXT_PREFIXES };
+ static uint8_t text_prefix;
+@@ -2529,6 +2530,13 @@ void ui_menus_packet_command(char *target, uint8_t max, void (*done)(void))
+ 	ui_menus_packet_text(target, max, false, done);
+ 	text_prefix = TEXT_COMMAND;
+ }
++
++// The same for a mail's subject: titled so, its text comes next in a box titled Message
++void ui_menus_packet_subject(char *target, uint8_t max, void (*done)(void))
++{
++	ui_menus_packet_text(target, max, false, done);
++	text_prefix = TEXT_SUBJECT;
++}
+ #endif
+ 
+ static bool text_key_fn(const input_event_t *ev);
+@@ -2592,6 +2600,7 @@ static void text_draw(void)
+ #endif
+ #if CONFIG_PKT
+ 		[TEXT_COMMAND] = TRN(TEXT_TITLE_COMMAND, "Command"),
++		[TEXT_SUBJECT] = TRN(TEXT_TITLE_SUBJECT, "Subject"),
+ #endif
+ 	};
+ 	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
+diff --git a/core/ui/ui_packet.c b/core/ui/ui_packet.c
+index c3c6f90..4d876b8 100644
+--- a/core/ui/ui_packet.c
++++ b/core/ui/ui_packet.c
+@@ -28,6 +28,7 @@
+ void ui_menus_packet_text(char *target, uint8_t max, bool callsign, void (*done)(void));	// ui_menus.c
+ void ui_menus_packet_text_key(const input_event_t *ev);
+ void ui_menus_packet_command(char *target, uint8_t max, void (*done)(void));	// ui_menus.c
++void ui_menus_packet_subject(char *target, uint8_t max, void (*done)(void));
+ 
+ void item_num_set(ui_item_t *it, uint16_t n);	// ui_menus.c: 1-9, 0 for the 10th, the rest none
+ 
+@@ -925,7 +926,7 @@ static void compose_to_done(void)
+ {
+ 	if (m_to[0] == 0)
+ 		return;
+-	ui_menus_packet_text(m_subject, sizeof m_subject - 1u, false, compose_subject_done);
++	ui_menus_packet_subject(m_subject, sizeof m_subject - 1u, compose_subject_done);
+ }
+ 
+ static void compose(const char *to, const char *subject)
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index efdd678..2d1cc33 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1089,7 +1089,9 @@ PKT_MAIL_STEPS := pkt:bbs pkt:stations ok 2 expect:screen=packet-mail expect:sho
+ 	down down ok wait:6000 expect:shows=no_route expect:shows=Direct \
+ 	up ok wait:6000 expect:shows=New_message expect:shows=Club_net_tonight back wait:4000 \
+ 	2 expect:shows=Connect_through ok wait:6000 expect:shows=New_message back wait:4000 \
+-	2 up ok wait:1000 expect:shows=New_message expect:shows=Club_net_tonight
++	2 up ok wait:1000 expect:shows=New_message expect:shows=Club_net_tonight \
++	ok expect:screen=aprs-to expect:shows=Callsign 4 ok expect:shows=Subject expect:hides=Message 4 ok \
++	expect:shows=Message expect:hides=Subject 4 ok wait:4000 expect:shows=Sent:_message_1208
+ # Frames' screens (DM32-packet, ui_whatspac.c) on the stand-in: the main menu's Frames, the chats, a chat and its
+ # neighbors, long OK to the next unread, writing a message, More, Channels, Settings, leaving
+ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \

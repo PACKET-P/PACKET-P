@@ -62,6 +62,7 @@ typedef struct {
 	bool via;			// through another node: bbs holds who to ask it for
 	bool hop_sent;			// "C bbs" sent at that node
 	char bbs[PKT_MAIL_CALL];
+	char node[PKT_MAIL_CALL];	// that node's call, for the status
 	char name[PKT_MAIL_CALL];	// a new user's name (our callsign)
 	uint32_t deadline;		// the current wait gives up then (ms)
 	uint32_t quiet;			// logging in: nothing said until then, "BBS" (a node waiting at its CTEXT)
