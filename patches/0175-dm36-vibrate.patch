@@ -1,0 +1,399 @@
+diff --git a/boards/dm32/power_dm32.c b/boards/dm32/power_dm32.c
+index 3ac6dd2..ee8186b 100644
+--- a/boards/dm32/power_dm32.c
++++ b/boards/dm32/power_dm32.c
+@@ -6,6 +6,10 @@
+ #include "platform.h"
+ #include "hal_time.h"
+ #include "power/battery/battery.h"
++#ifdef PIN_VIBRATION
++#include "FreeRTOS.h"
++#include "timers.h"
++#endif
+ 
+ #define BAT_FULL_MV		8200u
+ #define BAT_EMPTY_MV		6400u
+@@ -16,8 +20,33 @@
+ static battery_avg_t bat;
+ static uint8_t off_count;
+ 
++#ifdef PIN_VIBRATION
++static TimerHandle_t vibe_timer;	// stops the motor
++
++static void vibe_off(TimerHandle_t t)
++{
++	(void)t;
++	hrc_pin_write(PIN_VIBRATION, false);
++}
++
++// The motor runs for ms and a software timer stops it, so the caller never waits. A call while it runs restarts the time.
++// Its queue full (the caller doesn't wait for room either): no pulse, rather than a motor nothing stops
++static void vibrate(uint16_t ms)
++{
++	if (vibe_timer == NULL || ms == 0 || xTimerChangePeriod(vibe_timer, pdMS_TO_TICKS(ms), 0) != pdPASS) {
++		return;
++	}
++	hrc_pin_write(PIN_VIBRATION, true);
++}
++#endif
++
+ static void init(void)
+ {
++#ifdef PIN_VIBRATION
++	if (vibe_timer == NULL) {
++		vibe_timer = xTimerCreate("vibe", 1, pdFALSE, NULL, vibe_off);
++	}
++#endif
+ 	hrc_adc_init();
+ #ifdef KNOB_CURVE
+ 	IO_DIPLEX2 &= ~DIPLEX2_ADC0_GPIO;
+@@ -96,4 +125,7 @@ const hal_power_t board_power = {
+ 	.volume = volume,
+ 	.switch_on = switch_on,
+ 	.led = led,
++#ifdef PIN_VIBRATION
++	.vibrate = vibrate,
++#endif
+ };
+diff --git a/boards/dm36/config.mk b/boards/dm36/config.mk
+index e10cfec..1e8ff9c 100644
+--- a/boards/dm36/config.mk
++++ b/boards/dm36/config.mk
+@@ -4,8 +4,7 @@
+ # (PPP, ppp.md 6): on the bench 81 of 180 frames of a call got out
+ CONFIG_NET_USRP ?= n
+ include boards/dm32/config.mk
+-CONFIG_VIBRATE ?= n
+-BOARD_NOT_WRITTEN += VIBRATE # the motor is held off at boot
++CONFIG_VIBRATE ?= y # the motor on PTB24 (pins.h PIN_VIBRATION)
+ CONFIG_GPS ?= n
+ BOARD_UNSUPPORTED += GPS # no GPS module in the photos or manual
+ BOARD_UNSUPPORTED += GPS_SKY # no GPS receiver
+diff --git a/boards/dm36/io_init.h b/boards/dm36/io_init.h
+index 8cd6add..6b67aa1 100644
+--- a/boards/dm36/io_init.h
++++ b/boards/dm36/io_init.h
+@@ -10,7 +10,7 @@ static void board_io_init(void)
+ 	hrc_pin_out(0x19, false);
+ 	hrc_pin_out(0x1A, false);
+ 	hrc_pin_out(0x1D, true);
+-	hrc_pin_out(0x38, false);
++	hrc_pin_out(0x38, false);	// PIN_VIBRATION: the motor off
+ 	hrc_pin_out(0x39, true);
+ 	hrc_pin_out(0x3D, true);
+ 	hrc_pin_out(0x52, false);
+diff --git a/boards/dm36/pins.h b/boards/dm36/pins.h
+index 146b13a..7d5e7dd 100644
+--- a/boards/dm36/pins.h
++++ b/boards/dm36/pins.h
+@@ -63,6 +63,7 @@
+ #define PIN_BCAST_EN             0x1Du
+ #define BCAST_EN_ON_LEVEL        false
+ #define PIN_BT_ENABLE           0x30 // high enabled; held low at boot
++#define PIN_VIBRATION           0x38u // PTB24, the vibration motor, high = on; low from boot (io_init.h). Felt on a DM-36 2026-12-25
+ 
+ // Board hooks keep the shared implementation independent of radio identity.
+ #define BOARD_IO_HEADER "io_init.h"
+diff --git a/core/codeplug/codeplug_kv.h b/core/codeplug/codeplug_kv.h
+index 9195cda..0f93f7a 100644
+--- a/core/codeplug/codeplug_kv.h
++++ b/core/codeplug/codeplug_kv.h
+@@ -61,6 +61,7 @@
+ #define CODEPLUG_KEY_WPS_NAME		0x7023u	// string: "" our callsign
+ #define CODEPLUG_KEY_WPS_KEEPALIVE	0x7024u	// uint min, 0 never
+ #define CODEPLUG_KEY_WPS_SOUND		0x7025u	// enum: 0 all, 1 direct messages, 2 off
++#define CODEPLUG_KEY_WPS_VIBRATE	0x7026u	// enum: as the sound's (radios with a vibration motor)
+ // Settings > Clock
+ #define CODEPLUG_KEY_CLOCK_TZ		0x7030u	// int min east of UTC, -720..840 in 15s
+ #define CODEPLUG_KEY_CLOCK_DST		0x7031u	// enum: 0 off, 1 EU, 2 US
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index a0bb70f..bc260a6 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -330,6 +330,10 @@ typedef struct {
+ #define SETTINGS_WPS_SOUND_ALL		0x00u	// direct messages and channel posts (the default)
+ #define SETTINGS_WPS_SOUND_DIRECT	0x01u	// direct messages only
+ #define SETTINGS_WPS_SOUND_OFF		0x02u
++// wps_flags bits 2-3: which live messages vibrate (WhatsPac settings > Vibrate), the SETTINGS_WPS_SOUND_* values, apart
++// from the sound's; an older record reads 0, all. Settings > Sound > Vibrate off stops these too
++#define SETTINGS_WPS_VIBE_SHIFT		2u
++#define SETTINGS_WPS_VIBE_MASK		(SETTINGS_WPS_SOUND_MASK << SETTINGS_WPS_VIBE_SHIFT)
+ #define SETTINGS_PKT_BUSY_CARRIER	0x01u	// pkt_flags: a baseband mode's CSMA also waits for a carrier
+ #define SETTINGS_PKT_TERM		0x02u	// pkt_flags: the serial port is the TNC2-like terminal (USB serial: Terminal)
+ #define SETTINGS_PKT_CHAT_ANSI		0x04u	// pkt_flags: the serial chat client in ANSI (colors, UTF-8), else plain ASCII
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index cad2a0e..7e414da 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -749,12 +749,18 @@ static void vibrate(uint8_t vibe)
+ }
+ 
+ #if CONFIG_PKT_WPS
+-void ui_app_wps_banner(const char *title, const char *text, uint8_t chat, bool sound)
++void ui_app_wps_banner(const char *title, const char *text, uint8_t chat, bool sound, bool vibe)
+ {
+ 	banner(UI_BANNER_WPS, false, 0, title, text);
+ 	ui_st.banner.msg = chat;
+ 	if (sound)	// WhatsPac's own setting, not the message tone's
+ 		ui_svc_beep(UI_BEEP_MESSAGE);
++	if (vibe)	// its own too, under Settings > Sound > Vibrate
++		vibrate(UI_VIBE_MESSAGE);
++}
++
++void ui_app_wps_vibrate(void)
++{
+ 	vibrate(UI_VIBE_MESSAGE);
+ }
+ #endif
+diff --git a/core/ui/ui_app.h b/core/ui/ui_app.h
+index 7c893f1..99c5d01 100644
+--- a/core/ui/ui_app.h
++++ b/core/ui/ui_app.h
+@@ -41,7 +41,8 @@ bool ui_app_take_wake(void);
+ #if CONFIG_PKT_WPS
+ // A WhatsPac message in (ui_whatspac.c): the banner, as an APRS message's, with the message tone when sound; # opens
+ // chat
+-void ui_app_wps_banner(const char *title, const char *text, uint8_t chat, bool sound);
++void ui_app_wps_banner(const char *title, const char *text, uint8_t chat, bool sound, bool vibe);
++void ui_app_wps_vibrate(void);	// its message shown without a banner (its chat is on screen)
+ #endif
+ // Auto power off is due (Settings > Power saving > Auto power off): the housekeeping task switches the radio off. If
+ // the supply stays on, it queues UI_EV_POWER_OFF_FAILED (ui_notify) and the UI waits a whole period again. Any task
+diff --git a/core/ui/ui_pkt_keys.c b/core/ui/ui_pkt_keys.c
+index 50821f1..f5f4cd5 100644
+--- a/core/ui/ui_pkt_keys.c
++++ b/core/ui/ui_pkt_keys.c
+@@ -88,6 +88,7 @@ __attribute__((noinline)) static void get(ui_pkt_keys_t *k)
+ 	copy_str(k->wps_name, sizeof k->wps_name, w.name);
+ 	k->wps_keepalive_min = w.keepalive_min;
+ 	k->wps_sound = w.sound;
++	k->wps_vibrate = w.vibrate;
+ #endif
+ #if CONFIG_CLOCK
+ 	k->clock_tz_min = (int16_t)ui_svc_setting_get(UI_SET_CLOCK_TZ);
+@@ -139,7 +140,8 @@ __attribute__((noinline)) static void set(const ui_pkt_keys_t *k, const ui_pkt_k
+ #if CONFIG_PKT_WPS
+ 	if (strcmp(k->wps_station, was->wps_station) != 0 || strcmp(k->wps_via, was->wps_via) != 0 ||
+ 	    strcmp(k->wps_app, was->wps_app) != 0 || strcmp(k->wps_name, was->wps_name) != 0 ||
+-	    k->wps_keepalive_min != was->wps_keepalive_min || k->wps_sound != was->wps_sound) {
++	    k->wps_keepalive_min != was->wps_keepalive_min || k->wps_sound != was->wps_sound ||
++	    k->wps_vibrate != was->wps_vibrate) {
+ 		static ui_wps_cfg_t w;
+ 		ui_wps_get_cfg(&w);
+ 		copy_str(w.target, sizeof w.target, k->wps_station);
+@@ -148,6 +150,7 @@ __attribute__((noinline)) static void set(const ui_pkt_keys_t *k, const ui_pkt_k
+ 		copy_str(w.name, sizeof w.name, k->wps_name);
+ 		w.keepalive_min = k->wps_keepalive_min;
+ 		w.sound = k->wps_sound;
++		w.vibrate = k->wps_vibrate;
+ 		ui_wps_set_cfg(&w);
+ 	}
+ #endif
+diff --git a/core/ui/ui_pkt_keys.h b/core/ui/ui_pkt_keys.h
+index 15ce5c5..34e3266 100644
+--- a/core/ui/ui_pkt_keys.h
++++ b/core/ui/ui_pkt_keys.h
+@@ -35,7 +35,7 @@ typedef struct {
+ 	char chat_group[10];
+ 	// Frames
+ 	char wps_station[24], wps_via[12], wps_app[8], wps_name[16];
+-	uint8_t wps_keepalive_min, wps_sound;
++	uint8_t wps_keepalive_min, wps_sound, wps_vibrate;
+ 	// Settings > Clock
+ 	int16_t clock_tz_min;
+ 	uint8_t clock_dst;
+@@ -85,6 +85,8 @@ static const codeplug_key_row_t ui_pkt_wps_rows[] = {
+ 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_WPS_KEEPALIVE, CODEPLUG_T_UINT, CONFIG_PKT_WPS,
+ 			 ui_pkt_keys_t, wps_keepalive_min, 0, 60),
+ 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_WPS_SOUND, CODEPLUG_T_ENUM, CONFIG_PKT_WPS, ui_pkt_keys_t, wps_sound, 0, 2),
++	CODEPLUG_KEY_ROW(CODEPLUG_KEY_WPS_VIBRATE, CODEPLUG_T_ENUM, CONFIG_PKT_WPS && CONFIG_VIBRATE,
++			 ui_pkt_keys_t, wps_vibrate, 0, 2),
+ };
+ 
+ static const codeplug_key_row_t ui_pkt_clock_rows[] = {
+diff --git a/core/ui/ui_whatspac.c b/core/ui/ui_whatspac.c
+index c02a84f..4afff07 100644
+--- a/core/ui/ui_whatspac.c
++++ b/core/ui/ui_whatspac.c
+@@ -701,18 +701,30 @@ const ui_scr_def_t ui_wps_online_screen = {
+ 
+ // --- Settings ---
+ 
+-enum { S_STATION, S_VIA, S_COMMAND, S_NAME, S_KEEPALIVE, S_SOUND, S_COUNT };
++enum { S_STATION, S_VIA, S_COMMAND, S_NAME, S_KEEPALIVE, S_SOUND, S_VIBRATE, S_COUNT };
+ static const uint8_t keepalives[] = { 0, 5, 10, 15, 30 };
+ static uint8_t set_editing;
+ 
+-static uint16_t set_count(void) { return S_COUNT; }
++// Vibrate, the last row, only on a radio with a motor
++static uint16_t set_count(void) { return ui_svc_features() & UI_FEAT_VIBRATE ? S_COUNT : S_VIBRATE; }
++
++static const char *alert_name(uint8_t v)
++{
++	return v == SETTINGS_WPS_SOUND_OFF ? TR(VALUE_OFF, "Off") :
++	       v == SETTINGS_WPS_SOUND_DIRECT ? TR(WPS_VALUE_SOUND_DIRECT, "Direct only") : TR(WPS_VALUE_SOUND_ALL, "All");
++}
++
++static bool alert_for(uint8_t v, const pkt_wchat_chat_t *c)
++{
++	return v == SETTINGS_WPS_SOUND_ALL || (v == SETTINGS_WPS_SOUND_DIRECT && c->kind == PKT_WCHAT_DM);
++}
+ 
+ static void set_item(uint16_t i, ui_item_t *it)
+ {
+ 	static const tr_id_t names[S_COUNT] = { TRN(WPS_LABEL_STATION, "Station"), TRN(WPS_LABEL_VIA, "Then connect"),
+ 						TRN(WPS_LABEL_COMMAND, "Node command"),
+ 						TRN(WPS_LABEL_NAME, "Name"), TRN(WPS_LABEL_KEEPALIVE, "Keep-alive"),
+-						TRN(WPS_LABEL_SOUND, "Sound") };
++						TRN(WPS_LABEL_SOUND, "Sound"), TRN(SET_LABEL_VIBRATE, "Vibrate") };
+ 	ui_wps_cfg_t c;
+ 	ui_wps_get_cfg(&c);
+ 	str_copy(it->label, sizeof it->label, tr(names[i]));
+@@ -732,11 +744,8 @@ static void set_item(uint16_t i, ui_item_t *it)
+ 			sb_str(&b, " min");
+ 		}
+ 		break;
+-	case S_SOUND:
+-		sb_str(&b, c.sound == SETTINGS_WPS_SOUND_OFF ? TR(VALUE_OFF, "Off") :
+-			   c.sound == SETTINGS_WPS_SOUND_DIRECT ? TR(WPS_VALUE_SOUND_DIRECT, "Direct only") :
+-			   TR(WPS_VALUE_SOUND_ALL, "All"));
+-		break;
++	case S_SOUND: sb_str(&b, alert_name(c.sound)); break;
++	case S_VIBRATE: sb_str(&b, alert_name(c.vibrate)); break;
+ 	default: break;
+ 	}
+ }
+@@ -789,6 +798,9 @@ static void set_select(uint16_t i, bool hold)
+ 	case S_SOUND:	// All, Direct only, Off
+ 		c.sound = (uint8_t)((c.sound + (hold ? 2u : 1u)) % 3u);
+ 		break;
++	case S_VIBRATE:
++		c.vibrate = (uint8_t)((c.vibrate + (hold ? 2u : 1u)) % 3u);
++		break;
+ 	default: return;
+ 	}
+ 	ui_wps_set_cfg(&c);
+@@ -807,12 +819,14 @@ void ui_whatspac_notify(uint8_t chat, const pkt_wchat_chat_t *c, const pkt_wchat
+ {
+ 	ui_wps_cfg_t cfg;
+ 	ui_wps_get_cfg(&cfg);
+-	bool sound = cfg.sound == SETTINGS_WPS_SOUND_ALL || (cfg.sound == SETTINGS_WPS_SOUND_DIRECT && c->kind == PKT_WCHAT_DM);
++	bool sound = alert_for(cfg.sound, c), vibe = alert_for(cfg.vibrate, c);
+ 	if (ui_frame()->scr == SCR_WPS_CHAT && ui_frame()->arg == chat) {
+ 		// On screen already: no banner. The tone still (the radio may be on the desk); one that came late is put in
+ 		// time order above the newest, where it could be missed: a toast says so
+ 		if (sound)
+ 			ui_svc_beep(UI_BEEP_MESSAGE);
++		if (vibe)
++			ui_app_wps_vibrate();
+ 		if (m->flags & PKT_WCHAT_LATE) {
+ 			static char late[UI_BANNER_TEXT];
+ 			sbuf_t lb;
+@@ -836,7 +850,7 @@ void ui_whatspac_notify(uint8_t chat, const pkt_wchat_chat_t *c, const pkt_wchat
+ 		sb_str(&b, TR(WPS_BANNER_FROM, "Frames from "));
+ 		sb_str(&b, m->from);
+ 	}
+-	ui_app_wps_banner(title, m->text, chat, sound);
++	ui_app_wps_banner(title, m->text, chat, sound, vibe);
+ }
+ 
+ void ui_whatspac_open_chat(uint8_t chat)
+diff --git a/core/ui/ui_wps.c b/core/ui/ui_wps.c
+index af11f98..a096192 100644
+--- a/core/ui/ui_wps.c
++++ b/core/ui/ui_wps.c
+@@ -277,6 +277,7 @@ void ui_wps_get_cfg(ui_wps_cfg_t *c)
+ 	str_copy(c->name, sizeof c->name, st->wps_name);
+ 	c->keepalive_min = st->wps_keepalive_min;
+ 	c->sound = st->wps_flags & SETTINGS_WPS_SOUND_MASK;
++	c->vibrate = (st->wps_flags & SETTINGS_WPS_VIBE_MASK) >> SETTINGS_WPS_VIBE_SHIFT;
+ 	settings_end(hal_millis());
+ }
+ 
+@@ -288,7 +289,9 @@ void ui_wps_set_cfg(const ui_wps_cfg_t *c)
+ 	str_copy(st->wps_via, sizeof st->wps_via, c->via);
+ 	str_copy(st->wps_name, sizeof st->wps_name, c->name);
+ 	st->wps_keepalive_min = c->keepalive_min;
+-	st->wps_flags = (uint8_t)((st->wps_flags & ~SETTINGS_WPS_SOUND_MASK) | (c->sound & SETTINGS_WPS_SOUND_MASK));
++	st->wps_flags = (uint8_t)((st->wps_flags & ~(SETTINGS_WPS_SOUND_MASK | SETTINGS_WPS_VIBE_MASK)) |
++				 (c->sound & SETTINGS_WPS_SOUND_MASK) |
++				 ((c->vibrate << SETTINGS_WPS_VIBE_SHIFT) & SETTINGS_WPS_VIBE_MASK));
+ 	settings_end(hal_millis());
+ 	init();
+ 	wc.keepalive_ms = c->keepalive_min * 60000u;
+diff --git a/core/ui/ui_wps.h b/core/ui/ui_wps.h
+index 4e88375..92827ef 100644
+--- a/core/ui/ui_wps.h
++++ b/core/ui/ui_wps.h
+@@ -35,6 +35,7 @@ typedef struct {
+ 	char name[16];			// "" our callsign
+ 	uint8_t keepalive_min;		// 0 never
+ 	uint8_t sound;			// SETTINGS_WPS_SOUND_*
++	uint8_t vibrate;		// the same values: which messages vibrate
+ } ui_wps_cfg_t;
+ void ui_wps_get_cfg(ui_wps_cfg_t *c);
+ void ui_wps_set_cfg(const ui_wps_cfg_t *c);
+diff --git a/docs/spec/codeplug-settings.md b/docs/spec/codeplug-settings.md
+index 20e3327..9907b27 100644
+--- a/docs/spec/codeplug-settings.md
++++ b/docs/spec/codeplug-settings.md
+@@ -133,6 +133,7 @@ continuation keeps the reserved bytes and the header length as it found them.
+ | 0x7023 | Frames name | string | 0-15 characters: empty for the callsign | `wps_name` | `CONFIG_PKT_WPS` |
+ | 0x7024 | Frames keep-alive | uint | 0-60 min, 0 never | `wps_keepalive_min` | `CONFIG_PKT_WPS` |
+ | 0x7025 | Frames sound | enum | 0 all, 1 direct messages, 2 off | `wps_flags` `SETTINGS_WPS_SOUND_MASK` | `CONFIG_PKT_WPS` |
++| 0x7026 | Frames vibrate | enum | 0 all, 1 direct messages, 2 off | `wps_flags` `SETTINGS_WPS_VIBE_MASK` | `CONFIG_PKT_WPS`, `CONFIG_VIBRATE` |
+ | 0x7030 | Time zone | int | -720 to 840 min east of UTC, in 15 min steps (another step reads as absent) | `clock_tz_min` | PACKET/P (`CONFIG_PKT`), the clock (`CONFIG_CLOCK`) |
+ | 0x7031 | Daylight saving | enum | 0 off, 1 EU, 2 US | `clock_dst` | PACKET/P (`CONFIG_PKT`), `CONFIG_CLOCK` |
+ | 0x7032 | Sync from GPS | bool |  | `clock_flags` `SETTINGS_CLOCK_NO_GPS` (inverted) | PACKET/P (`CONFIG_PKT`), `CONFIG_CLOCK` |
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index 9e57dfc..c9708ae 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -179,7 +179,7 @@ callsign. The own DMR ID is always the codeplug's.
+ | APRS Chat group | Page 2, offset 472: `aprs_chat_group[10]`, the group APRS Chat sends to and shows (upper case letters and digits, NUL-terminated; [aprs.md](aprs.md) 14), then `bt_off` (Settings > Connections > Bluetooth off) and `bt_term` (DM32-packet: Bluetooth on Terminal, 1, not KISS, 0). An older record has no page 2 and reads "": the default, `CQ`; and 0, 0: Bluetooth on, KISS |
+ | APRS message recipients | Page 2, offset 484: `aprs_msg_recent[8][7]`, the stations APRS messages went to last, newest first (the APRS message screen offers them), each the callsign as 6 characters NUL padded then the SSID; an empty callsign ends the list. An older record reads none |
+ | Clock | Page 2, offsets 540-543 (DM32-packet): `clock_tz_min` (s16, the time zone in minutes east of UTC in standard time, -720..840 in 15-minute steps), `clock_dst` (the daylight saving rule: 0 off, 1 EU, 2 US), `clock_flags` (bit 0 `SETTINGS_CLOCK_NO_GPS`: GPS doesn't set the clock). An older record reads UTC, no daylight saving, GPS sync on. The time itself is in the RTC, never here |
+-| WhatsPac | Page 2, offsets 544-707 (DM32-packet): `wps_target[24]` (the node or WPS station with its path), `wps_app[8]` (the node's command: "" means `WPS`, "-" none), `wps_name[16]` ("" our callsign), `wps_keepalive_min`, `wps_flags` (bits 0-1 the sound: 0 direct messages and posts, 1 direct messages only, 2 off), `reserved14[2]`, then `wps_base[100]`: the client's baseline, packed little endian (lm, lhts, lcts as s64; the channel count; up to 6 channels of cid s32 and lp s64; the emoji and edit stamps go as the message's and post's), then `wps_via[12]` (a command at the first node that connects onward to WPS's node, "C SIPBPQ"; "" none). An older record reads none set |
++| WhatsPac | Page 2, offsets 544-707 (DM32-packet): `wps_target[24]` (the node or WPS station with its path), `wps_app[8]` (the node's command: "" means `WPS`, "-" none), `wps_name[16]` ("" our callsign), `wps_keepalive_min`, `wps_flags` (bits 0-1 the sound: 0 direct messages and posts, 1 direct messages only, 2 off; bits 2-3 the vibration, the same values), `reserved14[2]`, then `wps_base[100]`: the client's baseline, packed little endian (lm, lhts, lcts as s64; the channel count; up to 6 channels of cid s32 and lp s64; the emoji and edit stamps go as the message's and post's), then `wps_via[12]` (a command at the first node that connects onward to WPS's node, "C SIPBPQ"; "" none). An older record reads none set |
+ | DMR AES MI reservation | Page 1, offsets 408-411, appended after `aprs_flags3` (a record from before reads 0): `aes_mi_res`, u32, the end of the MI positions reserved for our AES overs ([dmr-voice.md](dmr-voice.md) 5.1.1). 0 = no position yet: the first AES channel with a key seeds one. Written between overs at first use after power-up and renewed as the reservation runs low. A restore while the radio runs can overwrite it; the radio writes back the in-memory end between overs. A restart before that save or a factory reset can still cause keystream reuse |
+ | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
+ 
+diff --git a/docs/user/23-radios.md b/docs/user/23-radios.md
+index 927670b..a597522 100644
+--- a/docs/user/23-radios.md
++++ b/docs/user/23-radios.md
+@@ -1122,6 +1122,8 @@ the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps of
+ 
+ The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
+ 
++The radio vibrates for messages, call alerts and emergencies (**Settings > Sound > Vibrate**).
++
+ This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
+ 
+ ## Planned radios
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 45f6056..48fd544 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1096,7 +1096,8 @@ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \
+ 	back long:ok expect:screen=wps-chat \
+ 	ok 4 4 wait:1200 4 4 4 wait:1200 ok expect:screen=wps-chat expect:shows=HI \
+ 	ctx expect:screen=wps-more 2 expect:screen=wps-channels expect:shows=satellites back \
+-	ctx 5 expect:screen=wps-settings expect:shows=GB7PKT back \
++	ctx 5 expect:screen=wps-settings expect:shows=GB7PKT \
++	7 expect:shows=Vibrate expect:shows=Direct_only 7 expect:shows=Off 6 expect:shows=Direct_only 6 6 7 back \
+ 	ctx 6 expect:screen=wps-chat back expect:screen=wps expect:shows=Not_connected expect:shows=Connect
+ # A WhatsPac message over Home: its banner, # opens its chat over the list
+ WPS_BANNER_STEPS := clock:2026-12-10T14:05:30Z pkt:wps pkt:wpsdm expect:shows=Frames_from_M7DEF \
+diff --git a/tests/host/pktKeysTest.c b/tests/host/pktKeysTest.c
+index a3a0871..97043d7 100644
+--- a/tests/host/pktKeysTest.c
++++ b/tests/host/pktKeysTest.c
+@@ -85,6 +85,7 @@ static void sample(ui_pkt_keys_t *k)
+ 	strcpy(k->wps_name, "Dave");
+ 	k->wps_keepalive_min = 10;
+ 	k->wps_sound = 1;
++	k->wps_vibrate = 2;
+ 	k->clock_tz_min = -300;
+ 	k->clock_dst = 2;
+ 	k->clock_gps = true;
