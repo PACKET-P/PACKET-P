@@ -361,6 +361,22 @@ setting (Packet's last row; settings_t.pkt_bbs, 12 bytes appended: 420 -> 432).
 - Not yet: the client's status words are English (the BBS's own text is); bulletins (L, LB) and a message longer than
   1 KB (cut); a reply quoting the original; a choice of BBS beyond the one setting.
 
+### Mail through another node (done 2026-12-25, patch 0172)
+
+The node near us changes, our BBS doesn't. Mail BBS stays the home BBS; each time Mail opens, its rows are the ways to
+it: Direct (as before), the stations connected to last and heard, then a callsign typed. No new setting: the way used
+last is kept until the radio restarts, and a node connected to is then among the recent stations.
+- Through a node: connect to it, "C <Mail BBS>" at its prompt (or after 4 s of quiet), its "Connected to" within 90 s,
+  then the login as before, with longer waits. The node must have a route to the BBS (its NODES list). If the home
+  node's call is the Mail BBS, "BBS" is sent there.
+- A node that can't (BPQ's "Downlink connect needs port number", "Failure with", "Busy from"), a time out or a link that
+  ends: Mail is back at the list, the reason above it, to try another.
+- src/pkt/pkt_hop.h reads the node's answer, with no state, for Frames to use too (next: the same list there).
+- A BBS's greeting ("[BPQ-...$]") now stops the "BBS" sent on a silence: a slow BBS could have taken it for an answer.
+- Tests: tests/test_mail.c; tests/mail_bpq.py, two LinBPQ nodes over AXUDP, the near one with a BBS of its own; the
+  simulator's PKT_MAIL_STEPS. Not yet on the air.
+- Screens: docs/screens/mail_connect_through*.png (the simulator).
+
 ### Link settings (done 2026-12-07, patch 0029)
 
 The radio's connected-mode link parameters are Packet settings, saved: FRACK (T1, 1-30 s, 4), RETRY (N2, 1-20, 10),

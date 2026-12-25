@@ -457,6 +457,7 @@ def main():
         d.l2_read()
         keys("3")
         check(screen() == "packet-mail", f"mail: Mail ({screen()})")
+        keys("ok")				# Connect through: Direct
         t = read_until("de ", 60)
         t += read_until(">", 20)
         t += read_until(f"de {a.call.upper()}>", 40)	# the list's prompt
