@@ -22,7 +22,15 @@ def send(link, hz, ric, text, func=None, kind="text", baud=1200, repeat=1):
     k = KINDS[kind]
     func = (3 if kind == "text" else 0) if func is None else func
     before = link.view()["pager.test_sent"]
-    link.aprs_request(OP_PAGE_TEST, struct.pack("<IIBBHB", hz, ric, func, k, baud, repeat) + text.encode("ascii"))
+    body = struct.pack("<IIBBHB", hz, ric, func, k, baud, repeat) + text.encode("ascii")
+    for left in range(20, -1, -1):
+        try:
+            link.aprs_request(OP_PAGE_TEST, body)
+            break
+        except Exception as e:      # the last page is still going out
+            if "busy" not in str(e) or left == 0:
+                raise
+            time.sleep(0.5)
     end = time.time() + 20
     while time.time() < end:
         v = link.view()
