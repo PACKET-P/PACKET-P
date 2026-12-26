@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The PACKET/P Authors
+"""One POCSAG page from a radio with a test build (CONFIG_POCSAG_TX=y), for testing the pager's receiver on a second
+radio. The images we release can't do this. Listens first, then keys at the APRS power setting: set it low.
+
+    tools/pocsag_send.py --port /dev/ttyUSB1 --freq 438.8 --ric 88 "Test page"
+"""
+import argparse
+import os
+import struct
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "rf", "tools"))
+OP_PAGE_TEST = 64
+KINDS = {"text": 0, "numeric": 1, "tone": 2}
+
+
+def send(link, hz, ric, text, func=None, kind="text", baud=1200, repeat=1):
+    """Asks for the page and waits until it went out: True, or the reason's number (aprs_rf_result_t)."""
+    k = KINDS[kind]
+    func = (3 if kind == "text" else 0) if func is None else func
+    before = link.view()["pager.test_sent"]
+    link.aprs_request(OP_PAGE_TEST, struct.pack("<IIBBHB", hz, ric, func, k, baud, repeat) + text.encode("ascii"))
+    end = time.time() + 20
+    while time.time() < end:
+        v = link.view()
+        if v["pager.test_sent"] != before:
+            return True
+        if v["pager.test_last"] not in ("0", "255"):
+            return int(v["pager.test_last"])
+        time.sleep(0.2)
+    return None
+
+
+def main():
+    import rfoundry_debug as rf
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--port", required=True)
+    p.add_argument("--freq", type=float, required=True, help="MHz")
+    p.add_argument("--ric", type=int, required=True)
+    p.add_argument("--func", type=int, choices=range(4))
+    p.add_argument("--kind", choices=KINDS, default="text")
+    p.add_argument("--baud", type=int, choices=(512, 1200, 2400), default=1200)
+    p.add_argument("--repeat", type=int, default=1, help="the text this many times over, for a long page")
+    p.add_argument("text", nargs="?", default="")
+    a = p.parse_args()
+    r = send(rf.DebugLink(a.port), round(a.freq * 1e6), a.ric, a.text, a.func, a.kind, a.baud, a.repeat)
+    print("sent" if r is True else "not sent: %s" % r)
+    return r is not True
+
+
+if __name__ == "__main__":
+    sys.exit(main())
