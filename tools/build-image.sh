@@ -63,10 +63,11 @@ CONFIG_APRS_REGION_EU=y CONFIG_SCREEN_STREAM=y CONFIG_APRS_POWER_DEFAULT=4 CONFI
 # station and the APRS-IS gateway: about 15 KB. WhatsPac's receive buffers in the flash stub's idle staging buffer
 # (CONFIG_PKT_WPS_SCRATCH): 6 KB more, and room for a bigger channel list
 case $BOARD in
-dm32) CC=csky-elf-gcc ;;
+# The pager (CONFIG_PAGER, src/pkt/pkt_pager.h): POCSAG pages received, on the radios it has been tried on
+dm32) CC=csky-elf-gcc CONFIG="$CONFIG CONFIG_PAGER=y" ;;
 # The DM-36 shares the DM-32's board code, CONFIG and memory plan (patch 0155), and has a Bluetooth module: KISS over
 # Bluetooth (CONFIG_PKT_BT, patch 0156, docs/BLUETOOTH.md)
-dm36) CC=csky-elf-gcc CONFIG="$CONFIG CONFIG_PKT_BT=y" ;;
+dm36) CC=csky-elf-gcc CONFIG="$CONFIG CONFIG_PKT_BT=y CONFIG_PAGER=y" ;;
 mduv380)
 	CC=arm-none-eabi-gcc
 	CONFIG="$CONFIG CONFIG_PKT_FAST=n CONFIG_SNMP=n CONFIG_NET_HTTP=n CONFIG_NET_WEBCTL=n CONFIG_NET_RIGCTL=n \

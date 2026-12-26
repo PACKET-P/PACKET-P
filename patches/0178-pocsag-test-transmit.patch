@@ -1,0 +1,195 @@
+diff --git a/config/features.mk b/config/features.mk
+index 29e897b..cbb336a 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -372,6 +372,9 @@ CONFIG_PKT_BENCH ?= n
+ # board's receive settings, the receiver's figures, the outcome) and its flat receive and transmit switches (debug
+ # link aprs_set qpsk_rx_flat / qpsk_tx_flat, view section pkt_diag). Off in images. Needs PKT
+ CONFIG_PKT_DIAG ?= n
++# DM32-packet: test builds that send POCSAG pages from the debug link, to test the pager's receiver between two radios
++# (src/pkt/pkt_pager_tx.c, tools/pocsag_send.py). Off in images: the radio has no page transmission of its own. Needs PKT
++CONFIG_POCSAG_TX ?= n
+ # DM32-packet: 4800GI (GFSK 4800) sent by the software modulator keyed in FM, as 9600CI is, instead of the chip's
+ # physical layer (outer two levels through its DMR pulse). Off: not built, 4800GI stays on the chip. Needs PKT
+ CONFIG_PKT_GFSK_SOFT ?= n
+@@ -420,7 +423,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_WPS PKT_CHAT_TERM PKT_BT PKT_BENCH PKT_DIAG PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP PKT_FAST PKT_NON_AFSK PKT_WPS_SCRATCH SCREEN_STREAM APRS_REGION_EU GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
++	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_CHAT PKT CLOCK PKT_WPS PKT_CHAT_TERM PKT_BT PKT_BENCH PKT_DIAG POCSAG_TX PKT_GFSK_SOFT PKT_RX_WIDE PKT_C4_TAP PKT_FAST PKT_NON_AFSK PKT_WPS_SCRATCH SCREEN_STREAM APRS_REGION_EU GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT CODEC_HOST
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+@@ -523,6 +526,7 @@ $(if $(and $(call feature_on,PKT_BT),$(if $(call feature_on,PKT),,x)),$(error CO
+ $(if $(and $(call feature_on,PKT_WPS),$(if $(and $(call feature_on,PKT),$(call feature_on,CLOCK)),,x)),$(error CONFIG_PKT_WPS=y needs CONFIG_PKT=y and CONFIG_CLOCK=y))
+ $(if $(and $(call feature_on,PKT_WPS_SCRATCH),$(if $(and $(call feature_on,PKT_WPS),$(call feature_on,STUB_ENTRY)),,x)),$(error CONFIG_PKT_WPS_SCRATCH=y needs CONFIG_PKT_WPS=y and CONFIG_STUB_ENTRY=y))
+ $(if $(and $(call feature_on,PKT_DIAG),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_DIAG=y needs CONFIG_PKT=y))
++$(if $(and $(call feature_on,POCSAG_TX),$(if $(and $(call feature_on,PKT),$(call feature_on,DEBUGLINK)),,x)),$(error CONFIG_POCSAG_TX=y needs CONFIG_PKT=y and CONFIG_DEBUGLINK=y))
+ $(if $(and $(call feature_on,PKT_BENCH),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_PKT_BENCH=y needs CONFIG_CODEC_HOST=y (its PCM goes in the codec window)))
+ $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,CODEC_HOST),,x)),$(error CONFIG_NXDN=y needs CONFIG_CODEC_HOST=y (its voice is the DMR vocoder's)))
+ $(if $(and $(call feature_on,PKT_GFSK_SOFT),$(if $(call feature_on,PKT),,x)),$(error CONFIG_PKT_GFSK_SOFT=y needs CONFIG_PKT=y))
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index a436c05..280a114 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -23,6 +23,7 @@
+ #include "pkt/pkt_qpsk.h"
+ #include "pkt/pkt_afsk_il2p.h"
+ #include "pkt/pkt_cap.h"
++#include "pkt/pkt_pager_tx.h"
+ #endif
+ 
+ #define TAIL_FLAGS	3
+@@ -2905,6 +2906,11 @@ static bool head_sendable(void)
+ 
+ bool aprs_rf_pending(void)
+ {
++#if CONFIG_POCSAG_TX
++	if (pkt_pager_tx_pending()) {
++		return true;	// a test page (pkt_pager_tx.h)
++	}
++#endif
+ 	LOCK();
+ 	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && head_sendable() && !aprs_s.rf_wait;
+ 	UNLOCK();
+@@ -3045,6 +3051,11 @@ static bool take_pkt(aprs_rf_job_t *job, const route_t *rt)
+ 
+ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
+ {
++#if CONFIG_POCSAG_TX
++	if (pkt_pager_tx_take(job)) {
++		return true;
++	}
++#endif
+ 	LOCK();
+ 	aprs_s.now = now_ms;
+ 	if (aprs_s.qn == 0 || !head_sendable() || aprs_s.taken != 0) {
+@@ -3127,6 +3138,11 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
+ 
+ void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms)
+ {
++#if CONFIG_POCSAG_TX
++	if (pkt_pager_tx_done(r)) {
++		return;
++	}
++#endif
+ 	LOCK();
+ 	aprs_s.now = now_ms;
+ 	if (r == APRS_RF_SENT) {
+diff --git a/core/config.h b/core/config.h
+index 0f8cf34..29fa2c8 100644
+--- a/core/config.h
++++ b/core/config.h
+@@ -395,6 +395,10 @@
+ #ifndef CONFIG_PKT_DIAG
+ #define CONFIG_PKT_DIAG			0
+ #endif
++// DM32-packet test builds: POCSAG pages sent from the debug link (src/pkt/pkt_pager_tx.c); off in images
++#ifndef CONFIG_POCSAG_TX
++#define CONFIG_POCSAG_TX		0
++#endif
+ // DM32-packet: 4800GI by the software modulator keyed in FM (as 9600CI), not the chip's physical layer; off by default
+ #ifndef CONFIG_CODEC_HOST
+ #define CONFIG_CODEC_HOST		CONFIG_DMR	// the stock DMR codec hosted in the codec window (features.mk)
+@@ -650,6 +654,9 @@
+ #if CONFIG_PKT_DIAG && !CONFIG_PKT
+ #error "CONFIG_PKT_DIAG needs CONFIG_PKT"
+ #endif
++#if CONFIG_POCSAG_TX && !(CONFIG_PKT && CONFIG_DEBUGLINK)
++#error "CONFIG_POCSAG_TX needs CONFIG_PKT and CONFIG_DEBUGLINK"
++#endif
+ #if CONFIG_AIR_RAW && !CONFIG_DEBUGLINK
+ #error "CONFIG_AIR_RAW needs CONFIG_DEBUGLINK"
+ #endif
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 42ad9e3..f76008a 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -13,6 +13,7 @@
+ #if CONFIG_PKT
+ #include "pkt/pkt_mode.h"
+ #include "pkt/pkt_cap.h"
++#include "pkt/pkt_pager_tx.h"
+ #endif
+ #include "hal_time.h"
+ #include "aprs/aprs.h"
+@@ -167,6 +168,11 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
+ 		v.pkt_ch, v.pkt_mode, v.pkt_override);
+ #endif
+ 	dl_text_kv_str(t, "aprs.last_info", v.last_info);
++#if CONFIG_POCSAG_TX
++	uint8_t page_last;
++	uint32_t page_sent = pkt_pager_tx_count(&page_last);
++	dl_text(t, "pager.test_sent=%u\npager.test_last=%u\n", (unsigned)page_sent, page_last);
++#endif
+ 	dl_text(t, "aprs.rf_sent=%u\naprs.rf_failed=%u\naprs.rf_fail=%s\naprs.rf_busy=%u\naprs.dmr_sent=%u\n"
+ 		"aprs.dmr_failed=%u\n", (unsigned)v.rf_sent, (unsigned)v.rf_failed, word(v.rf_fail, fails, 6),
+ 		(unsigned)v.rf_busy, (unsigned)v.dmr_sent, (unsigned)v.dmr_failed);
+@@ -424,6 +430,17 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 	case DL_APRS_OP_SEND_NOW:
+ 		st = aprs_send_now() ? DL_ST_OK : DL_ST_REFUSED;
+ 		break;
++#if CONFIG_POCSAG_TX
++	case DL_APRS_OP_PAGE_TEST:
++		if (n < 13) {
++			st = DL_ST_BAD_ARG;
++			break;
++		}
++		text_arg(text, a + 13, (uint16_t)(n - 13u));
++		st = pkt_pager_tx_request(get32(a), get32(a + 4), a[8], a[9], (uint16_t)(a[10] | a[11] << 8), text, a[12]) ?
++			     DL_ST_OK : DL_ST_BUSY;
++		break;
++#endif
+ 	case DL_APRS_OP_STATUS:
+ 		text_arg(text, a, n);
+ 		st = aprs_send_status(text) ? DL_ST_OK : DL_ST_REFUSED;
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index a9975fa..3168127 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -304,6 +304,8 @@ enum {
+ 	DL_APRS_OP_CHAT_SEND_TO,	// group u8 (0-3), text: a line to that group, in parts when long (-> REFUSED as CHAT_SEND)
+ 	DL_APRS_OP_CHAT_GROUP_N,	// group u8, text: that group's name, saved; empty takes it away (-> REFUSED: a bad name, one
+ 					// that is there already, a gap before it, or the last group)
++	DL_APRS_OP_PAGE_TEST = 64,	// CONFIG_POCSAG_TX test builds: hz u32, ric u32, func u8, kind u8 (PKT_POCSAG_*), baud u16,
++					// repeat u8, text -> a POCSAG page sent once the channel is clear (-> BUSY, one waits)
+ };
+ 
+ // DL_APRS_OP_SET fields
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 35560b8..f725b8b 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -15,6 +15,7 @@
+ #include "air/air_session.h"
+ #include "pkt/pkt_air.h"
+ #include "pkt/pkt_cap.h"
++#include "pkt/pkt_pager_tx.h"
+ #include "pkt/pkt_gfsk.h"
+ #include "pkt/pkt_g3ruh.h"
+ #include "pkt/pkt_mode.h"
+@@ -6681,6 +6682,11 @@ static bool pkt_listen_held;		// the job waits for a clear channel with the base
+ static bool pkt_fm_c4(uint8_t modem)
+ {
+ 	hal_air_soft_stats_t st;
++#if CONFIG_POCSAG_TX
++	if (modem == PKT_MODE_POCSAG_TX) {
++		return board.afsk != NULL && board.afsk->c4_start != NULL;	// no other way to send it
++	}
++#endif
+ 	return (modem == PKT_MODE_C4FSK9600 || modem == PKT_MODE_GFSK9600 || modem == PKT_MODE_C4FSK19200 ||
+ 		modem == PKT_MODE_G3RUH || (CONFIG_PKT_GFSK_SOFT && modem == PKT_MODE_GFSK4800)) &&
+ 	       board.afsk != NULL && board.afsk->c4_start != NULL &&
+@@ -6696,6 +6702,11 @@ static volatile uint32_t pkt_tap_busy_us, pkt_tap_samples, pkt_tap_poll_max_us,
+ 
+ static const air_mode_t *pkt_air_mode(uint8_t modem)
+ {
++#if CONFIG_POCSAG_TX
++	if (modem == PKT_MODE_POCSAG_TX) {
++		return &pkt_air_pocsag;
++	}
++#endif
+ 	return modem == PKT_MODE_GFSK4800	? &pkt_air_gfsk4800
+ 	       : modem == PKT_MODE_GFSK9600 || modem == PKT_MODE_G3RUH ? &pkt_air_gfsk9600	// G3RUH: its modulation
+ 	       : modem == PKT_MODE_C4FSK19200	? &pkt_air_c4fsk19200
