@@ -1,0 +1,60 @@
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 4732579..91413e9 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -856,7 +856,15 @@ static void handle_event(const ui_event_t *ev)
+ 			dirty = true;	// on screen already
+ 			break;
+ 		}
+-		sb_str(&b, TR(APRS_BANNER_CHAT_FROM, "Chat: "));
++		{
++			static char group[APRS_CHAT_GROUP_MAX + 1];	// off the UI task's stack
++			if (ui_svc_aprs_chat_group(1, group) && ui_svc_aprs_chat_group((uint8_t)ev->index, group)) {
++				sb_str(&b, group);	// more than one group: which one ("ALL: M0XYZ")
++				sb_str(&b, ": ");
++			} else {
++				sb_str(&b, TR(APRS_BANNER_CHAT_FROM, "Chat: "));
++			}
++		}
+ 		sb_str(&b, ev->name);
+ 		banner(UI_BANNER_APRS_CHAT, false, 0, title, ev->text);
+ 		ui_st.banner.msg = ev->index;	// the group: # opens it
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index d9db9e3..351537d 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -917,7 +917,7 @@ Without colors (a build without `CONFIG_UI_COLOR`, a 1 bpp panel, the night them
+ and ours carry a `* ` marker.
+ 
+ **Banner.** `ui_svc_aprs_msg_poll` sees `chat_serial` move and the newest record not ours: `UI_EV_APRS_CHAT`, a
+-`UI_BANNER_APRS_CHAT` banner "Chat: CALL" with the text (8 s, the message tone and vibration if on); # opens Chat on that
++`UI_BANNER_APRS_CHAT` banner "Chat: CALL" (with more than one group the group's name, "ALL: CALL") with the text (8 s, the message tone and vibration if on); # opens Chat on that
+ group. Not while that group is on screen.
+ 
+ **Settings.** APRS page > Chat groups (`screen=chat-groups`): a row per group with its unread count, then "Add a group"
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 0882b27..cbb3b29 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -105,7 +105,7 @@ How it works on air:
+ - The same message heard twice (directly and through a digipeater) shows once. Your own line coming back through a
+   digipeater doesn't show again; a second radio of yours with another SSID does show.
+ - Messages to your callsign still go to Messages, and bulletins never show in Chat.
+-- A new message from another station raises a banner, "Chat: CALL", on any other screen; press **#** to open Chat.
++- A new message from another station raises a banner, "Chat: CALL" (or the group's name, "ALL: CALL", if you have more than one), on any other screen; press **#** to open Chat.
+   The APRS page's Chat row counts the messages you haven't seen.
+ - The radio keeps about the last 12 to 60 messages, fewer when they are long. They are gone after power off.
+ 
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 1c31d5b..a139fb5 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1092,7 +1092,7 @@ PKT_HOME_STEPS := up expect:shows=25k expect:shows=SQ expect:hides=9600CI expect
+ CHAT_GROUP_ADD := chatgroup:ALL chat:2=M0XYZ,Second_group chat:G4ABC-9,First_group wait:9000 ok 5 expect:screen=chat \
+ 	expect:shows=ALL_2/2 expect:shows=Second_group expect:hides=First_group expect:chat_unread=1
+ CHAT_KEYS_STEPS := $(CHAT_GROUP_ADD) right expect:shows=CQ_1/2 expect:shows=First_group expect:chat_unread=0 \
+-	left expect:shows=ALL_2/2 ctx expect:shows=CQ_1/2 chat:2=M0XYZ,Again expect:banner=Chat:_M0XYZ \
++	left expect:shows=ALL_2/2 ctx expect:shows=CQ_1/2 chat:2=M0XYZ,Again expect:banner=ALL:_M0XYZ \
+ 	ctx expect:screen=chat expect:shows=ALL_2/2 expect:shows=Again back expect:hides=ALL_2/2
+ CHAT_KNOB_STEPS := $(CHAT_GROUP_ADD) enc+ expect:shows=CQ_1/2 expect:shows=First_group enc- expect:shows=ALL_2/2
+ # Frames' screens (DM32-packet, ui_whatspac.c) on the stand-in: the main menu's Frames, the chats, a chat and its
