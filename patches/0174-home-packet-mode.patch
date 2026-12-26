@@ -1,0 +1,181 @@
+diff --git a/core/ui/ui_dual.c b/core/ui/ui_dual.c
+index 37bdbe5..fe4a880 100644
+--- a/core/ui/ui_dual.c
++++ b/core/ui/ui_dual.c
+@@ -18,6 +18,10 @@
+ #include "codeplug/codeplug_modes.h"
+ #include "radio/radio_am.h"
+ #include "radio/radio_bands.h"
++#if CONFIG_PKT
++#include "aprs/aprs.h"
++#include "pkt/pkt_mode.h"
++#endif
+ 
+ #define START_GRACE_MS	500	// the radio view may still show no watch this soon after asking for one
+ #define BACK_AGAIN_MS	2000	// Back on Home, then Back again within this: the watch stops
+@@ -263,6 +267,14 @@ static void pane_fill(uint8_t i)
+ 		sb_u32(&b, ui_tmp_ch.color_code, 1);
+ 		return;
+ 	}
++#endif
++#if CONFIG_PKT
++	if (ui_tmp_ch.mode == RADIO_MODE_PACKET) {	// its packet mode and the mode's width, as Home's chips
++		uint8_t m = pkt_mode_ok(ui_tmp_ch.color_code) ? ui_tmp_ch.color_code : aprs_pkt_mode_default();
++		sb_str(&b, pkt_mode_short(m));
++		sb_str(&b, pkt_mode_wide(m) ? " 25k" : " 12.5k");
++		return;
++	}
+ #endif
+ 	if (ui_tmp_ch.rx_tone.type == TONE_NONE && ui_tmp_ch.tx_tone.type == TONE_NONE) {
+ 		sb_str(&b, TR(CHIP_NO_TONE, "No tone"));
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index b45f093..22fda7e 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -298,15 +298,6 @@ void ui_bands_text(char *out, size_t len, bool tx)
+ 	}
+ }
+ 
+-static uint8_t rssi_bars(int16_t dbm)
+-{
+-	if (dbm >= -88) return 4;
+-	if (dbm >= -98) return 3;
+-	if (dbm >= -108) return 2;
+-	if (dbm >= -118) return 1;
+-	return 0;
+-}
+-
+ // The mode word: AM where an FM channel or the VFO is received in AM (the air band); a channel of another kind
+ // (docs/spec/channel-modes.md) its kind's short name
+ static const char *mode_word(const radio_view_t *v)
+@@ -488,21 +479,17 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+ 	}
+ 	int ty = (ph - f->h + 1) / 2;
+ 
+-	// Right side, right to left: battery %, battery icon, signal bars, unread messages, lock
++	// Right side, right to left: battery icon, GPS, unread messages, lock. No battery % (the icon's fill and its
++	// warning color say enough) and no signal bars (Home's meter shows the signal): with GPS and an unread message
++	// they ran into the mode on a PACKET channel (user, 2026-12-25)
+ 	sbuf_t b;
+ 	int rx = w;
+ 	if (!merged) {
+ 		color_t bc = sfg;
+ 		if (!s->no_battery) {
+-			char pct[6];
+-			sb_init(&b, pct, sizeof pct);
+-			sb_u32(&b, s->battery_pct, 1);
+-			sb_chr(&b, '%');
+-			rx -= gfx_text_width(f, pct);
+ 			// Settings > Power saving > Low battery warning
+ 			uint8_t low = s->low_batt_pct ? s->low_batt_pct : 15;
+ 			bc = s->battery_pct <= low ? swarn : sfg;
+-			gfx_text(f, rx, ty, pct, bc);
+ 		}
+ 		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
+ 		int bw = bh * 2;
+@@ -510,13 +497,6 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+ 			rx -= bw + 2;
+ 			gfx_icon_battery(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc);
+ 		}
+-		int sw = bh + 4;
+-		rx -= sw + f->w / 2;
+-		// APRS scan running: the channel's bars (ui_app_view_fix holds them through the APRS leg) blink slowly, a
+-		// second on and a second empty, rather than jumping with every hop (user, 2026-12-10)
+-		bool scan_blink = (v->aprs_scan == RADIO_ASCAN_FM || v->aprs_scan == RADIO_ASCAN_APRS) && (s->now_ms / 1000u) % 2u;
+-		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, scan_blink ? 0 : rssi_bars(v->rssi_dbm), sfg,
+-			      filled ? ui_col.idle : ui_col.line);
+ #if CONFIG_GPS
+ 		if (s->gps != UI_GPS_NONE) {
+ 			const gps_glyph_t *g = gps_glyph(bh + 1);
+@@ -1333,6 +1313,22 @@ static void draw_talk(const radio_view_t *v, bool label_first)
+ static void draw_chips_t3(const radio_view_t *v);
+ #endif
+ 
++#if CONFIG_PKT
++// A PACKET channel's packet mode as the radio runs it: the channel's or the VFO's own, or a KISS SETHW override
++// (*temp, until a restart or a channel change)
++static uint8_t pkt_mode_now(const radio_view_t *v, bool *temp)
++{
++	aprs_view_t av;
++	uint8_t m = v->ch.color_code;
++	*temp = false;
++	if (ui_svc_aprs_view(&av) && av.pkt_ch && av.pkt_mode != 0) {
++		*temp = av.pkt_override;
++		m = av.pkt_mode;
++	}
++	return pkt_mode_ok(m) ? m : 0xFFu;
++}
++#endif
++
+ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
+ {
+ 	const ui_layout_t *L = &ui_layout;
+@@ -1411,6 +1407,22 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
+ #endif
+ 		return;
+ 	}
++#if CONFIG_PKT
++	if (v->ch.mode == RADIO_MODE_PACKET) {
++		// The packet mode in use, its width and the power. No tone (packets carry none, receive ignores it) and no
++		// squelch (the decoder hears either way; the channel's settings have it)
++		bool temp;
++		uint8_t m = pkt_mode_now(v, &temp);
++		if (temp)
++			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
++		x = gfx_text(f, x, y, pkt_mode_short(m), temp ? ui_col.warn : ui_col.fg) + f->w;
++		x = gfx_text(f, x, y, pkt_mode_wide(m) ? "25k" : "12.5k", temp ? ui_col.warn : ui_col.fg) + f->w;
++		if (pw_temp)
++			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
++		gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg);
++		return;
++	}
++#endif
+ 	sb_init(&b, buf, sizeof buf);
+ 	bool tone_temp = (v->temp & (RADIO_TEMP_TX_TONE | RADIO_TEMP_RX_TONE)) != 0;
+ 	if (tone_temp)
+@@ -4299,14 +4311,11 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
+ #if CONFIG_PKT
+ 	case QT_PKT_MODE: {
+ 		// The mode in use: the channel's, or a KISS SETHW override (marked as a temporary change is)
+-		aprs_view_t av;
+-		uint8_t m = v->ch.color_code;
+-		if (ui_svc_aprs_view(&av) && av.pkt_ch && av.pkt_mode != 0) {
+-			if (av.pkt_override)
+-				sb_str(&b, GLYPH_DOT);
+-			m = av.pkt_mode;
+-		}
+-		sb_str(&b, pkt_mode_short(pkt_mode_ok(m) ? m : 0xFFu));
++		bool temp;
++		uint8_t m = pkt_mode_now(v, &temp);
++		if (temp)
++			sb_str(&b, GLYPH_DOT);
++		sb_str(&b, pkt_mode_short(m));
+ 		return v->ch.mode == RADIO_MODE_PACKET;
+ 	}
+ #endif
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index c426ae5..45f6056 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1082,6 +1082,11 @@ PKT_MODE_STEPS := chpkt:2,3 down ok 9 2 expect:shows=9600CI \
+ 	ok expect:shows=9600GI ok expect:shows=9600G ok expect:shows=4800GI ok expect:shows=3600QI \
+ 	ok expect:shows=1200AI ok expect:shows=1200A ok expect:shows=19200CI ok expect:shows=9600CI \
+ 	long:ok expect:shows=19200CI long:ok expect:shows=1200A
++# Home on a PACKET channel: the packet mode in use, its width and the power, no tone or squelch; FM as ever. The quick
++# settings' mode tile changes it at once. No battery % in the strip
++PKT_HOME_STEPS := up expect:shows=25k expect:shows=SQ expect:hides=9600CI expect:hides=% \
++	down down chpkt:4,3 up up expect:shows=PACKET expect:shows=9600CI expect:shows=25k expect:hides=No_tone \
++	expect:hides=SQ up chpkt:4,4 down expect:shows=4800GI expect:shows=12.5k expect:hides=9600CI
+ # Frames' screens (DM32-packet, ui_whatspac.c) on the stand-in: the main menu's Frames, the chats, a chat and its
+ # neighbors, long OK to the next unread, writing a message, More, Channels, Settings, leaving
+ WPS_UI_STEPS := clock:2026-12-10T14:05:30Z pkt:wps ok 1 expect:screen=wps \
+@@ -1120,7 +1125,8 @@ run-packet-ui: uiSimPkt uiSimPktAfsk
+ 		./uiSimPkt --geom $$g --script "$(MENU_STEPS)" && \
+ 		./uiSimPkt --geom $$g --script "$(QUICK_APRS_STEPS)" && \
+ 		./uiSimPkt --geom $$g --script "$(SIDEKEY_STEPS)" && \
+-		./uiSimPkt --geom $$g --script "$(PKT_MODE_STEPS)" || exit 1; \
++		./uiSimPkt --geom $$g --script "$(PKT_MODE_STEPS)" && \
++		./uiSimPkt --geom $$g --script "$(PKT_HOME_STEPS)" || exit 1; \
+ 	done
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"
