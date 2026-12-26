@@ -9,6 +9,7 @@
 
 #include "aprs/aprs.h"
 #include "aprs/aprs_int.h"	// the engine's lock: the pager's few words are held as shortly as its own
+#include "codeplug/codeplug_kv.h"
 #include "hal_time.h"
 #include "settings/settings.h"
 
@@ -31,10 +32,15 @@ static struct {
 	uint8_t nknown;
 	struct {
 		uint8_t num;
-		char name[PKT_RUBRIC_NAME_LEN + 1u];
+		uint8_t saved;		// NAME_*: its key in flash
+		char name[PKT_RUBRIC_NAME_LEN + 1u];	// as sent, the German letters too
 	} known[PKT_PAGER_KNOWN];	// by number
+	bool ready;			// the settings are read: which rubrics are followed is known
 	uint8_t pool[PKT_PAGER_POOL];
 } pg;
+enum { NAME_NONE, NAME_SAVED, NAME_OLD };	// no key, the name's, another name's
+#define NAME_SAVE_MS	3000u		// names saved this long after the first change: several at once wait together
+#define NAME_RETRY_MS	60000u		// ... and after a write refused (a CPS session)
 _Static_assert(PKT_PAGER_KNOWN < PKT_RUBRIC_MAX, "the list can fill up: pkt_pager_follow says so");
 // The radio task's alone
 static pkt_pocsag_rx_t rx;
@@ -58,7 +64,7 @@ static int known_at(uint8_t num)
 	return -1;
 }
 
-// Its place in the list, added when new; the list full, in place of one not followed. -1: all of them are
+// Its place in the list, added when new; the list full, in place of one neither followed nor with a key still to remove. -1: none is
 static int know(uint8_t num)
 {
 	int at = known_at(num);
@@ -67,7 +73,7 @@ static int know(uint8_t num)
 	}
 	if (pg.nknown == PKT_PAGER_KNOWN) {
 		uint8_t k = 0;
-		while (k < pg.nknown && followed(&pg.cfg, pg.known[k].num)) {
+		while (k < pg.nknown && (followed(&pg.cfg, pg.known[k].num) || pg.known[k].saved != NAME_NONE)) {
 			k++;
 		}
 		if (k == pg.nknown) {
@@ -84,6 +90,7 @@ static int know(uint8_t num)
 	pg.nknown++;
 	pg.known[at].num = num;
 	pg.known[at].name[0] = 0;
+	pg.known[at].saved = NAME_NONE;
 	pg.v.news_serial++;
 	return at;
 }
@@ -143,11 +150,13 @@ void pkt_pager_init(void)
 	c.baud = bauds[(f >> 2) & 3u];
 	c.all = (f & 0x10u) != 0;
 	c.rubrics = (f & 0x20u) != 0;
+	c.german = (f & 0x40u) != 0;
 	settings_read_part(c.follow, offsetof(settings_t, pager_rubrics), sizeof(c.follow));
 	if (!pkt_pager_cfg_ok(&c)) {
 		pkt_pager_cfg_default(&c);
 	}
 	cfg_use(&c);
+	pg.ready = true;
 }
 
 void pkt_pager_get_cfg(pkt_pager_cfg_t *c)
@@ -176,7 +185,7 @@ bool pkt_pager_set_cfg(const pkt_pager_cfg_t *c)
 	s->pager_hz = n.hz;
 	memcpy(s->pager_ric, n.ric, sizeof(s->pager_ric));
 	s->pager_flags = (uint8_t)(n.mode | (n.baud == 512u ? 4u : n.baud == 2400u ? 8u : 0u) | (n.all ? 0x10u : 0u) |
-				   (n.rubrics ? 0x20u : 0u));
+				   (n.rubrics ? 0x20u : 0u) | (n.german ? 0x40u : 0u));
 	memcpy(s->pager_rubrics, n.follow, sizeof(s->pager_rubrics));
 	settings_end(hal_millis());
 	cfg_use(&n);
@@ -191,6 +200,109 @@ void pkt_pager_yield(void)
 		c.mode = PKT_PAGER_OFF;
 		(void)pkt_pager_set_cfg(&c);
 	}
+}
+
+// --- The followed rubrics' names in flash: one key each, as sent ---
+
+// What the keys say, at start and when something else changed them (a codeplug written)
+static void names_load(void)
+{
+	LOCK();
+	for (uint8_t i = 0; i < pg.nknown; i++) {
+		pg.known[i].saved = NAME_NONE;
+	}
+	UNLOCK();
+	codeplug_kv_cursor_t c;
+	codeplug_kv_begin(&c, CODEPLUG_KEY_PAGER_RUBRIC + 1u, CODEPLUG_KEY_PAGER_RUBRIC + PKT_RUBRIC_MAX);
+	uint16_t key;
+	char name[PKT_RUBRIC_NAME_LEN + 1u];
+	int len;
+	while ((len = codeplug_kv_next(&c, &key, name, PKT_RUBRIC_NAME_LEN)) >= 0) {
+		bool ok = len > 0 && len <= (int)PKT_RUBRIC_NAME_LEN;
+		for (int i = 0; ok && i < len; i++) {
+			ok = name[i] >= 0x20 && name[i] < 0x7F;
+		}
+		name[ok ? len : 0] = 0;
+		uint8_t num = (uint8_t)(key - CODEPLUG_KEY_PAGER_RUBRIC);
+		LOCK();
+		int at = known_at(num);
+		if (at < 0) {
+			at = know(num);		// not followed: listed until its key is removed
+		}
+		if (at >= 0) {
+			if (ok && pg.known[at].name[0] == 0) {	// a name heard since the start is newer
+				strcpy(pg.known[at].name, name);
+				pg.v.news_serial++;
+			}
+			pg.known[at].saved = ok && strcmp(pg.known[at].name, name) == 0 ? NAME_SAVED : NAME_OLD;
+		}
+		UNLOCK();
+	}
+}
+
+void pkt_pager_poll(uint32_t now_ms)
+{
+	static bool loaded, waiting;
+	static uint8_t seen;
+	static uint32_t since, wait;
+	if (!pg.ready) {
+		return;
+	}
+	uint8_t serial = codeplug_kv_serial();
+	if (!loaded || serial != seen) {
+		names_load();
+		loaded = true;
+		seen = serial;
+	}
+	uint8_t num = 0;
+	bool keep = false;
+	char name[PKT_RUBRIC_NAME_LEN + 1u];
+	LOCK();
+	for (uint8_t i = 0; i < pg.nknown && num == 0; i++) {
+		keep = followed(&pg.cfg, pg.known[i].num) && pg.known[i].name[0] != 0;
+		if (keep ? pg.known[i].saved != NAME_SAVED : pg.known[i].saved != NAME_NONE && !followed(&pg.cfg, pg.known[i].num)) {
+			num = pg.known[i].num;
+			strcpy(name, pg.known[i].name);
+		}
+	}
+	UNLOCK();
+	if (num == 0) {
+		waiting = false;
+		return;
+	}
+	if (!waiting) {
+		waiting = true;
+		since = now_ms;
+		wait = NAME_SAVE_MS;
+	}
+	if (now_ms - since < wait) {
+		return;
+	}
+	uint16_t key = (uint16_t)(CODEPLUG_KEY_PAGER_RUBRIC + num);
+	if (!(keep ? codeplug_kv_set(key, name, (uint16_t)strlen(name)) : codeplug_kv_remove(key))) {
+		since = now_ms;
+		wait = NAME_RETRY_MS;
+		return;
+	}
+	wait = 0;	// the others follow at once
+	if (codeplug_kv_serial() == (uint8_t)(serial + 1u)) {
+		seen = (uint8_t)(serial + 1u);	// this write alone: nothing to read again
+	}
+	LOCK();
+	int at = known_at(num);
+	if (at >= 0) {
+		pg.known[at].saved = !keep ? NAME_NONE : strcmp(pg.known[at].name, name) == 0 ? NAME_SAVED : NAME_OLD;
+	}
+	UNLOCK();
+}
+
+// A character as shown (lock held): the seven that German networks send their letters as (DIN 66003), in Latin-1
+static char shown(char c)
+{
+	static const char ascii[] = "[\\]{|}~";
+	static const uint8_t german[] = { 0xC4, 0xD6, 0xDC, 0xE4, 0xF6, 0xFC, 0xDF };
+	const char *p = pg.cfg.german && c != 0 ? strchr(ascii, c) : NULL;
+	return p != NULL ? (char)german[p - ascii] : c == 0x7F ? ' ' : c;	// no glyph for 0x7F
 }
 
 // --- The pages kept ---
@@ -360,6 +472,7 @@ static bool rubric_page(const pkt_pocsag_page_t *p)
 		if (at >= 0 && name[0] != 0 && strcmp(pg.known[at].name, name) != 0 &&
 		    (p->lost == 0 || pg.known[at].name[0] == 0)) {
 			strcpy(pg.known[at].name, name);
+			pg.known[at].saved = pg.known[at].saved != NAME_NONE ? NAME_OLD : NAME_NONE;
 			pg.v.news_serial++;
 		}
 		return true;
@@ -442,8 +555,7 @@ static bool get(uint8_t num, uint8_t i, pkt_pager_page_t *out, bool read)
 		out->ours = (r.flags & F_OURS) != 0;
 		out->unread = (r.flags & F_UNREAD) != 0;
 		for (size_t k = 0; k < r.len; k++) {
-			char c = (char)pg.pool[(size_t)at + REC + k];
-			out->text[k] = c == 0x7F ? ' ' : c;	// no glyph for it
+			out->text[k] = shown((char)pg.pool[(size_t)at + REC + k]);
 		}
 		out->text[r.len] = 0;
 		if (read && out->unread) {
@@ -493,7 +605,11 @@ static void rubric_out(uint8_t k, pkt_pager_rubric_t *out)
 {
 	out->num = pg.known[k].num;
 	out->followed = followed(&pg.cfg, out->num);
-	memcpy(out->name, pg.known[k].name, sizeof(out->name));
+	size_t n = strlen(pg.known[k].name);
+	for (size_t i = 0; i < n; i++) {
+		out->name[i] = shown(pg.known[k].name[i]);
+	}
+	out->name[n] = 0;
 	out->count = out->unread = 0;
 	uint16_t at = 0;
 	for (uint8_t i = 0; i < pg.total; i++, at = rec_next(at)) {

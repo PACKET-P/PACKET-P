@@ -32,6 +32,7 @@ test: $(B)/test_mode $(B)/test_mode_afsk $(B)/test_air $(B)/test_audio $(B)/test
 	$(RUN) $(B)/test_emoji
 	$(RUN) $(B)/test_pocsag
 	$(RUN) $(B)/test_pager
+	$(RUN) $(B)/test_pager restart
 	$(RUN) $(B)/test_mode
 	$(RUN) $(B)/test_mode_afsk
 	$(RUN) $(B)/test_air

@@ -29,6 +29,7 @@ typedef struct {
 	uint8_t mode;			// PKT_PAGER_*
 	bool rubrics;			// take DAPNET's rubrics (pkt_rubric.h); off, their pages are like any other
 	uint8_t follow[(PKT_RUBRIC_MAX + 8u) / 8u];	// bit n: rubric n's news is kept
+	bool german;			// [ \ ] { | } ~ are shown as the German letters a German network sends as them
 	bool all;			// keep every page, not only those to our RICs (they alert only when ours, or no RIC is set)
 } pkt_pager_cfg_t;
 
@@ -53,7 +54,7 @@ typedef struct {
 typedef struct {
 	uint8_t num, count, unread;	// its number, the news kept
 	bool followed;
-	char name[PKT_RUBRIC_NAME_LEN + 1u];	// "" until heard: the names aren't saved
+	char name[PKT_RUBRIC_NAME_LEN + 1u];	// "" until heard; saved while followed (pkt_pager_poll)
 } pkt_pager_rubric_t;
 
 void pkt_pager_cfg_default(pkt_pager_cfg_t *c);
@@ -71,6 +72,9 @@ bool pkt_pager_rubric(uint8_t i, pkt_pager_rubric_t *out);	// those known: follo
 bool pkt_pager_rubric_find(uint8_t num, pkt_pager_rubric_t *out);
 bool pkt_pager_follow(uint8_t num, bool on);		// saved; off drops its news. False: no such number, or the list is full
 bool pkt_pager_news(uint8_t num, uint8_t i, pkt_pager_page_t *out, bool read);	// 0 the newest
+
+// The housekeeping task: saves the followed rubrics' names (codeplug_kv.h CODEPLUG_KEY_PAGER_RUBRIC), reads them at start
+void pkt_pager_poll(uint32_t now_ms);
 
 // The radio core
 void pkt_pager_init(void);				// after the settings are loaded, and when they change underneath

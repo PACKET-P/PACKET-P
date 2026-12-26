@@ -8,6 +8,7 @@
 #include "config.h"
 #include "aprs/aprs.h"
 #include "aprs/aprs_int.h"
+#include "codeplug/codeplug_kv.h"
 #include "hal_time.h"
 #include "settings/settings.h"
 #include "pkt/pkt_pager.h"
@@ -30,6 +31,47 @@ uint32_t settings_read_field(size_t offset, size_t size)
 	memcpy(&v, (uint8_t *)&set + offset, size);
 	return v;
 }
+
+// The codeplug's keys: one string for each rubric
+static char kv[96][24];
+static uint8_t kv_serial;
+static unsigned kv_writes;
+static bool kv_refuse;
+void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi) { c->lo = lo; c->hi = hi; }
+int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
+{
+	CHECK(stub_lock == 0);
+	for (; c->lo <= c->hi; c->lo++) {
+		const char *s = kv[c->lo - CODEPLUG_KEY_PAGER_RUBRIC];
+		if (*s) {
+			*key = c->lo++;
+			memcpy(buf, s, strlen(s) < max ? strlen(s) : max);
+			return (int)strlen(s);
+		}
+	}
+	return -1;
+}
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
+{
+	CHECK(stub_lock == 0 && key > CODEPLUG_KEY_PAGER_RUBRIC && key <= CODEPLUG_KEY_PAGER_RUBRIC + 95 && len > 0 && len <= 16);
+	if (kv_refuse)
+		return false;
+	memset(kv[key - CODEPLUG_KEY_PAGER_RUBRIC], 0, sizeof kv[0]);
+	memcpy(kv[key - CODEPLUG_KEY_PAGER_RUBRIC], value, len);
+	kv_writes++;
+	kv_serial++;
+	return true;
+}
+bool codeplug_kv_remove(uint16_t key)
+{
+	if (kv_refuse)
+		return false;
+	kv[key - CODEPLUG_KEY_PAGER_RUBRIC][0] = 0;
+	kv_writes++;
+	kv_serial++;
+	return true;
+}
+uint8_t codeplug_kv_serial(void) { return kv_serial; }
 
 // The decoder: only its callback
 static void (*page_cb)(void *ctx, const pkt_pocsag_page_t *p);
@@ -79,8 +121,103 @@ static void news(uint8_t num, uint8_t item, const char *text, int hole)	// hole:
 
 static pkt_pager_view_t V(void) { pkt_pager_view_t v; pkt_pager_view(&v); return v; }
 
-int main(void)
+// The housekeeping task for this long
+static uint32_t clk;
+static void rest(uint32_t ms) { for (uint32_t e = clk + ms; clk != e; clk += 100) pkt_pager_poll(clk); }
+
+// The names kept in flash. Every rubric is hidden at the start, and none has a key
+static void saved_names(void)
 {
+	pkt_pager_rubric_t r;
+	pkt_pager_cfg_t c;
+	pkt_pager_get_cfg(&c);
+	memset(c.follow, 0, sizeof c.follow);
+	c.rubrics = true;
+	CHECK(pkt_pager_set_cfg(&c));
+	rest(10000);
+	kv_writes = 0;
+	name(50, "K|ln");
+	name(51, "Hidden");
+	rest(10000);
+	CHECK(kv_writes == 0);			// neither is followed
+	CHECK(pkt_pager_follow(50, true));
+	rest(2000);
+	CHECK(kv_writes == 0);			// not at once
+	rest(3000);
+	CHECK(kv_writes == 1 && strcmp(kv[50], "K|ln") == 0 && !kv[51][0]);
+	name(50, "K|ln");
+	rest(10000);
+	CHECK(kv_writes == 1);			// the same name again and again: no write
+	name(50, "Bonn");
+	rest(5000);
+	CHECK(kv_writes == 2 && strcmp(kv[50], "Bonn") == 0);
+	kv_refuse = true;			// a CPS session
+	name(50, "K|ln");
+	rest(10000);
+	kv_refuse = false;
+	rest(40000);
+	CHECK(strcmp(kv[50], "Bonn") == 0);
+	rest(20000);
+	CHECK(kv_writes == 3 && strcmp(kv[50], "K|ln") == 0);
+
+	// A codeplug written with other keys: a heard name stays and is saved again, one of a hidden rubric goes, a bad
+	// one is not shown
+	strcpy(kv[50], "Old");
+	strcpy(kv[60], "Stray");
+	strcpy(kv[61], "\x01");
+	CHECK(pkt_pager_follow(62, true) && pkt_pager_rubric_find(62, &r) && r.name[0] == 0);
+	strcpy(kv[62], "From flash");
+	kv_serial += 5;
+	rest(100);
+	CHECK(pkt_pager_rubric_find(62, &r) && strcmp(r.name, "From flash") == 0);
+	CHECK(!pkt_pager_rubric_find(61, &r) || r.name[0] == 0);
+	rest(10000);
+	CHECK(strcmp(kv[50], "K|ln") == 0 && !kv[60][0] && !kv[61][0] && strcmp(kv[62], "From flash") == 0);
+
+	// Hidden: its key goes
+	CHECK(pkt_pager_follow(62, false));
+	rest(5000);
+	CHECK(!kv[62][0]);
+
+	// The German letters, in names, news and pages; the text itself stays as sent
+	news(50, 1, "[\\]{|}~ @", -1);
+	static pkt_pager_page_t p;
+	CHECK(pkt_pager_news(50, 0, &p, false) && strcmp(p.text, "[\\]{|}~ @") == 0);
+	pkt_pager_get_cfg(&c);
+	c.german = true;
+	CHECK(pkt_pager_set_cfg(&c) && (set.pager_flags & 0x40) != 0);
+	CHECK(pkt_pager_news(50, 0, &p, false) && strcmp(p.text, "\xC4\xD6\xDC\xE4\xF6\xFC\xDF @") == 0);
+	CHECK(pkt_pager_rubric_find(50, &r) && strcmp(r.name, "K\xF6ln") == 0);
+	page(88, 3, "Gr}~e", 0);
+	CHECK(pkt_pager_get(0, &p, false) && strcmp(p.text, "Gr\xFC\xDF" "e") == 0);
+	pkt_pager_init();
+	pkt_pager_get_cfg(&c);
+	CHECK(c.german && strcmp(kv[50], "K|ln") == 0);
+}
+
+// "restart": a new start of the program with the keys and settings an earlier one left
+static void restart(void)
+{
+	pkt_pager_rubric_t r;
+	strcpy(kv[50], "K|ln");
+	pkt_pager_poll(0);			// before the settings are read: nothing is touched
+	CHECK(kv_writes == 0 && strcmp(kv[50], "K|ln") == 0);
+	set.pager_flags = 0x20;
+	set.pager_rubrics[50 / 8] = 1u << (50 % 8);
+	pkt_pager_init();
+	CHECK(pkt_pager_rubric_find(50, &r) && r.name[0] == 0);
+	rest(10000);
+	CHECK(pkt_pager_rubric_find(50, &r) && r.followed && strcmp(r.name, "K|ln") == 0 && kv_writes == 0);
+}
+
+int main(int argc, char **argv)
+{
+	(void)argv;
+	if (argc > 1) {
+		restart();
+		printf("%s: restart, %d checks, %d failed\n", failed ? "FAIL" : "PASS", checks, failed);
+		return failed != 0;
+	}
 	pkt_pager_page_t p;
 	pkt_pager_rubric_t r;
 	pkt_pager_cfg_t c;
@@ -200,6 +337,7 @@ int main(void)
 		last = r.num;
 	}
 	CHECK(stub_lock == 0);
+	saved_names();
 	page(88, 3, "a\x7f" "b", 0);	// no glyph for 0x7F: a space
 	pkt_pager_page_t q;
 	CHECK(pkt_pager_get(0, &q, true) && strcmp(q.text, "a b") == 0);
