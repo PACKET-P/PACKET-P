@@ -1,0 +1,1231 @@
+diff --git a/core/debuglink/debuglink_aprs.c b/core/debuglink/debuglink_aprs.c
+index 7479601..5f44532 100644
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -74,6 +74,7 @@ void debuglink_view_pager(const radio_view_t *v, dl_text_t *t)
+ 		pc.all);
+ 	dl_text(t, "set.pager_rics=%u,%u,%u,%u\n", (unsigned)pc.ric[0], (unsigned)pc.ric[1], (unsigned)pc.ric[2],
+ 		(unsigned)pc.ric[3]);
++	dl_text(t, "set.pager_rubrics=%u\npager.news=%u\npager.news_unread=%u\n", pc.rubrics, pv.news, pv.news_unread);
+ 	dl_text(t, "pager.running=%u\npager.count=%u\npager.unread=%u\npager.serial=%u\npager.heard=%u\n", pv.running, pv.count,
+ 		pv.unread, (unsigned)pv.serial, (unsigned)pv.heard);
+ 	dl_text(t, "pager.repeats=%u\npager.others=%u\npager.preambles=%u\npager.syncs=%u\n", (unsigned)pv.repeats,
+@@ -459,7 +460,12 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 			st = DL_ST_BAD_ARG;
+ 			break;
+ 		}
+-		pkt_pager_cfg_t c = { .mode = a[0], .baud = (uint16_t)(a[1] | a[2] << 8), .all = a[3] != 0, .hz = get32(a + 4) };
++		pkt_pager_cfg_t c;
++		pkt_pager_get_cfg(&c);	// the rubrics stay
++		c.mode = a[0];
++		c.baud = (uint16_t)(a[1] | a[2] << 8);
++		c.all = a[3] != 0;
++		c.hz = get32(a + 4);
+ 		for (unsigned i = 0; i < PKT_PAGER_RICS; i++) {
+ 			c.ric[i] = get32(a + 8 + 4u * i);
+ 		}
+@@ -469,14 +475,15 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 	case DL_APRS_OP_PAGER_READ: {
+ 		static pkt_pager_page_t p;	// off the task's stack
+ 		pkt_pager_view_t v;
+-		if (n != 1) {
++		uint8_t rubric = n == 2 ? a[1] : 0u;
++		if (n != 1 && n != 2) {
+ 			st = DL_ST_BAD_ARG;
+ 			break;
+ 		}
+ 		pkt_pager_view(&v);
+ 		out[0] = DL_ST_OK;
+-		out[1] = v.count;
+-		if (cap < 14u + sizeof(p.text) || !pkt_pager_get(a[0], &p, false)) {
++		out[1] = rubric != 0 ? v.news : v.count;
++		if (cap < 14u + sizeof(p.text) || !(rubric != 0 ? pkt_pager_news(rubric, a[0], &p, false) : pkt_pager_get(a[0], &p, false))) {
+ 			return 2;
+ 		}
+ 		uint32_t age = hal_millis() - p.ms;
+@@ -493,6 +500,34 @@ size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 	case DL_APRS_OP_PAGER_CLEAR:
+ 		pkt_pager_clear();
+ 		break;
++	case DL_APRS_OP_PAGER_RUBRICS:
++		if (n == 1) {
++			pkt_pager_cfg_t c;
++			pkt_pager_get_cfg(&c);
++			c.rubrics = a[0] != 0;
++			st = pkt_pager_set_cfg(&c) ? DL_ST_OK : DL_ST_BAD_ARG;
++		} else {
++			st = n == 2 && pkt_pager_follow(a[0], a[1] != 0) ? DL_ST_OK : DL_ST_BAD_ARG;
++		}
++		break;
++	case DL_APRS_OP_PAGER_RUBRIC: {
++		pkt_pager_rubric_t r;
++		if (n != 1) {
++			st = DL_ST_BAD_ARG;
++			break;
++		}
++		out[0] = DL_ST_OK;
++		if (cap < 5u + sizeof(r.name) || !pkt_pager_rubric(a[0], &r)) {
++			return 1;
++		}
++		out[1] = r.num;
++		out[2] = r.followed;
++		out[3] = r.count;
++		out[4] = r.unread;
++		size_t k = strlen(r.name);
++		memcpy(out + 5, r.name, k);
++		return 5u + k;
++	}
+ #endif
+ #if CONFIG_POCSAG_TX
+ 	case DL_APRS_OP_PAGER_WIDE:
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 9c9c43f..d27864c 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -306,9 +306,11 @@ enum {
+ 					// that is there already, a gap before it, or the last group)
+ 	// CONFIG_PAGER (DM32-packet, src/pkt/pkt_pager.h; view section pager)
+ 	DL_APRS_OP_PAGER_SET,		// mode u8 (0 off, 1 Hold, 2 Scan), baud u16, all u8, hz u32, 4 RICs u32: saved
+-	DL_APRS_OP_PAGER_READ,		// index u8 (0 the newest) -> count u8, ric u32, age_ms u32, func u8, kind u8, lost u8,
++	DL_APRS_OP_PAGER_READ,		// index u8 (0 the newest) [, rubric u8: its news] -> count u8, ric u32, age_ms u32, func u8, kind u8, lost u8,
+ 					// flags u8 (1 ours, 2 unread), text; count alone past the last
+ 	DL_APRS_OP_PAGER_CLEAR,
++	DL_APRS_OP_PAGER_RUBRICS,	// on u8 (0, 1), or rubric u8 (1-95) and shown u8: saved (-> BAD_ARG: no such rubric, or too many)
++	DL_APRS_OP_PAGER_RUBRIC,	// index u8 -> number u8, flags u8 (1 shown), count u8, unread u8, name; nothing past the last
+ 	DL_APRS_OP_PAGE_TEST = 64,	// CONFIG_POCSAG_TX test builds: hz u32, ric u32, func u8, kind u8 (PKT_POCSAG_*), baud u16,
+ 					// repeat u8, text -> a POCSAG page sent once the channel is clear (-> BUSY, one waits)
+ 	DL_APRS_OP_PAGER_WIDE,		// ... and u8: the pager on the board's wide data receive (1, the default) or its narrow
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+index 36201c0..f0c2de1 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -31,7 +31,7 @@ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 star
+ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+ _Static_assert(offsetof(settings_t, aprs_chat_group) == 2u * SETTINGS_PAGE_BYTES, "page 2 starts at its first field");
+ _Static_assert(offsetof(settings_t, aprs_chat_more) == 3u * SETTINGS_PAGE_BYTES, "page 3 starts at its first field");
+-_Static_assert(sizeof(settings_t) == 764, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(sizeof(settings_t) == 776, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+ 
+ static settings_t live;			// under the quick lock
+ static settings_t saved;		// what the newest record holds (or the defaults)
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index 148bde8..343a846 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -321,8 +321,9 @@ typedef struct {
+ 	uint32_t pager_hz;		// 0: the default frequency
+ 	uint32_t pager_ric[4];		// our addresses, 0 none
+ 	uint8_t pager_flags;		// bits 0-1 the mode (0 off, 1 Hold, 2 Scan), 2-3 the speed (0 1200, 1 512, 2 2400 baud),
+-					// 4 keep every page
++					// 4 keep every page, 5 take DAPNET's rubrics
+ 	uint8_t reserved16[3];		// 0
++	uint8_t pager_rubrics[12];	// bit n: rubric n is shown (1-95; appended: an older record has none)
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 90cfb47..808a4ca 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1237,7 +1237,7 @@ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK elegir  Atrás"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_pager.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+ msgstr "Aún nada oído"
+@@ -5422,6 +5422,11 @@ msgctxt "PAGER_LABEL_ALL"
+ msgid "Keep all pages"
+ msgstr "Guardar todas"
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TITLE_RUBRICS"
++msgid "Rubrics"
++msgstr "Rúbricas"
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_VALUE_HOLD"
+ msgid "Hold"
+@@ -5452,6 +5457,56 @@ msgctxt "PAGER_EMPTY"
+ msgid "No pages yet"
+ msgstr "Aún no hay páginas"
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_VALUE_RUBRIC"
++msgid "Rubric "
++msgstr "Rúbrica "
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_LABEL_RUBRICS"
++msgid "Receive rubrics"
++msgstr "Recibir rúbricas"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_VALUE_HIDDEN"
++msgid "Hidden"
++msgstr "Oculta"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_RUBRICS_FULL"
++msgid "Hide another rubric first"
++msgstr "Oculte antes otra rúbrica"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_SHOWN"
++msgid "Rubric shown"
++msgstr "Rúbrica visible"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_HIDDEN"
++msgid "Rubric hidden"
++msgstr "Rúbrica oculta"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_HINT_RUBRICS"
++msgid "OK open  # show/hide"
++msgstr "OK abrir  # ver/ocultar"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_HINT_NEWS"
++msgid "OK read  Back"
++msgstr "OK leer  Atrás"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_EMPTY_NEWS"
++msgid "No news yet"
++msgstr "Aún no hay noticias"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TITLE_NEWS"
++msgid "News"
++msgstr "Noticias"
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_TITLE_PAGE"
+ msgid "Page"
+@@ -5462,6 +5517,11 @@ msgctxt "PAGER_BODY_PAGES"
+ msgid "Pages "
+ msgstr "Páginas "
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_BODY_NEWS"
++msgid "  News "
++msgstr "  Noticias "
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_HINT_HOME"
+ msgid "OK Menu  Back Pages"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 7798a22..8113a01 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1237,7 +1237,7 @@ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK choisir  Retour"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_pager.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+ msgstr "Rien entendu"
+@@ -5422,6 +5422,11 @@ msgctxt "PAGER_LABEL_ALL"
+ msgid "Keep all pages"
+ msgstr "Garder toutes"
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TITLE_RUBRICS"
++msgid "Rubrics"
++msgstr "Rubriques"
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_VALUE_HOLD"
+ msgid "Hold"
+@@ -5452,6 +5457,56 @@ msgctxt "PAGER_EMPTY"
+ msgid "No pages yet"
+ msgstr "Aucune page"
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_VALUE_RUBRIC"
++msgid "Rubric "
++msgstr "Rubrique "
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_LABEL_RUBRICS"
++msgid "Receive rubrics"
++msgstr "Recevoir rubriques"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_VALUE_HIDDEN"
++msgid "Hidden"
++msgstr "Masquée"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_RUBRICS_FULL"
++msgid "Hide another rubric first"
++msgstr "Masquez d'abord une autre rubrique"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_SHOWN"
++msgid "Rubric shown"
++msgstr "Rubrique affichée"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_HIDDEN"
++msgid "Rubric hidden"
++msgstr "Rubrique masquée"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_HINT_RUBRICS"
++msgid "OK open  # show/hide"
++msgstr "OK ouvrir  # voir/masquer"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_HINT_NEWS"
++msgid "OK read  Back"
++msgstr "OK lire  Retour"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_EMPTY_NEWS"
++msgid "No news yet"
++msgstr "Pas encore de nouvelles"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TITLE_NEWS"
++msgid "News"
++msgstr "Nouvelles"
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_TITLE_PAGE"
+ msgid "Page"
+@@ -5462,6 +5517,11 @@ msgctxt "PAGER_BODY_PAGES"
+ msgid "Pages "
+ msgstr "Pages "
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_BODY_NEWS"
++msgid "  News "
++msgstr "  Nouvelles "
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_HINT_HOME"
+ msgid "OK Menu  Back Pages"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 9757d7f..1854c80 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1237,7 +1237,7 @@ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK scegli  Indietro"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_pager.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+ msgstr "Ancora niente sentito"
+@@ -5422,6 +5422,11 @@ msgctxt "PAGER_LABEL_ALL"
+ msgid "Keep all pages"
+ msgstr "Conserva tutte"
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TITLE_RUBRICS"
++msgid "Rubrics"
++msgstr "Rubriche"
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_VALUE_HOLD"
+ msgid "Hold"
+@@ -5452,6 +5457,56 @@ msgctxt "PAGER_EMPTY"
+ msgid "No pages yet"
+ msgstr "Ancora nessuna pagina"
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_VALUE_RUBRIC"
++msgid "Rubric "
++msgstr "Rubrica "
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_LABEL_RUBRICS"
++msgid "Receive rubrics"
++msgstr "Ricevi rubriche"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_VALUE_HIDDEN"
++msgid "Hidden"
++msgstr "Nascosta"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_RUBRICS_FULL"
++msgid "Hide another rubric first"
++msgstr "Nascondi prima un'altra rubrica"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_SHOWN"
++msgid "Rubric shown"
++msgstr "Rubrica visibile"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_HIDDEN"
++msgid "Rubric hidden"
++msgstr "Rubrica nascosta"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_HINT_RUBRICS"
++msgid "OK open  # show/hide"
++msgstr "OK apri  # mostra/nasc."
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_HINT_NEWS"
++msgid "OK read  Back"
++msgstr "OK leggi  Indietro"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_EMPTY_NEWS"
++msgid "No news yet"
++msgstr "Ancora nessuna notizia"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TITLE_NEWS"
++msgid "News"
++msgstr "Notizie"
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_TITLE_PAGE"
+ msgid "Page"
+@@ -5462,6 +5517,11 @@ msgctxt "PAGER_BODY_PAGES"
+ msgid "Pages "
+ msgstr "Pagine "
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_BODY_NEWS"
++msgid "  News "
++msgstr "  Notizie "
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_HINT_HOME"
+ msgid "OK Menu  Back Pages"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 346d3b7..7868ee6 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -1239,7 +1239,7 @@ msgctxt "HINT_OK_CHOOSE_BACK"
+ msgid "OK choose  Back"
+ msgstr "OK 选  返回"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_pager.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+ msgstr "尚未收到"
+@@ -5424,6 +5424,11 @@ msgctxt "PAGER_LABEL_ALL"
+ msgid "Keep all pages"
+ msgstr "保留全部"
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TITLE_RUBRICS"
++msgid "Rubrics"
++msgstr "栏目"
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_VALUE_HOLD"
+ msgid "Hold"
+@@ -5454,6 +5459,56 @@ msgctxt "PAGER_EMPTY"
+ msgid "No pages yet"
+ msgstr "暂无寻呼"
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_VALUE_RUBRIC"
++msgid "Rubric "
++msgstr "栏目 "
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_LABEL_RUBRICS"
++msgid "Receive rubrics"
++msgstr "接收栏目"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_VALUE_HIDDEN"
++msgid "Hidden"
++msgstr "已隐藏"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_RUBRICS_FULL"
++msgid "Hide another rubric first"
++msgstr "请先隐藏其他栏目"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_SHOWN"
++msgid "Rubric shown"
++msgstr "栏目已显示"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TOAST_HIDDEN"
++msgid "Rubric hidden"
++msgstr "栏目已隐藏"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_HINT_RUBRICS"
++msgid "OK open  # show/hide"
++msgstr "OK 打开  # 显示/隐藏"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_HINT_NEWS"
++msgid "OK read  Back"
++msgstr "OK 阅读  返回"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_EMPTY_NEWS"
++msgid "No news yet"
++msgstr "暂无新闻"
++
++#: core/ui/ui_pager.c
++msgctxt "PAGER_TITLE_NEWS"
++msgid "News"
++msgstr "新闻"
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_TITLE_PAGE"
+ msgid "Page"
+@@ -5464,6 +5519,11 @@ msgctxt "PAGER_BODY_PAGES"
+ msgid "Pages "
+ msgstr "寻呼 "
+ 
++#: core/ui/ui_pager.c
++msgctxt "PAGER_BODY_NEWS"
++msgid "  News "
++msgstr "  新闻 "
++
+ #: core/ui/ui_pager.c
+ msgctxt "PAGER_HINT_HOME"
+ msgid "OK Menu  Back Pages"
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index b10eee2..eb14912 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -41,7 +41,7 @@
+ #include "hotspot/hotspot.h"
+ #endif
+ 
+-#define UI_STACK_MAX		6
++#define UI_STACK_MAX		7	// Home > Menu > Tools > Pager > Rubrics > a rubric > its news
+ #define TOAST_MS		1800
+ #define VOLUME_MS		3000	// the volume screen closes this long after the last key, the knob's bar after its last turn
+ #define ENTRY_TIMEOUT_MS	10000
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 625eb8e..5f39788 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -74,7 +74,7 @@ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_
+ extern const ui_scr_def_t ui_aprs_stop_screen;	// ui_aprs.c
+ #endif
+ #if CONFIG_PAGER
+-extern const ui_scr_def_t ui_pager_screen, ui_pages_screen, ui_page_screen;	// ui_pager.c
++extern const ui_scr_def_t ui_pager_screen, ui_pages_screen, ui_page_screen, ui_rubrics_screen, ui_rubric_screen;	// ui_pager.c
+ #endif
+ extern const ui_scr_def_t ui_aprs_chat_screen, ui_aprs_groups_screen;	// ui_aprs_chat.c
+ #if CONFIG_PKT
+@@ -9147,6 +9147,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ 	[SCR_ABOUT] = &about_screen,
+ #if CONFIG_PAGER
+ 	[SCR_PAGER] = &ui_pager_screen, [SCR_PAGES] = &ui_pages_screen, [SCR_PAGE] = &ui_page_screen,
++	[SCR_RUBRICS] = &ui_rubrics_screen, [SCR_RUBRIC] = &ui_rubric_screen,
+ #endif
+ #if CONFIG_CLOCK
+ 	[SCR_CLOCK] = &ui_clock_screen,
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 3b1e448..ca4b400 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -64,7 +64,8 @@ typedef enum {
+ 	SCR_WPS, SCR_WPS_CHAT, SCR_WPS_MORE, SCR_WPS_CHANNELS, SCR_WPS_ONLINE, SCR_WPS_SET,
+ #endif
+ #if CONFIG_PAGER
+-	SCR_PAGER, SCR_PAGES, SCR_PAGE,	// Tools > Pager: its settings, the pages, one page (ui_pager.c)
++	SCR_PAGER, SCR_PAGES, SCR_PAGE,	// Tools > Pager: its settings, the pages, one page or news item (ui_pager.c)
++	SCR_RUBRICS, SCR_RUBRIC,	// its Rubrics: those heard or shown, the news of one (arg: its number)
+ #endif
+ #if CONFIG_CLOCK
+ 	SCR_CLOCK,			// Settings > Clock > Time: the local time and date, set by hand (ui_clock.c)
+diff --git a/core/ui/ui_pager.c b/core/ui/ui_pager.c
+index 893b374..60812f0 100644
+--- a/core/ui/ui_pager.c
++++ b/core/ui/ui_pager.c
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The PACKET/P Authors
+ // The pager (DM32-packet, CONFIG_PAGER; src/pkt/pkt_pager.h receives the pages): Tools > Pager, the settings with the
+-// pages above them; the pages, newest first; one page's whole text; and Home while Hold keeps the radio on the pager's
++// pages above them; the pages, newest first; one page's whole text; DAPNET's rubrics and their news; and Home while Hold keeps the radio on the pager's
+ // frequency. The frequency and the RICs are typed on their rows, as APRS's custom frequency is
+ #include "config.h"
+ #if CONFIG_PAGER	// the whole file
+@@ -23,8 +23,17 @@ WEAK bool pkt_pager_set_cfg(const pkt_pager_cfg_t *c) { (void)c; return false; }
+ WEAK void pkt_pager_view(pkt_pager_view_t *v) { memset(v, 0, sizeof *v); }
+ WEAK bool pkt_pager_get(uint8_t i, pkt_pager_page_t *out, bool read) { (void)i; (void)out; (void)read; return false; }
+ WEAK bool pkt_pager_delete(uint8_t i) { (void)i; return false; }
++WEAK bool pkt_pager_rubric(uint8_t i, pkt_pager_rubric_t *out) { (void)i; (void)out; return false; }
++WEAK bool pkt_pager_rubric_find(uint8_t num, pkt_pager_rubric_t *out) { (void)num; (void)out; return false; }
++WEAK bool pkt_pager_follow(uint8_t num, bool on) { (void)num; (void)on; return false; }
++WEAK bool pkt_pager_news(uint8_t num, uint8_t i, pkt_pager_page_t *out, bool read)
++{
++	(void)num; (void)i; (void)out; (void)read;
++	return false;
++}
+ 
+-enum { PG_PAGES, PG_MODE, PG_FREQ, PG_SPEED, PG_RIC1, PG_RIC4 = PG_RIC1 + PKT_PAGER_RICS - 1, PG_ALL, PG_COUNT };
++enum { PG_PAGES, PG_MODE, PG_FREQ, PG_SPEED, PG_RIC1, PG_RIC4 = PG_RIC1 + PKT_PAGER_RICS - 1, PG_ALL,
++       PG_RUBRICS, PG_COUNT };
+ 
+ static uint8_t typing;			// the row being typed (PG_FREQ, PG_RIC1..4), 0: none
+ static char digits[UI_ENTRY_MAX + 1];	// a frequency's, or a RIC's 7
+@@ -33,12 +42,12 @@ _Static_assert(UI_ENTRY_MAX >= RIC_DIGITS, "a RIC fits the entry");
+ 
+ static pkt_pager_page_t page;		// the one drawn: off the UI task's stack
+ 
+-static void counts(sbuf_t *b, const pkt_pager_view_t *v)
++static void counts(sbuf_t *b, uint8_t count, uint8_t unread)
+ {
+-	sb_u32(b, v->count, 1);
+-	if (v->unread != 0) {
++	sb_u32(b, count, 1);
++	if (unread != 0) {
+ 		sb_str(b, ", ");
+-		sb_u32(b, v->unread, 1);
++		sb_u32(b, unread, 1);
+ 		sb_str(b, TR(APRS_VALUE_CHAT_NEW, " new"));
+ 	}
+ }
+@@ -56,7 +65,7 @@ static void pager_item(uint16_t i, ui_item_t *it)
+ {
+ 	static const tr_id_t names[] = { [PG_PAGES] = TRN(PAGER_ROW_PAGES, "Pages"), [PG_MODE] = TRN(PAGER_LABEL_MODE, "Pager mode"),
+ 		[PG_FREQ] = TRN(APRS_LABEL_FREQUENCY, "Frequency"), [PG_SPEED] = TRN(PAGER_LABEL_SPEED, "Speed"),
+-		[PG_ALL] = TRN(PAGER_LABEL_ALL, "Keep all pages") };
++		[PG_ALL] = TRN(PAGER_LABEL_ALL, "Keep all pages"), [PG_RUBRICS] = TRN(PAGER_TITLE_RUBRICS, "Rubrics") };
+ 	static const tr_id_t modes[PKT_PAGER_MODES] = { TRN(VALUE_OFF, "Off"), TRN(PAGER_VALUE_HOLD, "Hold"), TRN(WORD_SCAN, "Scan") };
+ 	pkt_pager_cfg_t c;
+ 	sbuf_t b;
+@@ -94,13 +103,24 @@ static void pager_item(uint16_t i, ui_item_t *it)
+ 	case PG_PAGES: {
+ 		pkt_pager_view_t v;
+ 		pkt_pager_view(&v);
+-		counts(&b, &v);
++		counts(&b, v.count, v.unread);
+ 		break;
+ 	}
+ 	case PG_MODE: sb_str(&b, tr(modes[c.mode < PKT_PAGER_MODES ? c.mode : 0])); break;
+ 	case PG_FREQ: sb_freq(&b, c.hz); break;
+ 	case PG_SPEED: sb_u32(&b, c.baud, 1); break;
+ 	case PG_ALL: sb_str(&b, c.all ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
++	case PG_RUBRICS: {
++		pkt_pager_view_t v;
++		pkt_pager_view(&v);
++		if (c.rubrics && v.news_unread != 0) {
++			sb_u32(&b, v.news_unread, 1);
++			sb_str(&b, TR(APRS_VALUE_CHAT_NEW, " new"));
++		} else {
++			sb_str(&b, c.rubrics ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
++		}
++		break;
++	}
+ 	default: break;
+ 	}
+ }
+@@ -116,6 +136,7 @@ static void pager_select(uint16_t i, bool hold)
+ 		c.baud = hold ? (c.baud == 1200 ? 512 : c.baud == 512 ? 2400 : 1200) : (c.baud == 1200 ? 2400 : c.baud == 512 ? 1200 : 512);
+ 		break;
+ 	case PG_ALL: c.all = !c.all; break;
++	case PG_RUBRICS: ui_push(SCR_RUBRICS, 0); return;
+ 	default:
+ 		typing = (uint8_t)i;
+ 		ndigits = 0;
+@@ -202,6 +223,7 @@ const ui_scr_def_t ui_pager_screen = {
+ // --- The pages, newest first ---
+ 
+ static uint32_t read_ms, read_ric;	// the page on screen: its place changes as others come
++static uint8_t read_rubric, read_item;	// ... or news: its rubric (0 a page) and item, whatever its text is by now
+ 
+ static uint16_t pages_count(void)
+ {
+@@ -229,10 +251,13 @@ static void pages_item(uint16_t i, ui_item_t *it)
+ 	ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - page.ms);
+ }
+ 
+-static void open_page(uint8_t i)
++static void rubric_name(sbuf_t *b, uint8_t num);
++static void open_page(uint8_t num, uint8_t i)
+ {
+-	if (!pkt_pager_get(i, &page, true))
++	if (!(num != 0 ? pkt_pager_news(num, i, &page, true) : pkt_pager_get(i, &page, true)))
+ 		return;
++	read_rubric = num;
++	read_item = page.func;
+ 	read_ms = page.ms;
+ 	read_ric = page.ric;
+ 	ui_push(SCR_PAGE, 0);
+@@ -241,7 +266,7 @@ static void open_page(uint8_t i)
+ static void pages_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
+-	open_page((uint8_t)i);
++	open_page(0, (uint8_t)i);
+ }
+ 
+ static void pages_context(uint16_t i)
+@@ -257,13 +282,151 @@ const ui_scr_def_t ui_pages_screen = {
+ 	.count = pages_count, .item = pages_item, .select = pages_select, .context = pages_context,
+ };
+ 
++// --- DAPNET's rubrics: numbered news channels, hidden until chosen; their news comes without a sound or a banner ---
++
++static void rubric_name(sbuf_t *b, uint8_t num)
++{
++	static pkt_pager_rubric_t r;
++	if (pkt_pager_rubric_find(num, &r) && r.name[0] != '\0') {
++		sb_str(b, r.name);
++		return;
++	}
++	sb_str(b, TR(PAGER_VALUE_RUBRIC, "Rubric "));	// its name isn't heard yet
++	sb_u32(b, num, 1);
++}
++
++// Row 0 turns them on; with none heard yet, a line that says so
++static uint16_t rubrics_count(void)
++{
++	pkt_pager_cfg_t c;
++	pkt_pager_rubric_t r;
++	uint16_t n = 0;
++	pkt_pager_get_cfg(&c);
++	while (c.rubrics && pkt_pager_rubric((uint8_t)n, &r))
++		n++;
++	return (uint16_t)(1u + (c.rubrics && n == 0 ? 1u : n));
++}
++
++static void rubrics_item(uint16_t i, ui_item_t *it)
++{
++	pkt_pager_rubric_t r;
++	sbuf_t b;
++	if (i == 0) {
++		pkt_pager_cfg_t c;
++		pkt_pager_get_cfg(&c);
++		str_copy(it->label, sizeof it->label, TR(PAGER_LABEL_RUBRICS, "Receive rubrics"));
++		str_copy(it->value, sizeof it->value, c.rubrics ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
++		return;
++	}
++	if (!pkt_pager_rubric((uint8_t)(i - 1u), &r)) {
++		str_copy(it->label, sizeof it->label, TR(APRS_EMPTY_NOTHING_HEARD, "Nothing heard yet"));
++		it->flags |= UI_ITEM_INFO;
++		return;
++	}
++	sb_init(&b, it->label, sizeof it->label);
++	rubric_name(&b, r.num);
++	sb_init(&b, it->value, sizeof it->value);
++	if (r.followed)
++		counts(&b, r.count, r.unread);
++	else
++		sb_str(&b, TR(PAGER_VALUE_HIDDEN, "Hidden"));
++}
++
++static void rubric_follow(uint8_t num, bool on)
++{
++	if (!pkt_pager_follow(num, on))
++		ui_toast(TR(PAGER_TOAST_RUBRICS_FULL, "Hide another rubric first"));
++	else
++		ui_toast(on ? TR(PAGER_TOAST_SHOWN, "Rubric shown") : TR(PAGER_TOAST_HIDDEN, "Rubric hidden"));
++	// The shown ones are listed first: the cursor goes with it
++	pkt_pager_rubric_t r;
++	for (uint8_t k = 0; pkt_pager_rubric(k, &r); k++) {
++		if (r.num == num)
++			ui_frame()->focus = (uint16_t)(k + 1u);
++	}
++	ui_dirty();
++}
++
++static void rubrics_select(uint16_t i, bool hold)
++{
++	pkt_pager_rubric_t r;
++	(void)hold;
++	if (i == 0) {
++		pkt_pager_cfg_t c;
++		pkt_pager_get_cfg(&c);
++		c.rubrics = !c.rubrics;
++		(void)pkt_pager_set_cfg(&c);
++		ui_dirty();
++	} else if (pkt_pager_rubric((uint8_t)(i - 1u), &r)) {
++		if (r.followed)
++			ui_push(SCR_RUBRIC, r.num);
++		else
++			rubric_follow(r.num, true);
++	}
++}
++
++static void rubrics_context(uint16_t i)
++{
++	pkt_pager_rubric_t r;
++	if (i != 0 && pkt_pager_rubric((uint8_t)(i - 1u), &r))
++		rubric_follow(r.num, !r.followed);
++}
++
++const ui_scr_def_t ui_rubrics_screen = {
++	.name = "rubrics", .flags = SF_LIST | SF_FIELD, .prefix = TRN(PAGER_TITLE_RUBRICS, "Rubrics"),
++	.hint = TRN(PAGER_HINT_RUBRICS, "OK open  # show/hide"),
++	.count = rubrics_count, .item = rubrics_item, .select = rubrics_select, .context = rubrics_context,
++};
++
++static uint16_t news_count(void)
++{
++	pkt_pager_rubric_t r;
++	return pkt_pager_rubric_find((uint8_t)ui_frame()->arg, &r) ? r.count : 0;
++}
++
++static void news_item(uint16_t i, ui_item_t *it)
++{
++	sbuf_t b;
++	if (!pkt_pager_news((uint8_t)ui_frame()->arg, (uint8_t)i, &page, false))
++		return;
++	sb_init(&b, it->label, sizeof it->label);
++	page_line(&b, &page, 40);
++	it->flags |= UI_ITEM_PREVIEW | (page.unread ? UI_ITEM_TEMP : 0u);
++	ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - page.ms);
++}
++
++static void news_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	open_page((uint8_t)ui_frame()->arg, (uint8_t)i);
++}
++
++static const char *news_title(void)
++{
++	static char t[24];
++	sbuf_t b;
++	sb_init(&b, t, sizeof t);
++	rubric_name(&b, (uint8_t)ui_frame()->arg);
++	return t;
++}
++
++const ui_scr_def_t ui_rubric_screen = {
++	.name = "rubric", .flags = SF_LIST | SF_FIELD, .hint = TRN(PAGER_HINT_NEWS, "OK read  Back"),
++	.empty = TRN(PAGER_EMPTY_NEWS, "No news yet"), .title = news_title,
++	.count = news_count, .item = news_item, .select = news_select,
++};
++
+ // --- One page ---
+ 
+ static uint16_t first, first_max;
+ 
+ static int find_page(void)
+ {
+-	for (uint8_t i = 0; pkt_pager_get(i, &page, false); i++) {
++	for (uint8_t i = 0; read_rubric != 0 && pkt_pager_news(read_rubric, i, &page, false); i++) {
++		if (page.func == read_item)
++			return i;
++	}
++	for (uint8_t i = 0; read_rubric == 0 && pkt_pager_get(i, &page, false); i++) {
+ 		if (page.ms == read_ms && page.ric == read_ric)
+ 			return i;
+ 	}
+@@ -277,12 +440,21 @@ static void page_draw(void)
+ 	static char t[PKT_POCSAG_TEXT_MAX + 80u];
+ 	sbuf_t b;
+ 	sb_init(&b, t, sizeof t);
+-	if (find_page() < 0) {
++	int at = find_page();
++	if (at < 0) {
+ 		sb_str(&b, TR(PAGER_TOAST_DELETED, "Page deleted"));
+ 	} else {
+-		sb_str(&b, "RIC ");
+-		sb_ric(&b, page.ric);
+-		sb_chr(&b, (char)('A' + (page.func & 3u)));	// the function, as pagers name the four
++		if (read_rubric != 0) {
++			if (page.unread)	// a new text came while it is on screen
++				(void)pkt_pager_news(read_rubric, (uint8_t)at, &page, true);
++			rubric_name(&b, read_rubric);
++			sb_chr(&b, ' ');
++			sb_u32(&b, page.func, 1);
++		} else {
++			sb_str(&b, "RIC ");
++			sb_ric(&b, page.ric);
++			sb_chr(&b, (char)('A' + (page.func & 3u)));	// the function, as pagers name the four
++		}
+ 		sb_str(&b, ", ");
+ 		sb_age_long(&b, ui_st.now_ms - page.ms);
+ 		sb_chr(&b, '\n');
+@@ -291,7 +463,7 @@ static void page_draw(void)
+ 		else
+ 			sb_str(&b, page.text);
+ 	}
+-	first_max = (uint16_t)ui_draw_text_page(ui_view(), &ui_st, TR(PAGER_TITLE_PAGE, "Page"), t, &first, false);
++	first_max = (uint16_t)ui_draw_text_page(ui_view(), &ui_st, read_rubric != 0 ? TR(PAGER_TITLE_NEWS, "News") : TR(PAGER_TITLE_PAGE, "Page"), t, &first, false);
+ }
+ 
+ static bool page_key(const input_event_t *ev)
+@@ -304,15 +476,19 @@ const ui_scr_def_t ui_page_screen = {
+ };
+ 
+ void ui_pager_open_pages(void) { ui_push(SCR_PAGES, 0); }
+-void ui_pager_open_newest(void) { open_page(0); }
++void ui_pager_open_newest(void) { open_page(0, 0); }
+ 
+ // A page arrived (ui_svc_poll): the banner and the message sound and vibration when it is to one of our RICs, or when no
+ // RIC is set; one kept only by Keep all pages comes without
+ void ui_pager_poll(void)
+ {
+-	static uint32_t seen;
++	static uint32_t seen, news_seen;
+ 	pkt_pager_view_t v;
+ 	pkt_pager_view(&v);
++	if (v.news_serial != news_seen) {	// the rubrics: only what is on screen
++		news_seen = v.news_serial;
++		ui_dirty();
++	}
+ 	if (v.serial == seen)
+ 		return;
+ 	seen = v.serial;
+@@ -371,7 +547,11 @@ void ui_pager_mode_draw(void)
+ 	y = line(f, y, end, buf, v->state == RS_TX_DENIED ? ui_col.warn : ui_col.dim);
+ 	sb_init(&b, buf, sizeof buf);
+ 	sb_str(&b, TR(PAGER_BODY_PAGES, "Pages "));
+-	counts(&b, &pv);
++	counts(&b, pv.count, pv.unread);
++	if (c.rubrics) {	// how much news isn't read yet
++		sb_str(&b, TR(PAGER_BODY_NEWS, "  News "));
++		sb_u32(&b, pv.news_unread, 1);
++	}
+ 	y = line(f, y, end, buf, pv.unread != 0 ? ui_col.warn : ui_col.fg);
+ 	if (y + 3 < end) {
+ 		gfx_hline(0, y + 1, w, ui_col.line);
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index bfb513c..83e725e 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -758,7 +758,8 @@ The state is in the `aprs` and `aprs_set` view sections.
+ With `CONFIG_PAGER` the `pager` section (47) has the pager's settings (`set.pager_mode pager_hz pager_baud pager_all pager_rics`) and its receiver:
+ `pager.running` (on the pager's frequency now) `pager.count pager.unread pager.serial` (pages kept since start)
+ `pager.heard pager.repeats pager.others` (decoded; dropped as repeats; to other RICs) `pager.preambles pager.syncs
+-pager.words pager.fixed pager.bad` (code words read, corrected and lost).
++pager.words pager.fixed pager.bad` (code words read, corrected and lost). Its rubrics: `set.pager_rubrics` (taken or
++not), `pager.news pager.news_unread` (news items kept).
+ 
+ | Op | Request | Effect |
+ |---|---|---|
+@@ -771,8 +772,10 @@ pager.words pager.fixed pager.bad` (code words read, corrected and lost).
+ | 18 CHAT_SEND | text | `CONFIG_APRS_CHAT` ([aprs.md](aprs.md) 14): a line to the Chat group, once, no message number; `DL_ST_REFUSED` without a callsign or frequency, for bad text (empty, over 200 characters, not printable ASCII) or a full transmit queue |
+ | 19 CHAT_READ | first u8 | the Chat ring from record `first` (0 the oldest): reply count u8 (records in the ring), first u8, n u8, then n records, each ours u8 (1: sent by us), age_s u32 LE, the sender NUL-terminated, the text NUL-terminated; as many as fit the reply (read on from first + n) |
+ | 23 PAGER_SET | mode u8 (0 off, 1 hold, 2 scan), baud u16, all u8, freq_hz u32, 4 x ric u32 (0 none) | the pager's settings (`CONFIG_PAGER`), saved; a mode other than off turns APRS mode off. Out of range: bad argument |
+-| 24 PAGER_READ | i u8 | page `i`, 0 the newest: reply count u8 (pages kept), ric u32, age_ms u32, func u8, kind u8 (0 text, 1 numeric, 2 tone only), lost u8 (code words lost), flags u8 (1 ours, 2 unread), the text; shorter than 13 bytes: no such page. Reading leaves the page unread |
+-| 25 PAGER_CLEAR | none | deletes every page |
++| 24 PAGER_READ | i u8 [, rubric u8] | page `i`, 0 the newest: reply count u8 (pages kept), ric u32, age_ms u32, func u8, kind u8 (0 text, 1 numeric, 2 tone only), lost u8 (code words lost), flags u8 (1 ours, 2 unread), the text; shorter than 13 bytes: no such page. Reading leaves the page unread. With a rubric (1-95): its news, `func` the item number and the count that of all news |
++| 25 PAGER_CLEAR | none | deletes every page and all news |
++| 26 PAGER_RUBRICS | on u8, or rubric u8 and shown u8 | takes DAPNET's rubrics or not (1 byte), or shows or hides one rubric (2 bytes), saved. No such rubric, or too many shown: bad argument |
++| 27 PAGER_RUBRIC | i u8 | rubric `i` of those heard or shown, the shown ones first: reply number u8, shown u8, count u8, unread u8, its name (empty until heard); shorter: no such rubric |
+ | 20 CHAT_GROUP | text, 1-9 letters and digits | the Chat group, upper-cased and saved; bad argument otherwise |
+ | 21 CHAT_SEND_TO | group u8 (0-3), text | as 18, to that group |
+ | 22 CHAT_GROUP_N | group u8, text | that group's name, upper-cased and saved, empty takes it away; `DL_ST_REFUSED` for a bad name, one that is there already, a gap before it, or the last group |
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index d6bd4cd..b5b06d2 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -76,7 +76,7 @@ so with three pages a sector is erased about once every 42 saves.
+ ### 2.1 Pages
+ 
+ `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
+-`SETTINGS_PAGES` is the number its size needs (4 now, 764 bytes: page 2 starts with `aprs_chat_group`, page 3 with `aprs_chat_more`); the page field allows 16 (3776 bytes). Each page is
++`SETTINGS_PAGES` is the number its size needs (4 now, 776 bytes: page 2 starts with `aprs_chat_group`, page 3 with `aprs_chat_more`); the page field allows 16 (3776 bytes). Each page is
+ a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
+ 
+ | Rule | Why |
+@@ -180,7 +180,7 @@ callsign. The own DMR ID is always the codeplug's.
+ | APRS message recipients | Page 2, offset 484: `aprs_msg_recent[8][7]`, the stations APRS messages went to last, newest first (the APRS message screen offers them), each the callsign as 6 characters NUL padded then the SSID; an empty callsign ends the list. An older record reads none |
+ | Clock | Page 2, offsets 540-543 (DM32-packet): `clock_tz_min` (s16, the time zone in minutes east of UTC in standard time, -720..840 in 15-minute steps), `clock_dst` (the daylight saving rule: 0 off, 1 EU, 2 US), `clock_flags` (bit 0 `SETTINGS_CLOCK_NO_GPS`: GPS doesn't set the clock). An older record reads UTC, no daylight saving, GPS sync on. The time itself is in the RTC, never here |
+ | APRS Chat's other groups | Page 3, offset 708 (DM32-packet): `aprs_chat_more[3][10]`, each as `aprs_chat_group`, "" none, then `reserved15[2]`. An older record has no page 3 and reads none |
+-| Pager | Page 3, offset 740 (DM32-packet): `pager_hz` u32 (0: the default, 439.9875 MHz), `pager_ric[4]` u32 (0 none), `pager_flags` u8 (bits 0-1 the mode: 0 off, 1 hold, 2 scan; bits 2-3 the speed: 0 1200, 1 512, 2 2400 baud; bit 4 keep all pages), then `reserved16[3]`. An older record reads the defaults |
++| Pager | Page 3, offset 740 (DM32-packet): `pager_hz` u32 (0: the default, 439.9875 MHz), `pager_ric[4]` u32 (0 none), `pager_flags` u8 (bits 0-1 the mode: 0 off, 1 hold, 2 scan; bits 2-3 the speed: 0 1200, 1 512, 2 2400 baud; bit 4 keep all pages; bit 5 take rubrics), then `reserved16[3]` and `pager_rubrics[12]` (offset 764: bit n of the bitmap, rubric n is shown). An older record reads the defaults |
+ | WhatsPac | Page 2, offsets 544-707 (DM32-packet): `wps_target[24]` (the node or WPS station with its path), `wps_app[8]` (the node's command: "" means `WPS`, "-" none), `wps_name[16]` ("" our callsign), `wps_keepalive_min`, `wps_flags` (bits 0-1 the sound: 0 direct messages and posts, 1 direct messages only, 2 off; bits 2-3 the vibration, the same values), `reserved14[2]`, then `wps_base[100]`: the client's baseline, packed little endian (lm, lhts, lcts as s64; the channel count; up to 6 channels of cid s32 and lp s64; the emoji and edit stamps go as the message's and post's), then `wps_via[12]` (a command at the first node that connects onward to WPS's node, "C SIPBPQ"; "" none). An older record reads none set |
+ | DMR AES MI reservation | Page 1, offsets 408-411, appended after `aprs_flags3` (a record from before reads 0): `aes_mi_res`, u32, the end of the MI positions reserved for our AES overs ([dmr-voice.md](dmr-voice.md) 5.1.1). 0 = no position yet: the first AES channel with a key seeds one. Written between overs at first use after power-up and renewed as the reservation runs low. A restore while the radio runs can overwrite it; the radio writes back the in-memory end between overs. A restart before that save or a factory reset can still cause keystream reuse |
+ | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
+diff --git a/docs/user/24-pager.md b/docs/user/24-pager.md
+index 3be9165..871d218 100644
+--- a/docs/user/24-pager.md
++++ b/docs/user/24-pager.md
+@@ -13,6 +13,7 @@ use another channel. Pages are received only. Open **Tools > Pager** to set it u
+ | Speed | 512, 1200 or 2400 baud. Your network's speed must be selected, because the radio listens for one speed at a time |
+ | RIC 1 to RIC 4 | Your pager addresses (1 to 2097151). Press OK, type the number, then press OK again. To clear a RIC, press OK twice |
+ | Keep all pages | Also keeps pages to other addresses, without a sound or a banner |
++| Rubrics | The news channels of the DAPNET network (below) |
+ 
+ With no RIC set, every page is kept and shown as yours.
+ 
+@@ -32,3 +33,17 @@ A page to one of your RICs shows a banner, with the message sound and vibration
+ The same page repeated within five minutes is shown once. The radio keeps about 30 short pages or 7 long ones, dropping
+ the oldest first, and they are lost when the radio is turned off. A question mark stands for text that could not be
+ received.
++
++## Rubrics
++
++DAPNET also sends rubrics, which are news channels such as weather, DX reports and local club news. Open **Rubrics**
++and turn **Receive rubrics** on. The radio then lists each rubric when the network sends its name or its news.
++
++- A new rubric is hidden, and its news is not kept. Press OK to show the rubric, then OK again to open its news.
++- Press # to show or hide the selected rubric.
++- News arrives without a sound, a banner or vibration. The number of unread items is shown next to the rubric, in the
++  Pager menu and on the Hold home screen.
++- Each rubric has numbered items, and a new text replaces the one with the same number.
++
++The rubrics you choose to show are saved. Names and news are lost when the radio is turned off, so a rubric is listed as
++a number, such as "Rubric 28", until the network sends its name again. News only uses space that your pages do not need.
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 8aedd03..394906d 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1131,6 +1131,12 @@ PAGER_STEPS := ok 8 up ok expect:screen=pager expect:shows=439.987 3 4 3 8 8 0 0
+ 	expect:shows=quick ctx expect:toast=Page_deleted expect:hides=quick long:back
+ PAGER_SCAN_STEPS := ok 8 up ok 2 2 expect:shows=Scan long:back expect:shows=Pager_scan_paused up expect:screen=home expect:shows=Pager_scan \
+ 	page:5,Hello expect:banner=Page_received back expect:shows=1 back expect:screen=pages
++# The rubrics: off, on, one heard (hidden), shown by OK, its news without a banner, read, replaced on screen, hidden by #
++PAGER_RUBRIC_STEPS := ok 8 up ok 0 expect:screen=rubrics expect:hides=Nothing_heard ok expect:shows=Nothing_heard \
++	rubric:28,WX-DL rubric:31,DX expect:shows=WX-DL expect:shows=Hidden down ok expect:toast=Rubric_shown \
++	news:28,3,Rain_later expect:banner=none expect:shows=1,_1 ok expect:screen=rubric expect:shows=Rain ok \
++	expect:screen=page expect:shows=WX-DL_3 expect:shows=Rain_later news:28,3,Dry_now expect:shows=Dry_now back back \
++	ctx expect:toast=Rubric_hidden back expect:screen=pager expect:shows=Rubrics
+ run: run-packet-ui
+ # Each at the DM-32's 240x320 and the RT3S's 160x128 (DM32-packet docs/RT3S-PORT-PLAN.md); Frames at 240x320 only
+ # until its screens are fitted to the small panel (the RT3S builds without it)
+@@ -1151,6 +1157,7 @@ run-packet-ui: uiSimPkt uiSimPktAfsk
+ 	./uiSimPkt --geom 160x128 --map K --script "$(CHAT_KNOB_STEPS)"
+ 	./uiSimPkt --geom 240x320 --map M --script "$(PAGER_STEPS)"
+ 	./uiSimPkt --geom 240x320 --map M --script "$(PAGER_SCAN_STEPS)"
++	for g in $(PKT_UI_GEOMS); do ./uiSimPkt --geom $$g --map M --script "$(PAGER_RUBRIC_STEPS)" || exit 1; done
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_UI_STEPS)"	# M: Left and Right, as the DM-32
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_BANNER_STEPS)"
+ 	./uiSimPkt --geom 240x320 --map M --script "$(WPS_FOLLOW_STEPS)"
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index d347cb9..7147fce 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -7216,7 +7216,7 @@ static void test_factory_reset(void)
+ 	CHECK(settings_flush());
+ 	n_ev = 0;
+ 	CHECK(ui_svc_factory_reset());
+-	sim_flash_cut_after(844);	// the settings records (page 3: 72 + 4 bytes, page 2: 252 + 4, page 1: 252 + 4, page 0: 252 + 4) go in, the native erase fails
++	sim_flash_cut_after(856);	// the settings records (page 3: 84 + 4 bytes, page 2: 252 + 4, page 1: 252 + 4, page 0: 252 + 4) go in, the native erase fails
+ 	storage_job_poll();
+ 	sim_flash_power_on();
+ 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index d08c13a..3d79c0a 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -1080,7 +1080,7 @@ static void test_settings_layout(void)
+ 		// Page 3: APRS Chat's other groups, appended: an older record has none
+ 		{ offsetof(settings_t, aprs_chat_more), 708 },
+ 	};
+-	CHECK(sizeof(settings_t) == 764);
++	CHECK(sizeof(settings_t) == 776);
+ 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
+ 		if (offs[i].got != offs[i].want) {
+ 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 388f7f2..c111954 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -2003,6 +2003,10 @@ static struct {
+ 	pkt_pager_page_t p[8];		// newest first
+ 	uint8_t n;
+ 	uint32_t serial;
++	pkt_pager_rubric_t r[4];	// "rubric:N,name" heard, "news:N,item,text" its news (kept while shown)
++	pkt_pager_page_t news[8];
++	uint8_t nr, nnews;
++	uint32_t news_serial;
+ } pager_sim = { .cfg = { .hz = PKT_PAGER_FREQ_DEFAULT, .baud = 1200 } };
+ static void sim_digi(void);
+ void pkt_pager_get_cfg(pkt_pager_cfg_t *c) { *c = pager_sim.cfg; }
+@@ -2022,6 +2026,96 @@ void pkt_pager_view(pkt_pager_view_t *v)
+ 	v->serial = pager_sim.serial;
+ 	for (uint8_t i = 0; i < pager_sim.n; i++)
+ 		v->unread = (uint8_t)(v->unread + pager_sim.p[i].unread);
++	v->news = pager_sim.nnews;
++	v->news_serial = pager_sim.news_serial;
++	for (uint8_t i = 0; i < pager_sim.nnews; i++)
++		v->news_unread = (uint8_t)(v->news_unread + pager_sim.news[i].unread);
++}
++bool pkt_pager_rubric_find(uint8_t num, pkt_pager_rubric_t *out)
++{
++	for (uint8_t i = 0; i < pager_sim.nr; i++) {
++		if (pager_sim.r[i].num != num)
++			continue;
++		*out = pager_sim.r[i];
++		out->count = out->unread = 0;
++		for (uint8_t k = 0; k < pager_sim.nnews; k++) {
++			out->count = (uint8_t)(out->count + (pager_sim.news[k].rubric == num));
++			out->unread = (uint8_t)(out->unread + (pager_sim.news[k].rubric == num && pager_sim.news[k].unread));
++		}
++		return true;
++	}
++	return false;
++}
++bool pkt_pager_rubric(uint8_t i, pkt_pager_rubric_t *out)
++{
++	for (uint8_t pass = 0; pass < 2; pass++) {	// the shown first
++		for (uint8_t k = 0; k < pager_sim.nr; k++) {
++			if (pager_sim.r[k].followed == (pass == 0) && i-- == 0)
++				return pkt_pager_rubric_find(pager_sim.r[k].num, out);
++		}
++	}
++	return false;
++}
++bool pkt_pager_follow(uint8_t num, bool on)
++{
++	for (uint8_t i = 0; i < pager_sim.nr; i++) {
++		if (pager_sim.r[i].num == num) {
++			pager_sim.r[i].followed = on;
++			return true;
++		}
++	}
++	return false;
++}
++bool pkt_pager_news(uint8_t num, uint8_t i, pkt_pager_page_t *out, bool read)
++{
++	for (uint8_t k = 0; k < pager_sim.nnews; k++) {
++		if (pager_sim.news[k].rubric != num || i-- != 0)
++			continue;
++		if (read)
++			pager_sim.news[k].unread = false;
++		*out = pager_sim.news[k];
++		return true;
++	}
++	return false;
++}
++static bool sim_rubric(const char *arg, bool news)
++{
++	char *e;
++	uint8_t num = (uint8_t)strtoul(arg, &e, 10);
++	if (*e++ != ',')
++		return false;
++	if (!news) {
++		if (pager_sim.nr == 4)
++			return false;
++		pkt_pager_rubric_t *r = &pager_sim.r[pager_sim.nr++];
++		r->num = num;
++		snprintf(r->name, sizeof r->name, "%s", e);
++	} else {
++		pkt_pager_rubric_t r;
++		uint8_t item = (uint8_t)strtoul(e, &e, 10), k = 0;
++		if (*e++ != ',' || !pkt_pager_rubric_find(num, &r) || !r.followed)
++			return false;
++		while (k < pager_sim.nnews && (pager_sim.news[k].rubric != num || pager_sim.news[k].func != item))
++			k++;
++		if (k == 8)
++			return false;
++		if (k == pager_sim.nnews)
++			pager_sim.nnews++;
++		memmove(&pager_sim.news[1], &pager_sim.news[0], k * sizeof pager_sim.news[0]);
++		pkt_pager_page_t *p = &pager_sim.news[0];
++		memset(p, 0, sizeof *p);
++		p->rubric = num;
++		p->func = item;
++		p->ms = now_ms;
++		p->unread = true;
++		p->kind = PKT_POCSAG_ALPHA;
++		snprintf(p->text, sizeof p->text, "%s", e);
++		for (char *s = p->text; *s; s++)
++			if (*s == '_')
++				*s = ' ';
++	}
++	pager_sim.news_serial++;
++	return true;
+ }
+ bool pkt_pager_get(uint8_t i, pkt_pager_page_t *out, bool read)
+ {
+@@ -5030,6 +5124,11 @@ static bool run_token(char *t, char *err, size_t len)
+ 		advance(200);
+ 		return ok;
+ 	}
++	if ((strcmp(t, "rubric") == 0 || strcmp(t, "news") == 0) && arg != NULL) {
++		bool ok = sim_rubric(arg, t[0] == 'n');
++		advance(200);
++		return ok;
++	}
+ #endif
+ 	if (strcmp(t, "aprs") == 0 && arg != NULL) {	// aprs:off (not built), aprs:nocall, aprs:nopos, aprs:custom (a custom frequency set),
+ 							// aprs:digi (the digipeater on, APRS mode with it), aprs:mode (APRS mode
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index c460b6a..fed6d53 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -118,7 +118,8 @@ APRS_OP_SEND_NOW, APRS_OP_STATUS, APRS_OP_MESSAGE, APRS_OP_TEST_CALL, APRS_OP_SE
+     APRS_OP_L2_ACCEPT, APRS_OP_MON, APRS_OP_MON_READ, APRS_OP_CAP_ARM, APRS_OP_CAP_READ, \
+     APRS_OP_CHAT_SEND, APRS_OP_CHAT_READ, APRS_OP_CHAT_GROUP, \
+     APRS_OP_CHAT_SEND_TO, APRS_OP_CHAT_GROUP_N, \
+-    APRS_OP_PAGER_SET, APRS_OP_PAGER_READ, APRS_OP_PAGER_CLEAR = range(1, 26)
++    APRS_OP_PAGER_SET, APRS_OP_PAGER_READ, APRS_OP_PAGER_CLEAR, \
++    APRS_OP_PAGER_RUBRICS, APRS_OP_PAGER_RUBRIC = range(1, 28)
+ CRASH = 0x1B                        # the crash log (CONFIG_CRASH_LOG; docs/spec/debuglink.md 3.19)
+ CRASH_OP_CLEAR, CRASH_OP_TEST = range(2)
+ HWOPT = 0x21                        # the board's hardware options (docs/spec/debuglink.md 3.25)
+@@ -2153,17 +2154,34 @@ class DebugLink:
+             int(v["set.pager_all"]) if every is None else bool(every),
+             int(v["set.pager_hz"]) if mhz is None else round(mhz * 1e6), *(rics + [0] * 4)[:4]))
+ 
+-    def pager_read(self):
+-        """The pages kept, newest first: a list of dicts (ric, func, kind, age_s, lost, ours, unread, text)."""
++    def pager_read(self, rubric=0):
++        """The pages kept, or a rubric's news, newest first: a list of dicts (ric, func, kind, age_s, lost, ours, unread, text)."""
+         out = []
+         while True:
+-            r = self.aprs_request(APRS_OP_PAGER_READ, bytes([len(out)]))
++            r = self.aprs_request(APRS_OP_PAGER_READ, bytes([len(out)] + ([rubric] if rubric else [])))
+             if len(r) < 13:
+                 return out
+             ric, age, func, kind, lost, flags = struct.unpack_from("<IIBBBB", r, 1)
+             out.append({"ric": ric, "func": func, "kind": ["text", "numeric", "tone"][kind], "age_s": age / 1000, "lost": lost,
+                         "ours": bool(flags & 1), "unread": bool(flags & 2), "text": r[13:].decode("ascii", "replace")})
+ 
++    def pager_rubrics(self, on):
++        """DAPNET's rubrics taken (True) or not, saved."""
++        self.aprs_request(APRS_OP_PAGER_RUBRICS, bytes([bool(on)]))
++
++    def pager_rubric_show(self, rubric, shown=True):
++        """Whether a rubric's news is kept, saved."""
++        self.aprs_request(APRS_OP_PAGER_RUBRICS, bytes([rubric, bool(shown)]))
++
++    def pager_rubric_list(self):
++        """The rubrics known, shown first: a list of dicts (rubric, shown, count, unread, name)."""
++        out = []
++        while True:
++            r = self.aprs_request(APRS_OP_PAGER_RUBRIC, bytes([len(out)]))
++            if len(r) < 4:
++                return out
++            out.append({"rubric": r[0], "shown": bool(r[1]), "count": r[2], "unread": r[3], "name": r[4:].decode("ascii", "replace")})
++
+     def chat_read(self):
+         """The Chat ring, oldest first: a list of dicts (ours, unread, group, age_s, from, text)."""
+         out, first = [], 0
+@@ -2790,6 +2808,18 @@ def cmd_aprs(link, a):
+         for m in link.pager_read():
+             print(f"{m['age_s']:>7.0f}s {'*' if m['unread'] else ' '} {m['ric']} {'ABCD'[m['func']]} {m['kind']}: {m['text']}"
+                   f"{' (%d words lost)' % m['lost'] if m['lost'] else ''}")
++    elif a.op == "rubrics":
++        if args and args[0] in ("on", "off"):
++            link.pager_rubrics(args[0] == "on")
++        elif len(args) == 2 and args[0] in ("show", "hide"):
++            link.pager_rubric_show(int(args[1]), args[0] == "show")
++        elif args:
++            print("aprs rubrics [on | off | show N | hide N]", file=sys.stderr)
++            return 2
++        for r in link.pager_rubric_list():
++            print(f"{r['rubric']:>3} {r['name'] or '-':<16} {'shown' if r['shown'] else 'hidden'}")
++            for m in link.pager_read(r["rubric"]) if r["shown"] else []:
++                print(f"{m['age_s']:>7.0f}s {'*' if m['unread'] else ' '} {m['func']}: {m['text']}")
+     elif a.op == "chat-group":
+         if len(args) > 1 or (not args and not a.group):
+             print("aprs [--group N] chat-group GROUP (none with --group 1-3: takes it away)", file=sys.stderr)
+@@ -3901,7 +3931,7 @@ def main(argv=None):
+     p = sub.add_parser("ptt")
+     p.add_argument("--seconds", type=float, required=True)
+     p = sub.add_parser("aprs", help="APRS: send now, status, message, test call, settings, NMEA (docs/spec/aprs.md)")
+-    p.add_argument("op", choices=["send", "status", "msg", "call", "set", "nmea", "chat", "chat-read", "chat-group", "pager", "pages"])
++    p.add_argument("op", choices=["send", "status", "msg", "call", "set", "nmea", "chat", "chat-read", "chat-group", "pager", "pages", "rubrics"])
+     p.add_argument("--group", type=int, choices=range(4), default=0, help="chat, chat-group: which Chat group (0 the first)")
+     p.add_argument("args", nargs="*", help="status: TEXT; msg: CALL TEXT; call: [CALLSIGN]; chat: TEXT (to the group); "
+                    "chat-group: GROUP; set: FIELD VALUE "

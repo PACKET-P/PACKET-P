@@ -96,7 +96,7 @@ static void put_word(pkt_pocsag_rx_t *r, uint32_t data, bool bad)
 		} else if (c == 0x03u || c == 0x04u || c == 0x17u || c == 0) {
 			r->ended = true;	// ETX, EOT, ETB, or the padding
 		} else {
-			put_char(r, c >= 0x20u && c < 0x7Fu ? (char)c : ' ');
+			put_char(r, c >= 0x20u ? (char)c : ' ');	// 0x7F stays: a rubric's '~' (pkt_rubric.h)
 		}
 		r->acc = r->acc_n = 0;
 		r->acc_bad = false;

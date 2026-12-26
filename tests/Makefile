@@ -19,7 +19,7 @@ T = $(B)/tree
 
 .PHONY: test clean
 test: $(B)/test_mode $(B)/test_mode_afsk $(B)/test_air $(B)/test_audio $(B)/test_link $(B)/test_term $(B)/test_mail \
-		$(B)/test_g3ruh $(B)/test_qpsk_channel $(B)/test_wps $(B)/test_wpschat $(B)/test_emoji $(B)/test_cterm $(B)/test_bt $(B)/test_pocsag
+		$(B)/test_g3ruh $(B)/test_qpsk_channel $(B)/test_wps $(B)/test_wpschat $(B)/test_emoji $(B)/test_cterm $(B)/test_bt $(B)/test_pocsag $(B)/test_pager
 	$(RUN) $(B)/test_qpsk_channel
 	$(RUN) $(B)/test_g3ruh
 	$(RUN) $(B)/test_link
@@ -31,6 +31,7 @@ test: $(B)/test_mode $(B)/test_mode_afsk $(B)/test_air $(B)/test_audio $(B)/test
 	$(RUN) $(B)/test_bt
 	$(RUN) $(B)/test_emoji
 	$(RUN) $(B)/test_pocsag
+	$(RUN) $(B)/test_pager
 	$(RUN) $(B)/test_mode
 	$(RUN) $(B)/test_mode_afsk
 	$(RUN) $(B)/test_air
@@ -160,6 +161,13 @@ $(B)/test_emoji: test_emoji.c ../src/pkt/pkt_emoji.c ../src/pkt/pkt_emoji.h
 $(B)/test_pocsag: test_pocsag.c ../src/pkt/pkt_pocsag.c ../src/pkt/pkt_pocsag.h ../src/pkt/pkt_pocsag_tx.c ../src/pkt/pkt_pocsag_tx.h
 	mkdir -p $(B)
 	$(CC) $(filter-out -std=c11,$(CFLAGS)) -std=gnu11 -o $@ test_pocsag.c ../src/pkt/pkt_pocsag.c ../src/pkt/pkt_pocsag_tx.c -lm
+
+# The pager's store and DAPNET's rubrics (src/pkt/pkt_pager.c, pkt_rubric.c), the firmware around them stubbed
+$(B)/test_pager: test_pager.c ../src/pkt/pkt_pager.c ../src/pkt/pkt_rubric.c ../src/pkt/pkt_pager.h ../src/pkt/pkt_rubric.h \
+		../src/pkt/pkt_pocsag.h $(wildcard pager_stub/*.h pager_stub/*/*.h)
+	mkdir -p $(B)
+	$(CC) $(filter-out -std=c11,$(CFLAGS)) -std=gnu11 -Ipager_stub -I../src -o $@ test_pager.c ../src/pkt/pkt_pager.c \
+		../src/pkt/pkt_rubric.c
 
 # The link layer behind a KISS TCP server, for the LinBPQ interop (tests/link_bpq.py)
 $(B)/link_kiss_peer: link_kiss_peer.c ../src/pkt/ax25_link.c ../src/pkt/ax25_link.h

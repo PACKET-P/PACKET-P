@@ -148,6 +148,8 @@ int main(void)
 	// Two pages back to back in one transmission, and a page joined in the preamble's last 100 ms
 	pkt_pocsag_rx_t r;
 	ch_t c = { .dev = 4500, .cnr_db = 25, .baud = 1200 };
+	// 0x7F stays in the text: it is the '~' of a DAPNET rubric (pkt_rubric.h)
+	CHECK(run(4520, 3, PKT_POCSAG_ALPHA, ";$Tusb\x7f" "f", &c, 1) == 1, "0x7F kept");
 	size_t n = pkt_pocsag_tx_bits(3, 3, PKT_POCSAG_ALPHA, "one", bits, sizeof(bits));
 	uint8_t two[1024];
 	size_t m = pkt_pocsag_tx_bits(4, 3, PKT_POCSAG_ALPHA, "two", two, sizeof(two)) - PKT_POCSAG_PREAMBLE;
